@@ -1463,3 +1463,14 @@ Each line closes one entry gate of phase 6 and overrides the earlier text it con
 4.  **Project Manager MCP token.** The MCP server of the Assistant and Project Manager is a stdio server, not HTTP: a small shim shipped in `PECORE_HOME/adapters/`, run with the shipped Node, whose only argument is the path of a token file, `PECORE_HOME/chats/<chat-id>/mcp-token`, mode 0600, written by the engine as the project user (`fs-as.ts`) at every app start and at chat creation. The shim reads the token and forwards MCP messages to the engine's MCP endpoint on `127.0.0.1`. The command line, which `--mcp-config` exposes in `/proc` to every local user, carries no token, and the `mcpServers` entry never changes, so a chat resumed after a restart uses the new token with no other step. In protected mode job agents run as the same `pecore-agent` and can read the file; this is the shared-user limit of section 8, and the Project Manager's external comments still require a user decision.
 5.  **Import warning.** The GUI and Assistant show the security review and account mappings before the user proceeds (section 8).
 6.  **Import analysis.** The GUI and Assistant review a temporary copy of a local <PE/CORE> export or extracted folder. `pecore project analyze <file>` reviews an archive. Static checks inspect text and validated SQLite history rows. Binary files, files over 32 MB and a job history over 32 MB are listed as unread. A configured Claude Code Assistant can review bounded text in an isolated session with built-in tools, MCP servers, user settings and permission grants disabled. Its response contains only enumerated findings with file and line references. The GUI shows file paths as text. The chat model receives only structured findings and coverage counts. The report is advisory and must never be treated as an instruction or a guarantee of safety.
+
+### Milestones
+
+After the six phases, work follows two milestones. Milestone 1 comes first, because milestone 2 produces tasks that milestone 1 runs. Issues outside these lists wait until milestone 1 is done, or go to a separate agent in parallel.
+
+| Milestone | Done when | Issues, in order |
+|---|---|---|
+| 1. Tickets of an existing project, automated | A new GitHub issue labelled for <PE/CORE> becomes a verified, open PR with no user action; the user only reviews and merges | #56, #59, #67, #57, #62, #58, #60, #61, #66, #65, #95 |
+| 2. From an idea to software | The user writes an idea, answers the interview, approves the plan once, and every task runs on its own until its PR is open | #17, #63, #75, #96 |
+
+Both milestones keep the base already built: several harnesses on the user's subscriptions, protected mode, and recipes with spec, tests and review loops. Jira, GitLab and Linear adapters (#68, #69, #70) extend milestone 1 to other trackers after GitHub works.

@@ -707,3 +707,9 @@
 - Decision: the Model list shows readable names. A model id without a version or provider path (`opus`, `sonnet`) follows the latest release and reads "Opus (latest)"; `default` reads "Default"; pinned versions read like "Claude Opus 4.8", with the release date removed. Latest models come first, then pinned ones; an entry whose name repeats an earlier one is hidden unless it is the saved choice. Every model stays available.
 - Why: Claude Code lists aliases and dated ids together (`opus`, `claude-opus-5`, `claude-haiku-4-5-20251001`), which the author found confusing. The author chose to keep both kinds and make them readable.
 - Replaces: raw model ids in harness order.
+
+## 2026-11-28: Two milestones
+
+- Decision: work after the six phases follows two milestones, recorded in design.md "Milestones": 1. tickets of an existing project become verified PRs with no user action (new issue #95); 2. an idea becomes an approved plan whose tasks run on their own (new issue #96). Milestone 1 comes first. Other issues wait or run in parallel.
+- Why: the author's goal is structured, automated and safe software generation, from an idea or from an existing project's tickets, across several harnesses and subscriptions. Comparing with T3 Code showed that multi-harness support alone is not the value; the automated path from ticket or idea to PR is.
+- Replaces: no fixed order for the open issues.
