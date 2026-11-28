@@ -63,11 +63,12 @@ export class LoginRunner {
     const connector = await agents.resolve(l.connector);
     const plan = prepareLogin({ connector, login: l, provider });
     await this.active.get(l.id)?.stop();
+    if (l.osUser !== appUser) await agents.ensureProbeDir(l);
     for (const f of plan.files) {
       if (l.osUser === appUser) {
         await mkdir(dirname(f.path), { recursive: true });
         await writeFile(f.path, f.content);
-      } else await writeFileAs(l.osUser, l.home, relative(l.home, f.path), f.content);
+      } else await writeFileAs(l.osUser, l.configDir, relative(l.configDir, f.path), f.content);
     }
     const env = { ...(await baseEnv(l.osUser)), ...plan.command.env };
     for (const argv of plan.before) {
