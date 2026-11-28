@@ -701,3 +701,9 @@
 - Decision: the agent editor's first compaction threshold is labelled Idle compaction, as on the agent card.
 - Why: the author's request, so card and editor use the same name.
 - Replaces: the label Auto compaction in the agent editor.
+
+## 2026-11-28: Readable model list in the agent editor
+
+- Decision: the Model list shows readable names. A model id without a version or provider path (`opus`, `sonnet`) follows the latest release and reads "Opus (latest)"; `default` reads "Default"; pinned versions read like "Claude Opus 4.8", with the release date removed. Latest models come first, then pinned ones; an entry whose name repeats an earlier one is hidden unless it is the saved choice. Every model stays available.
+- Why: Claude Code lists aliases and dated ids together (`opus`, `claude-opus-5`, `claude-haiku-4-5-20251001`), which the author found confusing. The author chose to keep both kinds and make them readable.
+- Replaces: raw model ids in harness order.

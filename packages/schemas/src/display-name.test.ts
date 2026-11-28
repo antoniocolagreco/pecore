@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayName } from "./display-name";
+import { displayName, isLatestModel, modelName } from "./display-name";
 
 describe("displayName", () => {
   it("formats a model, dropping the provider path", () => {
@@ -11,9 +11,18 @@ describe("displayName", () => {
     expect(displayName("gpt-6.2-sol[medium]")).toBe("GPT 6.2 Sol Medium");
   });
 
-  it("joins version numbers split by dashes, but not dates", () => {
+  it("joins version numbers split by dashes and drops release dates", () => {
     expect(displayName("claude-opus-5-5")).toBe("Claude Opus 5.5");
-    expect(displayName("claude-haiku-4-5-20251001")).toBe("Claude Haiku 4.5 20251001");
+    expect(displayName("claude-haiku-4-5-20251001")).toBe("Claude Haiku 4.5");
+  });
+
+  it("names a model that follows the latest version, the default model and a pinned version", () => {
+    expect(modelName("opus")).toBe("Opus (latest)");
+    expect(modelName("default")).toBe("Default");
+    expect(modelName("claude-opus-4-8")).toBe("Claude Opus 4.8");
+    expect(modelName("opencode/big-pickle")).toBe("Big Pickle");
+    expect(isLatestModel("sonnet")).toBe(true);
+    expect(isLatestModel("claude-sonnet-5")).toBe(false);
   });
 
   it("formats companies, harnesses and efforts with the dictionary or a capital first letter", () => {

@@ -1,4 +1,4 @@
-import { agentKindColor, builtInAgentNames, defaultAgentId, displayName, harnesses } from "@pecore/schemas";
+import { agentKindColor, builtInAgentNames, defaultAgentId, displayName, harnesses, modelName } from "@pecore/schemas";
 import type { ModelAccount, NodeAgent } from "@pecore/schemas";
 import type { CSSProperties } from "react";
 import { Link } from "react-router";
@@ -14,7 +14,7 @@ export function AgentCard({ agent, account, to }: {
   const harness: string = harnesses.find(({ id }) => id === account?.connector)?.name ?? (account ? displayName(account.connector) : "Not set");
   const model: string | undefined = agent.model?.model;
   const provider: string | undefined = model?.includes("/") ? model.split("/")[0] : account?.provider;
-  const modelLabel: string = model ? [displayName(model), agent.model?.effort ? displayName(agent.model.effort) : ""].filter(Boolean).join(" ") : "No model";
+  const modelLabel: string = model ? [modelName(model), agent.model?.effort ? displayName(agent.model.effort) : ""].filter(Boolean).join(" ") : "No model";
   const color: string = agent.id === defaultAgentId && agent.color === agentKindColor ? "var(--agent-kind-color)" : agent.color;
   const style: CSSProperties = { "--agent-color": color } as CSSProperties;
   const protectedAgent: boolean = builtInAgentNames.has(agent.id);
