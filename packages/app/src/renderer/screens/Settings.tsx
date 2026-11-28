@@ -133,8 +133,8 @@ function ModelLoginRow({ login, name, color, detail, state, checking, locked, on
   const flow = useHarnessLogin(login.id, onStarted);
   const canLogin: boolean = !login.defaultDir && login.state !== "logged_in";
   return <AccountRow name={name} color={color} detail={detail} state={state} checking={checking} actions={
-    canLogin && <Button size="sm" variant="primary" disabled={locked || login.running || flow.busy}
-      onClick={() => flow.begin(login.connector, name)}>Log in</Button>
+    canLogin && <Button size="sm" variant="primary" disabled={locked || login.running || flow.busy || flow.active}
+      onClick={() => flow.begin(login.connector, name, login.id)}>Log in</Button>
   }>
     <HarnessLogin flow={flow} state={login.state} running={login.running} disabled={locked} />
   </AccountRow>;
@@ -143,7 +143,7 @@ function ModelLoginRow({ login, name, color, detail, state, checking, locked, on
 function MissingHarnessRow({ harness, detail, state, checking, locked, canLogin }: { harness: HarnessInfo; detail: string; state: string; checking: boolean; locked: boolean; canLogin: boolean }) {
   const flow = useHarnessLogin();
   return <AccountRow name={harness.name} color={harnessColor(harness.id)} detail={detail} state={state} checking={checking} actions={
-    canLogin && <Button size="sm" variant="primary" disabled={locked || flow.busy} onClick={() => flow.begin(harness.id, harness.name)}>Log in</Button>
+    canLogin && <Button size="sm" variant="primary" disabled={locked || flow.busy || flow.active} onClick={() => flow.begin(harness.id, harness.name)}>Log in</Button>
   }>
     <HarnessLogin flow={flow} state={state} disabled={locked} />
   </AccountRow>;

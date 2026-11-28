@@ -295,6 +295,24 @@ describe("auto-setup", () => {
     await app.close();
   });
 
+  it("starts the login named by loginId when a harness has more than one account", async () => {
+    const s = await setup();
+    await s.harnesses.set("codex", codex);
+    await setTestConfiguration(s.home, "accounts", { accounts: [
+      { id: "work1", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+      { id: "work2", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+    ] });
+    const app = await s.start();
+    try {
+      const selected = (await app.engine.loginViews()).find((login) => login.account === "work2")!;
+      const { loginId } = await app.call("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: selected.id } });
+      expect(loginId).toBe(selected.id);
+      await expect(app.call("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: "missing" } })).rejects.toMatchObject({ status: 404 });
+    } finally {
+      await app.close();
+    }
+  });
+
   it("lists the providers a harness logs in to and logs in to the chosen one", async () => {
     const s = await setup();
     await s.harnesses.set("claude-code", { ...claude, email: null });

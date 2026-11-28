@@ -447,13 +447,41 @@ it("sends the login code from the shared Settings row", async () => {
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const codex: HTMLElement = (await screen.findByText("Codex")).closest("li")!;
   await user.click(within(codex).getByRole("button", { name: "Log in" }));
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "codex" }, body: {} }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: "codex:local" } }));
   act(() => {
     for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "codex:local", text: "Enter the code", url: null, done: false });
   });
   await user.type(within(codex).getByLabelText("Login code"), "secret");
   await user.click(within(codex).getByRole("button", { name: "Send code" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("loginCode", { params: { id: "codex:local" }, body: { code: "secret" } }));
+});
+
+it("starts only one login from a missing AI tool row", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  let resolveStart: ((value: { loginId: string }) => void) | undefined;
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getSetup") return { workingAccounts: [], harnesses: [
+      { connector: "claude-code", installed: false, version: null, loggedIn: false, loginCheck: "identity" },
+      { connector: "codex", installed: true, version: "0.1.0", loggedIn: false, loginCheck: "identity" },
+      { connector: "opencode", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+      { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+    ] };
+    if (route === "loginProviders") return [];
+    if (route === "startHarnessLogin") return new Promise((resolve) => { resolveStart = resolve; });
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("header")!;
+  await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
+  const codex: HTMLElement = (await screen.findByText("Codex")).closest("li")!;
+  const button: HTMLButtonElement = within(codex).getByRole("button", { name: "Log in" });
+  await user.click(button);
+  await waitFor(() => expect(resolveStart).toBeDefined());
+  act(() => resolveStart!({ loginId: "codex:local" }));
+  await waitFor(() => expect(button.disabled).toBe(true));
+  await user.click(button);
+  expect(api.call.mock.calls.filter(([route]) => route === "startHarnessLogin")).toHaveLength(1);
 });
 
 it("lists the AI tools in Accounts in protected mode and keeps them out of Protected mode", async () => {
@@ -499,7 +527,7 @@ it("lists the AI tools in Accounts in protected mode and keeps them out of Prote
 
   api.call.mockClear();
   await user.click(within(codex).getByRole("button", { name: "Log in" }));
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "codex" }, body: {} }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: "codex:pecore-agent" } }));
   act(() => {
     for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "codex:pecore-agent", text: "login ended (exit 1); state: logged_out", url: null, done: true });
   });

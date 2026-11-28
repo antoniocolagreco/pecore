@@ -55,6 +55,26 @@ it("opens the login page once and never a URL that is not https", async () => {
   expect(screen.getByRole("link", { name: "Open login URL" })).toBeTruthy();
 });
 
+it("keeps progress that arrives before the start response", async () => {
+  let resolveStart!: (value: { loginId: string }) => void;
+  api.call.mockImplementation((route: string) => {
+    if (route === "getSetup") return Promise.resolve({ workingAccounts: [], harnesses: [{ connector: "claude-code", installed: true, version: "2.0.0", loggedIn: false, loginCheck: "identity" }] });
+    if (route === "loginProviders") return Promise.resolve([]);
+    if (route === "startHarnessLogin") return new Promise((resolve) => { resolveStart = resolve; });
+    return Promise.reject(new Error(`Unexpected route ${route}`));
+  });
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  const user = userEvent.setup();
+  render(<SetupBanner />);
+  await user.click(await screen.findByRole("button", { name: "Log in to Claude Code" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "claude-code" }, body: {} }));
+  emit({ type: "login.progress", loginId: "claude-code:early", text: "Open the early page", url: "https://claude.example.test/early", done: false });
+  act(() => resolveStart({ loginId: "claude-code:early" }));
+  expect(await screen.findByRole("link", { name: "Open login URL" })).toBeTruthy();
+  await waitFor(() => expect(open).toHaveBeenCalledWith("https://claude.example.test/early", "_blank", "noreferrer"));
+  expect(screen.getAllByRole("status").at(-1)!.textContent).toBe("Open the early page");
+});
+
 it("sends the login code and keeps the output after a failed login", async () => {
   api.call.mockImplementation(async (route: string) => {
     if (route === "getSetup") return { workingAccounts: [], harnesses: [{ connector: "pi", installed: true, version: "1.5.2", loggedIn: false, loginCheck: "models" }] };

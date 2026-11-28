@@ -20,6 +20,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     if (process.env.FAKE_ACCOUNT) send({ method: "auth/status_update", params: { state: "authenticated", accounts: [{ email: process.env.FAKE_ACCOUNT, active: true }] } });
     send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: {} } });
   } else if (message.method === "session/new") {
+    if (process.env.FAKE_AUTH_MISSING) {
+      send({ id: message.id, error: { code: -32000, message: "Authentication required" } });
+      return;
+    }
     const models = (process.env.FAKE_MODELS ?? "").split(",").filter(Boolean);
     send({ id: message.id, result: { sessionId: "s1", configOptions: [{ id: "model", category: "model", currentValue: models[0], options: models.map((value) => ({ value, name: value })) }] } });
   } else {
@@ -55,7 +59,35 @@ describe("connector login checks", () => {
       FAKE_COMMAND_MODELS: "Loading models\nfake/one\nfake/two\nnot-a-model",
       FAKE_MODELS: "fake/one,fake/two",
     });
-    expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "logged_in", email: "" });
+    expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "logged_in", email: "", models: ["fake/one", "fake/two"] });
+    expect(await listOptions({ connector, login: probe, spawn, allowUnknownIdentity: true })).toEqual({
+      models: ["fake/one", "fake/two"],
+      efforts: [],
+      defaultModel: "fake/one",
+    });
+  });
+
+  it("models from a command: reuses a supplied list without running the command again", async () => {
+    const probe = setup();
+    const connector = resolved({
+      command: probe.command,
+      loginCheck: { kind: "models", source: "command", command: [...probe.command, "models"], pattern: "^[A-Za-z0-9._-]+/\\S+$" },
+    });
+    expect(await listOptions({ connector, login: probe, spawn: processSpawn(), models: ["fake/one", "fake/two"], allowUnknownIdentity: true })).toEqual({
+      models: ["fake/one", "fake/two"],
+      efforts: [],
+      defaultModel: "fake/one",
+    });
+  });
+
+  it("models from a command: reads the command even when the ACP session reports no login", async () => {
+    const probe = setup();
+    const connector = resolved({
+      command: probe.command,
+      loginCheck: { kind: "models", source: "command", command: [...probe.command, "models"], pattern: "^[A-Za-z0-9._-]+/\\S+$" },
+    });
+    const spawn = processSpawn({ FAKE_COMMAND_MODELS: "fake/one\nfake/two", FAKE_AUTH_MISSING: "1" });
+    expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "logged_in", email: "", models: ["fake/one", "fake/two"] });
     expect(await listOptions({ connector, login: probe, spawn, allowUnknownIdentity: true })).toEqual({
       models: ["fake/one", "fake/two"],
       efforts: [],
@@ -77,7 +109,7 @@ describe("connector login checks", () => {
     const probe = setup();
     const connector = resolved({ command: probe.command, loginCheck: { kind: "models", source: "session", command: null, pattern: null } });
     const spawn = processSpawn({ FAKE_MODELS: "fake/one,fake/two" });
-    expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "logged_in", email: "" });
+    expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "logged_in", email: "", models: ["fake/one", "fake/two"] });
   });
 
   it("models from the session: an empty model list is unknown", async () => {

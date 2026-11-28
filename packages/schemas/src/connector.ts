@@ -22,6 +22,8 @@ export type ErrorRule = z.infer<typeof ErrorRule>;
 
 const SessionConfigEntry = z.tuple([z.string().min(1), z.string()]);
 
+export const LoginCheckKind = z.enum(["identity", "models"]);
+
 export const LoginCheck = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("identity") }).strict(),
   z

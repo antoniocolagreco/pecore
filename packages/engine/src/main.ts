@@ -469,9 +469,13 @@ export class Engine extends EventEmitter {
     await this.agents!.checkAll();
   }
 
-  async startHarnessLogin(connector: string, provider?: string): Promise<string> {
+  async startHarnessLogin(connector: string, provider?: string, loginId?: string): Promise<string> {
     if (!this.agents) throw new NotFoundError(`connector ${connector} not found`);
-    const existing: LoginInfo | undefined = (await this.agents.logins()).find((login) => login.connector === connector);
+    const logins: LoginInfo[] = await this.agents.logins();
+    const existing: LoginInfo | undefined = loginId
+      ? logins.find((login) => login.id === loginId && login.connector === connector)
+      : logins.find((login) => login.connector === connector);
+    if (loginId && !existing) throw new NotFoundError(`login ${loginId} not found for connector ${connector}`);
     if (!existing && !this.setupHarnesses.some((harness) => harness.connector === connector && harness.installed)) {
       throw new NotFoundError(`${connector} is not installed`);
     }

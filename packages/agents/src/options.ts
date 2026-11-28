@@ -1,21 +1,34 @@
 import { modelVariant } from "./connectors";
-import { listLoginModels, probeSession } from "./login";
+import { listLoginModels, modelsFromSession, probeSession } from "./login";
 import type { Login, ResolvedConnector, Spawn } from "./types";
 
 type Options = { models: string[]; efforts: string[]; defaultModel: string | null };
 
-export async function listOptions(p: { connector: ResolvedConnector; login: Login; spawn: Spawn; model?: string; allowUnknownIdentity?: boolean; normalizeModelVariants?: boolean }): Promise<Options | null> {
-  const { state, options, models: legacyModels, defaultModel, modelAvailable } = await probeSession(p);
-  if (state.state !== "logged_in" && !(p.allowUnknownIdentity && state.state === "unknown")) return null;
-  const values = (category: string): string[] => options.filter((o) => o.category === category).flatMap((o) => (o.options ?? []).map((v) => v.value));
+export async function listOptions(p: { connector: ResolvedConnector; login: Login; spawn: Spawn; model?: string; models?: string[]; allowUnknownIdentity?: boolean; normalizeModelVariants?: boolean }): Promise<Options | null> {
   const check = p.connector.loginCheck;
-  const models: string[] = check.kind === "models" && check.source === "command"
-    ? await listLoginModels(p).then((listed) => listed ?? []).catch(() => [])
-    : values("model");
-  if (check.kind === "models" && check.source === "command" && models.length === 0) return null;
+  const command: boolean = check.kind === "models" && check.source === "command";
+  let probe: Awaited<ReturnType<typeof probeSession>> | null;
+  try {
+    probe = await probeSession(p);
+  } catch {
+    if (!command) return null;
+    probe = null;
+  }
+  if (probe && !command && probe.state.state !== "logged_in" && !(p.allowUnknownIdentity && probe.state.state === "unknown")) return null;
+  const state = probe?.state;
+  const options = probe?.options ?? [];
+  const legacyModels = probe?.models ?? [];
+  const defaultModel = probe?.defaultModel ?? null;
+  const modelAvailable: boolean = probe?.modelAvailable ?? false;
+  const values = (category: string): string[] => options.filter((o) => o.category === category).flatMap((o) => (o.options ?? []).map((v) => v.value));
+  const models: string[] = command
+    ? p.models ?? await listLoginModels(p).then((listed) => listed ?? []).catch(() => [])
+    : check.kind === "models" ? probe ? modelsFromSession(probe) : [] : values("model");
+  if (command && models.length === 0) return null;
+  if (check.kind === "models" && check.source === "session" && !state) return null;
   const efforts: string[] = values("thought_level");
   const defaultId: string | null = defaultModel && (!models.length || models.includes(defaultModel)) ? defaultModel : models[0] ?? legacyModels[0] ?? null;
-  const offered: string[] = models.length || p.connector.reader !== "codex" ? models : legacyModels;
+  const offered: string[] = command || check.kind === "models" ? models : models.length || p.connector.reader !== "codex" ? models : legacyModels;
   if (p.connector.reader !== "codex" || !p.normalizeModelVariants) {
     return p.model !== undefined && !modelAvailable ? null : { models: offered, efforts, defaultModel: defaultId };
   }

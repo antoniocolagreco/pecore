@@ -32,12 +32,12 @@ export function parseLoginProviders(output: string, pattern: string): string[] {
   return list ? [...new Set(list.split(",").map((provider) => provider.trim()).filter(Boolean))] : [];
 }
 
-export type LoginState = { state: "logged_in"; email: string; plan?: string } | { state: "logged_out" } | { state: "unknown" };
+export type LoginState = { state: "logged_in"; email: string; plan?: string; models?: string[] } | { state: "logged_out" } | { state: "unknown" };
 
 type ConfigOption = { id: string; category?: string; currentValue?: unknown; options?: { value: string }[] };
 type SessionOptions = { sessionId?: string; configOptions?: ConfigOption[]; models?: { availableModels?: unknown; currentModelId?: unknown } };
 type LoginProbeParams = { connector: ResolvedConnector; login: Login; spawn: Spawn };
-type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean };
+export type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean };
 
 export async function probeSession(p: LoginProbeParams & { model?: string }): Promise<SessionProbe> {
   const cwd = join(p.login.configDir, "probe");
@@ -104,7 +104,7 @@ async function checkLoggedOut(p: LoginProbeParams, command: string[], loggedOutT
   }
 }
 
-function sessionModels(probe: SessionProbe): string[] {
+export function modelsFromSession(probe: SessionProbe): string[] {
   const configured: string[] = probe.options.filter((option) => option.category === "model").flatMap((option) => (option.options ?? []).map((value) => value.value));
   const listed: string[] = configured.length ? configured : probe.models;
   return probe.defaultModel && !listed.includes(probe.defaultModel) ? [probe.defaultModel, ...listed] : listed;
@@ -139,13 +139,17 @@ export async function listLoginModels(p: LoginProbeParams): Promise<string[] | n
 }
 
 async function checkModels(p: LoginProbeParams): Promise<LoginState> {
+  const check = p.connector.loginCheck;
+  if (check.kind !== "models") return { state: "unknown" };
+  if (check.source === "command") {
+    const models: string[] | null = await listLoginModels(p).catch(() => null);
+    return models?.length ? { state: "logged_in", email: "", models } : { state: "unknown" };
+  }
   const probe: SessionProbe | null = await probeSession(p).catch(() => null);
   if (probe?.state.state === "logged_out") return probe.state;
-  if (probe?.state.state === "logged_in") return probe.state;
-  const models: string[] | null = p.connector.loginCheck.kind === "models" && p.connector.loginCheck.source === "session"
-    ? probe && sessionModels(probe)
-    : await listLoginModels(p).catch(() => null);
-  return models?.length ? { state: "logged_in", email: "" } : { state: "unknown" };
+  const models: string[] = probe ? modelsFromSession(probe) : [];
+  if (!models.length) return { state: "unknown" };
+  return probe?.state.state === "logged_in" ? { ...probe.state, models } : { state: "logged_in", email: "", models };
 }
 
 export async function checkLogin(p: LoginProbeParams): Promise<LoginState> {

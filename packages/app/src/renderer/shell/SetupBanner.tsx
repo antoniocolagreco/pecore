@@ -19,7 +19,7 @@ export function SetupBanner() {
   const connected: boolean = useConnected();
   const setup = useData(() => call("getSetup"), [], (message) => message.type === "login.progress" && message.done);
   const login = useHarnessLogin();
-  const running: boolean = login.loginId !== null && !login.progress?.done;
+  const running: boolean = login.active;
   if (!setup.data || setup.data.harnesses.some((harness) => harness.installed && harness.loggedIn)) return null;
   return <aside aria-label="Harness setup">
     <Alert tone="accent" title="Connect an AI coding tool to start">

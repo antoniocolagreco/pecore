@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Accounts, CommitAuthor, ServiceAccount } from "./accounts";
+import { LoginCheckKind } from "./connector";
 import { Artifact, ArtifactType } from "./artifacts";
 import { Profiles } from "./profiles";
 import { ChatAgent, NodeAgentCatalog, ProjectManagerAgent } from "./agent";
@@ -119,7 +120,7 @@ export type ProtectedModeBody = z.infer<typeof ProtectedModeBody>;
 
 export const LoginProvider = z.string().regex(/^[A-Za-z0-9._-]+$/);
 
-export const StartHarnessLoginBody = z.object({ provider: LoginProvider.optional() }).strict();
+export const StartHarnessLoginBody = z.object({ loginId: z.string().min(1).optional(), provider: LoginProvider.optional() }).strict();
 export type StartHarnessLoginBody = z.infer<typeof StartHarnessLoginBody>;
 
 export const LoginCodeBody = z.object({ code: z.string().min(1) }).strict();
@@ -526,7 +527,7 @@ export const LoginView = z.object({
   osUser: z.string(),
   connector: z.string(),
   defaultDir: z.boolean(),
-  loginCheck: z.enum(["identity", "models"]),
+  loginCheck: LoginCheckKind,
   state: z.enum(["logged_in", "logged_out", "unknown", "unchecked"]),
   email: z.string().nullable(),
   plan: z.string().nullable(),
@@ -557,7 +558,7 @@ const SetupHarness = z.object({
   installed: z.boolean(),
   version: z.string().nullable(),
   loggedIn: z.boolean(),
-  loginCheck: z.enum(["identity", "models"]),
+  loginCheck: LoginCheckKind,
 });
 export const SetupView = z.object({ harnesses: z.array(SetupHarness), workingAccounts: z.array(z.string()) });
 export type SetupView = z.infer<typeof SetupView>;

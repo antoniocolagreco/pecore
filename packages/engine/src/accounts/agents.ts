@@ -43,8 +43,9 @@ export async function resolveProgram(program: string): Promise<string | null> {
 }
 
 export function spawnFor(user: string, extraEnv: Record<string, string> = {}): Spawn {
+  const config: Record<string, string> = user === appUser && process.env.XDG_CONFIG_HOME ? { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME } : {};
   return async (p) => {
-    const env = { ...(await baseEnv(user)), ...extraEnv, ...p.env };
+    const env = { ...(await baseEnv(user)), ...config, ...extraEnv, ...p.env };
     return spawnAs({ user, argv: p.argv, env, cwd: p.cwd });
   };
 }
@@ -154,7 +155,7 @@ export class AgentServices {
     const connector = await this.resolve(l.connector);
     const state = await checkLogin({ connector, login: l, spawn: spawnFor(l.osUser) }).catch((): LoginState => ({ state: "unknown" }));
     const expected = this.account(l.account)?.email;
-    const final: LoginState = state.state === "logged_in" && expected && state.email.toLowerCase() !== expected.toLowerCase() ? { state: "logged_out" } : state;
+    const final: LoginState = state.state === "logged_in" && expected && state.email && state.email.toLowerCase() !== expected.toLowerCase() ? { state: "logged_out" } : state;
     this.loginStates.set(l.id, final);
     return final;
   }

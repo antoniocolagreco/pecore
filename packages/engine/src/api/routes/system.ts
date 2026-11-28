@@ -39,7 +39,7 @@ export function systemHandlers(engine: Engine) {
       const [git, codeCommit] = await Promise.all([readGitAuthor(), query.awsProfile ? codeCommitIdentity(query.awsProfile) : null]);
       return { author: CommitAuthor.safeParse(git).data ?? { name: git.name, email: "" }, codeCommit };
     },
-    startHarnessLogin: async ({ params, body }) => ({ loginId: await conflictOn(() => engine.startHarnessLogin(params.connector, body.provider)) }),
+    startHarnessLogin: async ({ params, body }) => ({ loginId: await conflictOn(() => engine.startHarnessLogin(params.connector, body.provider, body.loginId)) }),
     startTrackerLogin: async ({ params }) => ({ loginId: await conflictOn(() => engine.startTrackerLogin(params.server)) }),
     loginCode: async ({ params, body }) => {
       await conflictOn(async () => engine.sendLoginCode(params.id, body.code));

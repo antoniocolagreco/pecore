@@ -10,7 +10,7 @@ import { useOpenLoginUrl } from "./useOpenLoginUrl";
 import s from "./HarnessLogin.module.css";
 
 export type LoginProgress = { lines: string[]; url: string | null; done: boolean };
-type Picker = { name: string; connector: string; providers: string[] };
+type Picker = { name: string; connector: string; loginId?: string; providers: string[] };
 
 export type HarnessLoginFlow = {
   loginId: string | null;
@@ -19,7 +19,8 @@ export type HarnessLoginFlow = {
   error: string | null;
   busy: boolean;
   sending: boolean;
-  begin(connector: string, name: string): void;
+  active: boolean;
+  begin(connector: string, name: string, loginId?: string): void;
   select(provider: string): void;
   cancel(): void;
   send(code: string): Promise<boolean>;
@@ -44,35 +45,40 @@ export function useHarnessLogin(initialLoginId?: string | null, onStarted?: (log
       } };
     });
   }, []);
-  const start = useAction(async (connector: string, provider?: string) => {
-    const result = await call("startHarnessLogin", { params: { connector }, body: provider ? { provider } : {} });
+  const start = useAction(async (connector: string, provider?: string, id?: string) => {
+    const clearing: string | null = id ?? loginId;
+    if (clearing) setProgress((previous) => ({ ...previous, [clearing]: { lines: [], url: null, done: false } }));
+    const body = { ...(id ? { loginId: id } : {}), ...(provider ? { provider } : {}) };
+    const result = await call("startHarnessLogin", { params: { connector }, body });
     setLoginId(result.loginId);
-    setProgress((previous) => ({ ...previous, [result.loginId]: { lines: [], url: null, done: false } }));
+    setProgress((previous) => previous[result.loginId] ? previous : { ...previous, [result.loginId]: { lines: [], url: null, done: false } });
     onStarted?.(result.loginId);
   });
-  const begin = useAction(async (connector: string, name: string) => {
+  const begin = useAction(async (connector: string, name: string, id?: string) => {
     setPicker(null);
     const providers: string[] = await call("loginProviders", { params: { connector } });
-    if (providers.length) setPicker({ connector, name, providers });
-    else await start.run(connector);
+    if (providers.length) setPicker({ connector, name, loginId: id, providers });
+    else await start.run(connector, undefined, id);
   });
   const send = useAction(async (id: string, code: string) => {
     await call("loginCode", { params: { id }, body: { code: code.trim() } });
   });
+  const current: LoginProgress | undefined = loginId ? progress[loginId] : undefined;
   return {
     loginId,
-    progress: loginId ? progress[loginId] : undefined,
+    progress: current,
     picker,
     error: begin.error ?? start.error ?? send.error,
     busy: begin.busy || start.busy,
     sending: send.busy,
-    begin: (connector, name) => void begin.run(connector, name),
+    active: loginId !== null && current !== undefined && !current.done,
+    begin: (connector, name, id) => void begin.run(connector, name, id),
     select: (provider) => {
       if (!picker) return;
-      const { connector } = picker;
+      const { connector, loginId: id } = picker;
       begin.clear();
       setPicker(null);
-      void start.run(connector, provider);
+      void start.run(connector, provider, id);
     },
     cancel: () => setPicker(null),
     send: async (code) => {
