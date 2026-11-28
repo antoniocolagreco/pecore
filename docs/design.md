@@ -497,7 +497,7 @@ An upgrade removes job history in the old format. Catalog migration removes gene
 *   A login is one model account in one of these directories (5.9). Login state, `auth` waits and rechecks belong to the login; quota cooldowns (4.7) belong to the account.
 *   The user logs in inside the harness, through the harness's own login command and the vendor's own flow. <PE/CORE> never reads, copies or moves a harness token: Anthropic's terms forbid apps to collect, store or intermediate Claude credentials (Terms).
 *   In protected mode, `pecore-agent` has no desktop session, so it has no usable desktop keyring. On macOS its Keychain locks at every logout of the app user, and Codex in keyring mode then opens password dialogs on the user's desktop. So, for `pecore-agent` only:
-    *   Codex keeps its login in a file: connector `configDirFiles` writes `cli_auth_credentials_store = "file"` into a new config directory.
+    *   Codex keeps its login in a file: connector `configDirFiles` writes `cli_auth_credentials_store = "file"` into a new config directory, and its `protectedContent` adds `project_root_markers = []` for `pecore-agent`, so a session does not read project settings from folders above its working folder. The engine writes the files of a protected login again before every option read and session start, so an existing login gets the new content without a new login; a normal-mode managed login is written only at login, without the marker.
     *   Claude Code keeps its login in `$CLAUDE_CONFIG_DIR/.credentials.json` on Linux. On macOS `claude auth login` writes only to the Keychain. There, the Claude Code connector file creates a Keychain for `pecore-agent` with an empty password before the first login, and unlocks it as that user before every connector start (`beforeLogin`, `beforeStart`; Fixed choices). A locked Keychain shows no dialog: Claude Code only reports a missing login.
     *   Antigravity keeps its login in the desktop keyring and hangs without a desktop session. It works in normal mode, but not in protected mode until it can keep its login in a file.
 *   In normal mode the harnesses store their logins as they always do, in the app user's session.
@@ -662,8 +662,8 @@ type Spawn = (p: { argv: string[]; env: Record<string, string>; cwd: string }) =
 }>;
 
 checkPrerequisites({ connector, spawn }): Promise<{ ok: boolean; problems: string[] }>;
-prepareLogin({ connector, login }): {
-  files: { path: string; content: string }[];        // configDirFiles, written by the engine
+prepareLogin({ connector, login, protected }): {
+  files: { path: string; content: string }[];        // configDirFiles (protectedContent for a protected login), written by the engine
   before: string[][];                                // beforeLogin, run by the engine through spawn
   command: { argv: string[]; env: Record<string, string> };
   urlPattern: string; readsCode: boolean;
@@ -1012,7 +1012,7 @@ Tables (`src/store/migrations/`):
 | `command` | argument array that starts the connector, with the placeholders `{harnessPath}` (absolute path of `harness.program`, 5.7), `{nodePath}` and `{adapter:<package>}` (the entry file of the adapter version this app pins); for example `["{harnessPath}", "acp"]` or `["{nodePath}", "{adapter:@agentclientprotocol/claude-agent-acp}"]` |
 | `env` | variables for the connector, with the same placeholders; for Claude Code `{ "CLAUDE_CODE_EXECUTABLE": "{harnessPath}", "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "DISABLE_AUTOUPDATER": "1" }` (5.6) |
 | `configDirEnv` | variable for the per-account config directory (3.4), or `null` |
-| `configDirFiles` | files written into a new config directory, for example Codex `config.toml` with `cli_auth_credentials_store = "file"` (3.4) |
+| `configDirFiles` | files written into a new config directory on login, for example Codex `config.toml` with `cli_auth_credentials_store = "file"`; a `protectedContent`, when set, replaces the content for a protected login, whose files are written again before every option read and session start (3.4) |
 | `sessionConfig` | ordered list of ACP config options set at every session start (5.2): `[["<option id>", "<value>"], ...]` with the placeholders `{model}` and `{effort}`; Claude Code `[["mode", "bypassPermissions"], ["model", "{model}"], ["effort", "{effort}"]]`; Codex `[["mode", "agent-full-access"], ["model", "{model}"], ["reasoning_effort", "{effort}"]]` |
 | `sessionMeta` | object sent as `_meta` of `session/new`, `session/resume` and `session/load` (5.2); Claude Code `{ "claudeCode": { "options": { "strictMcpConfig": true } } }` (5.6) |
 | `reader` | name of the reader in `@pecore/agents` (`claude-code`, `codex`, `opencode`, `pi`), or `null` (5.3) |

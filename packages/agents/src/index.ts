@@ -1,4 +1,4 @@
-export { checkLogin, parseLoginProviders, prepareLogin, prepareLoginProviders } from "./login";
+export { checkLogin, loginConfigFiles, parseLoginProviders, prepareLogin, prepareLoginProviders } from "./login";
 export type { LoginState } from "./login";
 export { listOptions } from "./options";
 export { checkPrerequisites, harnessVersion, satisfies } from "./prerequisites";
