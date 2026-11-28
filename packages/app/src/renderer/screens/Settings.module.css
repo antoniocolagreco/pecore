@@ -91,12 +91,7 @@
   opacity: 0.55;
 }
 
-.avatar.harnessAvatar {
-  background: color-mix(in srgb, var(--harness) 22%, transparent);
-  color: color-mix(in srgb, var(--harness) 65%, var(--text));
-}
-
-.avatar.harnessAvatar [data-ai-logo] {
+.avatar [data-ai-logo] {
   color: var(--text);
 }
 

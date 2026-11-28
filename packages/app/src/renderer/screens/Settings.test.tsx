@@ -97,6 +97,10 @@ it("lists Git hosting and MCP tracker accounts once, with the MCP badge before t
   expect(state.parentElement!.lastElementChild).toBe(state);
   expect(within(within(trackers).getByText("Linear").closest("li")!).getByText("MCP")).toBeTruthy();
   expect(within(jira).getByText("team.atlassian.net")).toBeTruthy();
+  expect(jira.querySelector('[data-ai-logo="jira"]')).toBeTruthy();
+  expect(within(trackers).getByText("Linear").closest("li")!.querySelector('[data-ai-logo="linear"]')).toBeTruthy();
+  expect(within(trackers).getByText("GitHub · ada").closest("li")!.querySelector('[data-ai-logo="github"]')).toBeTruthy();
+  expect(within(trackers).getByText("GitLab · lin").closest("li")!.querySelector('[data-ai-logo="gitlab"]')).toBeTruthy();
 });
 
 it("persists Show unavailable in Trackers across visits", async () => {
@@ -110,6 +114,7 @@ it("persists Show unavailable in Trackers across visits", async () => {
   await user.click(within(trackers).getByRole("button", { name: "Show unavailable" }));
   expect(await within(trackers).findByText("Log in with Jira or connect Atlassian MCP.")).toBeTruthy();
   expect(within(trackers).getByText("Log in with Linear to search and read issues.")).toBeTruthy();
+  expect(within(trackers).getByText("Log in with Jira or connect Atlassian MCP.").closest("li")!.querySelector('[data-ai-logo="jira"]')).toBeTruthy();
   expect(within(trackers).getByText("Add or log in to GitHub in Git hosting.")).toBeTruthy();
   expect(within(trackers).getByText("Add or log in to GitLab in Git hosting.")).toBeTruthy();
 
@@ -296,7 +301,7 @@ it("shows the AI tool logo and fixed colour on a pending AI tool row", async () 
   const pending: HTMLElement = (await screen.findByText("Claude Code")).closest("li")!;
   const logo: HTMLElement = pending.querySelector('[data-ai-logo="claude"]')!;
   expect(logo).toBeTruthy();
-  expect((logo.parentElement as HTMLElement).style.getPropertyValue("--harness")).toBe("#D97757");
+  expect((logo.parentElement as HTMLElement).getAttribute("style")).toBeNull();
 });
 
 it("restores the Settings filter and scroll without jumping to the original section again", async () => {
@@ -630,7 +635,7 @@ it("keeps AI tool colours fixed and puts the state badge last", async () => {
   expect(within(codex).queryByRole("button", { name: "Colour" })).toBeNull();
   const codexLogo: HTMLElement = codex.querySelector('[data-ai-logo="openai"]')!;
   expect(codexLogo).toBeTruthy();
-  expect((codexLogo.parentElement as HTMLElement).style.getPropertyValue("--harness")).toBe("#000000");
+  expect((codexLogo.parentElement as HTMLElement).getAttribute("style")).toBeNull();
   const badge: HTMLElement = within(codex).getByText("Logged out");
   const actions: HTMLElement = within(codex).getByRole("button", { name: "Log in" }).parentElement!;
   expect(actions.contains(badge)).toBe(true);
@@ -829,11 +834,11 @@ it.each([
 });
 
 it.each([
-  { service: "GitHub", id: "gh-github-com", host: "github.com", user: "", login: true },
-  { service: "GitLab", id: "glab-gitlab-com", host: "gitlab.com", user: "", login: true },
-  { service: "AWS CodeCommit", id: "aws-default", host: "git-codecommit.eu-west-1.amazonaws.com", user: "ada", login: false },
-  { service: "Private Git server", id: "git-git-example-com", host: "git.example.com", user: "", login: false },
-])("saves a $service account with blank author fields and allows later edits", async ({ service, id, host, user: username, login }) => {
+  { service: "GitHub", id: "gh-github-com", host: "github.com", user: "", login: true, logo: "github" },
+  { service: "GitLab", id: "glab-gitlab-com", host: "gitlab.com", user: "", login: true, logo: "gitlab" },
+  { service: "AWS CodeCommit", id: "aws-default", host: "git-codecommit.eu-west-1.amazonaws.com", user: "ada", login: false, logo: "aws" },
+  { service: "Private Git server", id: "git-git-example-com", host: "git.example.com", user: "", login: false, logo: "git" },
+])("saves a $service account with blank author fields, shows its logo and allows later edits", async ({ service, id, host, user: username, login, logo }) => {
   let accounts: Accounts = { accounts: [] };
   let hash: string = "account-v1";
   api.call.mockImplementation(async (route: string, input?: RouteInput<"putAccounts"> | RouteInput<"getForgeAccountDefaults">) => {
@@ -879,6 +884,7 @@ it.each([
   }
   const editButton: HTMLButtonElement = await screen.findByRole("button", { name: "Edit" });
   if (!login) expect(api.call).not.toHaveBeenCalledWith("startAccountLogin", expect.anything());
+  expect(editButton.closest("li")!.querySelector(`[data-ai-logo="${logo}"]`)).toBeTruthy();
   expect(accounts.accounts[0]).toMatchObject({ host, user: username, author: { name: "", email: "" }, ...(service === "AWS CodeCommit" && { awsProfile: "default" }) });
   await user.click(editButton);
   const edit = within(await screen.findByRole("dialog", { name: "Edit Git hosting account" }));

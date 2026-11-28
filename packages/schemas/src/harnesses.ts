@@ -2,19 +2,15 @@ import { z } from "zod";
 
 export const HexColor = z.string().regex(/^#[0-9A-F]{6}$/, "a colour like #FFDE38");
 
-export type HarnessInfo = { readonly id: string; readonly name: string; readonly color: string; readonly supported: boolean };
+export type HarnessInfo = { readonly id: string; readonly name: string; readonly supported: boolean };
 
 export const harnesses: readonly HarnessInfo[] = [
-  { id: "claude-code", name: "Claude Code", color: "#D97757", supported: true },
-  { id: "codex", name: "Codex", color: "#000000", supported: true },
-  { id: "opencode", name: "OpenCode", color: "#000000", supported: true },
-  { id: "pi", name: "Pi", color: "#000000", supported: true },
-  { id: "antigravity", name: "Antigravity CLI", color: "#FFFFFF", supported: false },
-  { id: "copilot", name: "GitHub Copilot CLI", color: "#000000", supported: false },
-  { id: "deepseek", name: "DeepSeek", color: "#4D6BFE", supported: false },
-  { id: "grok", name: "Grok", color: "#000000", supported: false },
+  { id: "claude-code", name: "Claude Code", supported: true },
+  { id: "codex", name: "Codex", supported: true },
+  { id: "opencode", name: "OpenCode", supported: true },
+  { id: "pi", name: "Pi", supported: true },
+  { id: "antigravity", name: "Antigravity CLI", supported: false },
+  { id: "copilot", name: "GitHub Copilot CLI", supported: false },
+  { id: "deepseek", name: "DeepSeek", supported: false },
+  { id: "grok", name: "Grok", supported: false },
 ];
-
-export function harnessColor(id: string): string {
-  return harnesses.find((harness) => harness.id === id)?.color ?? "#64748B";
-}

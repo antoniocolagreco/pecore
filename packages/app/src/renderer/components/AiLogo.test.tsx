@@ -17,6 +17,14 @@ it("renders colour logos as images and one-colour logos as masks", () => {
   for (const logo of ["openai", "pi"]) expect(container.querySelector(`span[data-ai-logo="${logo}"]`)).toBeTruthy();
 });
 
+it("renders AWS inline with its orange arrow and a theme-coloured word", () => {
+  const { container } = render(<AiLogo logo="aws" />);
+  const icon = container.querySelector('svg[data-ai-logo="aws"]');
+  expect(icon).toBeTruthy();
+  expect(icon!.querySelector('path[fill="currentColor"]')).toBeTruthy();
+  expect(icon!.querySelector('path[fill="#F90"]')).toBeTruthy();
+});
+
 it("renders OpenCode inline with a lighter inner square that follows the theme colour", () => {
   const { container } = render(<AiLogo logo="opencode" />);
   const icon = container.querySelector('svg[data-ai-logo="opencode"]');

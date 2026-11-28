@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { appName, atlassianAccount, BuiltInHarness, codeCommitProfile, ForgeAccount, ForgeDiscovery, ForgeKind, forgeHost, forgeServices, harnessColor, harnessLogo, harnesses, linearAccount, nextForgeAccountId, Settings as SettingsSchema } from "@pecore/schemas";
+import { appName, atlassianAccount, BuiltInHarness, codeCommitProfile, ForgeAccount, ForgeDiscovery, ForgeKind, forgeHost, forgeServices, harnessLogo, harnesses, linearAccount, nextForgeAccountId, Settings as SettingsSchema } from "@pecore/schemas";
 import type { AiLogo as AiLogoName, ServiceAccount } from "@pecore/schemas";
 import type { Account, HarnessInfo, LiveMessage, LoginView, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
 import { call } from "../api/client";
@@ -30,8 +30,10 @@ import s from "./Settings.module.css";
 type Snapshot<T> = { value: T; sha256: string };
 type LoginProgress = Extract<LiveMessage, { type: "login.progress" }>;
 type Progress = { lines: string[]; url: string | null; done: boolean };
-type ExtraAccountRow = { key: string; name: string; detail?: ReactNode; state: string; checking?: boolean; actions?: ReactNode; children?: ReactNode };
+type ExtraAccountRow = { key: string; name: string; logo: AiLogoName; detail?: ReactNode; state: string; checking?: boolean; actions?: ReactNode; children?: ReactNode };
 type RowOverride = { detail?: ReactNode; state?: string; badge?: ReactNode };
+
+const serviceLogos: Readonly<Record<string, AiLogoName>> = { github: "github", gitlab: "gitlab", codecommit: "aws", git: "git", atlassian: "jira", linear: "linear" };
 
 const sections: { id: string; title: string }[] = [
   { id: "you", title: "You" },
@@ -104,15 +106,15 @@ function initials(name: string): string {
 function ComingSoonTools() {
   return <ul className={s.rows} aria-label="Coming soon">
     {harnesses.filter(({ supported }) => !supported).map((harness) => (
-      <AccountRow key={harness.id} name={harness.name} detail="Not supported yet." state="coming_soon" checking={false} color={harnessColor(harness.id)} logo={harnessLogo(harness.id)} muted actions={null} />
+      <AccountRow key={harness.id} name={harness.name} detail="Not supported yet." state="coming_soon" checking={false} logo={harnessLogo(harness.id)} muted actions={null} />
     ))}
   </ul>;
 }
 
-function AccountRow({ name, detail, state, checking, badge, actions, color, logo, muted, children }: { name: string; detail?: ReactNode; state: string; checking: boolean; badge?: ReactNode; actions: ReactNode; color?: string; logo?: AiLogoName | null; muted?: boolean; children?: ReactNode }) {
+function AccountRow({ name, detail, state, checking, badge, actions, logo, muted, children }: { name: string; detail?: ReactNode; state: string; checking: boolean; badge?: ReactNode; actions: ReactNode; logo?: AiLogoName | null; muted?: boolean; children?: ReactNode }) {
   return <li className={[s.row, muted ? s.rowMuted : ""].join(" ")}>
     <div className={s.rowMain}>
-      <span className={[s.avatar, color ? s.harnessAvatar : ""].join(" ")} style={color ? { "--harness": color } as CSSProperties : undefined} aria-hidden>{logo ? <AiLogo logo={logo} size="md" /> : initials(name)}</span>
+      <span className={s.avatar} aria-hidden>{logo ? <AiLogo logo={logo} size="md" /> : initials(name)}</span>
       <div className={s.rowText}>
         <span className={s.rowTitle}>{name}</span>
         {detail && <span className={s.rowDetail}>{detail}</span>}
@@ -128,15 +130,15 @@ function DiscoveringProviders({ providers }: { providers: { id: string; name: st
   return <ul className={s.rows} aria-label="Checking for accounts">
     {providers.map(({ id, name }) => {
       const logo = harnessLogo(id);
-      return <AccountRow key={id} name={name} state="unchecked" checking logo={logo} color={logo ? harnessColor(id) : undefined} actions={null} />;
+      return <AccountRow key={id} name={name} state="unchecked" checking logo={logo} actions={null} />;
     })}
   </ul>;
 }
 
-function ModelLoginRow({ login, name, color, detail, state, checking, locked, onStarted }: { login: LoginView; name: string; color: string; detail: string; state: string; checking: boolean; locked: boolean; onStarted(): void }) {
+function ModelLoginRow({ login, name, detail, state, checking, locked, onStarted }: { login: LoginView; name: string; detail: string; state: string; checking: boolean; locked: boolean; onStarted(): void }) {
   const flow = useHarnessLogin(login.id, onStarted);
   const canLogin: boolean = !login.defaultDir && login.state !== "logged_in";
-  return <AccountRow name={name} color={color} logo={harnessLogo(login.connector)} detail={detail} state={state} checking={checking} actions={
+  return <AccountRow name={name} logo={harnessLogo(login.connector)} detail={detail} state={state} checking={checking} actions={
     canLogin && <Button size="sm" variant="primary" disabled={locked || login.running || flow.busy || flow.active}
       onClick={() => flow.begin(login.connector, name, login.id)}>Log in</Button>
   }>
@@ -146,7 +148,7 @@ function ModelLoginRow({ login, name, color, detail, state, checking, locked, on
 
 function MissingHarnessRow({ harness, detail, state, checking, locked, canLogin }: { harness: HarnessInfo; detail: string; state: string; checking: boolean; locked: boolean; canLogin: boolean }) {
   const flow = useHarnessLogin();
-  return <AccountRow name={harness.name} color={harnessColor(harness.id)} logo={harnessLogo(harness.id)} detail={detail} state={state} checking={checking} actions={
+  return <AccountRow name={harness.name} logo={harnessLogo(harness.id)} detail={detail} state={state} checking={checking} actions={
     canLogin && <Button size="sm" variant="primary" disabled={locked || flow.busy || flow.active} onClick={() => flow.begin(harness.id, harness.name)}>Log in</Button>
   }>
     <HarnessLogin flow={flow} state={state} disabled={locked} />
@@ -262,7 +264,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
     {!!(visible.length || extra?.length || shownMissing.length || pendingTracker) && <ul className={s.rows}>
       {pendingTracker && (() => {
         const pendingProgress: Progress | undefined = progress[pendingTracker.loginId];
-        return <AccountRow key={`pending:${pendingTracker.loginId}`} name={pendingTracker.account.tool === "atlassian" ? "Jira" : pendingTracker.account.service} detail={pendingProgress?.done ? "Sign-in finished." : "Signing in…"}
+        return <AccountRow key={`pending:${pendingTracker.loginId}`} name={pendingTracker.account.tool === "atlassian" ? "Jira" : pendingTracker.account.service} logo={serviceLogos[pendingTracker.account.tool]} detail={pendingProgress?.done ? "Sign-in finished." : "Signing in…"}
           state={pendingProgress?.done ? "logged_out" : "unchecked"} checking={!pendingProgress?.done}
           actions={pendingProgress?.done ? <Button size="sm" variant="ghost" onClick={onPendingDismiss}>Dismiss</Button> : null}>
           {pendingProgress && <LoginOutput id={pendingTracker.loginId} progress={pendingProgress} running={false} />}
@@ -271,11 +273,9 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
       {visible.map((account) => {
         if (account.kind === "model") {
           const name: string = harnessName(account, accounts);
-          const harness: HarnessInfo = harnesses.find(({ id }) => id === account.connector) ?? { id: account.connector, name, color: harnessColor(account.connector), supported: true };
-          const color: string = harnessColor(harness.id);
           const items = modelLogins.filter((login) => login.account === account.id);
           if (!items.length && !logins.loading && hideMissing) return null;
-          if (!items.length) return <AccountRow key={account.id} name={name} color={color} logo={harnessLogo(harness.id)} detail={logins.loading ? "Loading…" : "No login found."} state="unknown" checking={logins.loading} actions={null} />;
+          if (!items.length) return <AccountRow key={account.id} name={name} logo={harnessLogo(account.connector)} detail={logins.loading ? "Loading…" : "No login found."} state="unknown" checking={logins.loading} actions={null} />;
           return items.map((login) => {
             const state: string = login.loginCheck === "models" && login.state === "unknown" ? "no_models" : login.state;
             const detail: string = [
@@ -285,7 +285,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
                 : "",
               protectedMode ? "Runs as pecore-agent" : "",
             ].filter(Boolean).join(" · ");
-            return <ModelLoginRow key={login.id} login={login} name={name} color={color} detail={detail} state={state} checking={checking.has(login.id)} locked={locked}
+            return <ModelLoginRow key={login.id} login={login} name={name} detail={detail} state={state} checking={checking.has(login.id)} locked={locked}
               onStarted={() => logins.reload()} />;
           });
         }
@@ -294,7 +294,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
         const busy: boolean = !!id && !output?.done;
         const override: RowOverride | undefined = rowOverrides?.[account.id];
         const state: string = override?.state ?? toolStates[account.id] ?? (autoChecked.current.has(account.id) && !checking.has(account.id) ? "unknown" : "unchecked");
-        return <AccountRow key={account.id}
+        return <AccountRow key={account.id} logo={serviceLogos[account.kind === "forge" ? account.forge : account.tool]}
           name={account.kind === "forge" ? [forgeServices[account.forge].label, account.user].filter(Boolean).join(" · ") : account.tool === "atlassian" ? "Jira" : account.service}
           detail={override?.detail ?? (account.kind === "forge"
             ? account.forge === "codecommit" ? `${account.host} · ${codeCommitProfile(account)}` : account.host
@@ -324,7 +324,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
         return <MissingHarnessRow key={`harness:${harness.id}`} harness={harness} detail={detail} state={label} checking={loading}
           locked={locked} canLogin={!loading && installed && !loggedIn} />;
       })}
-      {extra?.map((row) => <AccountRow key={row.key} name={row.name} detail={row.detail} state={row.state} checking={row.checking ?? false} actions={row.actions}>
+      {extra?.map((row) => <AccountRow key={row.key} name={row.name} logo={row.logo} detail={row.detail} state={row.state} checking={row.checking ?? false} actions={row.actions}>
         {row.children}
       </AccountRow>)}
     </ul>}
@@ -451,24 +451,24 @@ export function Settings() {
   ]);
   const forgeRows: Record<string, RowOverride> = Object.fromEntries(trackerForges.flatMap((account) => accountStates[account.id] ? [[account.id, { state: accountStates[account.id] }]] : []));
   const jiraCli = jira.data
-    ? { key: "jira-cli", name: "Jira", detail: `${jira.data.account.user} · ${jira.data.site}`, state: "logged_in",
+    ? { key: "jira-cli", name: "Jira", logo: "jira" as const, detail: `${jira.data.account.user} · ${jira.data.site}`, state: "logged_in",
       actions: <Button size="sm" variant="primary" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("atlassian")}>Connect MCP</Button> }
     : undefined;
   const extras: ExtraAccountRow[] = [
     ...(jiraFallback || (!jiraAccount && jira.data) ? (jiraCli ? [jiraCli] : []) : []),
     ...(!jiraAccount && !jira.data && trackerShowUnavailable ? [{
-      key: "jira-unavailable", name: "Jira", detail: "Log in with Jira or connect Atlassian MCP.", state: "logged_out",
+      key: "jira-unavailable", name: "Jira", logo: "jira" as const, detail: "Log in with Jira or connect Atlassian MCP.", state: "logged_out",
       actions: <Button size="sm" variant="primary" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("atlassian")}>Log in</Button>,
     }] : []),
     ...(!linearTracker && trackerShowUnavailable ? [{
-      key: "linear-unavailable", name: "Linear", detail: "Log in with Linear to search and read issues.", state: "logged_out",
+      key: "linear-unavailable", name: "Linear", logo: "linear" as const, detail: "Log in with Linear to search and read issues.", state: "logged_out",
       actions: <Button size="sm" variant="primary" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("linear")}>Log in</Button>,
     }] : []),
     ...(!trackerForges.some(({ forge }) => forge === "github") && trackerShowUnavailable ? [{
-      key: "github-unavailable", name: "GitHub", detail: "Add or log in to GitHub in Git hosting.", state: "logged_out",
+      key: "github-unavailable", name: "GitHub", logo: "github" as const, detail: "Add or log in to GitHub in Git hosting.", state: "logged_out",
     }] : []),
     ...(!trackerForges.some(({ forge }) => forge === "gitlab") && trackerShowUnavailable ? [{
-      key: "gitlab-unavailable", name: "GitLab", detail: "Add or log in to GitLab in Git hosting.", state: "logged_out",
+      key: "gitlab-unavailable", name: "GitLab", logo: "gitlab" as const, detail: "Add or log in to GitLab in Git hosting.", state: "logged_out",
     }] : []),
   ];
   const pendingTrackers = [
