@@ -7,6 +7,7 @@ export * from "./client";
 export * from "./colors";
 export * from "./common";
 export * from "./connector";
+export * from "./display-name";
 export * from "./errors";
 export * from "./events";
 export * from "./harnesses";

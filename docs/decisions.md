@@ -683,3 +683,9 @@
 - Decision: in an agent card, Provider lists only the model accounts that work, by the same check as the setup banner. `GET /setup` returns them as `workingAccounts`, which replaces `modelAccountWorks`. A saved provider that is not logged in stays visible as "<tool> · Not logged in" and cannot be chosen.
 - Why: the author's request: a provider that is not logged in should not be listed or selectable in the agent cards.
 - Replaces: every model account listed in Provider, logged in or not.
+
+## 2026-11-28: Agent cards show readable model names
+
+- Decision: the agent card's picture shows the model and effort in readable form ("Opus 5.5 High", "Deepseek v4.1 Flash"); below it the card lists Harness and Provider, then Idle compaction and Maximum context. `displayName` in `schemas/src/display-name.ts` formats models, companies, harnesses and efforts: it drops the provider path of a model, joins split version numbers, capitalizes each word and uses a dictionary (OpenAI, OpenCode, OpenRouter, GPT, xAI, GitHub, XHigh).
+- Why: the author found the card unclear: it showed raw ids such as `opencode-go/deepseek-v4.1-flash` and repeated model and effort as separate fields.
+- Replaces: the harness badge in the picture and the Provider, Model and Effort rows with raw values; the label Auto compaction on the card.

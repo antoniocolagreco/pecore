@@ -1,8 +1,8 @@
-import { agentKindColor, builtInAgentNames, defaultAgentId, harnesses } from "@pecore/schemas";
+import { agentKindColor, builtInAgentNames, defaultAgentId, displayName, harnesses } from "@pecore/schemas";
 import type { ModelAccount, NodeAgent } from "@pecore/schemas";
 import type { CSSProperties } from "react";
 import { Link } from "react-router";
-import { Badge, Card } from "../ds/feedback";
+import { Card } from "../ds/feedback";
 import { LockIcon, SparkIcon } from "../ds/icons";
 import s from "./AgentCard.module.css";
 
@@ -11,7 +11,10 @@ export function AgentCard({ agent, account, to }: {
   account?: ModelAccount;
   to?: string;
 }) {
-  const harness: string = harnesses.find(({ id }) => id === account?.connector)?.name ?? account?.connector ?? "No harness";
+  const harness: string = harnesses.find(({ id }) => id === account?.connector)?.name ?? (account ? displayName(account.connector) : "Not set");
+  const model: string | undefined = agent.model?.model;
+  const provider: string | undefined = model?.includes("/") ? model.split("/")[0] : account?.provider;
+  const modelLabel: string = model ? [displayName(model), agent.model?.effort ? displayName(agent.model.effort) : ""].filter(Boolean).join(" ") : "No model";
   const color: string = agent.id === defaultAgentId && agent.color === agentKindColor ? "var(--agent-kind-color)" : agent.color;
   const style: CSSProperties = { "--agent-color": color } as CSSProperties;
   const protectedAgent: boolean = builtInAgentNames.has(agent.id);
@@ -23,15 +26,14 @@ export function AgentCard({ agent, account, to }: {
     </header>
     <div className={s.art}>
       <div className={s.emblem} aria-hidden="true"><SparkIcon size="md" /></div>
-      <span className={s.harness}><Badge dot><span>{harness}</span></Badge></span>
+      <strong className={s.model} title={model}>{modelLabel}</strong>
     </div>
     <dl className={s.settings}>
-      <dt>Provider</dt><dd>{account?.provider ?? "Not set"}</dd>
-      <dt>Model</dt><dd>{agent.model?.model ?? "Not set"}</dd>
-      <dt>Effort</dt><dd>{agent.model ? agent.model.effort ?? "Default" : "Not set"}</dd>
+      <dt>Harness</dt><dd>{harness}</dd>
+      <dt>Provider</dt><dd>{provider ? displayName(provider) : "Not set"}</dd>
     </dl>
     <dl className={s.context}>
-      <div><dt>Auto compaction</dt><dd>{agent.compaction.auto / 1024}K tokens</dd></div>
+      <div><dt>Idle compaction</dt><dd>{agent.compaction.auto / 1024}K tokens</dd></div>
       <div><dt>Maximum context</dt><dd>{agent.compaction.max / 1024}K tokens</dd></div>
     </dl>
   </Card>;

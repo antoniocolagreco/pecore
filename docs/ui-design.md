@@ -365,7 +365,7 @@ Cancel on Inputs discards the inputs; Cancel during Create undoes the tasks done
 
 ### Agents
 
-*   Vertical cards in a responsive grid. The title reserves two lines and truncates longer names. Each card shows the harness badge, provider, model, effort and both context thresholds. Default Agent starts with the Agent badge colour. Assistant and new custom cards start white. Each card has its own colour setting in the editor.
+*   Vertical cards in a responsive grid. The title reserves two lines and truncates longer names. Each card's picture shows the model and effort in readable form, for example "Opus 5.5 High" or "Deepseek v4.1 Flash" (no effort when it is the default, "No model" when none is set). Below it the card lists Harness and Provider (the part of the model before `/`, otherwise the account's provider), then Idle compaction and Maximum context. Names come from `displayName` in `schemas/src/display-name.ts`: it drops the provider path of a model, joins split version numbers (`5-5` becomes `5.5`), capitalizes each word and uses a dictionary for names such as OpenAI, OpenCode and GPT. Default Agent starts with the Agent badge colour. Assistant and new custom cards start white. Each card has its own colour setting in the editor.
 *   You can create a card before connecting a provider. When no provider is available, Provider shows Unavailable and Provider, Model and Effort are disabled.
 *   Provider lists only the AI tools that are logged in and work (the same check as the setup banner). A card whose saved provider is not logged in still shows it, as "<tool> · Not logged in", but it cannot be chosen again.
 *   Delete agent is in the editor and uses the same style as Delete project.
