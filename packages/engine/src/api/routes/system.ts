@@ -57,6 +57,6 @@ export function systemHandlers(engine: Engine) {
       await engine.discoverAccounts();
       return { ok: true };
     },
-    loginProviders: async ({ params }) => conflictOn(() => engine.loginProviders(params.connector)),
+    loginProviders: async ({ params, query }) => conflictOn(() => engine.loginProviders(params.connector, query.loginId)),
   } satisfies Partial<Handlers>;
 }

@@ -484,6 +484,32 @@ it("starts only one login from a missing AI tool row", async () => {
   expect(api.call.mock.calls.filter(([route]) => route === "startHarnessLogin")).toHaveLength(1);
 });
 
+it("lets the user retry after the login fails to start", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+  ] });
+  const logins: LoginView[] = [
+    { id: "codex:local", account: "codex", osUser: "local", connector: "codex", loginCheck: "identity", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
+  ];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins;
+    if (route === "startHarnessLogin") throw new Error("The login could not start.");
+    if (route === "loginProviders") return [];
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const codex: HTMLElement = (await screen.findByText("Codex")).closest("li")!;
+  const button: HTMLButtonElement = within(codex).getByRole("button", { name: "Log in" });
+  await user.click(button);
+  await screen.findByText("The login could not start.");
+  expect(button.disabled).toBe(false);
+  expect(within(codex).queryByLabelText("Login code")).toBeNull();
+  expect(within(codex).queryByLabelText("Login progress")).toBeNull();
+});
+
 it("lists the AI tools in Accounts in protected mode and keeps them out of Protected mode", async () => {
   const fallback = api.call.getMockImplementation()!;
   const settings: SettingsValue = SettingsSchema.parse({ protectedMode: true });

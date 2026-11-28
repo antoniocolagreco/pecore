@@ -1072,7 +1072,7 @@ Recorded ACP traffic for tests lives in `packages/agents/fixtures/<connector>/<c
 | `GET/PUT /settings`, `/accounts`, `/profiles`, `/tiers` | global files; `GET` returns the value and its sha256, `PUT` carries `baseSha256` (409 when the file changed since); `protectedMode` changes only through `POST /protected-mode` |
 | `GET /logins` | harness logins (account and OS user, 3.4) with their state |
 | `POST /connectors/:connector/login` | start a harness login by connector (`{loginId?, provider?}`); the engine uses the named login, the connector's existing login, or creates the account when the harness has none; progress and the URL over WebSocket |
-| `GET /connectors/:connector/login-providers` | the providers a harness login asks for (`loginProviders`), empty when it asks for none |
+| `GET /connectors/:connector/login-providers` | the providers a harness login asks for (`loginProviders`), read from `loginId` when the row supplies one, empty when it asks for none |
 | `POST /logins/:id/code`, `POST /logins/:id/recheck` | send the code the login command reads on stdin (5.9); re-run `checkLogin` and release runs waiting with `auth` on that login |
 | `POST /accounts/:id/login` | start a forge or service tool login; progress over WebSocket |
 | `GET /accounts/:id/options` | cached model choices for an account. With `?model=`, returns the effort choices for that model. |

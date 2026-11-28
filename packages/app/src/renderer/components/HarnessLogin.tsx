@@ -48,15 +48,23 @@ export function useHarnessLogin(initialLoginId?: string | null, onStarted?: (log
   const start = useAction(async (connector: string, provider?: string, id?: string) => {
     const clearing: string | null = id ?? loginId;
     if (clearing) setProgress((previous) => ({ ...previous, [clearing]: { lines: [], url: null, done: false } }));
-    const body = { ...(id ? { loginId: id } : {}), ...(provider ? { provider } : {}) };
-    const result = await call("startHarnessLogin", { params: { connector }, body });
-    setLoginId(result.loginId);
-    setProgress((previous) => previous[result.loginId] ? previous : { ...previous, [result.loginId]: { lines: [], url: null, done: false } });
-    onStarted?.(result.loginId);
+    try {
+      const body = { ...(id ? { loginId: id } : {}), ...(provider ? { provider } : {}) };
+      const result = await call("startHarnessLogin", { params: { connector }, body });
+      setLoginId(result.loginId);
+      setProgress((previous) => {
+        const existing: LoginProgress | undefined = previous[result.loginId];
+        return { ...previous, [result.loginId]: existing && !existing.done ? existing : { lines: [], url: null, done: false } };
+      });
+      onStarted?.(result.loginId);
+    } catch (error) {
+      if (clearing) setProgress((previous) => previous[clearing] ? { ...previous, [clearing]: { ...previous[clearing]!, done: true } } : previous);
+      throw error;
+    }
   });
   const begin = useAction(async (connector: string, name: string, id?: string) => {
     setPicker(null);
-    const providers: string[] = await call("loginProviders", { params: { connector } });
+    const providers: string[] = await call("loginProviders", { params: { connector }, query: id ? { loginId: id } : {} });
     if (providers.length) setPicker({ connector, name, loginId: id, providers });
     else await start.run(connector, undefined, id);
   });

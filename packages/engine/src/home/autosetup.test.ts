@@ -319,8 +319,8 @@ describe("auto-setup", () => {
     await s.harnesses.set("pi", pi);
     const app = await s.start();
     try {
-      expect(await app.call("loginProviders", { params: { connector: "pi" } })).toEqual(["openai-codex", "anthropic"]);
-      expect(await app.call("loginProviders", { params: { connector: "claude-code" } })).toEqual([]);
+      expect(await app.call("loginProviders", { params: { connector: "pi" }, query: {} })).toEqual(["openai-codex", "anthropic"]);
+      expect(await app.call("loginProviders", { params: { connector: "claude-code" }, query: {} })).toEqual([]);
       await expect(app.call("startHarnessLogin", { params: { connector: "pi" }, body: {} })).rejects.toMatchObject({ status: 409 });
       await expect(app.call("startHarnessLogin", { params: { connector: "pi" }, body: { provider: "x; touch y" } })).rejects.toMatchObject({ status: 400 });
 

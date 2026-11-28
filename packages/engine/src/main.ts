@@ -484,9 +484,13 @@ export class Engine extends EventEmitter {
     return login.id;
   }
 
-  async loginProviders(connector: string): Promise<string[]> {
+  async loginProviders(connector: string, loginId?: string): Promise<string[]> {
     if (!this.agents) throw new NotFoundError(`connector ${connector} not found`);
-    return this.loginRunner.providers(this.agents, await this.agents.setupLogin(connector));
+    const selected: LoginInfo | undefined = loginId
+      ? (await this.agents.logins()).find((login) => login.id === loginId && login.connector === connector)
+      : undefined;
+    if (loginId && !selected) throw new NotFoundError(`login ${loginId} not found for connector ${connector}`);
+    return this.loginRunner.providers(this.agents, selected ?? await this.agents.setupLogin(connector));
   }
 
   private async finishHarnessLogin(login: LoginInfo): Promise<string> {
@@ -629,7 +633,7 @@ export class Engine extends EventEmitter {
     const account: AccountOptions | null = await this.keptOptions(id, () => this.readAccountOptions(id));
     if (!account || model === null) return account;
     return this.keptOptions(id + "\n" + model, async () => {
-      const efforts: string[] | null = await this.readModelEfforts(id, model);
+      const efforts: string[] | null = await this.readModelEfforts(id, model, account.models);
       return efforts && { models: account.models, efforts };
     });
   }
@@ -654,11 +658,11 @@ export class Engine extends EventEmitter {
     return null;
   }
 
-  private async readModelEfforts(id: string, model: string): Promise<string[] | null> {
+  private async readModelEfforts(id: string, model: string, models: string[]): Promise<string[] | null> {
     for (const l of ((await this.agents?.logins()) ?? []).filter((x) => x.account === id)) {
       const connector = await this.agents!.resolve(l.connector);
       await this.agents!.ensureProbeDir(l);
-      const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), model, allowUnknownIdentity: true }).catch(() => null);
+      const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), model, models, allowUnknownIdentity: true }).catch(() => null);
       if (options) return options.efforts;
     }
     return null;

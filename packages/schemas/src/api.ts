@@ -709,7 +709,7 @@ export const routes = {
   getSetup: { method: "GET", path: "/setup", response: SetupView },
   getAccountDiscovery: { method: "GET", path: "/accounts/discovery", response: z.array(AccountDiscovery) },
   discoverAccounts: { method: "POST", path: "/accounts/discovery", response: Ok },
-  loginProviders: { method: "GET", path: "/connectors/:connector/login-providers", params: z.object({ connector: z.string().min(1) }), response: z.array(z.string()) },
+  loginProviders: { method: "GET", path: "/connectors/:connector/login-providers", params: z.object({ connector: z.string().min(1) }), query: z.object({ loginId: z.string().min(1).optional() }), response: z.array(z.string()) },
   getLog: { method: "GET", path: "/logs/:id", params: IdParams, query: LogQuery, response: z.union([z.object({ view: z.literal("raw"), lines: z.array(z.unknown()) }), z.object({ view: z.literal("events"), events: z.array(LogEvent) })]) },
 } as const satisfies Record<string, RouteDef>;
 
