@@ -695,3 +695,9 @@
 - Decision: `displayName` uses the official spelling of a company or model family when one exists (DeepSeek, GLM, MiniMax, MiMo, Moonshot AI, NVIDIA, Hugging Face, Z.ai, TypeSafe, AWS, OSS, AI), in addition to OpenAI, OpenCode, OpenRouter, GPT, xAI, GitHub and XHigh.
 - Why: the author's request: show official names when available.
 - Replaces: "Deepseek v4.1 Flash" and the other names formatted only by capitalizing each word.
+
+## 2026-11-28: Idle compaction in the agent editor
+
+- Decision: the agent editor's first compaction threshold is labelled Idle compaction, as on the agent card.
+- Why: the author's request, so card and editor use the same name.
+- Replaces: the label Auto compaction in the agent editor.
