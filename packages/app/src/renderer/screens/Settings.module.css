@@ -96,6 +96,10 @@
   color: color-mix(in srgb, var(--harness) 65%, var(--text));
 }
 
+.avatar.harnessAvatar [data-ai-logo] {
+  color: var(--text);
+}
+
 .rowMain {
   display: flex;
   align-items: center;
