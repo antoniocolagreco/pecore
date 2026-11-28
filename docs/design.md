@@ -510,7 +510,7 @@ An upgrade removes job history in the old format. Catalog migration removes gene
 
 #### 3.5 Projects
 
-`project.json`:
+The project definition lives in the project's `pecore.db`, in `project_definition` and its related tables, like all other app data. It is not a file on disk. The definitions API and a project export present it as `project.json`. Fields:
 
 | Field | Meaning |
 |---|---|
@@ -639,7 +639,7 @@ A job waiting for a human, a quota or a login releases its pool units (4.7) and 
 
 #### 4.9 Job services
 
-*   If `project.json` has `services`, or it is `null` and the job's base commit has a standard compose file at its root while a services runtime is set, the engine starts them when the job starts. Pause stops the containers and keeps their data (`compose stop`); play starts them again (`compose start`). A final state removes them with their data (`compose down -v`); a job that re-enters `running` starts them from scratch. Until they are healthy, node runs wait with reason `services`.
+*   If the project definition has `services`, or it is `null` and the job's base commit has a standard compose file at its root while a services runtime is set, the engine starts them when the job starts. Pause stops the containers and keeps their data (`compose stop`); play starts them again (`compose start`). A final state removes them with their data (`compose down -v`); a job that re-enters `running` starts them from scratch. Until they are healthy, node runs wait with reason `services`.
 *   The container runtime runs as the app user, but the compose file lives in the repo, where agents can edit it. So the engine never reads it from the workdir. It reads it from the job's base commit (`git --git-dir=repo.git show <base>:<path>`), rejects `build:`, bind mounts of host paths, `privileged`, `cap_add`, `devices`, `network_mode: host` and `pid: host`. It passes the validated copy on stdin with `-f - --project-directory <empty temp dir>`; no compose file is written.
 *   Each job gets its own compose project, `pecore-<job id in lower case>`. The compose file must publish ports as `"127.0.0.1::<container port>"`, so the runtime picks free host ports on the loopback address and parallel jobs never clash.
 *   The engine reads the chosen ports with `compose port` and passes them to every node as environment variables `PECORE_SERVICE_<SERVICE>_<PORT>`, with the service name in upper case and `-` replaced by `_` (for example `PECORE_SERVICE_POSTGRES_5432=127.0.0.1:49153`). The project user can reach the loopback address.
@@ -1033,7 +1033,7 @@ Recorded ACP traffic for tests lives in `packages/agents/fixtures/<connector>/<c
 
 | Method and path | Purpose |
 |---|---|
-| `GET/POST /projects`, `GET /projects/:id` | list, create and read projects. A new project starts with no recipes. The Settings form and Assistant validate edits to `project.json`. |
+| `GET/POST /projects`, `GET /projects/:id` | list, create and read projects. A new project starts with no recipes. The Settings form and Assistant validate edits to the project definition. |
 | `POST /projects/:id/export`, `POST /projects/import` | export and CLI archive import |
 | `POST /projects/import/analysis` | CLI archive security review |
 | `POST /projects/import/preview`, `POST /projects/import/complete` | review a local export or extracted folder, then import the reviewed contents with the selected ID and forge accounts |
@@ -1093,7 +1093,7 @@ The Assistant fills in choices when the user delegates them, validates the input
 
 1.  Validate the id. With a `repo`, also validate its URL and account and check the account belongs to the repo's forge and host; with `repo: null` there is no forge account to check. With a `folder`: it must be an absolute path, and missing, empty, or the root of a Git repository; with `repo: null` or `createRepo`, a repository folder must have the branch `baseBranch`.
 2.  Nothing to create for the OS user: in normal mode the project runs as the app user; in protected mode `pecore-agent` already exists.
-3.  Create the project directory, `project.json`, `pecore.db`; set ownership and permissions (section 8).
+3.  Create the project directory and `pecore.db` with the project definition; set ownership and permissions (section 8).
 4.  With `repo: null`: create `repo.git` with one empty initial commit on `baseBranch`; no `createRepo`, no clone. If the remote exists: clone into `repo.git`. Otherwise create the empty repo and run the `createRepo` node once under `project-setup`. With `repo: null` or `createRepo`, a `folder` that is a repository is cloned into `repo.git` instead of the empty repo, so its code is the project's start and, with `createRepo`, the new remote's content. Then the folder: a missing or empty one gets a clone of `repo.git` on `baseBranch`, with the remote as its `origin` or, with `repo: null`, no `origin`; an existing repository without `origin` gets the remote as `origin`, and is otherwise left as it is. With `repo: null` the folder is `origin` of `repo.git`. <PE/CORE> never deletes the folder, also when creation is cancelled. Repository setup runs as part of creation.
 5.  Configure `repo.git` (Fixed choices) and run the home check.
 6.  In protected mode, give `pecore-agent` access to the new project (group and ACLs, Fixed choices). No login is needed: logins belong to the user, not to the project.
