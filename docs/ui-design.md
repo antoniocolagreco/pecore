@@ -1,9 +1,9 @@
 # <PE/CORE> UI
 
 *   **Author:** Antonio Colagreco
-*   **Status:** Approved (EGM stages 5-8 applied; stage 9 not applicable; reports in [reviews/ui/](reviews/ui/)). The `packages/app` table of design.md matches the Screens table below.
+*   **Status:** Approved (EGM stages 5-8 applied; stage 9 not applicable). The `packages/app` table of design.md matches the Screens table below.
 *   **Date:** 2026-11-18
-*   **Related:** [Product and engineering design](design.md), [concepts brief](archive/concepts-brief.md), [repository workflow](repository-workflow.md)
+*   **Related:** [Product and engineering design](design.md), [repository workflow](repository-workflow.md)
 *   **Maintenance:** Update these screen details and the [product interface](design.md#product-interface) together.
 
 ## Problem Statement
@@ -38,7 +38,6 @@
 *   **Check node:** a recipe node named in some node's `requires` (design.md 4.4).
 *   **Back edge:** an edge to a node that already ran in the job, for example `review` to `code`.
 *   **Home check:** the start-up check of `PECORE_HOME` permissions (design.md section 8).
-*   **Prototype:** [pecore_concept_offline.html](pecore_concept_offline.html).
 *   **Citations:** inventory ids start with `I` (`IA1`, `ID3`). The Source column cites design.md as a section number (4.3), a goal (G17), a CUJ (CUJ 6) or a heading in quotes ("Project creation").
 
 ## Method
