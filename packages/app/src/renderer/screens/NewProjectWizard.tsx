@@ -1,5 +1,5 @@
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
-import { appName, projectIdCandidate } from "@pecore/schemas";
+import { accountLabel, appName, projectIdCandidate } from "@pecore/schemas";
 import type { CreationView, CreateProjectBody, ForgeAccount, ProjectManagerIdentity } from "@pecore/schemas";
 import { call } from "../api/client";
 import { errorText, useAction, useData } from "../api/hooks";
@@ -203,7 +203,7 @@ export function NewProjectWizard() {
                 disabled={!connected || available.length === 0}
                 value={account?.id ?? null}
                 onValueChange={(id) => update({ account: id ?? "", url: null })}
-                options={available.map((entry) => ({ value: entry.id, label: `${entry.id} · ${entry.host}` }))}
+                options={available.map((entry) => ({ value: entry.id, label: accountLabel(entry) }))}
                 placeholder="Select an account"
               />
               <TextField label={inputs.mode === "new" ? "New repository URL" : "Repository URL"} required mono disabled={!connected || !account} value={repoUrl}

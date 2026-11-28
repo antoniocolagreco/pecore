@@ -7,7 +7,7 @@ import { isAbsolute, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createZstdDecompress } from "node:zlib";
 import { Unpack } from "tar";
-import { appName, ImportProjectBody, projectIdCandidate } from "@pecore/schemas";
+import { accountLabel, appName, ImportProjectBody, projectIdCandidate } from "@pecore/schemas";
 import type { Accounts, ImportProjectPreview, ImportProjectResult, Project } from "@pecore/schemas";
 import { loadProject, nodeSidecars } from "../definitions/load";
 import { legacyForgeOperations, migrateForgeRecipe } from "../definitions/forge-operations";
@@ -215,11 +215,11 @@ async function accountChoices(ids: Map<string, RequiredAccount>, project: Projec
     choices: kind === "tracker" ? [
         ...accounts.accounts.flatMap((account) => ((account.kind === "service" && (account.tool === "atlassian" || account.tool === "linear"))
           || (account.kind === "forge" && (account.forge === "github" || account.forge === "gitlab")))
-          ? [{ id: account.id, label: account.user || account.id }] : []),
-        ...(jira ? [{ id: jira.account.id, label: `${jira.account.user} · ${jira.site}` }] : []),
+          ? [{ id: account.id, label: accountLabel(account) }] : []),
+        ...(jira ? [{ id: jira.account.id, label: accountLabel({ ...jira.account, site: jira.site }) }] : []),
       ]
       : accounts.accounts.flatMap((account) => account.kind === "forge" && (repoAccount !== id || account.host === host)
-        ? [{ id: account.id, label: `${account.id} · ${account.host}` }] : []),
+        ? [{ id: account.id, label: accountLabel(account) }] : []),
   }));
 }
 

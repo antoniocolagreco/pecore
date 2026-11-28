@@ -337,15 +337,20 @@ export async function checkTrackerBridge(account: string, server: TrackerBridge,
   await trackerBridgeTool(account, server, server === "atlassian" ? "atlassianUserInfo" : "list_issues", server === "atlassian" ? {} : { limit: 1 }, options);
 }
 
+function textField(record: Record<string, unknown>, names: string[]): string | undefined {
+  for (const name of names) {
+    const value = record[name];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
 export async function trackerIdentity(account: string, server: TrackerBridge, options: BridgeOptions = {}): Promise<string | null> {
   const output = await trackerBridgeTool(account, server, server === "atlassian" ? "atlassianUserInfo" : "whoami", {}, options);
   const data = output && typeof output === "object" && "data" in output ? (output as { data?: unknown }).data : output;
   if (!data || typeof data !== "object") return null;
   const record = data as Record<string, unknown>;
-  if (server === "atlassian") {
-    const identity = record.accountId ?? record.email ?? record.displayName;
-    return typeof identity === "string" && identity.trim() ? identity.trim() : null;
-  }
+  if (server === "atlassian") return textField(record, ["email", "emailAddress", "displayName", "name", "accountId"]) ?? null;
   const user = record.user && typeof record.user === "object"
     ? (record.user as Record<string, unknown>).email ?? (record.user as Record<string, unknown>).name
     : undefined;
