@@ -731,3 +731,9 @@
 - Decision: every account picker labels an option `Provider · Technology · Account · Site`: the provider (GitHub, GitLab, AWS CodeCommit, Private Git server, Jira or Linear), `CLI` or `MCP`, the email or username, and the host, Jira site or Linear workspace. A part that is not known is left out, with no placeholder. An AWS CodeCommit account without a username shows its AWS profile instead. `Project account` and `Use repository account` keep their labels. This covers the Agent node Tracker account, the Repository node Account, the project Settings Tracker account and Forge account, the New project wizard forge account and the project import account mapping. Settings > Accounts keeps its rows. The Atlassian MCP account shows the email from `atlassianUserInfo`, then its display name, then its account ID. The active Jira CLI login shows `active login` as its account.
 - Why: each picker used a different label, and the Atlassian MCP account showed its internal account ID instead of the email.
 - Replaces: the per-picker labels `user · host`, `service · user`, `id · host` and `Jira (automatic)`.
+
+## 2026-11-28: Agent card layout
+
+- Decision: agent cards have playing-card proportions (5:7). The title fits on one line and ends with an ellipsis when it is too long. The picture keeps its previous 132px height and shows only the model family's logo. Below it one block lists Harness, Provider, Model (readable name, "Not set" when none) and Effort ("Default" when unset, "Not set" without a model), then Idle compaction and Maximum context. Title, picture and details are spread evenly over the card height.
+- Why: the model and effort inside the picture made the cards shorter than before and the label wrapped; the two reserved title lines left empty space under short titles.
+- Replaces: the model and effort label inside the picture ("DeepSeek v4.1 Flash Max", "No model") and the title that reserved two lines.

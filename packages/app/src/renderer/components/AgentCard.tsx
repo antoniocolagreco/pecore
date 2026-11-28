@@ -15,7 +15,6 @@ export function AgentCard({ agent, account, to }: {
   const harness: string = harnesses.find(({ id }) => id === account?.connector)?.name ?? (account ? displayName(account.connector) : "Not set");
   const model: string | undefined = agent.model?.model;
   const provider: string | undefined = model?.includes("/") ? model.split("/")[0] : account?.provider;
-  const modelLabel: string = model ? [modelName(model), agent.model?.effort ? displayName(agent.model.effort) : ""].filter(Boolean).join(" ") : "No model";
   const toolLogo = harnessLogo(account?.connector ?? "");
   const pictureLogo = modelLogo(model ?? "", toolLogo);
   const providerKey: string = (provider ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -32,16 +31,19 @@ export function AgentCard({ agent, account, to }: {
     </header>
     <div className={s.art}>
       <div className={s.emblem} aria-hidden="true">{pictureLogo ? <AiLogo logo={pictureLogo} size="md" /> : <SparkIcon size="md" />}</div>
-      <strong className={s.model} title={model}>{modelLabel}</strong>
     </div>
-    <dl className={s.settings}>
-      <dt>Harness</dt><dd className={s.withLogo}><AiLogo logo={toolLogo} size="sm" />{harness}</dd>
-      <dt>Provider</dt><dd className={s.withLogo}><AiLogo logo={companyLogo} size="sm" />{provider ? displayName(provider) : "Not set"}</dd>
-    </dl>
-    <dl className={s.context}>
-      <div><dt>Idle compaction</dt><dd>{agent.compaction.auto / 1024}K tokens</dd></div>
-      <div><dt>Maximum context</dt><dd>{agent.compaction.max / 1024}K tokens</dd></div>
-    </dl>
+    <div className={s.details}>
+      <dl className={s.settings}>
+        <dt>Harness</dt><dd className={s.withLogo}><AiLogo logo={toolLogo} size="sm" />{harness}</dd>
+        <dt>Provider</dt><dd className={s.withLogo}><AiLogo logo={companyLogo} size="sm" />{provider ? displayName(provider) : "Not set"}</dd>
+        <dt>Model</dt><dd title={model}>{model ? modelName(model) : "Not set"}</dd>
+        <dt>Effort</dt><dd>{agent.model ? agent.model.effort ? displayName(agent.model.effort) : "Default" : "Not set"}</dd>
+      </dl>
+      <dl className={s.context}>
+        <div><dt>Idle compaction</dt><dd>{agent.compaction.auto / 1024}K tokens</dd></div>
+        <div><dt>Maximum context</dt><dd>{agent.compaction.max / 1024}K tokens</dd></div>
+      </dl>
+    </div>
   </Card>;
 
   return to
