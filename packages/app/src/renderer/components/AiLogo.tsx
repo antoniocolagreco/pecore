@@ -11,18 +11,16 @@ import minimax from "../assets/ai/minimax-color.svg";
 import mistral from "../assets/ai/mistral-color.svg";
 import moonshot from "../assets/ai/moonshot.svg";
 import openai from "../assets/ai/openai.svg";
-import opencode from "../assets/ai/opencode.svg";
 import openrouter from "../assets/ai/openrouter-color.svg";
 import pi from "../assets/ai/pi.svg";
 import qwen from "../assets/ai/qwen-color.svg";
 import zhipu from "../assets/ai/zhipu-color.svg";
 import s from "./AiLogo.module.css";
 
-type ImageLogo = Exclude<AiLogoName, "kimi">;
+type ImageLogo = Exclude<AiLogoName, "kimi" | "opencode">;
 
 const logos: Readonly<Record<ImageLogo, { src: string; color: boolean }>> = {
   claude: { src: claude, color: true },
-  opencode: { src: opencode, color: false },
   pi: { src: pi, color: false },
   antigravity: { src: antigravity, color: true },
   githubcopilot: { src: githubcopilot, color: false },
@@ -46,9 +44,17 @@ function KimiLogo({ size }: { size: "sm" | "md" }) {
   </svg>;
 }
 
+function OpenCodeLogo({ size }: { size: "sm" | "md" }) {
+  return <svg className={s.logo} data-ai-logo="opencode" data-size={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path fill="currentColor" fillOpacity="0.25" d="M16 18H8v-6h8v6z" />
+    <path fill="currentColor" fillRule="evenodd" d="M16 6H8v12h8V6zm4 16H4V2h16v20z" />
+  </svg>;
+}
+
 export function AiLogo({ logo, size = "sm" }: { logo: AiLogoName | null; size?: "sm" | "md" }) {
   if (!logo) return null;
   if (logo === "kimi") return <KimiLogo size={size} />;
+  if (logo === "opencode") return <OpenCodeLogo size={size} />;
   const file = logos[logo];
   return file.color
     ? <img className={s.logo} data-ai-logo={logo} data-size={size} src={file.src} alt="" aria-hidden="true" />
