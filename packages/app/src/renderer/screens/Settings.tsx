@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { appName, atlassianAccount, BuiltInHarness, codeCommitProfile, ForgeAccount, ForgeDiscovery, ForgeKind, forgeHost, forgeServices, harnessColor, harnesses, linearAccount, modelOnlyHarness, nextForgeAccountId, Settings as SettingsSchema } from "@pecore/schemas";
-import type { ServiceAccount } from "@pecore/schemas";
+import { appName, atlassianAccount, BuiltInHarness, codeCommitProfile, ForgeAccount, ForgeDiscovery, ForgeKind, forgeHost, forgeServices, harnessColor, harnessLogo, harnesses, linearAccount, modelOnlyHarness, nextForgeAccountId, Settings as SettingsSchema } from "@pecore/schemas";
+import type { AiLogo as AiLogoName, ServiceAccount } from "@pecore/schemas";
 import type { Account, BuiltInHarness as BuiltInHarnessId, HarnessInfo, LiveMessage, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useAutoSave, useData } from "../api/hooks";
@@ -10,6 +10,7 @@ import { useConnected, useLive } from "../api/live";
 import { ErrorText, Page, ui } from "../components/ui";
 import { useOpenLoginUrl } from "../components/useOpenLoginUrl";
 import { useViewState } from "../components/useViewState";
+import { AiLogo } from "../components/AiLogo";
 import { harnessName } from "../components/AgentFields";
 import { useLoginProviders } from "../components/LoginProviders";
 import { Button } from "../ds/button";
@@ -103,15 +104,15 @@ function initials(name: string): string {
 function ComingSoonTools() {
   return <ul className={s.rows} aria-label="Coming soon">
     {harnesses.filter(({ supported }) => !supported).map((harness) => (
-      <AccountRow key={harness.id} name={harness.name} detail="Not supported yet." state="coming_soon" checking={false} color={harnessColor(harness.id)} muted actions={null} />
+      <AccountRow key={harness.id} name={harness.name} detail="Not supported yet." state="coming_soon" checking={false} color={harnessColor(harness.id)} logo={harnessLogo(harness.id)} muted actions={null} />
     ))}
   </ul>;
 }
 
-function AccountRow({ name, detail, state, checking, badge, actions, color, muted, children }: { name: string; detail?: ReactNode; state: string; checking: boolean; badge?: ReactNode; actions: ReactNode; color?: string; muted?: boolean; children?: ReactNode }) {
+function AccountRow({ name, detail, state, checking, badge, actions, color, logo, muted, children }: { name: string; detail?: ReactNode; state: string; checking: boolean; badge?: ReactNode; actions: ReactNode; color?: string; logo?: AiLogoName | null; muted?: boolean; children?: ReactNode }) {
   return <li className={[s.row, muted ? s.rowMuted : ""].join(" ")}>
     <div className={s.rowMain}>
-      <span className={[s.avatar, color ? s.harnessAvatar : ""].join(" ")} style={color ? { "--harness": color } as CSSProperties : undefined} aria-hidden>{initials(name)}</span>
+      <span className={[s.avatar, color ? s.harnessAvatar : ""].join(" ")} style={color ? { "--harness": color } as CSSProperties : undefined} aria-hidden>{logo ? <AiLogo logo={logo} size="md" /> : initials(name)}</span>
       <div className={s.rowText}>
         <span className={s.rowTitle}>{name}</span>
         {detail && <span className={s.rowDetail}>{detail}</span>}
@@ -125,7 +126,10 @@ function AccountRow({ name, detail, state, checking, badge, actions, color, mute
 function DiscoveringProviders({ providers }: { providers: { id: string; name: string }[] }) {
   if (!providers.length) return null;
   return <ul className={s.rows} aria-label="Checking for accounts">
-    {providers.map(({ id, name }) => <AccountRow key={id} name={name} state="unchecked" checking actions={null} />)}
+    {providers.map(({ id, name }) => {
+      const logo = harnessLogo(id);
+      return <AccountRow key={id} name={name} state="unchecked" checking logo={logo} color={logo ? harnessColor(id) : undefined} actions={null} />;
+    })}
   </ul>;
 }
 
@@ -264,7 +268,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
           const color: string = harnessColor(harness.id);
           const items = modelLogins.filter((login) => login.account === account.id);
           if (!items.length && !logins.loading && hideMissing) return null;
-          if (!items.length) return <AccountRow key={account.id} name={name} color={color} detail={logins.loading ? "Loading…" : "No login found."} state="unknown" checking={logins.loading} actions={null} />;
+          if (!items.length) return <AccountRow key={account.id} name={name} color={color} logo={harnessLogo(harness.id)} detail={logins.loading ? "Loading…" : "No login found."} state="unknown" checking={logins.loading} actions={null} />;
           return items.map((login) => {
             const current: Progress | undefined = progress[login.id];
             const running: boolean = loginRunning(login.id, login.running);
@@ -276,7 +280,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
                 : "",
               protectedMode ? "Runs as pecore-agent" : "",
             ].filter(Boolean).join(" · ");
-            return <AccountRow key={login.id} name={name} color={color} detail={detail} state={state} checking={checking.has(login.id)} actions={
+            return <AccountRow key={login.id} name={name} color={color} logo={harnessLogo(harness.id)} detail={detail} state={state} checking={checking.has(login.id)} actions={
               !login.defaultDir && login.state !== "logged_in" && <Button size="sm" variant="primary" disabled={locked || running}
                 onClick={() => void providers.begin.run(login.id, name, login.connector, (provider) => void start.run(account, login.osUser, login.id, provider))}>Log in</Button>
             }>
@@ -319,7 +323,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
         const id: string | undefined = setupRuns[harness.id];
         const current: Progress | undefined = id ? progress[id] : undefined;
         const running: boolean = !!id && !current?.done;
-        return <AccountRow key={`harness:${harness.id}`} name={harness.name} color={harnessColor(harness.id)}
+        return <AccountRow key={`harness:${harness.id}`} name={harness.name} color={harnessColor(harness.id)} logo={harnessLogo(harness.id)}
           detail={detail} state={label} checking={loading} actions={
             !loading && installed && !loggedIn && <Button size="sm" variant="primary" disabled={locked || running}
               onClick={() => void providers.begin.run(`harness:${harness.id}`, harness.name, harness.id, (provider) => void startSetup.run(harness.id as BuiltInHarnessId, provider))}>Log in</Button>

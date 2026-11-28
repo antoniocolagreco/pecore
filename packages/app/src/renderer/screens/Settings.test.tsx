@@ -289,6 +289,16 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+it("shows the AI tool logo and fixed colour on a pending AI tool row", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  api.call.mockImplementation(async (route: string) => route === "getAccountDiscovery" ? ["claude-code"] : fallback(route));
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const pending: HTMLElement = (await screen.findByText("Claude Code")).closest("li")!;
+  const logo: HTMLElement = pending.querySelector('[data-ai-logo="claude"]')!;
+  expect(logo).toBeTruthy();
+  expect((logo.parentElement as HTMLElement).style.getPropertyValue("--harness")).toBe("#D97757");
+});
+
 it("restores the Settings filter and scroll without jumping to the original section again", async () => {
   const user = userEvent.setup();
   const router = createMemoryRouter([
@@ -451,7 +461,9 @@ it("lists the AI tools in Accounts in protected mode and keeps them out of Prote
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   await within(aiTools).findByText("ada@example.test · Pro · Runs as pecore-agent");
+  expect(within(aiTools).getByText("Claude Code").closest("li")!.querySelector('[data-ai-logo="claude"]')).toBeTruthy();
   const codex: HTMLElement = within(aiTools).getByText("Codex").closest("li")!;
+  expect(codex.querySelector('[data-ai-logo="codex"]')).toBeTruthy();
   expect(within(codex).getByText("Runs as pecore-agent")).toBeTruthy();
   expect(within(codex).getByText("Logged out")).toBeTruthy();
   const protectedSection: HTMLElement = (await screen.findByRole("heading", { name: "Protected mode" })).closest("section")!;
@@ -533,13 +545,16 @@ it("keeps AI tool colours fixed and puts the state badge last", async () => {
   await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
   const codex: HTMLElement = (await screen.findByText("Codex")).closest("li")!;
   expect(within(codex).queryByRole("button", { name: "Colour" })).toBeNull();
-  expect((codex.querySelector("span[aria-hidden]") as HTMLElement).style.getPropertyValue("--harness")).toBe("#EEF1F2");
+  const codexLogo: HTMLElement = codex.querySelector('[data-ai-logo="codex"]')!;
+  expect(codexLogo).toBeTruthy();
+  expect((codexLogo.parentElement as HTMLElement).style.getPropertyValue("--harness")).toBe("#EEF1F2");
   const badge: HTMLElement = within(codex).getByText("Logged out");
   const actions: HTMLElement = within(codex).getByRole("button", { name: "Log in" }).parentElement!;
   expect(actions.contains(badge)).toBe(true);
   expect(actions.lastElementChild).toBe(badge);
   expect(codex.firstElementChild!.lastElementChild).toBe(actions);
   const grok: HTMLElement = (await screen.findByText("Grok")).closest("li")!;
+  expect(grok.querySelector('[data-ai-logo="grok"]')).toBeTruthy();
   expect(within(grok).queryByRole("button")).toBeNull();
   const grokBadge: HTMLElement = within(grok).getByText("Coming soon");
   expect(grokBadge.parentElement).toBe(grok.firstElementChild!.lastElementChild);
