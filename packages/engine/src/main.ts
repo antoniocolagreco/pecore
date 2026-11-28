@@ -384,7 +384,7 @@ export class Engine extends EventEmitter {
       const range: string | undefined = this.agents?.connector(login.connector)?.harness.versionRange;
       return login.state === "logged_in" && harness.version !== null && range !== undefined && satisfies(harness.version, range);
     });
-    return { harnesses: this.setupHarnesses, workingAccounts: [...new Set(working.map((login) => login.account))] };
+    return { harnesses: this.setupHarnesses, workingAccounts: [...new Set(working.map((login) => login.account))].sort() };
   }
 
   async startAgentChats(url: string, token: string): Promise<void> {
