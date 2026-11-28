@@ -18,7 +18,9 @@ export function AgentCard({ agent, account, to }: {
   const modelLabel: string = model ? [modelName(model), agent.model?.effort ? displayName(agent.model.effort) : ""].filter(Boolean).join(" ") : "No model";
   const toolLogo = harnessLogo(account?.connector ?? "");
   const pictureLogo = modelLogo(model ?? "", toolLogo);
-  const companyLogo = providerLogo(provider ?? "") ?? toolLogo;
+  const providerKey: string = (provider ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const connectorKey: string = (account?.connector ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const companyLogo = providerLogo(provider ?? "") ?? (providerKey !== "" && providerKey === connectorKey ? toolLogo : null);
   const color: string = agent.id === defaultAgentId && agent.color === agentKindColor ? "var(--agent-kind-color)" : agent.color;
   const style: CSSProperties = { "--agent-color": color } as CSSProperties;
   const protectedAgent: boolean = builtInAgentNames.has(agent.id);

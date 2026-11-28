@@ -126,7 +126,10 @@ function AccountRow({ name, detail, state, checking, badge, actions, color, logo
 function DiscoveringProviders({ providers }: { providers: { id: string; name: string }[] }) {
   if (!providers.length) return null;
   return <ul className={s.rows} aria-label="Checking for accounts">
-    {providers.map(({ id, name }) => <AccountRow key={id} name={name} state="unchecked" checking logo={harnessLogo(id)} actions={null} />)}
+    {providers.map(({ id, name }) => {
+      const logo = harnessLogo(id);
+      return <AccountRow key={id} name={name} state="unchecked" checking logo={logo} color={logo ? harnessColor(id) : undefined} actions={null} />;
+    })}
   </ul>;
 }
 

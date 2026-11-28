@@ -289,6 +289,16 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+it("shows the AI tool logo and fixed colour on a pending AI tool row", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  api.call.mockImplementation(async (route: string) => route === "getAccountDiscovery" ? ["claude-code"] : fallback(route));
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const pending: HTMLElement = (await screen.findByText("Claude Code")).closest("li")!;
+  const logo: HTMLElement = pending.querySelector('[data-ai-logo="claude"]')!;
+  expect(logo).toBeTruthy();
+  expect((logo.parentElement as HTMLElement).style.getPropertyValue("--harness")).toBe("#D97757");
+});
+
 it("restores the Settings filter and scroll without jumping to the original section again", async () => {
   const user = userEvent.setup();
   const router = createMemoryRouter([

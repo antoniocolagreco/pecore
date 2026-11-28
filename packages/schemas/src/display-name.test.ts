@@ -71,7 +71,11 @@ describe("AI logos", () => {
   it("maps provider companies and falls back for unknown models", () => {
     expect(["anthropic", "OpenAI", "openrouter", "moonshotai", "deepseek", "qwen", "kimi", "zai", "minimax", "google", "xai", "mistralai"].map(providerLogo))
       .toEqual(["anthropic", "openai", "openrouter", "moonshot", "deepseek", "qwen", "kimi", "zhipu", "minimax", "gemini", "grok", "mistral"]);
+    expect(["opencode", "opencode-go", "pi", "codex", "openai-codex", "github-copilot", "claude-code"].map(providerLogo))
+      .toEqual(["opencode", "opencode", "pi", "codex", "codex", "githubcopilot", "claude"]);
     expect(providerLogo("unknown")).toBeNull();
+    expect(providerLogo("constructor")).toBeNull();
+    expect(harnessLogo("constructor")).toBeNull();
     expect(modelLogo("default", "pi")).toBe("pi");
     expect(modelLogo("opencode/big-pickle", "opencode")).toBe("opencode");
     expect(modelLogo("default")).toBeNull();

@@ -43,36 +43,44 @@ export type AiLogo =
   | "claude" | "codex" | "opencode" | "pi" | "antigravity" | "githubcopilot" | "grok" | "deepseek"
   | "openai" | "anthropic" | "openrouter" | "moonshot" | "qwen" | "kimi" | "zhipu" | "minimax" | "gemini" | "mistral";
 
-const harnessLogos: Readonly<Record<string, AiLogo>> = {
-  "claude-code": "claude",
-  codex: "codex",
-  opencode: "opencode",
-  pi: "pi",
-  antigravity: "antigravity",
-  copilot: "githubcopilot",
-  deepseek: "deepseek",
-  grok: "grok",
-};
+const harnessLogos: ReadonlyMap<string, AiLogo> = new Map([
+  ["claude-code", "claude"],
+  ["codex", "codex"],
+  ["opencode", "opencode"],
+  ["pi", "pi"],
+  ["antigravity", "antigravity"],
+  ["copilot", "githubcopilot"],
+  ["deepseek", "deepseek"],
+  ["grok", "grok"],
+]);
 
-const providerLogos: Readonly<Record<string, AiLogo>> = {
-  anthropic: "anthropic",
-  openai: "openai",
-  openrouter: "openrouter",
-  moonshot: "moonshot",
-  moonshotai: "moonshot",
-  google: "gemini",
-  gemini: "gemini",
-  xai: "grok",
-  grok: "grok",
-  zai: "zhipu",
-  zhipu: "zhipu",
-  deepseek: "deepseek",
-  qwen: "qwen",
-  kimi: "kimi",
-  minimax: "minimax",
-  mistral: "mistral",
-  mistralai: "mistral",
-};
+const providerLogos: ReadonlyMap<string, AiLogo> = new Map([
+  ["anthropic", "anthropic"],
+  ["openai", "openai"],
+  ["openrouter", "openrouter"],
+  ["moonshot", "moonshot"],
+  ["moonshotai", "moonshot"],
+  ["google", "gemini"],
+  ["gemini", "gemini"],
+  ["xai", "grok"],
+  ["grok", "grok"],
+  ["zai", "zhipu"],
+  ["zhipu", "zhipu"],
+  ["deepseek", "deepseek"],
+  ["qwen", "qwen"],
+  ["kimi", "kimi"],
+  ["minimax", "minimax"],
+  ["mistral", "mistral"],
+  ["mistralai", "mistral"],
+  ["opencode", "opencode"],
+  ["opencodego", "opencode"],
+  ["pi", "pi"],
+  ["codex", "codex"],
+  ["openaicodex", "codex"],
+  ["githubcopilot", "githubcopilot"],
+  ["claudecode", "claude"],
+  ["claude", "claude"],
+]);
 
 const modelFamilies: readonly [RegExp, AiLogo][] = [
   [/(?:^|[^a-z])(?:claude|opus|sonnet|haiku|fable)/i, "claude"],
@@ -88,11 +96,11 @@ const modelFamilies: readonly [RegExp, AiLogo][] = [
 ];
 
 export function harnessLogo(connector: string): AiLogo | null {
-  return harnessLogos[connector] ?? null;
+  return harnessLogos.get(connector) ?? null;
 }
 
 export function providerLogo(provider: string): AiLogo | null {
-  return providerLogos[provider.toLowerCase().replace(/[^a-z0-9]/g, "")] ?? modelLogo(provider);
+  return providerLogos.get(provider.toLowerCase().replace(/[^a-z0-9]/g, "")) ?? modelLogo(provider);
 }
 
 export function modelLogo(model: string, fallback: AiLogo | null = null): AiLogo | null {

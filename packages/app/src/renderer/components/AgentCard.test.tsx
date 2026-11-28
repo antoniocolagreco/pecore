@@ -10,7 +10,8 @@ it("shows the readable model and effort in the picture, then harness, provider a
     account={{ id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription", email: null, maxParallel: 2 }} />);
   expect(screen.getByText("DeepSeek v4.1 Flash High")).toBeTruthy();
   expect(document.querySelectorAll('[data-ai-logo="deepseek"]')).toHaveLength(1);
-  expect(document.querySelectorAll('[data-ai-logo="pi"]')).toHaveLength(2);
+  expect(document.querySelectorAll('[data-ai-logo="pi"]')).toHaveLength(1);
+  expect(document.querySelectorAll('[data-ai-logo="opencode"]')).toHaveLength(1);
   const values: string[] = [...document.querySelectorAll("dt")].map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
   expect(values).toEqual(["Harness: Pi", "Provider: OpenCode Go", "Idle compaction: 128K tokens", "Maximum context: 256K tokens"]);
 });
