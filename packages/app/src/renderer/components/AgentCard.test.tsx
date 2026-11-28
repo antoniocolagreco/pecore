@@ -30,8 +30,7 @@ it("uses the account's provider when the model has no provider path, shows the d
   expect(screen.getByText("GPT 6.2 Sol")).toBeTruthy();
   expect(screen.getByText("OpenAI")).toBeTruthy();
   expect(screen.getByText("Default")).toBeTruthy();
-  expect(document.querySelectorAll('[data-ai-logo="openai"]')).toHaveLength(2);
-  expect(document.querySelectorAll('[data-ai-logo="codex"]')).toHaveLength(1);
+  expect(document.querySelectorAll('[data-ai-logo="openai"]')).toHaveLength(3);
   cleanup();
   render(<AgentCard agent={{ id: "b", kind: "agent", name: "B", color: "#DC2626", model: null, compaction: { auto: 131_072, max: 262_144 } }} />);
   expect(screen.getAllByText("Not set")).toHaveLength(4);

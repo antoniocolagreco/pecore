@@ -546,7 +546,7 @@ it("lists the AI tools in Accounts in protected mode and keeps them out of Prote
   await within(aiTools).findByText("ada@example.test · Pro · Runs as pecore-agent");
   expect(within(aiTools).getByText("Claude Code").closest("li")!.querySelector('[data-ai-logo="claude"]')).toBeTruthy();
   const codex: HTMLElement = within(aiTools).getByText("Codex").closest("li")!;
-  expect(codex.querySelector('[data-ai-logo="codex"]')).toBeTruthy();
+  expect(codex.querySelector('[data-ai-logo="openai"]')).toBeTruthy();
   expect(within(codex).getByText("Runs as pecore-agent")).toBeTruthy();
   expect(within(codex).getByText("Logged out")).toBeTruthy();
   const protectedSection: HTMLElement = (await screen.findByRole("heading", { name: "Protected mode" })).closest("section")!;
@@ -628,7 +628,7 @@ it("keeps AI tool colours fixed and puts the state badge last", async () => {
   await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
   const codex: HTMLElement = (await screen.findByText("Codex")).closest("li")!;
   expect(within(codex).queryByRole("button", { name: "Colour" })).toBeNull();
-  const codexLogo: HTMLElement = codex.querySelector('[data-ai-logo="codex"]')!;
+  const codexLogo: HTMLElement = codex.querySelector('[data-ai-logo="openai"]')!;
   expect(codexLogo).toBeTruthy();
   expect((codexLogo.parentElement as HTMLElement).style.getPropertyValue("--harness")).toBe("#EEF1F2");
   const badge: HTMLElement = within(codex).getByText("Logged out");

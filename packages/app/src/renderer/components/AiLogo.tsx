@@ -3,7 +3,6 @@ import type { CSSProperties } from "react";
 import anthropic from "../assets/ai/anthropic.svg";
 import antigravity from "../assets/ai/antigravity-color.svg";
 import claude from "../assets/ai/claude-color.svg";
-import codex from "../assets/ai/codex-color.svg";
 import deepseek from "../assets/ai/deepseek-color.svg";
 import gemini from "../assets/ai/gemini-color.svg";
 import githubcopilot from "../assets/ai/githubcopilot.svg";
@@ -23,7 +22,6 @@ type ImageLogo = Exclude<AiLogoName, "kimi">;
 
 const logos: Readonly<Record<ImageLogo, { src: string; color: boolean }>> = {
   claude: { src: claude, color: true },
-  codex: { src: codex, color: true },
   opencode: { src: opencode, color: false },
   pi: { src: pi, color: false },
   antigravity: { src: antigravity, color: true },

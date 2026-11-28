@@ -41,12 +41,12 @@ export function modelName(model: string, latestName?: string): string {
 }
 
 export type AiLogo =
-  | "claude" | "codex" | "opencode" | "pi" | "antigravity" | "githubcopilot" | "grok" | "deepseek"
+  | "claude" | "opencode" | "pi" | "antigravity" | "githubcopilot" | "grok" | "deepseek"
   | "openai" | "anthropic" | "openrouter" | "moonshot" | "qwen" | "kimi" | "zhipu" | "minimax" | "gemini" | "mistral";
 
 const harnessLogos: ReadonlyMap<string, AiLogo> = new Map([
   ["claude-code", "claude"],
-  ["codex", "codex"],
+  ["codex", "openai"],
   ["opencode", "opencode"],
   ["pi", "pi"],
   ["antigravity", "antigravity"],
@@ -76,8 +76,8 @@ const providerLogos: ReadonlyMap<string, AiLogo> = new Map([
   ["opencode", "opencode"],
   ["opencodego", "opencode"],
   ["pi", "pi"],
-  ["codex", "codex"],
-  ["openaicodex", "codex"],
+  ["codex", "openai"],
+  ["openaicodex", "openai"],
   ["githubcopilot", "githubcopilot"],
   ["claudecode", "claude"],
   ["claude", "claude"],
