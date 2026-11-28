@@ -48,7 +48,21 @@
   border-color: var(--danger);
 }
 
+.triggerMain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.triggerIcon {
+  display: flex;
+  flex: none;
+}
+
 .value {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -214,6 +228,18 @@
 
 .itemText {
   grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.optionIcon {
+  display: flex;
+  flex: none;
+}
+
+.optionLabel {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

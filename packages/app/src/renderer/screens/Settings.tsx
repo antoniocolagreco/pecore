@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { appName, atlassianAccount, BuiltInHarness, codeCommitProfile, ForgeAccount, ForgeDiscovery, ForgeKind, forgeHost, forgeServices, harnessColor, harnesses, linearAccount, nextForgeAccountId, Settings as SettingsSchema } from "@pecore/schemas";
-import type { ServiceAccount } from "@pecore/schemas";
+import { appName, atlassianAccount, BuiltInHarness, codeCommitProfile, ForgeAccount, ForgeDiscovery, ForgeKind, forgeHost, forgeServices, harnessColor, harnessLogo, harnesses, linearAccount, nextForgeAccountId, Settings as SettingsSchema } from "@pecore/schemas";
+import type { AiLogo as AiLogoName, ServiceAccount } from "@pecore/schemas";
 import type { Account, HarnessInfo, LiveMessage, LoginView, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useAutoSave, useData } from "../api/hooks";
@@ -10,6 +10,7 @@ import { useConnected, useLive } from "../api/live";
 import { ErrorText, Page, ui } from "../components/ui";
 import { useOpenLoginUrl } from "../components/useOpenLoginUrl";
 import { useViewState } from "../components/useViewState";
+import { AiLogo } from "../components/AiLogo";
 import { harnessName } from "../components/AgentFields";
 import { HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
 import { Button } from "../ds/button";
@@ -103,15 +104,15 @@ function initials(name: string): string {
 function ComingSoonTools() {
   return <ul className={s.rows} aria-label="Coming soon">
     {harnesses.filter(({ supported }) => !supported).map((harness) => (
-      <AccountRow key={harness.id} name={harness.name} detail="Not supported yet." state="coming_soon" checking={false} color={harnessColor(harness.id)} muted actions={null} />
+      <AccountRow key={harness.id} name={harness.name} detail="Not supported yet." state="coming_soon" checking={false} color={harnessColor(harness.id)} logo={harnessLogo(harness.id)} muted actions={null} />
     ))}
   </ul>;
 }
 
-function AccountRow({ name, detail, state, checking, badge, actions, color, muted, children }: { name: string; detail?: ReactNode; state: string; checking: boolean; badge?: ReactNode; actions: ReactNode; color?: string; muted?: boolean; children?: ReactNode }) {
+function AccountRow({ name, detail, state, checking, badge, actions, color, logo, muted, children }: { name: string; detail?: ReactNode; state: string; checking: boolean; badge?: ReactNode; actions: ReactNode; color?: string; logo?: AiLogoName | null; muted?: boolean; children?: ReactNode }) {
   return <li className={[s.row, muted ? s.rowMuted : ""].join(" ")}>
     <div className={s.rowMain}>
-      <span className={[s.avatar, color ? s.harnessAvatar : ""].join(" ")} style={color ? { "--harness": color } as CSSProperties : undefined} aria-hidden>{initials(name)}</span>
+      <span className={[s.avatar, color ? s.harnessAvatar : ""].join(" ")} style={color ? { "--harness": color } as CSSProperties : undefined} aria-hidden>{logo ? <AiLogo logo={logo} size="md" /> : initials(name)}</span>
       <div className={s.rowText}>
         <span className={s.rowTitle}>{name}</span>
         {detail && <span className={s.rowDetail}>{detail}</span>}
@@ -125,14 +126,17 @@ function AccountRow({ name, detail, state, checking, badge, actions, color, mute
 function DiscoveringProviders({ providers }: { providers: { id: string; name: string }[] }) {
   if (!providers.length) return null;
   return <ul className={s.rows} aria-label="Checking for accounts">
-    {providers.map(({ id, name }) => <AccountRow key={id} name={name} state="unchecked" checking actions={null} />)}
+    {providers.map(({ id, name }) => {
+      const logo = harnessLogo(id);
+      return <AccountRow key={id} name={name} state="unchecked" checking logo={logo} color={logo ? harnessColor(id) : undefined} actions={null} />;
+    })}
   </ul>;
 }
 
 function ModelLoginRow({ login, name, color, detail, state, checking, locked, onStarted }: { login: LoginView; name: string; color: string; detail: string; state: string; checking: boolean; locked: boolean; onStarted(): void }) {
   const flow = useHarnessLogin(login.id, onStarted);
   const canLogin: boolean = !login.defaultDir && login.state !== "logged_in";
-  return <AccountRow name={name} color={color} detail={detail} state={state} checking={checking} actions={
+  return <AccountRow name={name} color={color} logo={harnessLogo(login.connector)} detail={detail} state={state} checking={checking} actions={
     canLogin && <Button size="sm" variant="primary" disabled={locked || login.running || flow.busy || flow.active}
       onClick={() => flow.begin(login.connector, name, login.id)}>Log in</Button>
   }>
@@ -142,7 +146,7 @@ function ModelLoginRow({ login, name, color, detail, state, checking, locked, on
 
 function MissingHarnessRow({ harness, detail, state, checking, locked, canLogin }: { harness: HarnessInfo; detail: string; state: string; checking: boolean; locked: boolean; canLogin: boolean }) {
   const flow = useHarnessLogin();
-  return <AccountRow name={harness.name} color={harnessColor(harness.id)} detail={detail} state={state} checking={checking} actions={
+  return <AccountRow name={harness.name} color={harnessColor(harness.id)} logo={harnessLogo(harness.id)} detail={detail} state={state} checking={checking} actions={
     canLogin && <Button size="sm" variant="primary" disabled={locked || flow.busy || flow.active} onClick={() => flow.begin(harness.id, harness.name)}>Log in</Button>
   }>
     <HarnessLogin flow={flow} state={state} disabled={locked} />
@@ -271,7 +275,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
           const color: string = harnessColor(harness.id);
           const items = modelLogins.filter((login) => login.account === account.id);
           if (!items.length && !logins.loading && hideMissing) return null;
-          if (!items.length) return <AccountRow key={account.id} name={name} color={color} detail={logins.loading ? "Loading…" : "No login found."} state="unknown" checking={logins.loading} actions={null} />;
+          if (!items.length) return <AccountRow key={account.id} name={name} color={color} logo={harnessLogo(harness.id)} detail={logins.loading ? "Loading…" : "No login found."} state="unknown" checking={logins.loading} actions={null} />;
           return items.map((login) => {
             const state: string = login.loginCheck === "models" && login.state === "unknown" ? "no_models" : login.state;
             const detail: string = [

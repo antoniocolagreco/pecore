@@ -8,7 +8,7 @@ import f from "./field.module.css";
 import { CheckIcon, ChevronDownIcon, ChevronUpDownIcon, ChevronUpIcon, XIcon } from "./icons";
 import s from "./popup.module.css";
 
-export type Option = { value: string; label: string; detail?: string; disabled?: boolean };
+export type Option = { value: string; label: string; detail?: string; icon?: ReactNode; disabled?: boolean };
 export type OptionGroup = { label: string; options: Option[] };
 
 function isGroups(options: Option[] | OptionGroup[]): options is OptionGroup[] {
@@ -21,7 +21,10 @@ function SelectItem({ option }: { option: Option }) {
       <BaseSelect.ItemIndicator className={s.itemIndicator}>
         <CheckIcon bold />
       </BaseSelect.ItemIndicator>
-      <BaseSelect.ItemText className={s.itemText}>{option.label}</BaseSelect.ItemText>
+      <BaseSelect.ItemText className={s.itemText}>
+        {option.icon && <span className={s.optionIcon}>{option.icon}</span>}
+        <span className={s.optionLabel}>{option.label}</span>
+      </BaseSelect.ItemText>
       {option.detail && <span className={s.itemDetail}>{option.detail}</span>}
     </BaseSelect.Item>
   );
@@ -38,6 +41,7 @@ export function Select({
   ariaLabel?: string;
 }) {
   const flat: Option[] = isGroups(options) ? options.flatMap((g) => g.options) : options;
+  const selected = flat.find((option) => option.value === (value ?? defaultValue));
   return (
     <FieldFrame label={label} labelAction={labelAction} description={description} error={error} disabled={disabled} className={className}>
       <BaseSelect.Root
@@ -48,7 +52,10 @@ export function Select({
         disabled={disabled}
       >
         <BaseSelect.Trigger className={s.trigger} aria-label={ariaLabel}>
-          <BaseSelect.Value className={s.value} placeholder={placeholder} />
+          <span className={s.triggerMain}>
+            {selected?.icon && <span className={s.triggerIcon}>{selected.icon}</span>}
+            <BaseSelect.Value className={s.value} placeholder={placeholder} />
+          </span>
           <BaseSelect.Icon className={s.chevron}>
             <ChevronUpDownIcon bold />
           </BaseSelect.Icon>
@@ -125,7 +132,10 @@ function ComboPopup({ empty }: { empty: ReactNode }) {
                 <BaseCombobox.ItemIndicator className={s.itemIndicator}>
                   <CheckIcon bold />
                 </BaseCombobox.ItemIndicator>
-                <span className={s.itemText}>{option.label}</span>
+                <span className={s.itemText}>
+                  {option.icon && <span className={s.optionIcon}>{option.icon}</span>}
+                  <span className={s.optionLabel}>{option.label}</span>
+                </span>
                 {option.detail && <span className={s.itemDetail}>{option.detail}</span>}
               </BaseCombobox.Item>
             )}
@@ -154,6 +164,7 @@ export function Combobox({
   clearable?: boolean;
 }) {
   const find = (v: string | null | undefined): Option | null | undefined => (v === undefined ? undefined : (options.find((o) => o.value === v) ?? null));
+  const selected = find(value ?? defaultValue);
   return (
     <FieldFrame label={label} description={description} error={error} disabled={disabled} className={className}>
       <BaseCombobox.Root
@@ -166,6 +177,7 @@ export function Combobox({
         autoHighlight
       >
         <BaseCombobox.InputGroup className={f.shell}>
+          {selected?.icon && <span className={f.leading}>{selected.icon}</span>}
           <BaseCombobox.Input render={<Field.Control />} className={f.input} placeholder={placeholder} spellCheck={false} />
           <span className={f.trailing}>
             {clearable && <BaseCombobox.Clear className={`${f.iconButton} ${f.clear}`} aria-label="Clear">

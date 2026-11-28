@@ -1,5 +1,6 @@
-import { AgentSession, isLatestModel, modelName } from "@pecore/schemas";
-import type { Account, BuiltInHarness } from "@pecore/schemas";
+import { AgentSession, harnessLogo, isLatestModel, modelLogo, modelName } from "@pecore/schemas";
+import type { ReactNode } from "react";
+import type { Account, BuiltInHarness, ModelAccount } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { IconButton } from "../ds/button";
@@ -10,6 +11,7 @@ import { FieldHelp } from "../ds/overlay";
 import { Combobox, Select } from "../ds/select";
 import { install } from "../shell/SetupBanner";
 import s from "../screens/Settings.module.css";
+import { AiLogo } from "./AiLogo";
 
 export function AgentSessionField({ value, disabled, description, onChange }: {
   value: AgentSession;
@@ -38,7 +40,7 @@ export function harnessName(account: Account, all: Account[]): string {
 
 type ModelChoice = { account: string; model: string; effort: string | null };
 
-export function ModelPicker({ accounts, working, choice, onChoice, disabled }: { accounts: Account[]; working: string[]; choice: ModelChoice | null; onChoice(choice: ModelChoice | null): void; disabled: boolean }) {
+export function ModelPicker({ accounts, working, choice, onChoice, disabled }: { accounts: ModelAccount[]; working: string[]; choice: ModelChoice | null; onChoice(choice: ModelChoice | null): void; disabled: boolean }) {
   const available: boolean = working.length > 0;
   const account: string = available ? choice?.account ?? "" : "";
   const model: string = available ? choice?.model ?? "" : "";
@@ -49,23 +51,27 @@ export function ModelPicker({ accounts, working, choice, onChoice, disabled }: {
     options.reload();
     offered.reload();
   });
+  const current: ModelAccount | undefined = accounts.find((entry) => entry.id === account);
+  const fallback = current ? harnessLogo(current.connector) : null;
   const listed: string[] = [...new Set([...(options.data?.models ?? []), ...(model ? [model] : [])])];
   const labels: Set<string> = new Set();
-  const models: { value: string; label: string }[] = [...listed.filter(isLatestModel), ...listed.filter((item) => !isLatestModel(item))]
-    .map((value) => ({ value, label: modelName(value) }))
+  const models: { value: string; label: string; icon: ReactNode }[] = [...listed.filter(isLatestModel), ...listed.filter((item) => !isLatestModel(item))]
+    .map((value) => ({ value, label: modelName(value), icon: <AiLogo logo={modelLogo(value, fallback)} /> }))
     .filter(({ value, label }) => (value === model || !labels.has(label)) && labels.add(label));
   const efforts: string[] = [...new Set([...(offered.data?.efforts ?? []).filter((effort) => effort !== "default"), ...(choice?.effort ? [choice.effort] : [])])];
   const loading: boolean = !!account && (options.loading || refresh.busy);
   const readingEfforts: boolean = !!model && (offered.loading || refresh.busy);
-  const current: Account | undefined = accounts.find(({ id }) => id === account);
   return <div className={s.modelGrid}>
     <Select label="Provider" value={account || null} disabled={disabled || !available} placeholder={available ? "Choose a provider" : "Unavailable"}
       onValueChange={(next) => {
         if (next && next !== account) onChoice({ account: next, model: "", effort: null });
       }}
-      options={accounts.filter((item) => working.includes(item.id) || item.id === account).map((item) => working.includes(item.id)
-        ? { value: item.id, label: harnessName(item, accounts) }
-        : { value: item.id, label: `${harnessName(item, accounts)} · Not logged in`, disabled: true })} />
+      options={accounts.filter((item) => working.includes(item.id) || item.id === account).map((item) => {
+        const icon = <AiLogo logo={harnessLogo(item.connector)} />;
+        return working.includes(item.id)
+          ? { value: item.id, label: harnessName(item, accounts), icon }
+          : { value: item.id, label: `${harnessName(item, accounts)} · Not logged in`, icon, disabled: true };
+      })} />
     <div className={s.withButton}>
       {loading
         ? <TextField label="Model" leading={<Spinner />} value="" placeholder={`Reading models from ${current ? harnessName(current, accounts) : account}…`} readOnly />

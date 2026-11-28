@@ -1,0 +1,27 @@
+.logo {
+  display: block;
+  flex: none;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
+img.logo {
+  object-fit: contain;
+}
+
+.mono {
+  background-color: currentColor;
+  -webkit-mask-image: var(--ai-logo-image);
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-image: var(--ai-logo-image);
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+
+.logo[data-size="md"] {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}

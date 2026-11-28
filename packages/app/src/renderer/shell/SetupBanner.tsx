@@ -1,8 +1,9 @@
-import { appName } from "@pecore/schemas";
+import { appName, harnessLogo } from "@pecore/schemas";
 import type { BuiltInHarness } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useData } from "../api/hooks";
 import { useConnected } from "../api/live";
+import { AiLogo } from "../components/AiLogo";
 import { HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
 import { ui } from "../components/ui";
 import { Button } from "../ds/button";
@@ -27,7 +28,7 @@ export function SetupBanner() {
         <span>{appName} works through Claude Code, Codex, OpenCode or Pi. Install one, or log in to one you already have; {appName} sets up the rest.</span>
         <span className={ui.row}>
           {setup.data.harnesses.map(({ connector, installed }) => installed
-            ? <Button key={connector} size="sm" variant="primary" disabled={!connected || running || login.busy}
+            ? <Button key={connector} size="sm" variant="primary" icon={<AiLogo logo={harnessLogo(connector)} />} disabled={!connected || running || login.busy}
               onClick={() => login.begin(connector, install[connector].name)}>Log in to {install[connector].name}</Button>
             : connected
               ? <a key={connector} href={install[connector].url} target="_blank" rel="noreferrer">Install {install[connector].name}</a>

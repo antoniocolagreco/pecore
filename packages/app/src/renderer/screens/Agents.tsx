@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { assistantAgentId, builtInAgentNames, NodeAgentCatalog, Compaction, compactionSizes, defaultAgentColor } from "@pecore/schemas";
-import type { Account, AgentDefinition, ModelAccount, NodeAgent } from "@pecore/schemas";
+import type { AgentDefinition, ModelAccount, NodeAgent } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
@@ -28,7 +28,7 @@ function sizeOptions(sizes: readonly number[]): { value: string; label: string }
 function useAgentCatalog() {
   const catalog = useData(() => call("getAgents"), [], (event) => event.type === "configuration.changed" && event.kind === "agents");
   const accounts = useData(() => call("getAccounts"), [], (event) => event.type === "configuration.changed" && event.kind === "accounts");
-  const modelAccounts: ModelAccount[] = accounts.data?.value.accounts.filter((account) => account.kind === "model") ?? [];
+  const modelAccounts: ModelAccount[] = accounts.data?.value.accounts.filter((account): account is ModelAccount => account.kind === "model") ?? [];
   return { catalog, modelAccounts, configurationError: accounts.error };
 }
 
@@ -105,7 +105,7 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
   baseSha256: string;
   catalog?: NodeAgentCatalog;
   title: string;
-  accounts: Account[];
+  accounts: ModelAccount[];
   workingAccounts?: string[];
   cardOptions?: Option[];
   configurationError?: Error | null;
