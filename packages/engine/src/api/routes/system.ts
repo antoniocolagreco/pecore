@@ -1,9 +1,8 @@
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { Theme } from "@pecore/schemas";
 import type { PrerequisiteView } from "@pecore/schemas";
-import { zodErrors } from "../../definitions/load";
-import { homePaths } from "../../home/layout";
+import { CommitAuthor } from "@pecore/schemas";
+import { activeJiraAccount } from "../../accounts/jira";
+import { codeCommitIdentity } from "../../accounts/forges";
+import { readGitAuthor } from "../../workdir/git-as";
 import { checkPrerequisites } from "../../home/prerequisites";
 import type { Prerequisite } from "../../home/prerequisites";
 import type { Engine } from "../../main";
@@ -17,24 +16,6 @@ async function prerequisites(engine: Engine): Promise<Prerequisite[]> {
   const { settings, accounts } = engine.global();
   const services = settings.servicesRuntime !== null || [...engine.projects.values()].some(({ ctx }) => ctx.project.services !== null);
   return checkPrerequisites({ accounts: accounts.accounts, protectedMode: settings.protectedMode, services, servicesRuntime: settings.servicesRuntime });
-}
-
-async function themes(engine: Engine) {
-  const dir = homePaths(engine.opts.home).themes;
-  const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith(".json")).sort();
-  return Promise.all(
-    files.map(async (file) => {
-      const path = join(dir, file);
-      let value: unknown;
-      try {
-        value = JSON.parse(await readFile(path, "utf8"));
-      } catch (e) {
-        return { file, theme: null, errors: [{ file: path, path: "", message: (e as Error).message }] };
-      }
-      const r = Theme.safeParse(value);
-      return r.success ? { file, theme: r.data, errors: [] } : { file, theme: null, errors: zodErrors(path, r.error) };
-    }),
-  );
 }
 
 async function conflictOn<T>(fn: () => Promise<T>): Promise<T> {
@@ -53,7 +34,13 @@ export function systemHandlers(engine: Engine) {
       return { ok: true };
     },
     listLogins: async () => engine.loginViews(),
-    startLogin: async ({ body }) => ({ loginId: await conflictOn(() => engine.startLogin(body.account, body.osUser)) }),
+    getActiveJira: () => activeJiraAccount(),
+    getForgeAccountDefaults: async ({ query }) => {
+      const [git, codeCommit] = await Promise.all([readGitAuthor(), query.awsProfile ? codeCommitIdentity(query.awsProfile) : null]);
+      return { author: CommitAuthor.safeParse(git).data ?? { name: git.name, email: "" }, codeCommit };
+    },
+    startHarnessLogin: async ({ params, body }) => ({ loginId: await conflictOn(() => engine.startHarnessLogin(params.connector, body.provider, body.loginId)) }),
+    startTrackerLogin: async ({ params }) => ({ loginId: await conflictOn(() => engine.startTrackerLogin(params.server)) }),
     loginCode: async ({ params, body }) => {
       await conflictOn(async () => engine.sendLoginCode(params.id, body.code));
       return { ok: true };
@@ -65,7 +52,11 @@ export function systemHandlers(engine: Engine) {
     refreshAccountOptions: async ({ params }) => engine.accountOptions(params.id, null, true),
     checkPrerequisites: async (): Promise<PrerequisiteView[]> => (await prerequisites(engine)).map((p) => ({ ...p, setting: prerequisiteSetting[p.tool] ?? null })),
     getSetup: async () => engine.setupView(),
-    startSetupLogin: async ({ params }) => ({ loginId: await conflictOn(() => engine.startSetupLogin(params.connector)) }),
-    listThemes: async () => themes(engine),
+    getAccountDiscovery: async () => engine.accountDiscovery(),
+    discoverAccounts: async () => {
+      await engine.discoverAccounts();
+      return { ok: true };
+    },
+    loginProviders: async ({ params, query }) => conflictOn(() => engine.loginProviders(params.connector, query.loginId)),
   } satisfies Partial<Handlers>;
 }

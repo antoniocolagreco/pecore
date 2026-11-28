@@ -65,10 +65,10 @@ describe("local API (phase 5 decisions 2-5)", () => {
 
   it("validates input and maps engine errors to codes", async () => {
     const { call, close } = await apiProject();
-    await expect(call("createJob", { body: { project: "demo", title: "", ticket: { text: "x" } } })).rejects.toMatchObject({ status: 400, code: "bad_request" });
+    await expect(call("createJob", { body: { project: "demo", title: "", request: "x" } })).rejects.toMatchObject({ status: 400, code: "bad_request" });
     await expect(call("getJob", { params: { id: "nope" } })).rejects.toMatchObject({ status: 404, code: "not_found" });
-    await expect(call("createJob", { body: { project: "other", title: "x", ticket: { text: "x" } } })).rejects.toMatchObject({ status: 404 });
-    await expect(call("createJob", { body: { project: "demo", title: "x", recipe: "missing", ticket: { text: "x" } } })).rejects.toBeInstanceOf(ApiError);
+    await expect(call("createJob", { body: { project: "other", title: "x", request: "x" } })).rejects.toMatchObject({ status: 404 });
+    await expect(call("createJob", { body: { project: "demo", title: "x", recipe: "missing", request: "x" } })).rejects.toBeInstanceOf(ApiError);
     await close();
   });
 
@@ -76,18 +76,18 @@ describe("local API (phase 5 decisions 2-5)", () => {
     const { api, call, close } = await apiProject();
     const l = live(api.port, JSON.stringify({ auth: api.token }));
     await l.open;
-    const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", ticket: { text: "x" } } });
+    const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", request: "x" } });
     await until(async () => (await call("getJob", { params: { id } })).job.state === "waiting");
     const why = await call("whyJob", { params: { id } });
     expect(why.reasons).toMatchObject([{ reason: "human", queueItemId: expect.any(String) }]);
     const [item] = await call("listQueue", { query: { state: "open" } });
     expect(item).toMatchObject({ id: why.reasons[0]!.queueItemId, projectId: "demo", jobId: id, kind: "human-node" });
-    await expect(call("answerQueue", { params: { id: item!.id }, body: { choice: "approve", hash: "0".repeat(64) } })).rejects.toMatchObject({ status: 409 });
+    await expect(call("answerQueue", { params: { id: item!.id }, body: { choice: "approved", hash: "0".repeat(64) } })).rejects.toMatchObject({ status: 409 });
     await expect(call("answerQueue", { params: { id: item!.id }, body: { choice: "maybe", hash: item!.subjectHash } })).rejects.toMatchObject({ status: 400 });
-    await call("answerQueue", { params: { id: item!.id }, body: { choice: "approve", note: "ok", hash: item!.subjectHash } });
+    await call("answerQueue", { params: { id: item!.id }, body: { choice: "approved", note: "ok", hash: item!.subjectHash } });
     await until(async () => (await call("getJob", { params: { id } })).job.state === "succeeded");
     const detail = await call("getJob", { params: { id } });
-    expect(detail.nodeRuns.map((r) => `${r.node}:${r.outcome}`)).toEqual(["write:done", "human:approve", "commit:done"]);
+    expect(detail.nodeRuns.map((r) => `${r.node}:${r.outcome}`)).toEqual(["write:done", "human:approved", "commit:success"]);
     expect(detail.job).toMatchObject({ recipe: "reviewed", projectId: "demo", archived: false });
     const write = detail.attempts.find((a) => a.nodeRunId === detail.nodeRuns[0]!.id)!;
     const log = await call("getLog", { params: { id: write.id }, query: { view: "events" } });
@@ -101,21 +101,42 @@ describe("local API (phase 5 decisions 2-5)", () => {
   });
 
   it("reads an artifact of a job; deletes the project locally, stopping its waiting job", async () => {
-    const { home, engine, call, close } = await apiProject();
-    const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", ticket: { text: "x" } } });
+    const { engine, call, close } = await apiProject();
+    const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", request: "x" } });
     await until(async () => (await call("getJob", { params: { id } })).job.state === "waiting");
     const diff = (await call("getJob", { params: { id } })).artifacts.find((a) => a.type === "diff")!;
-    const [, , run, name] = diff.path.split("/");
-    const a = await call("getArtifact", { params: { job: id, run: run!, name: name! } });
+    const { run, name } = diff;
+    const a = await call("getArtifact", { params: { job: id, run, name } });
     expect(a.content).toContain("+hello");
-    await expect(call("getArtifact", { params: { job: id, run: run!, name: "../../pecore.db" } })).rejects.toMatchObject({ status: 404 });
+    await expect(call("getArtifact", { params: { job: id, run, name: "../../pecore.db" } })).rejects.toMatchObject({ status: 404 });
     const dir = engine.project("demo").ctx.dir;
+    await expect(stat(join(dir, "artifacts"))).rejects.toMatchObject({ code: "ENOENT" });
     await call("deleteProject", { params: { id: "demo" } });
     await expect(stat(dir)).rejects.toThrow();
     expect(await call("listProjects")).toEqual([]);
     expect(await call("listJobs", { query: {} })).toEqual([]);
-    expect((await import("../home/git-commit").then((m) => m.git(home, ["log", "-1", "--format=%s"]))).trim()).toBe("project demo: deleted");
     await close();
+  });
+
+  it("deletes the job's artifact and log rows with the job", async () => {
+    const { engine, call, close } = await apiProject();
+    try {
+      const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", request: "x" } });
+      await until(async () => (await call("getJob", { params: { id } })).job.state === "waiting");
+      await call("stopJob", { params: { id } });
+      const db = engine.project("demo").ctx.db;
+      const count = db.db.prepare<[string], number>("SELECT count(*) FROM artifacts WHERE job_id = ?").pluck();
+      const attemptId: string = (await call("getJob", { params: { id } })).attempts[0]!.id;
+      expect(count.get(id)).toBeGreaterThan(1);
+      expect(db.logs.read(attemptId).length).toBeGreaterThan(0);
+      await call("deleteJob", { params: { id } });
+      expect(count.get(id)).toBe(0);
+      expect(db.logs.read(attemptId)).toEqual([]);
+      await expect(call("getLog", { params: { id: attemptId }, query: { view: "raw" } })).rejects.toMatchObject({ status: 404 });
+      await expect(call("getJob", { params: { id } })).rejects.toMatchObject({ status: 404 });
+    } finally {
+      await close();
+    }
   });
 
   it("sends log lines only for subscribed attempts", async () => {

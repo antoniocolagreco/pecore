@@ -1,11 +1,13 @@
 import { writeFile, mkdir } from "node:fs/promises";
 import { dirname, relative } from "node:path";
-import { createInterface } from "node:readline";
-import { prepareLogin } from "@pecore/agents";
+import type { Readable } from "node:stream";
+import { parseLoginProviders, prepareLogin, prepareLoginProviders } from "@pecore/agents";
 import type { ForgeAccount } from "@pecore/schemas";
 import { appUser, baseEnv, run, spawnAs } from "../runners/process";
 import type { Proc } from "../runners/process";
 import { writeFileAs } from "../workdir/fs-as";
+import { checkTrackerBridge } from "./atlassian";
+import type { TrackerBridge } from "./atlassian";
 import type { AgentServices, LoginInfo } from "./agents";
 
 export type LoginProgress = { loginId: string; text: string; url: string | null; done: boolean };
@@ -15,19 +17,52 @@ const toolLogin: Partial<Record<ForgeAccount["tool"], (host: string) => string[]
   glab: (host) => ["glab", "auth", "login", "--hostname", host, "--device"],
 };
 
+const promptWaitMs = 200;
+
+function readLines(input: Readable, onLine: (line: string) => void): void {
+  let rest: string = "";
+  let timer: NodeJS.Timeout | undefined;
+  const flush = (): void => {
+    if (rest) onLine(rest);
+    rest = "";
+  };
+  input.setEncoding("utf8");
+  input.on("data", (chunk: string) => {
+    clearTimeout(timer);
+    const lines: string[] = (rest + chunk).split(/\r?\n/);
+    rest = lines.pop()!;
+    for (const line of lines) onLine(line);
+    if (rest) timer = setTimeout(flush, promptWaitMs);
+  });
+  input.on("end", () => {
+    clearTimeout(timer);
+    flush();
+  });
+}
+
 export class LoginRunner {
   private readonly active = new Map<string, Proc>();
+  private readonly trackerLogins = new Map<string, () => Promise<void>>();
 
   constructor(private readonly progress: (p: LoginProgress) => void) {}
 
   isActive(loginId: string): boolean {
-    return this.active.has(loginId);
+    return this.active.has(loginId) || this.trackerLogins.has(loginId);
   }
 
-  async harness(agents: AgentServices, l: LoginInfo, done: () => Promise<string>): Promise<void> {
-    await this.active.get(l.id)?.stop();
+  async providers(agents: AgentServices, l: LoginInfo): Promise<string[]> {
+    const plan = prepareLoginProviders({ connector: await agents.resolve(l.connector), login: l });
+    if (!plan) return [];
+    const r = await run({ user: l.osUser, argv: plan.command.argv, env: { ...(await baseEnv(l.osUser)), ...plan.command.env }, cwd: l.home, timeoutMs: 30_000 });
+    const providers: string[] = parseLoginProviders(`${r.stdout}\n${r.stderr}`, plan.pattern);
+    if (!providers.length) throw new Error(`could not read the ${l.connector} providers: ${(r.stderr || r.stdout).trim() || `exit ${r.code ?? r.signal}`}`);
+    return providers;
+  }
+
+  async harness(agents: AgentServices, l: LoginInfo, done: () => Promise<string>, provider?: string): Promise<void> {
     const connector = await agents.resolve(l.connector);
-    const plan = prepareLogin({ connector, login: l });
+    const plan = prepareLogin({ connector, login: l, provider });
+    await this.active.get(l.id)?.stop();
     for (const f of plan.files) {
       if (l.osUser === appUser) {
         await mkdir(dirname(f.path), { recursive: true });
@@ -50,7 +85,31 @@ export class LoginRunner {
     const proc = await spawnAs({ user: appUser, argv, env: { ...(await baseEnv(appUser)), GH_PROMPT_DISABLED: "1" }, cwd: (await baseEnv(appUser)).HOME! });
     proc.stdin.on("error", () => undefined);
     if (account.tool === "gh") proc.stdin.write("\n");
-    this.stream(loginId, proc, /https:\/\/\S+/, done);
+    this.stream(loginId, proc, /https:\/\/\S+/, (code) => code === 0 ? done() : Promise.resolve("logged_out"));
+  }
+
+  async trackerBridge(loginId: string, account: string, server: TrackerBridge, done: () => Promise<void>): Promise<void> {
+    if (this.isActive(loginId)) return;
+    const name: string = server === "atlassian" ? "Atlassian" : "Linear";
+    await new Promise<void>((started, failed) => {
+      void checkTrackerBridge(account, server, {
+        interactive: true,
+        onStart: (stop) => {
+          this.trackerLogins.set(loginId, stop);
+          this.progress({ loginId, text: `Connecting to ${name}…`, url: null, done: false });
+          started();
+        },
+        onAuthorize: (url) => this.progress({ loginId, text: `Complete ${name} sign-in in your browser.`, url, done: false }),
+      }).then(async () => {
+        await done();
+        this.trackerLogins.delete(loginId);
+        this.progress({ loginId, text: `Connected to ${name}.`, url: null, done: true });
+      }).catch((error: unknown) => {
+        failed(error);
+        this.trackerLogins.delete(loginId);
+        this.progress({ loginId, text: (error as Error).message, url: null, done: true });
+      });
+    });
   }
 
   sendCode(loginId: string, code: string): void {
@@ -61,20 +120,22 @@ export class LoginRunner {
 
   async stopAll(): Promise<void> {
     await Promise.all([...this.active.values()].map((p) => p.stop()));
+    await Promise.all([...this.trackerLogins.values()].map((stop) => stop()));
+    this.trackerLogins.clear();
   }
 
-  private stream(loginId: string, proc: Proc, pattern: RegExp, done: () => Promise<string>): void {
+  private stream(loginId: string, proc: Proc, pattern: RegExp, done: (code: number | null) => Promise<string>): void {
     this.active.set(loginId, proc);
     let url: string | null = null;
     const onLine = (line: string) => {
       url ??= pattern.exec(line)?.[0] ?? null;
       this.progress({ loginId, text: line, url, done: false });
     };
-    createInterface({ input: proc.stdout }).on("line", onLine);
-    createInterface({ input: proc.stderr }).on("line", onLine);
+    readLines(proc.stdout, onLine);
+    readLines(proc.stderr, onLine);
     void proc.exited.then(async (exit) => {
       this.active.delete(loginId);
-      const state = await done().catch((e: unknown) => `check failed: ${(e as Error).message}`);
+      const state = await done(exit.code).catch((e: unknown) => `check failed: ${(e as Error).message}`);
       this.progress({ loginId, text: `login ended (exit ${exit.code ?? exit.signal}); state: ${state}`, url, done: true });
     });
   }

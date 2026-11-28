@@ -1,12 +1,15 @@
 import { z } from "zod";
-import { Accounts } from "./accounts";
-import { Artifact } from "./artifacts";
+import { Accounts, CommitAuthor, ServiceAccount } from "./accounts";
+import { LoginCheckKind } from "./connector";
+import { Artifact, ArtifactType } from "./artifacts";
 import { Profiles } from "./profiles";
+import { ChatAgent, NodeAgentCatalog, ProjectManagerAgent } from "./agent";
 import { Settings } from "./settings";
 import { Tiers } from "./tiers";
-import { Name } from "./common";
-import { AuthKind, JobState, NodeRunState } from "./errors";
+import { KnowledgeFileName, Name } from "./common";
+import { AuthKind, FailureReason, JobState, NodeRunState } from "./errors";
 import { QueueKind } from "./events";
+import { Node } from "./node";
 import { Project, ProjectId } from "./project";
 
 export const CreateProjectBody = z
@@ -41,7 +44,7 @@ export type ImportProjectBody = z.infer<typeof ImportProjectBody>;
 
 export const ImportProjectResult = z.discriminatedUnion("state", [
   z.object({ state: z.literal("needs-accounts"), accounts: z.array(z.object({ id: z.string(), kind: z.enum(["model", "forge", "service"]) })) }),
-  z.object({ state: z.literal("imported"), id: ProjectId }),
+  z.object({ state: z.literal("imported"), id: ProjectId, differences: z.array(z.string()).optional() }),
 ]);
 export type ImportProjectResult = z.infer<typeof ImportProjectResult>;
 
@@ -91,7 +94,8 @@ export const CreateJobBody = z
     project: ProjectId,
     recipe: Name.optional(),
     title: z.string().min(1),
-    ticket: z.object({ text: z.string(), source: z.string().optional(), id: z.string().optional() }).strict(),
+    request: z.string().trim().min(1),
+    ticketId: z.string().trim().min(1).optional(),
     parentJobId: z.string().nullable().default(null),
     baseBranch: z.string().min(1).optional(),
   })
@@ -114,8 +118,10 @@ export const ProtectedModeBody = z
   .refine((b) => !(b.on && b.removeUser), { message: "removeUser only with on: false", path: ["removeUser"] });
 export type ProtectedModeBody = z.infer<typeof ProtectedModeBody>;
 
-export const StartLoginBody = z.object({ account: z.string().min(1), osUser: z.string().min(1) }).strict();
-export type StartLoginBody = z.infer<typeof StartLoginBody>;
+export const LoginProvider = z.string().regex(/^[A-Za-z0-9._-]+$/);
+
+export const StartHarnessLoginBody = z.object({ loginId: z.string().min(1).optional(), provider: LoginProvider.optional() }).strict();
+export type StartHarnessLoginBody = z.infer<typeof StartHarnessLoginBody>;
 
 export const LoginCodeBody = z.object({ code: z.string().min(1) }).strict();
 export type LoginCodeBody = z.infer<typeof LoginCodeBody>;
@@ -147,6 +153,9 @@ export const LiveMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("queue.updated"), itemId: z.string(), projectId: ProjectId }),
   z.object({ type: z.literal("project.updated"), projectId: ProjectId }),
   z.object({ type: z.literal("definition.changed"), path: z.string(), sha256: z.string().nullable() }),
+  z.object({ type: z.literal("node_test.updated"), testId: z.string() }),
+  z.object({ type: z.literal("configuration.changed"), kind: z.enum(["settings", "agents", "accounts", "profiles", "tiers"]) }),
+  z.object({ type: z.literal("accounts.discovery_changed") }),
   z.object({ type: z.literal("log.line"), attemptId: z.string(), event: LogEvent }),
   z.object({ type: z.literal("login.progress"), loginId: z.string(), text: z.string(), url: z.string().nullable(), done: z.boolean() }),
   z.object({ type: z.literal("chat.changed"), project: ProjectId.nullable() }),
@@ -173,13 +182,21 @@ export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
 const Ok = z.object({ ok: z.literal(true) });
 const IdParams = z.object({ id: z.string().min(1) });
 
-export const DefinitionErrorView = z.object({ file: z.string(), path: z.string(), message: z.string() });
+export const DefinitionErrorView = z.object({
+  file: z.string(), path: z.string(), message: z.string(),
+  line: z.number().int().positive().optional(), column: z.number().int().positive().optional(), length: z.number().int().nonnegative().optional(),
+});
 
 export const chatAttachmentMaxBytes = 10_000_000;
 export const chatCompactCommand = "/compact";
 const chatAttachmentMaxBase64 = 4 * Math.ceil(chatAttachmentMaxBytes / 3);
 export const ChatImageMime = z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 export type ChatImageMime = z.infer<typeof ChatImageMime>;
+const ChatAttachmentUpload = z.strictObject({
+  name: z.string().trim().min(1).max(200).refine((name) => !/[/\\\0]/.test(name) && name !== "." && name !== "..", "a file name without folders"),
+  mime: z.string().max(200),
+  data: z.base64().max(chatAttachmentMaxBase64),
+});
 export const ChatReference = z.strictObject({
   project: ProjectId.optional(),
   jobId: z.string().min(1).optional(),
@@ -189,6 +206,8 @@ export const ChatReference = z.strictObject({
   template: Name.optional(),
 }).refine((reference) => Object.keys(reference).length > 0, "a context reference is required");
 export type ChatReference = z.infer<typeof ChatReference>;
+export const ChatSender = z.enum(["assistant", "pm", "job"]);
+export type ChatSender = z.infer<typeof ChatSender>;
 export const ChatMessageView = z.object({
   id: z.string(),
   role: z.enum(["user", "assistant"]),
@@ -199,17 +218,58 @@ export const ChatMessageView = z.object({
   error: z.string().nullable(),
   replyTo: z.string().nullable(),
   ticket: z.string().optional(),
+  sender: ChatSender.optional(),
 });
 export type ChatMessageView = z.infer<typeof ChatMessageView>;
 export const ChatAttachmentView = z.object({
   id: z.string(),
   messageId: z.string().nullable(),
-  mime: ChatImageMime,
+  name: z.string(),
+  mime: z.string(),
   size: z.number().int().nonnegative(),
 });
 export type ChatAttachmentView = z.infer<typeof ChatAttachmentView>;
+export const ChatAttachmentContent = z.object({ mime: z.string(), data: z.base64() });
 export const ChatConfirmationRow = z.object({ label: z.string(), value: z.string() });
 export type ChatConfirmationRow = z.infer<typeof ChatConfirmationRow>;
+export const ChatFormOption = z.strictObject({
+  label: z.string().trim().min(1).max(120),
+  description: z.string().trim().min(1).max(300).optional(),
+  recommended: z.boolean().optional(),
+});
+export const ChatFormQuestion = z.strictObject({
+  id: z.string().regex(/^[a-z0-9_-]{1,40}$/),
+  prompt: z.string().trim().min(1).max(300),
+  kind: z.enum(["single", "multiple", "text"]),
+  options: z.array(ChatFormOption).max(8).default([]),
+  placeholder: z.string().trim().min(1).max(120).optional(),
+}).superRefine(({ kind, options }, ctx) => {
+  if (kind === "text" && options.length) ctx.addIssue({ code: "custom", path: ["options"], message: "a text question has no options" });
+  if (kind !== "text" && options.length < 2) ctx.addIssue({ code: "custom", path: ["options"], message: "a choice question needs at least 2 options" });
+  if (new Set(options.map(({ label }) => label)).size !== options.length) ctx.addIssue({ code: "custom", path: ["options"], message: "option labels must be unique" });
+});
+export type ChatFormQuestion = z.infer<typeof ChatFormQuestion>;
+export const ChatForm = z.strictObject({
+  title: z.string().trim().min(1).max(120).optional(),
+  questions: z.array(ChatFormQuestion).min(1).max(6),
+}).refine(({ questions }) => new Set(questions.map(({ id }) => id)).size === questions.length, { message: "question ids must be unique", path: ["questions"] });
+export type ChatForm = z.infer<typeof ChatForm>;
+export const ChatFormAnswer = z.strictObject({ choices: z.array(z.string()).default([]), text: z.string().trim().max(500).default("") });
+export type ChatFormAnswer = z.infer<typeof ChatFormAnswer>;
+export const ChatFormAnswers = z.strictObject({ answers: z.record(z.string(), ChatFormAnswer) });
+export type ChatFormAnswers = z.infer<typeof ChatFormAnswers>;
+
+export function chatFormProblem(form: ChatForm, answers: Record<string, ChatFormAnswer>): string | null {
+  for (const question of form.questions) {
+    const answer: ChatFormAnswer = answers[question.id] ?? { choices: [], text: "" };
+    const labels: Set<string> = new Set(question.options.map(({ label }) => label));
+    if (answer.choices.some((choice) => !labels.has(choice)) || new Set(answer.choices).size !== answer.choices.length) return `"${question.prompt}" has an unknown choice.`;
+    const picked: number = answer.choices.length + (answer.text ? 1 : 0);
+    if (question.kind === "text" ? !answer.text : picked === 0) return `Answer "${question.prompt}".`;
+    if (question.kind === "single" && picked > 1) return `Pick one answer for "${question.prompt}".`;
+  }
+  return null;
+}
 export const ChatActionView = z.object({
   id: z.string(),
   messageId: z.string(),
@@ -301,11 +361,69 @@ export type AttemptView = z.infer<typeof AttemptView>;
 
 export const JobDetail = z.object({
   job: JobView,
+  request: z.string(),
   nodeRuns: z.array(NodeRunView),
   attempts: z.array(AttemptView),
   artifacts: z.array(Artifact),
 });
 export type JobDetail = z.infer<typeof JobDetail>;
+
+const NodeTestInputValue = z.string().max(4_000_000);
+export const NodeTestInputs = z.object({
+  spec: NodeTestInputValue.optional(),
+  diff: NodeTestInputValue.optional(),
+  code_review: NodeTestInputValue.optional(),
+  code_analysis: NodeTestInputValue.optional(),
+  sha: NodeTestInputValue.optional(),
+  pull_request: NodeTestInputValue.optional(),
+  feedback: NodeTestInputValue.optional(),
+  log: NodeTestInputValue.optional(),
+}).strict();
+export type NodeTestInputs = z.infer<typeof NodeTestInputs>;
+
+export const NodeTestRunBody = z.object({
+  node: Node,
+  inputs: NodeTestInputs.default({}),
+  sidecars: z.record(z.string(), z.string().max(1_000_000)).default({}),
+}).strict();
+export type NodeTestRunBody = z.infer<typeof NodeTestRunBody>;
+
+export const NodeTestAnswerBody = z.object({
+  choice: z.string().min(1).optional(),
+  note: z.string().max(100_000).default(""),
+}).strict();
+export type NodeTestAnswerBody = z.infer<typeof NodeTestAnswerBody>;
+
+export const NodeTestOutput = z.object({ type: ArtifactType, content: z.string() });
+export type NodeTestOutput = z.infer<typeof NodeTestOutput>;
+
+export const NodeTestFile = z.object({ path: z.string(), status: z.string() });
+export type NodeTestFile = z.infer<typeof NodeTestFile>;
+
+export const NodeTestQuestion = z.object({
+  kind: z.enum(["agent", "human"]),
+  text: z.string(),
+  choices: z.array(z.string()),
+  notes: z.array(z.string()),
+  inputs: z.array(NodeTestOutput),
+});
+export type NodeTestQuestion = z.infer<typeof NodeTestQuestion>;
+
+export const NodeTestView = z.object({
+  id: z.string(),
+  state: z.enum(["running", "waiting", "completed", "failed", "stopped"]),
+  outcome: z.string().nullable(),
+  failureReason: FailureReason.nullable(),
+  outputs: z.array(NodeTestOutput),
+  diff: z.string(),
+  files: z.array(NodeTestFile),
+  question: NodeTestQuestion.nullable(),
+  error: z.string().nullable(),
+  notice: z.string().nullable(),
+  startedAt: z.number(),
+  endedAt: z.number().nullable(),
+});
+export type NodeTestView = z.infer<typeof NodeTestView>;
 
 export const WhyReason = z.object({
   reason: z.string(),
@@ -362,7 +480,7 @@ export type NotificationView = z.infer<typeof NotificationView>;
 const Sha = z.string().regex(/^[0-9a-f]{64}$/);
 const PathParams = z.object({ path: z.string().min(1) });
 
-export const DefinitionFile = z.object({ path: z.string(), content: z.string(), sha256: Sha });
+export const DefinitionFile = z.object({ path: z.string(), content: z.string(), sha256: Sha, chatApproval: z.object({ hash: Sha, approved: z.boolean(), checks: z.record(z.string(), z.string()) }).optional() });
 export type DefinitionFile = z.infer<typeof DefinitionFile>;
 
 export const DefinitionEntry = z.object({ path: z.string(), sha256: Sha, value: z.unknown().nullable(), errors: z.array(DefinitionErrorView) });
@@ -375,6 +493,16 @@ export const SaveDefinitionResult = z.object({ sha256: Sha });
 
 export const ValidateDefinitionBody = z.object({ path: z.string().min(1), content: z.string() }).strict();
 
+export const UploadKnowledgeBody = z.object({
+  files: z.array(z.object({ name: KnowledgeFileName, content: z.string().max(1_000_000) }).strict()).min(1).max(50),
+}).strict();
+export type UploadKnowledgeBody = z.infer<typeof UploadKnowledgeBody>;
+
+export const RenameKnowledgeBody = z.object({ from: KnowledgeFileName, to: KnowledgeFileName }).strict();
+export type RenameKnowledgeBody = z.infer<typeof RenameKnowledgeBody>;
+
+const KnowledgeParams = z.object({ id: z.string().min(1), name: KnowledgeFileName });
+
 export const InstantiateBody = z.object({ kind: z.enum(["node", "recipe"]), name: Name, project: ProjectId }).strict();
 export type InstantiateBody = z.infer<typeof InstantiateBody>;
 
@@ -386,6 +514,9 @@ const globalFile = <S extends z.ZodType>(name: string, schema: S) =>
     put: { method: "PUT", path: `/${name}`, body: z.object({ value: schema, baseSha256: Sha }).strict(), response: z.object({ sha256: Sha }) },
   }) as const;
 const settingsFile = globalFile("settings", Settings);
+const agentsFile = globalFile("agents", NodeAgentCatalog);
+const chatAgentQuery = z.object({ project: ProjectId.optional(), role: z.enum(["assistant", "pm"]).default("assistant") })
+  .refine(({ project, role }) => !project || role === "pm", "Only a Project Manager can belong to a project.");
 const accountsFile = globalFile("accounts", Accounts);
 const profilesFile = globalFile("profiles", Profiles);
 const tiersFile = globalFile("tiers", Tiers);
@@ -396,6 +527,7 @@ export const LoginView = z.object({
   osUser: z.string(),
   connector: z.string(),
   defaultDir: z.boolean(),
+  loginCheck: LoginCheckKind,
   state: z.enum(["logged_in", "logged_out", "unknown", "unchecked"]),
   email: z.string().nullable(),
   plan: z.string().nullable(),
@@ -411,45 +543,25 @@ export type AccountOptions = z.infer<typeof AccountOptions>;
 export const PrerequisiteView = z.object({ tool: z.string(), ok: z.boolean(), version: z.string().nullable(), problem: z.string().nullable(), setting: z.string().nullable() });
 export type PrerequisiteView = z.infer<typeof PrerequisiteView>;
 
-export const BuiltInHarness = z.enum(["claude-code", "codex", "opencode"]);
+export const BuiltInHarness = z.enum(["claude-code", "codex", "opencode", "pi"]);
 export type BuiltInHarness = z.infer<typeof BuiltInHarness>;
+
+export const ForgeDiscovery = z.enum(["github", "gitlab", "codecommit"]);
+export type ForgeDiscovery = z.infer<typeof ForgeDiscovery>;
+export const TrackerDiscovery = z.enum(["jira", "linear"]);
+export type TrackerDiscovery = z.infer<typeof TrackerDiscovery>;
+export const AccountDiscovery = z.union([BuiltInHarness, ForgeDiscovery, TrackerDiscovery]);
+export type AccountDiscovery = z.infer<typeof AccountDiscovery>;
 
 const SetupHarness = z.object({
   connector: BuiltInHarness,
   installed: z.boolean(),
   version: z.string().nullable(),
   loggedIn: z.boolean(),
+  loginCheck: LoginCheckKind,
 });
-export const SetupView = z.object({ harnesses: z.array(SetupHarness), modelAccountWorks: z.boolean() });
+export const SetupView = z.object({ harnesses: z.array(SetupHarness), workingAccounts: z.array(z.string()) });
 export type SetupView = z.infer<typeof SetupView>;
-
-
-export const themeTokens = [
-  "bg",
-  "bg-gradient-1",
-  "bg-gradient-2",
-  "surface",
-  "surface-raised",
-  "border",
-  "text",
-  "text-muted",
-  "accent",
-  "status-running",
-  "status-success",
-  "status-failed",
-  "status-warning",
-  "status-inactive",
-] as const;
-export const ThemeToken = z.enum(themeTokens);
-export const Theme = z
-  .object({
-    $schema: z.string().optional(),
-    name: z.string().min(1),
-    tokens: z.partialRecord(ThemeToken, z.string().regex(/^(#[0-9a-fA-F]{3,8}|(rgb|rgba|hsl|hsla)\([^)]*\))$/, "a CSS color")),
-  })
-  .strict();
-export type Theme = z.infer<typeof Theme>;
-export const ThemeFileView = z.object({ file: z.string(), theme: Theme.nullable(), errors: z.array(DefinitionErrorView) });
 
 const ListJobsQuery = z.object({ project: ProjectId.optional(), archived: z.enum(["true", "false"]).optional() });
 const ListQueueQuery = z.object({ project: ProjectId.optional(), state: z.enum(["open", "resolved", "cancelled"]).optional() });
@@ -476,7 +588,7 @@ export const routes = {
   importProject: { method: "POST", path: "/projects/import", body: ImportProjectBody, response: ImportProjectResult },
   analyzeArchive: { method: "POST", path: "/projects/import/analysis", body: ArchiveReviewBody, response: ArchiveReview },
   previewProjectImport: { method: "POST", path: "/projects/import/preview", body: ArchiveReviewBody, response: ImportProjectPreview },
-  completeProjectImport: { method: "POST", path: "/projects/import/complete", body: CompleteProjectImportBody, response: z.object({ id: ProjectId }) },
+  completeProjectImport: { method: "POST", path: "/projects/import/complete", body: CompleteProjectImportBody, response: z.object({ id: ProjectId, differences: z.array(z.string()).optional() }) },
   getProject: { method: "GET", path: "/projects/:id", params: IdParams, response: ProjectView },
   deleteProject: { method: "DELETE", path: "/projects/:id", params: IdParams, response: Ok },
   getArtifact: {
@@ -500,6 +612,12 @@ export const routes = {
   deleteJob: control("delete"),
   realignJob: { method: "POST", path: "/jobs/:id/realign", params: IdParams, body: RealignBody, response: Ok },
   checkMerge: { method: "POST", path: "/jobs/:id/check-merge", params: IdParams, response: z.object({ merged: z.boolean() }) },
+  runNodeTest: { method: "POST", path: "/node-tests", body: NodeTestRunBody, bodyLimit: 12_000_000, response: z.object({ id: z.string() }) },
+  getNodeTest: { method: "GET", path: "/node-tests/:id", params: IdParams, response: NodeTestView },
+  getActiveNodeTest: { method: "GET", path: "/node-tests/active", response: NodeTestView.nullable() },
+  stopNodeTest: { method: "POST", path: "/node-tests/:id/stop", params: IdParams, response: Ok },
+  answerNodeTest: { method: "POST", path: "/node-tests/:id/answer", params: IdParams, body: NodeTestAnswerBody, response: Ok },
+  resetNodeTests: { method: "POST", path: "/node-tests/reset", response: Ok },
   pauseAll: { method: "POST", path: "/pause", response: Ok },
   playAll: { method: "POST", path: "/play", response: Ok },
   playInterrupted: { method: "POST", path: "/play-interrupted", response: Ok },
@@ -513,6 +631,8 @@ export const routes = {
   clearChat: { method: "DELETE", path: "/chat", response: Ok },
   answerChatProjectCreation: { method: "POST", path: "/chat/actions/:id/project-creation", params: IdParams, body: z.strictObject({ decision: z.enum(["approve", "cancel"]) }), response: Ok },
   answerChatProjectDeletion: { method: "POST", path: "/chat/actions/:id/project-deletion", params: IdParams, body: z.strictObject({ decision: z.enum(["approve", "cancel"]) }), response: Ok },
+  answerChatAgentDeletion: { method: "POST", path: "/chat/actions/:id/agent-deletion", params: IdParams, body: z.strictObject({ decision: z.enum(["approve", "cancel"]) }), response: Ok },
+  answerChatProjectUpdate: { method: "POST", path: "/chat/actions/:id/project-update", params: IdParams, body: z.strictObject({ decision: z.enum(["approve", "cancel"]) }), response: Ok },
   answerChatProjectImport: { method: "POST", path: "/chat/actions/:id/project-import", params: IdParams, body: z.discriminatedUnion("decision", [
     z.strictObject({ decision: z.literal("approve"), selection: ImportProjectSelection }),
     z.strictObject({ decision: z.literal("cancel") }),
@@ -521,14 +641,16 @@ export const routes = {
     z.strictObject({ decision: z.literal("approve"), fingerprints: z.array(z.string()) }),
     z.strictObject({ decision: z.literal("cancel") }),
   ]), response: Ok },
+  answerChatForm: { method: "POST", path: "/chat/actions/:id/form", params: IdParams, body: ChatFormAnswers, response: ChatMessageView },
   sendChatMessage: { method: "POST", path: "/chat/messages", body: SendChatMessageBody, response: ChatMessageView },
   uploadChatAttachment: {
     method: "POST",
     path: "/chat/attachments",
-    body: z.strictObject({ mime: ChatImageMime, data: z.base64().max(chatAttachmentMaxBase64) }),
+    body: ChatAttachmentUpload,
     bodyLimit: chatAttachmentMaxBase64 + 1024,
     response: ChatAttachmentView,
   },
+  getChatAttachment: { method: "GET", path: "/chat/attachments/:id", params: IdParams, response: ChatAttachmentContent },
   retryChatMessage: { method: "POST", path: "/chat/messages/:id/retry", params: IdParams, response: ChatMessageView },
   markChatRead: { method: "POST", path: "/chat/read", response: Ok },
   getProjectChat: { method: "GET", path: "/projects/:id/chat", params: IdParams, response: ChatDetail },
@@ -538,38 +660,56 @@ export const routes = {
     method: "POST",
     path: "/projects/:id/chat/attachments",
     params: IdParams,
-    body: z.strictObject({ mime: ChatImageMime, data: z.base64().max(chatAttachmentMaxBase64) }),
+    body: ChatAttachmentUpload,
     bodyLimit: chatAttachmentMaxBase64 + 1024,
     response: ChatAttachmentView,
   },
+  getProjectChatAttachment: { method: "GET", path: "/projects/:id/chat/attachments/:attachmentId", params: z.object({ id: ProjectId, attachmentId: z.string().min(1) }), response: ChatAttachmentContent },
   retryProjectChatMessage: { method: "POST", path: "/projects/:id/chat/messages/:messageId/retry", params: ProjectMessageParams, response: ChatMessageView },
   markProjectChatRead: { method: "POST", path: "/projects/:id/chat/read", params: IdParams, response: Ok },
+  answerProjectChatForm: { method: "POST", path: "/projects/:id/chat/actions/:actionId/form", params: z.object({ id: ProjectId, actionId: z.string().min(1) }), body: ChatFormAnswers, response: ChatMessageView },
   listDefinitions: { method: "GET", path: "/definitions", query: z.object({ dir: z.string().min(1) }), response: z.array(DefinitionEntry) },
   getDefinition: { method: "GET", path: "/definitions/*path", params: PathParams, response: DefinitionFile },
+  approveChatNode: { method: "POST", path: "/definitions/chat-approval/*path", params: PathParams, body: z.strictObject({ hash: Sha }), response: Ok },
   saveDefinition: { method: "PUT", path: "/definitions/*path", params: PathParams, body: SaveDefinitionBody, response: SaveDefinitionResult },
-  validateDefinition: { method: "POST", path: "/definitions/validate", body: ValidateDefinitionBody, response: z.object({ errors: z.array(DefinitionErrorView) }) },
+  getNodeTemplateUsage: { method: "GET", path: "/templates/nodes/:name/usage", params: z.object({ name: Name }), response: z.array(z.string()) },
+  deleteTemplate: { method: "DELETE", path: "/definitions/*path", params: PathParams, body: z.strictObject({ baseSha256: Sha }), response: Ok },
+  validateDefinition: { method: "POST", path: "/definitions/validate", body: ValidateDefinitionBody, response: z.object({ errors: z.array(DefinitionErrorView), warnings: z.array(DefinitionErrorView) }) },
+  uploadKnowledge: { method: "POST", path: "/projects/:id/knowledge", params: IdParams, body: UploadKnowledgeBody, response: z.object({ saved: z.array(z.string()), removedLinks: z.array(z.object({ file: z.string(), link: z.string() })) }) },
+  renameKnowledge: { method: "POST", path: "/projects/:id/knowledge/rename", params: IdParams, body: RenameKnowledgeBody, response: z.object({ updated: z.array(z.string()) }) },
+  deleteKnowledge: { method: "DELETE", path: "/projects/:id/knowledge/:name", params: KnowledgeParams, response: Ok },
   instantiate: { method: "POST", path: "/definitions/instantiate", body: InstantiateBody, response: InstantiateResult },
   getSettings: settingsFile.get,
   putSettings: settingsFile.put,
+  getAgents: agentsFile.get,
+  putAgents: agentsFile.put,
+  getChatAgentSettings: { method: "GET", path: "/chat-agent-settings", query: chatAgentQuery, response: z.object({ value: ChatAgent, effectiveModel: ChatAgent.options[0].shape.model, sha256: Sha }) },
+  putChatAgentSettings: { method: "PUT", path: "/chat-agent-settings", query: z.object({ project: ProjectId }), body: z.strictObject({ value: ProjectManagerAgent.extend({ cardId: Name.optional() }), baseSha256: Sha }), response: z.object({ sha256: Sha }) },
+  getAgentContext: { method: "GET", path: "/agents/:id/context", params: z.object({ id: Name }), response: z.object({ content: z.string(), sha256: Sha }) },
+  putAgentContext: { method: "PUT", path: "/agents/:id/context", params: z.object({ id: Name }), body: z.strictObject({ content: z.string().max(1_000_000), baseSha256: Sha }), bodyLimit: 6_001_024, response: z.object({ sha256: Sha }) },
   getAccounts: accountsFile.get,
   putAccounts: accountsFile.put,
+  getActiveJira: { method: "GET", path: "/accounts/jira/active", response: z.strictObject({ account: ServiceAccount, site: z.string() }).nullable() },
+  getForgeAccountDefaults: { method: "GET", path: "/forge-account-defaults", query: z.object({ awsProfile: z.string().trim().min(1).optional() }), response: z.object({ author: CommitAuthor, codeCommit: z.object({ host: z.string(), user: z.string() }).nullable() }) },
   getProfiles: profilesFile.get,
   putProfiles: profilesFile.put,
   getTiers: tiersFile.get,
   putTiers: tiersFile.put,
   setProtectedMode: { method: "POST", path: "/protected-mode", body: ProtectedModeBody, response: Ok },
   listLogins: { method: "GET", path: "/logins", response: z.array(LoginView) },
-  startLogin: { method: "POST", path: "/logins", body: StartLoginBody, response: z.object({ loginId: z.string() }) },
+  startHarnessLogin: { method: "POST", path: "/connectors/:connector/login", params: z.object({ connector: z.string().min(1) }), body: StartHarnessLoginBody, response: z.object({ loginId: z.string() }) },
   loginCode: { method: "POST", path: "/logins/:id/code", params: IdParams, body: LoginCodeBody, response: Ok },
   recheckLogin: { method: "POST", path: "/logins/:id/recheck", params: IdParams, response: LoginView },
   recheckAccount: { method: "POST", path: "/accounts/:id/recheck", params: IdParams, response: z.object({ state: AccountState }) },
   startAccountLogin: { method: "POST", path: "/accounts/:id/login", params: IdParams, response: z.object({ loginId: z.string() }) },
+  startTrackerLogin: { method: "POST", path: "/trackers/:server/login", params: z.object({ server: z.enum(["atlassian", "linear"]) }), response: z.object({ loginId: z.string() }) },
   accountOptions: { method: "GET", path: "/accounts/:id/options", params: IdParams, query: z.object({ model: z.string().min(1).optional() }), response: AccountOptions.nullable() },
   refreshAccountOptions: { method: "POST", path: "/accounts/:id/options/refresh", params: IdParams, response: AccountOptions.nullable() },
   checkPrerequisites: { method: "POST", path: "/prerequisites/check", response: z.array(PrerequisiteView) },
   getSetup: { method: "GET", path: "/setup", response: SetupView },
-  startSetupLogin: { method: "POST", path: "/setup/:connector/login", params: z.object({ connector: BuiltInHarness }), response: z.object({ loginId: z.string() }) },
-  listThemes: { method: "GET", path: "/themes", response: z.array(ThemeFileView) },
+  getAccountDiscovery: { method: "GET", path: "/accounts/discovery", response: z.array(AccountDiscovery) },
+  discoverAccounts: { method: "POST", path: "/accounts/discovery", response: Ok },
+  loginProviders: { method: "GET", path: "/connectors/:connector/login-providers", params: z.object({ connector: z.string().min(1) }), query: z.object({ loginId: z.string().min(1).optional() }), response: z.array(z.string()) },
   getLog: { method: "GET", path: "/logs/:id", params: IdParams, query: LogQuery, response: z.union([z.object({ view: z.literal("raw"), lines: z.array(z.unknown()) }), z.object({ view: z.literal("events"), events: z.array(LogEvent) })]) },
 } as const satisfies Record<string, RouteDef>;
 

@@ -1,4 +1,5 @@
 import { appendFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { setTestConfiguration } from "../../test/configuration";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Project } from "@pecore/schemas";
@@ -6,7 +7,6 @@ import type { Accounts } from "@pecore/schemas";
 import { forgeAccount } from "../../test/fake-forge";
 import { forgeHome } from "../../test/forge-project";
 import { definitionOperations } from "../api/routes/definitions";
-import { git } from "../home/git-commit";
 import { Engine } from "../main";
 import { gitApp, gitAppIn, gitAppResult } from "../workdir/git-as";
 import { branchHead, jobBranch } from "../workdir/repo";
@@ -22,19 +22,19 @@ async function save(engine: Engine, changes: Partial<Project>): Promise<void> {
 
 describe("project repository and checkout settings", () => {
   it("adds, switches and detaches a remote, while preserving the moved checkout and existing job refs", async () => {
-    const { forge, home, library } = await forgeHome();
+    const { forge, home, templates } = await forgeHome();
     const accounts: Accounts = { accounts: [forgeAccount, {
       id: "private-git", kind: "forge", forge: "git", host: "git.example.test", tool: "git", user: "tester",
       author: { name: "Test", email: "test@example.com" },
     }] };
-    await writeFile(join(home, "accounts.json"), JSON.stringify(accounts));
+    await setTestConfiguration(home, "accounts", accounts);
     await appendFile(join(forge.dir, "home", ".gitconfig"), "\tinsteadOf = https://git.example.test/\n");
     await forge.createRepo("acme/first");
     await forge.createRepo("acme/second");
     const second: string = forge.advance("acme/second", "main", "second.txt");
     const folder: string = join(dirname(home), "checkout");
     const destination: string = join(dirname(home), "moved");
-    const engine: Engine = await Engine.start({ home, library });
+    const engine: Engine = await Engine.start({ home, templates });
     try {
       await engine.createProject({ id: "demo", name: "Demo", repo: null, folder });
       const repo: string = join(engine.projectDir("demo"), "repo.git");
@@ -65,12 +65,11 @@ describe("project repository and checkout settings", () => {
   });
 
   it("keeps the original checkout and repository when a save fails", async () => {
-    const { forge, home, library } = await forgeHome();
+    const { forge, home, templates } = await forgeHome();
     await forge.createRepo("acme/first");
     const folder: string = join(dirname(home), "checkout");
     const destination: string = join(dirname(home), "destination");
-    const engine: Engine = await Engine.start({ home, library });
-    const lock: string = join(home, ".git", "index.lock");
+    const engine: Engine = await Engine.start({ home, templates });
     try {
       await engine.createProject({ id: "demo", name: "Demo", repo: null, folder });
       const repo: string = join(engine.projectDir("demo"), "repo.git");
@@ -80,20 +79,19 @@ describe("project repository and checkout settings", () => {
       await expect(save(engine, { folder: destination })).rejects.toThrow("Choose an empty destination folder");
       await rm(join(destination, "existing.txt"));
 
-      const file: string = join(engine.projectDir("demo"), "project.json");
-      const before: string = await readFile(file, "utf8");
+      const { db } = engine.project("demo").ctx;
+      const before = db.definition.read();
       const head: string | null = await branchHead(repo, "main");
-      await writeFile(lock, "");
-      await expect(save(engine, { folder: destination, repo: { url: "https://github.com/acme/first.git", account: "gh-test" } })).rejects.toThrow("index.lock");
-      expect(await readFile(file, "utf8")).toBe(before);
+      db.db.exec(`CREATE TRIGGER fail_project_write BEFORE INSERT ON project_definition
+        BEGIN SELECT RAISE(ABORT, 'could not save project'); END`);
+      await expect(save(engine, { folder: destination, repo: { url: "https://github.com/acme/first.git", account: "gh-test" } })).rejects.toThrow("could not save project");
+      expect(db.definition.read()).toEqual(before);
       expect(await branchHead(repo, "main")).toBe(head);
       expect((await gitAppResult(repo, ["config", "remote.origin.url"])).stdout.trim()).toBe(folder);
       expect((await gitAppIn(folder, ["remote"])).trim()).toBe("");
       expect(await readFile(join(folder, "keep.txt"), "utf8")).toBe("keep this file");
       expect(await readdir(destination)).toEqual([]);
-      expect((await git(home, ["log", "-1", "--format=%s"])).trim()).toBe("project demo: created");
     } finally {
-      await rm(lock, { force: true });
       await engine.shutdown();
     }
   });

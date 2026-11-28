@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { Engine } from "../../src/main";
 import { gitApp } from "../../src/workdir/git-as";
 import { createProjectWithRecipes } from "../project";
-import { shippedLibrary, tempDir } from "../tmp";
+import { shippedTemplates, tempDir } from "../tmp";
 
 const tsFiles = (body: string) => `set -e
 mkdir -p src
@@ -71,12 +71,12 @@ const shape = (name: string, write: string, check: string, test: string) => ({
   name,
   description: "write, type check, test, commit",
   start: "write",
-  successOutcomes: ["commit:done"],
+  successOutcomes: ["commit:success"],
   nodes: { write: { use: write }, check: { use: check }, test: { use: test }, commit: { use: "git-commit", requires: ["check", "test"] } },
   edges: [
     { from: "write", on: "done", to: "check" },
-    { from: "check", on: "passed", to: "test" },
-    { from: "test", on: "passed", to: "commit" },
+    { from: "check", on: "success", to: "test" },
+    { from: "test", on: "success", to: "commit" },
   ],
 });
 
@@ -99,14 +99,14 @@ async function until<T>(fn: () => T | undefined | false, ms: number): Promise<T>
 
 async function run(recipe: string) {
   const root = await tempDir();
-  const library = join(root, "library");
-  await cp(shippedLibrary, library, { recursive: true });
-  for (const n of nodes) await writeFile(join(library, "nodes", `${n.name}.json`), JSON.stringify(n));
-  for (const r of recipes) await writeFile(join(library, "recipes", `${r.name}.json`), JSON.stringify(r));
-  const engine = await Engine.start({ home: join(root, "home"), library });
+  const templates = join(root, "templates");
+  await cp(shippedTemplates, templates, { recursive: true });
+  for (const n of nodes) await writeFile(join(templates, "nodes", `${n.name}.json`), JSON.stringify(n));
+  for (const r of recipes) await writeFile(join(templates, "recipes", `${r.name}.json`), JSON.stringify(r));
+  const engine = await Engine.start({ home: join(root, "home"), templates });
   await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, [recipe]);
   const project = engine.project("demo");
-  const id = await engine.createJob("demo", { title: "Add add", ticket: { text: "add two numbers" } });
+  const id = await engine.createJob("demo", { title: "Add add", request: "add two numbers" });
   await until(() => ["succeeded", "failed"].includes(project.executor.job(id).state), 600_000);
   const runs = project.ctx.db.db.prepare("SELECT node, outcome FROM node_runs WHERE job_id = ? ORDER BY rowid").all(id);
   return { engine, project, id, runs };
@@ -119,9 +119,9 @@ describe("G2: the same recipe shape on a TypeScript and a Rust project, with dif
       expect(project.executor.job(id).state).toBe("succeeded");
       expect(runs).toEqual([
         { node: "write", outcome: "done" },
-        { node: "check", outcome: "passed" },
-        { node: "test", outcome: "passed" },
-        { node: "commit", outcome: "done" },
+        { node: "check", outcome: "success" },
+        { node: "test", outcome: "success" },
+        { node: "commit", outcome: "success" },
       ]);
       const tree = (await gitApp(join(project.ctx.dir, "repo.git"), ["ls-tree", "-r", "--name-only", `factory/${id}`])).trim().split("\n").sort();
       expect(tree).toEqual([".gitignore", ...files]);
@@ -135,7 +135,7 @@ describe("G2: the same recipe shape on a TypeScript and a Rust project, with dif
     expect(project.executor.job(id).state).toBe("failed");
     expect(runs).toEqual([
       { node: "write", outcome: "done" },
-      { node: "check", outcome: "failed" },
+      { node: "check", outcome: "failure" },
     ]);
     await engine.shutdown();
   }, 900_000);
@@ -145,8 +145,8 @@ describe("G2: the same recipe shape on a TypeScript and a Rust project, with dif
     expect(project.executor.job(id).state).toBe("failed");
     expect(runs).toEqual([
       { node: "write", outcome: "done" },
-      { node: "check", outcome: "passed" },
-      { node: "test", outcome: "failed" },
+      { node: "check", outcome: "success" },
+      { node: "test", outcome: "failure" },
     ]);
     await engine.shutdown();
   }, 900_000);

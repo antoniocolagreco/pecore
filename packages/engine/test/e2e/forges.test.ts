@@ -1,11 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { chmod, cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { setTestConfiguration } from "../configuration";
+import { chmod, cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { jobCommit } from "../../src/jobs/stacked";
 import { Engine } from "../../src/main";
 import { until } from "../forge-project";
+import { readCreation } from "../../src/projects/create";
 import { createProjectWithRecipes } from "../project";
-import { shippedLibrary, tempDir } from "../tmp";
+import { shippedTemplates, tempDir } from "../tmp";
 
 type Request = { url: string; target: string };
 type ForgeCase = {
@@ -23,7 +26,7 @@ const cases: ForgeCase[] = [
     forge: "github",
     tool: "gh",
     host: "github.com",
-    createRepo: "github-create-repo",
+    createRepo: "create-repo",
     repo: process.env.PECORE_E2E_GITHUB_REPO,
     user: process.env.PECORE_E2E_GITHUB_USER,
     requests: (repo, branch) =>
@@ -36,7 +39,7 @@ const cases: ForgeCase[] = [
     forge: "gitlab",
     tool: "glab",
     host: "gitlab.com",
-    createRepo: "gitlab-create-repo",
+    createRepo: "create-repo",
     repo: process.env.PECORE_E2E_GITLAB_REPO,
     user: process.env.PECORE_E2E_GITLAB_USER,
     requests: (repo, branch) =>
@@ -49,14 +52,14 @@ const cases: ForgeCase[] = [
 
 const writeFileNode = {
   name: "write-job-file",
-  description: "writes a file named after the job and a spec",
+  description: "writes a file named after the job and drafts a pull request",
   kind: "command",
-  command: ["/bin/sh", "-c", 'echo "$PECORE_JOB_ID" > "e2e-$PECORE_JOB_ID.txt" && mkdir -p .pecore && printf \'{"title":"PeCore e2e"}\' > .pecore/spec.json'],
-  outputs: ["spec"],
+  command: ["/bin/sh", "-c", 'echo "$PECORE_JOB_ID" > "e2e-$PECORE_JOB_ID.txt" && mkdir -p .pecore && printf \'{"title":"PeCore e2e","body":"Delivery fixture"}\' > .pecore/spec.json'],
   outcomes: ["done"],
+  outputs: { done: "pull_request" },
   changesFiles: true,
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
-  outputRules: { spec: { file: ".pecore/spec.json" } },
+  outputRules: { done: { file: ".pecore/spec.json" } },
   timeoutSec: 30,
 };
 
@@ -64,12 +67,12 @@ const recipe = {
   name: "forge-e2e",
   description: "write, commit, push, pull or merge request",
   start: "write",
-  successOutcomes: ["pr:opened"],
-  nodes: { write: { use: "write-job-file" }, commit: { use: "git-commit" }, push: { use: "git-push" }, pr: { use: "github-pr" } },
+  successOutcomes: ["pr:success"],
+  nodes: { write: { use: "write-job-file" }, commit: { use: "git-commit" }, push: { use: "git-push" }, pr: { use: "open-pr", reads: ["write"] } },
   edges: [
     { from: "write", on: "done", to: "commit" },
-    { from: "commit", on: "done", to: "push" },
-    { from: "push", on: "pushed", to: "pr" },
+    { from: "commit", on: "success", to: "push" },
+    { from: "push", on: "success", to: "pr" },
   ],
 };
 
@@ -81,12 +84,6 @@ for a; do
 done
 exit $rc
 `;
-
-const exists = (path: string) =>
-  stat(path).then(
-    () => true,
-    () => false,
-  );
 
 const ended = (state: string) => ["succeeded", "failed", "not_delivered"].includes(state);
 
@@ -101,47 +98,45 @@ for (const c of cases) {
       };
       const root = await tempDir();
       const home = join(root, "home");
-      const library = join(root, "library");
+      const templates = join(root, "templates");
       const bin = join(root, "bin");
       const flag = join(root, "hang-push");
-      await cp(shippedLibrary, library, { recursive: true });
-      await writeFile(join(library, "nodes", "write-job-file.json"), JSON.stringify(writeFileNode));
-      await writeFile(join(library, "recipes", "forge-e2e.json"), JSON.stringify(recipe));
+      await cp(shippedTemplates, templates, { recursive: true });
+      await writeFile(join(templates, "nodes", "write-job-file.json"), JSON.stringify(writeFileNode));
+      await writeFile(join(templates, "recipes", "forge-e2e.json"), JSON.stringify(recipe));
       await mkdir(bin);
       await writeFile(join(bin, "git"), gitWrapper(execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim(), flag));
       await chmod(join(bin, "git"), 0o755);
       const path = process.env.PATH;
       process.env.PATH = `${bin}:${path}`;
       await mkdir(home, { recursive: true });
-      await writeFile(join(home, "accounts.json"), JSON.stringify({ accounts: [{ id: c.forge, kind: "forge", forge: c.forge, host: c.host, tool: c.tool, user: c.user, author: { name: "PeCore Test", email: "pecore-test@example.com" } }] }));
+      await setTestConfiguration(home, "accounts", { accounts: [{ id: c.forge, kind: "forge", forge: c.forge, host: c.host, tool: c.tool, user: c.user, author: { name: "PeCore Test", email: "pecore-test@example.com" } }] });
 
-      let engine = await Engine.start({ home, library });
+      let engine = await Engine.start({ home, templates });
       await createProjectWithRecipes(engine, { id: "e2e", name: "E2E", repo: { url, account: c.forge }, createRepo: c.createRepo }, ["forge-e2e"]);
       let p = engine.project("e2e");
-      await until(async () => !(await exists(join(p.ctx.dir, "creating.json"))), 180_000);
+      await until(async () => !(await readCreation(p.ctx.dir)), 180_000);
       expect(remoteHead("main")).not.toBeNull();
 
-      const first = await engine.createJob("e2e", { title: "PeCore e2e: one request", ticket: { text: "x" } });
+      const first = await engine.createJob("e2e", { title: "PeCore e2e: one request", request: "x" });
       await until(() => ended(p.executor.job(first).state), 300_000);
       expect(p.executor.job(first)).toMatchObject({ state: "succeeded" });
       expect(c.requests(repo, `factory/${first}`)).toMatchObject([{ target: "main" }]);
 
       await writeFile(flag, "");
-      const second = await engine.createJob("e2e", { title: "PeCore e2e: kill during push", ticket: { text: "x" } });
+      const second = await engine.createJob("e2e", { title: "PeCore e2e: kill during push", request: "x" });
       await until(() => p.ctx.db.events(second).some((e) => e.type === "effect.requested" && e.payload.node === "push"), 300_000);
       await new Promise((r) => setTimeout(r, 5000));
       await engine.shutdown();
       await rm(flag);
 
-      engine = await Engine.start({ home, library });
+      engine = await Engine.start({ home, templates });
       p = engine.project("e2e");
       expect(p.executor.job(second)).toMatchObject({ state: "paused", waiting_reason: "quit" });
       await p.executor.play(second);
       await until(() => ended(p.executor.job(second).state), 300_000);
       expect(p.executor.job(second)).toMatchObject({ state: "succeeded" });
-      const commit = p.executor.artifacts(second).find((a) => a.type === "commit")!;
-      const sha = (JSON.parse(await readFile(join(p.ctx.dir, commit.path), "utf8")) as { sha: string }).sha;
-      expect(remoteHead(`factory/${second}`)).toBe(sha);
+      expect(remoteHead(`factory/${second}`)).toBe(jobCommit(p.ctx.db, p.ctx.db.events(second)));
       expect(c.requests(repo, `factory/${second}`)).toHaveLength(1);
       expect(p.ctx.db.events(second).filter((e) => e.type === "effect.requested" && e.payload.node === "push")).toHaveLength(1);
       console.log(`${c.forge}: ${c.requests(repo, `factory/${first}`)[0]!.url} ${c.requests(repo, `factory/${second}`)[0]!.url}`);

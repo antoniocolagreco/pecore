@@ -1,3 +1,4 @@
+import { appName } from "@pecore/schemas";
 import type { JobView } from "@pecore/schemas";
 import { useNavigate } from "react-router";
 import { call } from "../api/client";
@@ -5,7 +6,8 @@ import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { isFinal } from "../components/JobControls";
 import { jobState } from "../components/states";
-import { Button, ErrorText, Page } from "../components/ui";
+import { ErrorText, Page } from "../components/ui";
+import { Button } from "../ds/button";
 import { Stat, Stats } from "../ds/data";
 import { Alert } from "../ds/feedback";
 import { JobTable, useJobs } from "./Jobs";
@@ -43,7 +45,7 @@ export function Factory() {
       <ErrorText error={status.error} />
       <ErrorText error={jobs.error} />
       {(status.data?.interrupted ?? 0) > 0 && (
-        <Alert tone="warning" title="Jobs were interrupted when &lt;PE/CORE&gt; closed" actions={<Button disabled={!connected || play.busy} onClick={() => void play.run()}>Play interrupted jobs</Button>}>
+        <Alert tone="warning" title={`Jobs were interrupted when ${appName} closed`} actions={<Button disabled={!connected || play.busy} onClick={() => void play.run()}>Play interrupted jobs</Button>}>
           {status.data?.interrupted} {status.data?.interrupted === 1 ? "job is" : "jobs are"} waiting to continue.
           <ErrorText error={play.error} />
         </Alert>

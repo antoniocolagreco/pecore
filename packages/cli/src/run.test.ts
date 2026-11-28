@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { apiProject } from "../../engine/test/api-project";
@@ -26,9 +26,9 @@ describe("pecore CLI over the local API", () => {
   });
 
   it("lists projects and jobs, explains why a job waits, stops it, and validates files", async () => {
-    const { home, call, close } = await apiProject();
+    const { home, call, close } = await apiProject(0);
     const env = { PECORE_HOME: home };
-    const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", ticket: { text: "x" } } });
+    const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", request: "x" } });
     await until(async () => (await call("getJob", { params: { id } })).job.state === "waiting");
 
     const p = capture();
@@ -51,8 +51,9 @@ describe("pecore CLI over the local API", () => {
     expect(await run(["validate", join(home, "projects", "demo", "project.json")], v.io, env)).toBe(0);
     expect(v.out[0]).toContain("project.json: ok");
     const g = capture();
-    expect(await run(["validate", join(home, ".gitignore")], g.io, env)).toBe(1);
-    expect(g.err[0]).toMatch(/invalid definition path .gitignore/);
+    await writeFile(join(home, "notes.txt"), "not a definition\n");
+    expect(await run(["validate", join(home, "notes.txt")], g.io, env)).toBe(1);
+    expect(g.err[0]).toMatch(/invalid definition path notes.txt/);
 
     const bad = capture();
     expect(await run(["job", "why", "nope"], bad.io, env)).toBe(1);
@@ -65,7 +66,7 @@ describe("pecore CLI over the local API", () => {
   });
 
   it("exports a project, lists secret findings until accepted, and imports an archive under a new id", async () => {
-    const { home, engine, call, close } = await apiProject();
+    const { home, engine, call, close } = await apiProject(0);
     const env = { PECORE_HOME: home };
     const out = join(await tempDir(), "demo.tar.zst");
 
@@ -73,16 +74,14 @@ describe("pecore CLI over the local API", () => {
     expect(await run(["project", "export", "demo", "--out", out], e.io, env)).toBe(0);
     expect(e.out).toEqual([out]);
 
-    const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", ticket: { text: "x" } } });
+    const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", request: "x" } });
     await until(async () => (await call("getJob", { params: { id } })).job.state === "waiting");
     const busy = capture();
     expect(await run(["project", "export", "demo", "--out", `${out}.h`, "--history"], busy.io, env)).toBe(1);
     expect(busy.err[0]).toBe("conflict: 1 job is active: stop or archive them first");
     await call("stopJob", { params: { id } });
 
-    const leak = join(engine.projectDir("demo"), "artifacts", id, "leak");
-    await mkdir(leak, { recursive: true });
-    await writeFile(join(leak, "out.txt"), `ghp_${"x".repeat(36)}\n`);
+    engine.project("demo").ctx.db.saveArtifact(id, "leak", "out.txt", "log", `ghp_${"x".repeat(36)}\n`, null);
     const f = capture();
     expect(await run(["project", "export", "demo", "--out", `${out}.h`, "--history"], f.io, env)).toBe(1);
     expect(f.err[0]).toMatch(new RegExp(`^FILE\\s+LINE\\s+RULE\\s+FINGERPRINT\\n${id}/leak/out.txt\\s+1\\s+github-pat\\s+`));

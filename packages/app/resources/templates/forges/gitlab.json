@@ -1,0 +1,8 @@
+{
+  "forge": "gitlab",
+  "tool": "glab",
+  "credentialHelper": "!glab auth git-credential",
+  "delivery": "gitlab-mr",
+  "comment": "post-delivery-to-ticket",
+  "createRepo": "gitlab-create-repo"
+}

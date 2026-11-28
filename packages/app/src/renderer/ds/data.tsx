@@ -3,15 +3,17 @@ import type { ReactNode } from "react";
 import s from "./data.module.css";
 
 export function Tabs({
-  tabs, value, defaultValue, onValueChange,
+  tabs, value, defaultValue, onValueChange, fill, keepMounted,
 }: {
   tabs: { value: string; label: ReactNode; content: ReactNode }[];
   value?: string;
   defaultValue?: string;
   onValueChange?: (value: string) => void;
+  fill?: boolean;
+  keepMounted?: boolean;
 }) {
   return (
-    <BaseTabs.Root value={value} defaultValue={defaultValue ?? tabs[0]?.value} onValueChange={(v) => onValueChange?.(v as string)}>
+    <BaseTabs.Root value={value} defaultValue={defaultValue ?? tabs[0]?.value} onValueChange={(v) => onValueChange?.(v as string)} className={fill ? s.tabsFill : undefined}>
       <BaseTabs.List className={s.tabList}>
         {tabs.map((t) => (
           <BaseTabs.Tab key={t.value} value={t.value} className={s.tab}>{t.label}</BaseTabs.Tab>
@@ -19,7 +21,7 @@ export function Tabs({
         <BaseTabs.Indicator className={s.tabIndicator} />
       </BaseTabs.List>
       {tabs.map((t) => (
-        <BaseTabs.Panel key={t.value} value={t.value} className={s.tabPanel}>{t.content}</BaseTabs.Panel>
+        <BaseTabs.Panel key={t.value} value={t.value} className={s.tabPanel} keepMounted={keepMounted}>{t.content}</BaseTabs.Panel>
       ))}
     </BaseTabs.Root>
   );
@@ -72,6 +74,41 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, empty, label }: {
       </table>
     </div>
   );
+}
+
+export function TextTable({ hover, label, children }: { hover?: boolean; label?: string; children?: ReactNode }) {
+  return (
+    <div className={s.tableWrap}>
+      <table className={[s.table, hover ? s.hoverRows : ""].join(" ")} aria-label={label}>{children}</table>
+    </div>
+  );
+}
+
+export function Details({ className, label, children }: { className?: string; label?: string; children: ReactNode }) {
+  return <dl className={[s.details, className ?? ""].join(" ")} aria-label={label}>{children}</dl>;
+}
+
+export function List({ label, children }: { label?: string; children: ReactNode }) {
+  return <ul className={s.list} aria-label={label}>{children}</ul>;
+}
+
+export function listItemClass(active?: boolean, mono?: boolean): string {
+  return [s.listItem, active ? s.listItemActive : "", mono ? s.listItemMono : ""].join(" ");
+}
+
+export function ListItem({ active, mono, trailing, disabled, onClick, children }: { active?: boolean; mono?: boolean; trailing?: ReactNode; disabled?: boolean; onClick?(): void; children: ReactNode }) {
+  return (
+    <li>
+      <button type="button" className={listItemClass(active, mono)} aria-current={active ? "true" : undefined} disabled={disabled} onClick={onClick}>
+        <span className={s.listLabel}>{children}</span>
+        {trailing}
+      </button>
+    </li>
+  );
+}
+
+export function ListLabel({ children }: { children: ReactNode }) {
+  return <span className={s.listLabel}>{children}</span>;
 }
 
 export function Stats({ children }: { children: ReactNode }) {

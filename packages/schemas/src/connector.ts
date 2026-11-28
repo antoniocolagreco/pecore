@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Argv, SchemaRef, platformValue } from "./common";
+import { Argv, platformValue } from "./common";
 
 export const ErrorRule = z
   .object({
@@ -22,9 +22,39 @@ export type ErrorRule = z.infer<typeof ErrorRule>;
 
 const SessionConfigEntry = z.tuple([z.string().min(1), z.string()]);
 
+export const LoginCheckKind = z.enum(["identity", "models"]);
+
+export const LoginCheck = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("identity") }).strict(),
+  z
+    .object({
+      kind: z.literal("models"),
+      source: z.enum(["command", "session"]),
+      command: platformValue(Argv).nullable().default(null),
+      pattern: z.string().min(1).nullable().default(null),
+    })
+    .strict()
+    .superRefine((check, ctx) => {
+      if (check.source === "command") {
+        if (check.command === null) ctx.addIssue({ code: "custom", path: ["command"], message: "required when source is command" });
+        if (check.pattern === null) {
+          ctx.addIssue({ code: "custom", path: ["pattern"], message: "required when source is command" });
+        } else {
+          try {
+            new RegExp(check.pattern);
+          } catch {
+            ctx.addIssue({ code: "custom", path: ["pattern"], message: "invalid regular expression" });
+          }
+        }
+      } else if (check.command !== null || check.pattern !== null) {
+        ctx.addIssue({ code: "custom", path: ["command"], message: "only with source command" });
+      }
+    }),
+]);
+export type LoginCheck = z.infer<typeof LoginCheck>;
+
 export const Connector = z
   .object({
-    $schema: SchemaRef,
     name: z.string().regex(/^[a-z][a-z0-9-]*$/),
     title: z.string().min(1),
     kind: z.enum(["native", "adapter"]),
@@ -41,11 +71,13 @@ export const Connector = z
     configDirFiles: z.array(z.object({ path: z.string().min(1), content: z.string() }).strict()).default([]),
     sessionConfig: z.array(SessionConfigEntry).default([]),
     sessionMeta: z.record(z.string(), z.unknown()).nullable().default(null),
-    reader: z.enum(["claude-code", "codex", "opencode"]).nullable().default(null),
+    reader: z.enum(["claude-code", "codex", "opencode", "pi"]).nullable().default(null),
     errors: z.array(ErrorRule).default([]),
     loginCommand: platformValue(Argv).nullable().default(null),
     loginUrlPattern: z.string().nullable().default(null),
     loginReadsCode: z.boolean().default(false),
+    loginProviders: z.object({ command: platformValue(Argv), pattern: z.string().min(1) }).strict().nullable().default(null),
+    loginCheck: LoginCheck.default({ kind: "identity" }),
     beforeLogin: platformValue(z.array(Argv)).optional(),
     beforeStart: platformValue(z.array(Argv)).optional(),
     identityCommand: Argv.nullable().default(null),

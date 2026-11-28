@@ -1,9 +1,13 @@
+import { createHash } from "node:crypto";
 import Database from "better-sqlite3";
 import { monotonicFactory } from "ulid";
 import type { z } from "zod";
 import { EventBody } from "@pecore/schemas";
-import type { StoredEvent } from "@pecore/schemas";
+import type { Artifact, StoredEvent } from "@pecore/schemas";
+import { AttemptLogs } from "../observability/logs";
 import { migrate } from "./migrate";
+import { ProjectDefinition } from "./project-definition";
+import { Catalog } from "./catalog";
 
 type EventInput = z.input<typeof EventBody>;
 type TicketSeen = Extract<EventInput, { type: "ticket.seen" }>;
@@ -13,14 +17,20 @@ const ulid = monotonicFactory();
 
 export class ProjectDb {
   readonly db: Database.Database;
+  readonly logs: AttemptLogs;
+  readonly definition: ProjectDefinition;
+  readonly catalog: Catalog;
   onAppend: (events: StoredEvent[]) => void = () => undefined;
 
-  constructor(path: string) {
+  constructor(path: string, inherited?: Database.Database) {
     this.db = new Database(path);
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("foreign_keys = ON");
     this.db.pragma("busy_timeout = 5000");
-    migrate(this.db, "");
+    migrate(this.db, "", { inherited });
+    this.logs = new AttemptLogs(this.db);
+    this.definition = new ProjectDefinition(this.db);
+    this.catalog = new Catalog(this.db);
   }
 
   close(): void {
@@ -29,6 +39,28 @@ export class ProjectDb {
 
   version(): number {
     return (this.db.prepare("SELECT version FROM schema_version").get() as { version: number }).version;
+  }
+
+  saveArtifact(jobId: string, run: string, name: string, type: Artifact["type"], content: string | Buffer, filesHash: string | null): Artifact {
+    const bytes: Buffer = Buffer.isBuffer(content) ? content : Buffer.from(content);
+    const sha256: string = createHash("sha256").update(bytes).digest("hex");
+    this.db.prepare(`INSERT INTO artifacts (job_id, run, name, type, sha256, files_hash, content) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (job_id, run, name, type) DO UPDATE SET sha256 = excluded.sha256, files_hash = excluded.files_hash, content = excluded.content`)
+      .run(jobId, run, name, type, sha256, filesHash, bytes);
+    return { jobId, run, name, type, sha256, filesHash };
+  }
+
+  artifactContent({ jobId, run, name, type }: Artifact, limit: number | null = null): Buffer | undefined {
+    return this.db.prepare<[number | null, number | null, string, string, string, string], Buffer>(
+      `SELECT CASE WHEN ? IS NULL THEN content ELSE substr(content, 1, ?) END
+       FROM artifacts WHERE job_id = ? AND run = ? AND name = ? AND type = ?`,
+    ).pluck().get(limit, limit, jobId, run, name, type);
+  }
+
+  requireArtifact(artifact: Artifact, limit?: number): Buffer {
+    const content: Buffer | undefined = this.artifactContent(artifact, limit);
+    if (content === undefined) throw new Error(`artifact ${artifact.jobId}/${artifact.run}/${artifact.name} not found`);
+    return content;
   }
 
   append(events: NewEvent[], now = Date.now()): StoredEvent[] {
@@ -68,15 +100,15 @@ export class ProjectDb {
       case "job.created": {
         const p = e.payload;
         run(
-          `INSERT INTO jobs (id, title, recipe, state, parent_job_id, base_branch, base, old_base, target, branch, created_at, updated_at, order_id, order_key)
-           VALUES (@id, @title, @recipe, 'queued', @parent, @baseBranch, @base, @base, @target, @branch, @at, @at, @orderId, @orderKey)`,
-          { id: e.jobId, title: p.title, recipe: JSON.stringify(p.recipe), parent: p.parentJobId, baseBranch: p.baseBranch, base: p.base, target: p.target, branch: p.branch, at, orderId: p.orderId ?? null, orderKey: p.orderKey ?? null },
+          `INSERT INTO jobs (id, title, request, ticket_id, recipe, state, parent_job_id, base_branch, base, old_base, target, branch, created_at, updated_at, order_id, order_key)
+           VALUES (@id, @title, @request, @ticketId, @recipe, 'queued', @parent, @baseBranch, @base, @base, @target, @branch, @at, @at, @orderId, @orderKey)`,
+          { id: e.jobId, title: p.title, request: p.request, ticketId: p.ticketId ?? null, recipe: JSON.stringify(p.recipe), parent: p.parentJobId, baseBranch: p.baseBranch, base: p.base, target: p.target, branch: p.branch, at, orderId: p.orderId ?? null, orderKey: p.orderKey ?? null },
         );
         return;
       }
       case "job.state_changed": {
         const { state, reason } = e.payload;
-        const failed = state === "failed" || state === "not_delivered";
+        const failed = state === "failed" || state === "not_delivered" || state === "stopped";
         const waiting = state === "queued" || state === "waiting" || state === "paused";
         run("UPDATE jobs SET state = @state, waiting_reason = @w, failure_reason = @f, updated_at = @at WHERE id = @id", {
           id: e.jobId,
@@ -113,7 +145,7 @@ export class ProjectDb {
              auth_account = @authAccount, auth_os_user = @authUser, auth_kind = @authKind,
              pgid = CASE WHEN @state = 'running' THEN coalesce(@pgid, pgid) ELSE NULL END, os_user = coalesce(@osUser, os_user),
              started_at = CASE WHEN @state = 'running' AND started_at IS NULL THEN @at ELSE started_at END,
-             ended_at = CASE WHEN @state IN ('interrupted', 'skipped') THEN @at ELSE ended_at END
+             ended_at = CASE WHEN @state = 'interrupted' THEN @at ELSE ended_at END
            WHERE id = @id`,
           {
             id: p.nodeRunId,
@@ -139,8 +171,8 @@ export class ProjectDb {
         return;
       case "node_run.completed":
         run(
-          "UPDATE node_runs SET state = 'completed', outcome = @outcome, content_before = @before, content_after = @after, waiting_reason = NULL, ended_at = @at WHERE id = @id",
-          { id: e.payload.nodeRunId, outcome: e.payload.outcome, before: e.payload.contentBefore, after: e.payload.contentAfter, at },
+          "UPDATE node_runs SET state = 'completed', outcome = @outcome, files_hash_before = @before, files_hash_after = @after, waiting_reason = NULL, ended_at = @at WHERE id = @id",
+          { id: e.payload.nodeRunId, outcome: e.payload.outcome, before: e.payload.filesHashBefore, after: e.payload.filesHashAfter, at },
         );
         return;
       case "node_run.failed":
@@ -149,8 +181,8 @@ export class ProjectDb {
       case "attempt.started": {
         const p = e.payload;
         run(
-          `INSERT INTO attempts (id, node_run_id, profile, connector, harness_version, connector_version, account, os_user, session_group, log_path, started_at)
-           VALUES (@id, @nodeRun, @profile, @connector, @harness, @connectorVersion, @account, @osUser, @group, @log, @at)`,
+          `INSERT INTO attempts (id, node_run_id, profile, connector, harness_version, connector_version, account, os_user, agent_id, agent_session, started_at)
+           VALUES (@id, @nodeRun, @profile, @connector, @harness, @connectorVersion, @account, @osUser, @agentId, @agentSession, @at)`,
           {
             id: p.attemptId,
             nodeRun: p.nodeRunId,
@@ -160,8 +192,8 @@ export class ProjectDb {
             connectorVersion: p.connectorVersion,
             account: p.account,
             osUser: p.osUser,
-            group: p.sessionGroup,
-            log: p.logPath,
+            agentId: p.agentId ?? null,
+            agentSession: p.agentSession ?? null,
             at,
           },
         );

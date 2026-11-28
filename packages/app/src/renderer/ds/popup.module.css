@@ -48,7 +48,21 @@
   border-color: var(--danger);
 }
 
+.triggerMain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.triggerIcon {
+  display: flex;
+  flex: none;
+}
+
 .value {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -158,6 +172,50 @@
   color: var(--text-3);
 }
 
+.iconValue {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.iconValue > [data-node-icon] {
+  width: var(--mini-h);
+  height: var(--mini-h);
+}
+
+.popup.iconPopup {
+  min-width: 0;
+  width: min(358px, var(--available-width));
+}
+
+.iconGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 4px;
+  max-height: min(320px, max(0px, calc(var(--available-height) - 10px)));
+}
+
+.iconItem {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  border-radius: 7px;
+  color: var(--text);
+  cursor: default;
+  outline: 0;
+}
+
+.iconItem[data-selected] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
+.iconItem[data-highlighted] {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+
 .itemIndicator {
   grid-column: 1;
   display: flex;
@@ -170,6 +228,18 @@
 
 .itemText {
   grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.optionIcon {
+  display: flex;
+  flex: none;
+}
+
+.optionLabel {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -1,12 +1,13 @@
-import { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
-import { projectIdCandidate } from "@pecore/schemas";
-import type { CreationView, CreateProjectBody, ForgeAccount } from "@pecore/schemas";
+import { accountLabel, appName, projectIdCandidate } from "@pecore/schemas";
+import type { CreationView, CreateProjectBody, ForgeAccount, ProjectManagerIdentity } from "@pecore/schemas";
 import { call } from "../api/client";
 import { errorText, useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { reasonLabel } from "../components/states";
-import { Button, ErrorText, Page, Panel, ui } from "../components/ui";
+import { ErrorText, Page, ui } from "../components/ui";
+import { useViewState } from "../components/useViewState";
+import { Button } from "../ds/button";
 import { RadioGroup } from "../ds/choice";
 import { Alert, Badge, Card, Spinner } from "../ds/feedback";
 import type { Tone } from "../ds/feedback";
@@ -16,9 +17,9 @@ import { Select } from "../ds/select";
 import w from "./NewProjectWizard.module.css";
 
 type RepoMode = "existing" | "new" | "local";
-type Inputs = { name: string; mode: RepoMode; url: string | null; account: string; folder: string | null; baseBranch: string };
+type Inputs = { name: string; mode: RepoMode; url: string | null; account: string; folder: string | null; baseBranch: string; pm: ProjectManagerIdentity | null };
 
-const initialInputs: Inputs = { name: "", mode: "local", url: null, account: "", folder: null, baseBranch: "main" };
+const initialInputs: Inputs = { name: "", mode: "local", url: null, account: "", folder: null, baseBranch: "main", pm: null };
 const formWidth: number = 680;
 const folderIn = (root: string, id: string): string => `${root.replace(/\/+$/, "")}/${id}`;
 const tasks: string[] = [
@@ -64,11 +65,11 @@ export function NewProjectWizard() {
   const [params] = useSearchParams();
   const resume: string | null = params.get("resume");
   const connected: boolean = useConnected();
-  const [inputs, setInputs] = useState<Inputs>(initialInputs);
-  const [creationId, setCreationId] = useState<string | null>(resume);
-  const [restoring, setRestoring] = useState<boolean>(resume !== null);
+  const [inputs, setInputs] = useViewState<Inputs>("project.setup.inputs", initialInputs);
+  const [creationId, setCreationId] = useViewState("project.setup.creation", resume);
+  const restoring: boolean = resume !== null && creationId === resume;
   const accounts = useData(() => call("getAccounts"), [], (m) => m.type === "login.progress" && m.done);
-  const settings = useData(() => call("getSettings"), [], (m) => m.type === "definition.changed" && m.path === "settings.json");
+  const settings = useData(() => call("getSettings"), [], (m) => m.type === "configuration.changed" && m.kind === "settings");
   const projectsFolder: string = settings.data?.value.projectsFolder ?? "";
   const creation = useData(
     () => creationId ? call("getCreation", { params: { id: creationId } }) : Promise.resolve(undefined),
@@ -78,9 +79,9 @@ export function NewProjectWizard() {
   const forgeAccounts: ForgeAccount[] = (accounts.data?.value.accounts ?? []).filter((account) => account.kind === "forge");
   const available: ForgeAccount[] = forgeAccounts.filter((account) => inputs.mode !== "new" || account.forge === "github" || account.forge === "gitlab");
   const account: ForgeAccount | undefined = available.find((entry) => entry.id === inputs.account);
-  const privateGit: boolean = account?.forge === "git";
+  const branchDelivery: boolean = account?.forge === "git" || account?.forge === "codecommit";
   const newRepoUnavailable: boolean = forgeAccounts.length > 0 && !forgeAccounts.some((entry) => entry.forge === "github" || entry.forge === "gitlab");
-  const createRepo: string | null = inputs.mode === "new" && account ? `${account.forge}-create-repo` : null;
+  const createRepo: string | null = inputs.mode === "new" && account ? "create-repo" : null;
   const suggestedUrl: string = createRepo && account && inputs.name.trim()
     ? `https://${account.host}/${account.user}/${projectIdCandidate(inputs.name.trim(), 1)}.git`
     : "";
@@ -102,7 +103,8 @@ export function NewProjectWizard() {
         baseBranch: inputs.baseBranch.trim(),
         createRepo,
         services: null,
-        source: null,
+        pm: inputs.pm,
+        tracker: null,
       },
     };
     for (let index: number = 1; ; index++) {
@@ -143,8 +145,8 @@ export function NewProjectWizard() {
         account: project.repo?.account ?? "",
         folder: project.folder,
         baseBranch: project.baseBranch,
+        pm: project.pm,
       });
-      setRestoring(false);
       void navigate("/projects/new", { replace: true });
     } else {
       await call("cancelCreation", { params: { id } });
@@ -161,7 +163,7 @@ export function NewProjectWizard() {
     const busy: boolean = create.busy || retry.busy || cancel.busy;
     return (
       <Page title="New project" width={formWidth}>
-        <Panel>
+        <Card padded>
           <h2 className={w.creating}>Creating {creationId ?? inputs.name.trim()}</h2>
           <CreationTasks creation={creationId ? creation.data : undefined} pending={create.busy} />
           <ErrorText error={creation.data?.error ?? creation.error ?? create.error} />
@@ -169,10 +171,10 @@ export function NewProjectWizard() {
           <p>A repository created on the forge is left there when you cancel.</p>
           <div className={ui.row}>
             <Button disabled={!connected || busy || !creationId || !creation.data} onClick={() => creationId && void cancel.run(creationId)}>Cancel</Button>
-            {creation.data?.error && <Button kind="primary" disabled={!connected || busy || !creationId} onClick={() => creationId && void retry.run(creationId)}>Retry</Button>}
+            {creation.data?.error && <Button variant="primary" disabled={!connected || busy || !creationId} onClick={() => creationId && void retry.run(creationId)}>Retry</Button>}
             {creation.error && <Button disabled={!connected || busy} onClick={() => void navigate("/projects")}>Back to projects</Button>}
           </div>
-        </Panel>
+        </Card>
       </Page>
     );
   }
@@ -189,9 +191,9 @@ export function NewProjectWizard() {
             disabled={!connected}
             onValueChange={(mode) => update({ mode: mode as RepoMode, url: null })}
             options={[
-              { value: "local", label: "Local only", detail: "<PE/CORE> keeps the repository on this computer." },
-              { value: "existing", label: "Existing repository", detail: privateGit ? "Jobs push branches to your Git server." : "Jobs push branches and open pull requests there." },
-              { value: "new", label: "New repository", disabled: newRepoUnavailable, detail: "<PE/CORE> creates a private repository on GitHub or GitLab." },
+              { value: "local", label: "Local only", detail: `${appName} keeps the repository on this computer.` },
+              { value: "existing", label: "Existing repository", detail: branchDelivery ? "Jobs push branches to this repository." : "Jobs push branches and open pull requests there." },
+              { value: "new", label: "New repository", disabled: newRepoUnavailable, detail: `${appName} creates a private repository on GitHub or GitLab.` },
             ]}
           />
           {inputs.mode !== "local" && (
@@ -201,7 +203,7 @@ export function NewProjectWizard() {
                 disabled={!connected || available.length === 0}
                 value={account?.id ?? null}
                 onValueChange={(id) => update({ account: id ?? "", url: null })}
-                options={available.map((entry) => ({ value: entry.id, label: `${entry.id} · ${entry.host}` }))}
+                options={available.map((entry) => ({ value: entry.id, label: accountLabel(entry) }))}
                 placeholder="Select an account"
               />
               <TextField label={inputs.mode === "new" ? "New repository URL" : "Repository URL"} required mono disabled={!connected || !account} value={repoUrl}
@@ -211,7 +213,6 @@ export function NewProjectWizard() {
                 {inputs.mode === "new" ? "Add a GitHub or GitLab account in " : "Add a forge account in "}
                 {connected ? <Link to="/settings">Settings</Link> : "Settings"}.
               </Alert>}
-              {createRepo && <span className={ui.muted}>Repository creation node <code>{createRepo}</code></span>}
             </div>
           )}
           <TextField label="Folder" required mono disabled={!connected} value={folder} description="Your copy of the code. Each job's branch is copied here."
@@ -221,7 +222,7 @@ export function NewProjectWizard() {
           <ErrorText error={create.error} />
           <div className={w.actions}>
             <Button disabled={!connected} onClick={() => void navigate("/projects")}>Cancel</Button>
-            <Button kind="primary" type="submit" disabled={!connected || !valid}>Create project</Button>
+            <Button variant="primary" type="submit" disabled={!connected || !valid}>Create project</Button>
           </div>
         </form>
       </Card>

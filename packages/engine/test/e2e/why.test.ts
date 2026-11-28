@@ -9,7 +9,7 @@ function job(id: string, extra: Partial<{ parentJobId: string }> = {}): NewEvent
   return {
     jobId: id,
     type: "job.created",
-    payload: { title: `Job ${id}`, recipe, ticket: null, parentJobId: extra.parentJobId ?? null, baseBranch: "main", base: "0".repeat(40), target: "main", branch: `factory/${id}` },
+    payload: { title: `Job ${id}`, recipe, request: "", parentJobId: extra.parentJobId ?? null, baseBranch: "main", base: "0".repeat(40), target: "main", branch: `factory/${id}` },
   };
 }
 
@@ -34,7 +34,7 @@ describe("why (G13): one blocking reason per waiting reason, through GET /jobs/:
         job(id),
         { jobId: id, type: "job.state_changed", payload: { state: "running", reason: null } },
         { jobId: id, type: "node_run.created", payload: { nodeRunId, node: "build", round: 0 } },
-        { jobId: id, type: "attempt.started", payload: { attemptId: `${id}-a`, nodeRunId, profile: "p", connector: "claude-code", harnessVersion: null, connectorVersion: null, account: "claude-main", osUser: "u", sessionGroup: null, logPath: "logs/x" } },
+        { jobId: id, type: "attempt.started", payload: { attemptId: `${id}-a`, nodeRunId, profile: "p", connector: "claude-code", harnessVersion: null, connectorVersion: null, account: "claude-main", osUser: "u" } },
         {
           jobId: id,
           type: "node_run.state_changed",

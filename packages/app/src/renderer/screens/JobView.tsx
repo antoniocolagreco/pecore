@@ -1,66 +1,75 @@
-import { ApiError, FindingsArtifact } from "@pecore/schemas";
+import { ApiError } from "@pecore/schemas";
 import type { Artifact, AttemptView, JobDetail, JobView as Job, NodeRunView, WhyReason } from "@pecore/schemas";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { ArtifactView, Delivery, diffFiles, Findings, readArtifact } from "../components/ArtifactView";
+import { artifactKey, ArtifactView, diffFiles, latestAnalysis, readArtifact, PullRequestLink, useDelivery } from "../components/ArtifactView";
 import { isFinal, JobControls } from "../components/JobControls";
 import { JobGraph, latestRuns, useRecipe } from "../components/JobGraph";
 import { NodeRunDetail } from "../components/NodeRunDetail";
 import { jobState, StateLabel } from "../components/states";
-import { Button, duration, Empty, ErrorText, Page, Panel, time, ui } from "../components/ui";
+import { duration, ErrorText, Page, time, ui } from "../components/ui";
+import { useViewState } from "../components/useViewState";
+import { Button } from "../ds/button";
+import { TextTable } from "../ds/data";
 import { Tabs } from "../ds/data";
-import { Alert, Badge, Card, Spinner } from "../ds/feedback";
+import { Alert, Badge, Card, EmptyState, Spinner } from "../ds/feedback";
 import { ArrowRightIcon, FolderIcon } from "../ds/icons";
 import s from "./JobView.module.css";
 
-type Tab = "graph" | "history" | "ticket";
+type Tab = "graph" | "history" | "request";
 type HistoryEntry = { run: NodeRunView; attempt: AttemptView | null; index: number };
 const historyPageSize: number = 40;
 
-function reasonTarget(reason: WhyReason, detail: JobDetail): string | null {
+function deliveredBranch(runs: NodeRunView[], snapshot: ReturnType<typeof useRecipe>["data"]): boolean {
+  return runs.some(({ node, outcome }) => {
+    if (outcome !== "success") return false;
+    const use: string | undefined = snapshot?.recipe.nodes[node]?.use;
+    const definition = use ? snapshot?.definitions.get(use) : undefined;
+    return use === "git-delivery" || (use === "open-pr" && definition?.kind === "repository" && definition.outputs.success === undefined);
+  });
+}
+
+function reasonTarget(reason: WhyReason): string | null {
   if (reason.queueItemId) return `/notifications/${encodeURIComponent(reason.queueItemId)}`;
   if (reason.account || reason.reason === "auth") {
-    const waitingRun: NodeRunView | undefined = detail.nodeRuns.find((run) => run.id === reason.nodeRunId);
-    const section: string = waitingRun?.auth?.kind === "harness" && waitingRun.auth.osUser === "pecore-agent" ? "protectedMode" : "accounts";
-    const query = new URLSearchParams({ section });
+    const query = new URLSearchParams({ section: "accounts" });
     if (reason.account) query.set("account", reason.account);
     return `/settings?${query}`;
   }
   return reason.jobId ? `/jobs/${encodeURIComponent(reason.jobId)}` : null;
 }
 
-function WhyLine({ reason, detail }: { reason: WhyReason; detail: JobDetail }) {
+function WhyLine({ reason }: { reason: WhyReason }) {
   const connected: boolean = useConnected();
   const navigate: ReturnType<typeof useNavigate> = useNavigate();
-  const target: string | null = reasonTarget(reason, detail);
+  const target: string | null = reasonTarget(reason);
   const text: string = reason.until === null ? reason.text : `${reason.text} until ${time(reason.until)}`;
-  return <div>{target ? <button type="button" className={s.link} disabled={!connected} onClick={() => void navigate(target)}>{text}</button> : text}</div>;
+  return <div>{target ? <Button variant="link" disabled={!connected} onClick={() => void navigate(target)}>{text}</Button> : text}</div>;
 }
 
 function Result({ detail, definitions }: { detail: JobDetail; definitions: ReturnType<typeof useRecipe>["data"] }) {
   const connected: boolean = useConnected();
-  const [patchOpen, setPatchOpen] = useState<boolean>(false);
-  const [fileLimit, setFileLimit] = useState<number>(40);
+  const [patchOpen, setPatchOpen] = useViewState("job.result.diff", false);
+  const [fileLimit, setFileLimit] = useViewState("job.result.fileLimit", 40);
   const { job, artifacts, nodeRuns } = detail;
   const diff: Artifact | undefined = artifacts.findLast((artifact) => artifact.type === "diff");
-  const risk: Artifact | undefined = artifacts.findLast((artifact) => artifact.type === "risk");
-  const findings: Artifact | undefined = artifacts.findLast((artifact) => artifact.type === "findings");
-  const delivery: Artifact | undefined = artifacts.findLast((artifact) => artifact.type === "delivery");
-  const files = useData(async () => diff ? diffFiles((await readArtifact(diff)).content) : null, [diff?.path, diff?.sha256]);
-  const report = useData(async () => findings ? FindingsArtifact.parse(JSON.parse((await readArtifact(findings)).content)) : null, [findings?.path, findings?.sha256]);
-  const delivered = useData(async () => delivery ? (await readArtifact(delivery)).content : null, [delivery?.path, delivery?.sha256]);
+  const risk: Artifact | undefined = latestAnalysis(artifacts, diff?.filesHash ?? null);
+  const review: Artifact | undefined = artifacts.findLast((artifact) => artifact.type === "code_review");
+  const files = useData(async () => diff ? diffFiles((await readArtifact(diff)).content) : null, [diff && artifactKey(diff), diff?.sha256]);
+  const delivered = useDelivery(artifacts);
   const last: NodeRunView | undefined = nodeRuns.at(-1);
+  const branchDelivered: boolean = deliveredBranch(nodeRuns, definitions);
   const outcome: string | null = job.failureReason ?? (job.state === "stopped" ? null : last?.outcome ?? last?.failureReason ?? null);
   const checks: NodeRunView[] = [...latestRuns(nodeRuns).values()].filter((run) => {
     const use: string | undefined = definitions?.recipe.nodes[run.node]?.use;
     const node = use ? definitions?.definitions.get(use) : undefined;
-    return node?.kind === "command" && node.outcomes.includes("passed");
+    return node?.kind === "command" && node.outcomes.some((outcome) => outcome === "success" || outcome === "passed");
   });
   return (
-    <Panel>
+    <Card padded>
       <section className={ui.stack} aria-label="Result">
         <h2 className={s.sectionTitle}>Result</h2>
         <div className={ui.row}><StateLabel info={{ ...jobState(job), detail: null }} />{outcome && <code>{outcome}</code>}</div>
@@ -76,22 +85,23 @@ function Result({ detail, definitions }: { detail: JobDetail; definitions: Retur
               </>
             )}
             <Button disabled={!connected} onClick={() => setPatchOpen(!patchOpen)} aria-expanded={patchOpen}>Diff</Button>
-            {patchOpen && <ArtifactView artifact={diff} risk={risk} />}
+            {patchOpen && <ArtifactView scope="result" artifact={diff} analysis={risk} />}
           </section>
         )}
         {!!checks.length && (
           <section><h3>Checks</h3><ul>{checks.map((run) => <li key={run.node}>{run.node} · {run.outcome ?? run.failureReason ?? run.state}</li>)}</ul></section>
         )}
-        {findings && <section><h3>Open findings</h3><ErrorText error={report.error} />{report.data && <Findings findings={report.data} />}</section>}
-        {delivery && <section><h3>Delivery</h3><ErrorText error={delivered.error} />{delivered.data && <Delivery content={delivered.data} />}</section>}
+        {review && <section><h3>Latest code review</h3><ArtifactView scope="result" artifact={review} /></section>}
+        {(delivered.data || branchDelivered) && <section><h3>Delivery</h3>{delivered.data ? <PullRequestLink url={delivered.data} /> : <code>{job.branch}</code>}</section>}
+        <ErrorText error={delivered.error} />
       </section>
-    </Panel>
+    </Card>
   );
 }
 
 function History({ detail, selected, onSelect }: { detail: JobDetail; selected: string | null; onSelect(id: string): void }) {
   const connected: boolean = useConnected();
-  const [page, setPage] = useState<number>(0);
+  const [page, setPage] = useViewState("job.history.page", 0);
   const attemptsByRun = new Map<string, AttemptView[]>();
   for (const attempt of detail.attempts) {
     const entries: AttemptView[] = attemptsByRun.get(attempt.nodeRunId) ?? [];
@@ -102,18 +112,18 @@ function History({ detail, selected, onSelect }: { detail: JobDetail; selected: 
     const attempts: AttemptView[] | undefined = attemptsByRun.get(run.id);
     return attempts?.length ? attempts.map((attempt, index) => ({ run, attempt, index })) : [{ run, attempt: null, index: 0 }];
   });
-  if (!entries.length) return <Empty>No runs yet.</Empty>;
+  if (!entries.length) return <EmptyState title="No runs yet." />;
   const now: number = Date.now();
   return (
     <div>
-      <table className={ui.table}>
+      <TextTable hover>
         <thead><tr><th>Node</th><th>Attempt</th><th>Outcome</th><th>Duration</th><th>Failure reason</th></tr></thead>
         <tbody>{entries.slice(page * historyPageSize, (page + 1) * historyPageSize).map(({ run, attempt, index }) => {
           const start: number | null = attempt?.startedAt ?? run.startedAt;
           const end: number | null = attempt ? attempt.endedAt : run.endedAt;
           return (
             <tr key={attempt?.id ?? run.id}>
-              <td><button type="button" className={s.link} disabled={!connected} aria-pressed={run.id === selected} onClick={() => onSelect(run.id)}>{run.node} · Round {run.round}</button></td>
+              <td><Button variant="link" disabled={!connected} aria-pressed={run.id === selected} onClick={() => onSelect(run.id)}>{run.node} · Round {run.round}</Button></td>
               <td>{attempt ? index + 1 : "—"}</td>
               <td>{run.outcome ?? run.state}{attempt?.endReason && ` · ${attempt.endReason}`}</td>
               <td>{start === null ? "—" : duration((end ?? now) - start)}</td>
@@ -121,7 +131,7 @@ function History({ detail, selected, onSelect }: { detail: JobDetail; selected: 
             </tr>
           );
         })}</tbody>
-      </table>
+      </TextTable>
       {entries.length > historyPageSize && (
         <div className={ui.row}>
           <Button disabled={!connected || page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
@@ -135,8 +145,8 @@ function History({ detail, selected, onSelect }: { detail: JobDetail; selected: 
 function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetail; error: Error | null; reasons: WhyReason[]; whyError: Error | null; reload(): void }) {
   const connected: boolean = useConnected();
   const { job, nodeRuns, artifacts } = detail;
-  const [tab, setTab] = useState<Tab>("graph");
-  const [selection, setSelection] = useState<string | null>(null);
+  const [tab, setTab] = useViewState<Tab>("job.tab", "graph");
+  const [selection, setSelection] = useViewState<string | null>("job.selection", null);
   const firstBase = useRef<string | null>(job.base);
   const firstTarget = useRef<string>(job.target);
   const checked = useRef<boolean>(false);
@@ -147,8 +157,9 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
   const baseChanged: boolean = (firstBase.current !== null && job.base !== null && job.base !== firstBase.current) || job.target !== firstTarget.current ||
     (job.parentJobId === null && job.target !== job.baseBranch);
   const recipe = useRecipe(job);
-  const ticket: Artifact | undefined = artifacts.find((artifact) => artifact.type === "ticket");
-  const canCheck: boolean = job.mergedAt === null && artifacts.some((artifact) => artifact.type === "delivery");
+  const delivery = useDelivery(artifacts);
+  const branchDelivered: boolean = deliveredBranch(nodeRuns, recipe.data);
+  const canCheck: boolean = job.mergedAt === null && Boolean(delivery.data || branchDelivered);
   const merge = useAction(async (manual: boolean) => {
     setMergeStatus(null);
     const result = await call("checkMerge", { params: { id: job.id } });
@@ -161,6 +172,7 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
     void merge.run(false);
   }, [connected, canCheck]);
   const selected: NodeRunView | undefined = selection ? nodeRuns.find((run) => run.id === selection) : undefined;
+  const selectedNodeName: string | undefined = selected ? recipe.data?.recipe.nodes[selected.node]?.use : undefined;
   const info = jobState(job);
   const graph = (
     <div className={s.graph}>
@@ -189,8 +201,8 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
       <ErrorText error={merge.error} />
       <ErrorText error={whyError} />
       {reasons.length > 0 && (
-        <Alert tone="warning" title="Why it is waiting">
-          {reasons.map((reason) => <WhyLine key={`${reason.reason}:${reason.nodeRunId ?? ""}`} reason={reason} detail={detail} />)}
+        <Alert tone="warning" title={job.state === "stopped" ? "Agent unavailable" : "Why it is waiting"}>
+          {reasons.map((reason) => <WhyLine key={`${reason.reason}:${reason.nodeRunId ?? ""}`} reason={reason} />)}
         </Alert>
       )}
       {baseChanged && <Alert tone="accent">Base changed to <code>{job.base ?? job.target}</code> on <code>{job.target}</code>.</Alert>}
@@ -203,11 +215,12 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
             tabs={[
               { value: "graph", label: "Graph", content: graph },
               { value: "history", label: "History", content: <History detail={detail} selected={selection} onSelect={setSelection} /> },
-              ...(ticket ? [{ value: "ticket", label: "Ticket", content: <ArtifactView artifact={ticket} /> }] : []),
+              { value: "request", label: "Request", content: <div className={ui.stack}><p>{detail.request}</p>{artifacts.filter(({ type }) => type === "attachment").map((artifact) => <div key={artifactKey(artifact)}>{artifact.name}</div>)}</div> },
             ]}
           />
         </Card>
-        {selected && <NodeRunDetail key={selected.id} detail={detail} run={selected} onSelect={setSelection} />}
+        {selected && <NodeRunDetail key={selected.id} detail={detail} run={selected} nodeName={selectedNodeName ?? selected.node}
+          icon={selectedNodeName ? recipe.data?.definitions.get(selectedNodeName)?.icon : undefined} onSelect={setSelection} />}
       </div>
     </Page>
   );
@@ -216,13 +229,13 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
 function JobLoader({ id }: { id: Job["id"] }) {
   const detail = useData(() => call("getJob", { params: { id } }), [id], (m) => (m.type === "job.updated" || m.type === "node_run.updated") && m.jobId === id);
   const why = useData(() => call("whyJob", { params: { id } }), [id], (m) => (m.type === "job.updated" || m.type === "node_run.updated") && m.jobId === id);
-  if (detail.error instanceof ApiError && detail.error.status === 404) return <Page title="Job"><Empty>Job not found.</Empty></Page>;
+  if (detail.error instanceof ApiError && detail.error.status === 404) return <Page title="Job"><EmptyState title="Job not found." /></Page>;
   return detail.data
     ? <Loaded detail={detail.data} error={detail.error} whyError={why.error} reasons={why.data?.reasons ?? []} reload={detail.reload} />
-    : <Page title="Job"><ErrorText error={detail.error} />{detail.loading && <Empty>Loading job…</Empty>}</Page>;
+    : <Page title="Job"><ErrorText error={detail.error} />{detail.loading && <EmptyState title="Loading job…" />}</Page>;
 }
 
 export function JobView() {
   const { id } = useParams();
-  return id ? <JobLoader key={id} id={id} /> : <Page title="Job"><Empty>Job not found.</Empty></Page>;
+  return id ? <JobLoader key={id} id={id} /> : <Page title="Job"><EmptyState title="Job not found." /></Page>;
 }

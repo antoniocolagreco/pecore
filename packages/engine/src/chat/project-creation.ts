@@ -1,8 +1,7 @@
 import { join } from "node:path";
 import { z } from "zod";
-import { projectIdCandidate } from "@pecore/schemas";
+import { projectIdCandidate, ProjectManagerIdentity } from "@pecore/schemas";
 import type { ProjectInput } from "@pecore/schemas";
-import { homePaths } from "../home/layout";
 import type { Engine } from "../main";
 import { ProjectCreateError, repoHost } from "../projects/create";
 import { loadForgeDefaults } from "../projects/defaults";
@@ -21,6 +20,7 @@ export const ProjectCreation = z.strictObject({
   ]),
   folder: requiredText.optional(),
   baseBranch: requiredText,
+  pm: ProjectManagerIdentity.optional().describe("The Project Manager's name and colour. Omit it to assign a default identity."),
 });
 
 export const defaultFolder = (engine: Engine, id: string): string => join(engine.global().settings.projectsFolder, id);
@@ -36,8 +36,9 @@ export async function validateBaseBranch(home: string, baseBranch: string): Prom
   }
 }
 
-export async function validateProjectCreation(engine: Engine, { name, repository, baseBranch }: Settings) {
+export async function validateProjectCreation(engine: Engine, { name, repository, baseBranch, pm: chosen }: Settings) {
   const home: string = engine.opts.home;
+  const pm: ProjectManagerIdentity = engine.projectManagerFor(chosen);
   await validateBaseBranch(home, baseBranch);
 
   let repo: ProjectInput["repo"] = null;
@@ -53,9 +54,9 @@ export async function validateProjectCreation(engine: Engine, { name, repository
       throw new Error("Enter a Git repository URL without embedded credentials.");
     }
     if (repoHost(url) !== account.host) throw new Error(`Forge account ${accountId} requires a repository on ${account.host}.`);
-    const defaults = await loadForgeDefaults(homePaths(home).library, account.forge);
+    const defaults = await loadForgeDefaults(engine.opts.templates, account.forge);
     if (repository.mode === "new") {
-      if ((account.forge !== "github" && account.forge !== "gitlab") || !defaults.createRepo) {
+      if (!defaults.createRepo) {
         throw new Error("Creating a repository requires a GitHub or GitLab account.");
       }
       const { owner, name: repositoryName } = repoOwnerAndName(url);
@@ -64,7 +65,7 @@ export async function validateProjectCreation(engine: Engine, { name, repository
         throw new Error("The new repository URL must include its owner and repository name.");
       }
       if (!(await identityOk(account))) throw new Error(`Sign in again with forge account ${accountId} before creating the repository.`);
-      createRepo = defaults.createRepo;
+      createRepo = "create-repo";
     } else {
       const config: string[] = defaults.credentialHelper === null ? [] : credentialHelper(defaults.credentialHelper);
       try {
@@ -75,10 +76,11 @@ export async function validateProjectCreation(engine: Engine, { name, repository
     }
     repo = { url, account: accountId };
   }
-  return { name, repo, createRepo, baseBranch };
+  return { name, repo, createRepo, baseBranch, pm };
 }
 
-export function projectCreationRows(engine: Engine, { name, repository, folder, baseBranch }: Settings): { label: string; value: string }[] {
+export function projectCreationRows(engine: Engine, { name, repository, folder, baseBranch, pm }: Settings): { label: string; value: string }[] {
+  const manager: ProjectManagerIdentity = engine.projectManagerFor(pm);
   return [
     { label: "Name", value: name },
     { label: "Repository", value: { local: "Local only", existing: "Existing repository", new: "New repository" }[repository.mode] },
@@ -89,15 +91,16 @@ export function projectCreationRows(engine: Engine, { name, repository, folder, 
     ...(repository.mode === "new" ? [{ label: "Remote setup", value: `Create a private repository if needed and push ${baseBranch}` }] : []),
     { label: "Folder", value: folder ?? defaultFolder(engine, projectIdCandidate(name, 1)) },
     { label: "Base branch", value: baseBranch },
+    { label: "Project Manager", value: `${manager.name} (${manager.color})` },
   ];
 }
 
 export async function createApprovedProject(engine: Engine, settings: Settings): Promise<{ project: string; creating: boolean; error?: string }> {
-  const { name, repo, createRepo, baseBranch } = await validateProjectCreation(engine, settings);
+  const { name, repo, createRepo, baseBranch, pm } = await validateProjectCreation(engine, settings);
   for (let index: number = 1; ; index++) {
     const id: string = projectIdCandidate(name, index);
     try {
-      await engine.createProject({ id, name, repo, createRepo, baseBranch, folder: settings.folder ?? defaultFolder(engine, id) });
+      await engine.createProject({ id, name, repo, createRepo, baseBranch, pm, folder: settings.folder ?? defaultFolder(engine, id) });
     } catch (error) {
       if (error instanceof ProjectCreateError && error.message === `step 1: project ${id} already exists`) continue;
       if (engine.creating.has(id)) return { project: id, creating: true, error: error instanceof Error ? error.message : String(error) };

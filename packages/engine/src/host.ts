@@ -8,13 +8,14 @@ import { startApi } from "./api/server";
 import type { ApiServer } from "./api/server";
 import { homePaths, syncAdapters } from "./home/layout";
 import { Engine } from "./main";
+import { detectServicesRuntime } from "./services/runtime";
 
 export type HostPort = {
   postMessage(message: EngineMessage): void;
   on(event: "message", listener: (e: { data: unknown }) => void): void;
 };
 
-export type HostEnv = { home: string; resources: string; version: string; devOrigin?: string | undefined; downloads?: string | undefined };
+export type HostEnv = { home: string; resources: string; version: string; devOrigin?: string | undefined; downloads?: string | undefined; development?: boolean };
 
 export async function host(port: HostPort, env: HostEnv): Promise<{ engine: Engine; api: ApiServer } | null> {
   const pendingAdmin = new Map<string, { resolve: () => void; reject: (e: Error) => void }>();
@@ -61,10 +62,15 @@ export async function host(port: HostPort, env: HostEnv): Promise<{ engine: Engi
     await syncAdapters(env.home, { source: join(env.resources, "adapters"), appVersion: env.version, pinned: Object.entries(pinned.adapters).map(([name, a]) => `${name}@${a.version}`) });
     engine = await Engine.start({
       home: env.home,
-      library: join(env.resources, "library"),
+      templates: join(env.resources, "templates"),
+      sampleProject: join(env.resources, "test-project"),
       agents: { connectorsDir: join(env.resources, "connectors"), adaptersDir: homePaths(env.home).adapters, adapters: pinned.adapters },
       admin,
+      discoverForges: true,
+      discoverTrackers: true,
+      detectRuntime: detectServicesRuntime,
       ...(env.downloads ? { downloads: env.downloads } : {}),
+      development: env.development ?? false,
       notify: (n) => port.postMessage({ type: "notify", title: n.title, body: n.body, kind: n.kind }),
     });
     api = await startApi(engine, { handlers: handlers(env.version), origins: ["app://pecore", ...(env.devOrigin ? [env.devOrigin] : [])] });

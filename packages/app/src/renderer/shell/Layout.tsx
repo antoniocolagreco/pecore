@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { appName } from "@pecore/schemas";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { NavLink, Outlet } from "react-router";
 import { call } from "../api/client";
@@ -6,25 +7,15 @@ import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { Button, IconButton } from "../ds/button";
 import { Alert, Count } from "../ds/feedback";
-import { BellIcon, BookIcon, FactoryIcon, FolderIcon, GearIcon, ListIcon, PauseIcon, PlayIcon, SidebarIcon } from "../ds/icons";
+import { BellIcon, BookIcon, BoxIcon, FactoryIcon, FolderIcon, GearIcon, ListIcon, PauseIcon, PlayIcon, SidebarIcon, SparkIcon } from "../ds/icons";
 import { ChatPanel } from "../screens/AssistantChat";
 import { CommandPalette } from "./CommandPalette";
 import { SetupBanner } from "./SetupBanner";
 import { SidebarSlot } from "./sidebar";
+import { useHistoryShortcuts } from "./useHistoryShortcuts";
 import s from "./Layout.module.css";
 
 type Badge = "notifications";
-
-const menuKey = "pecore.menu";
-
-function storedMenu(): boolean {
-  try {
-    const value: string | null = localStorage.getItem(menuKey);
-    return value === null ? window.innerWidth >= 1280 : value === "open";
-  } catch {
-    return true;
-  }
-}
 
 const nav: { group: string | null; items: { to: string; label: string; icon: ReactNode; badge?: Badge }[] }[] = [
   {
@@ -34,25 +25,28 @@ const nav: { group: string | null; items: { to: string; label: string; icon: Rea
       { to: "/projects", label: "Projects", icon: <FolderIcon size="md" /> },
       { to: "/jobs", label: "Jobs", icon: <ListIcon size="md" /> },
       { to: "/notifications", label: "Notifications", icon: <BellIcon size="md" />, badge: "notifications" },
-      { to: "/library", label: "Library", icon: <BookIcon size="md" /> },
+      { to: "/templates", label: "Templates", icon: <BookIcon size="md" /> },
+      { to: "/agents", label: "Agents", icon: <SparkIcon size="md" /> },
       { to: "/settings", label: "Settings", icon: <GearIcon size="md" /> },
+      { to: "/showcase", label: "Showcase", icon: <BoxIcon size="md" /> },
     ],
   },
 ];
 
 export function Layout() {
+  useHistoryShortcuts();
   const connected = useConnected();
-  const [menu, setMenu] = useState<boolean>(storedMenu);
+  const [menu, setMenu] = useState<boolean>(false);
   const [chatWidth, setChatWidth] = useState<number>();
   const chatDragOffset = useRef<number>(0);
-  const toggleMenu = (): void => {
-    setMenu(!menu);
-    try {
-      localStorage.setItem(menuKey, menu ? "closed" : "open");
-    } catch {
-      return;
-    }
-  };
+  useEffect(() => {
+    const narrow: MediaQueryList = window.matchMedia("(width < 1024px)");
+    const collapse = (event: MediaQueryListEvent): void => {
+      if (event.matches) setMenu(false);
+    };
+    narrow.addEventListener("change", collapse);
+    return () => narrow.removeEventListener("change", collapse);
+  }, []);
   const status = useData(() => call("getStatus"), [], (m) => m.type === "queue.updated" || m.type === "job.updated" || m.type === "notify");
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const pause = useAction(() => (status.data?.globalPause ? call("playAll") : call("pauseAll")).then(status.reload));
@@ -65,8 +59,8 @@ export function Layout() {
     <div className={s.shell} data-menu-collapsed={menu ? undefined : ""} style={chatWidth === undefined ? undefined : { "--chat-width": `${chatWidth}px` } as CSSProperties}>
       <nav className={s.sidebar} aria-label="Main" data-collapsed={menu ? undefined : ""}>
         <div className={s.brand}>
-          <IconButton label={menu ? "Hide menu" : "Show menu"} aria-expanded={menu} icon={<SidebarIcon />} onClick={toggleMenu} />
-          <span className={s.brandName}>&lt;PE/CORE&gt;</span>
+          <IconButton label={menu ? "Hide menu" : "Show menu"} aria-expanded={menu} icon={<SidebarIcon />} onClick={() => setMenu((open) => !open)} />
+          <span className={s.brandName}>{appName}</span>
         </div>
         {nav.map((g) => (
           <div key={g.group ?? "main"} className={s.group}>

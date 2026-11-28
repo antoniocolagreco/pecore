@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef } from "react";
-import type { CSSProperties } from "react";
 import { BaseEdge, MarkerType, Position, ReactFlow } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, ReactFlowInstance } from "@xyflow/react";
-import { Node as NodeDefinition, Recipe } from "@pecore/schemas";
-import type { JobView, NodeRunView } from "@pecore/schemas";
+import { defaultAgentId, Node as NodeDefinition, Recipe } from "@pecore/schemas";
+import type { JobView, NodeAgent, NodeRunView } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useData } from "../api/hooks";
 import { useConnected } from "../api/live";
+import { DefinitionIcon, useDefinitionIcons } from "./DefinitionIcon";
+import { BoundaryCard, NodeCard, recipeNodeKind, useNodeAgents } from "./NodeCard";
+import { templateTitle } from "./templateTitle";
 import { nodeRunState, StateLabel, toneColor } from "./states";
 import type { Tone } from "./states";
-import { Empty } from "./ui";
+import { EmptyState } from "../ds/feedback";
 import "@xyflow/react/dist/style.css";
 import s from "./JobGraph.module.css";
 
@@ -80,7 +82,7 @@ function arrange(recipe: Recipe) {
   for (const id of order.toReversed()) {
     const level: number = levels.get(id) ?? 0;
     const column: number = rows.get(level) ?? 0;
-    positions.set(id, { x: column * 240, y: level * 116 });
+    positions.set(id, { x: column * 240, y: level * 176 });
     rows.set(level, column + 1);
     for (const index of outgoing.get(id) ?? []) {
       if (back.has(index)) continue;
@@ -99,6 +101,8 @@ export function JobGraph({ recipe, definitions, runs, selected, onSelect }: {
   onSelect(id: string): void;
 }) {
   const connected: boolean = useConnected();
+  const icons = useDefinitionIcons();
+  const agents: NodeAgent[] | undefined = useNodeAgents();
   const { back, positions } = useMemo(() => arrange(recipe), [recipe]);
   const latest: Map<string, NodeRunView> = latestRuns(runs);
   const backTargets = new Set<string>([...back].map((index) => recipe.edges[index]!.to));
@@ -106,7 +110,13 @@ export function JobGraph({ recipe, definitions, runs, selected, onSelect }: {
     const run: NodeRunView | undefined = latest.get(id);
     const node: NodeDefinition | undefined = definitions.get(definition.use);
     const tone = (outcome: string): Tone => {
-      if (outcome === "stale" || (node && node.kind !== "source" && node.failOutcomes.includes(outcome))) return "failed";
+      if (recipe.ends !== undefined) {
+        const result = recipe.ends.find(({ from, on }) => from === id && on === outcome)?.result;
+        if (result === "succeeded") return "success";
+        if (result === "failed") return "failed";
+        return result === "not_delivered" ? "inactive" : "none";
+      }
+      if (outcome === "stale" || (node && node.failOutcomes.includes(outcome))) return "failed";
       if (recipe.successOutcomes.includes(`${id}:${outcome}`)) return "success";
       return recipe.edges.some((edge) => edge.from === id && edge.on === outcome) ? "none" : "inactive";
     };
@@ -114,9 +124,16 @@ export function JobGraph({ recipe, definitions, runs, selected, onSelect }: {
     return {
       id,
       position: recipe.layout?.[id] ?? positions.get(id)!,
-      data: { label: <><strong>{id}</strong><StateLabel info={info} />{run && backTargets.has(id) && <span>Round {run.round}</span>}</> },
+      data: { label: <>
+        <NodeCard icon={<DefinitionIcon icons={icons.data} type="node" name={definition.use} selected={node?.icon} size="lg" />}
+          title={templateTitle(definition.use)} kind={recipeNodeKind(node?.kind)} agent={agents?.find(({ id }) => id === (definition.agentId ?? defaultAgentId))} />
+        <div className={s.caption}>
+          <StateLabel info={info} />
+          {templateTitle(id) !== templateTitle(definition.use) && <small title={templateTitle(id)}>{templateTitle(id)}</small>}
+          {run && backTargets.has(id) && <small>Round {run.round}</small>}
+        </div>
+      </> },
       className: s.node,
-      style: { "--tone": toneColor(info.tone) } as CSSProperties,
       sourcePosition: Position.Bottom,
       targetPosition: Position.Top,
       selected: run !== undefined && run.id === selected,
@@ -136,6 +153,28 @@ export function JobGraph({ recipe, definitions, runs, selected, onSelect }: {
     selectable: false,
     focusable: false,
   }));
+  if (recipe.ends !== undefined) {
+    const first: number = Math.min(0, ...nodes.map(({ position }) => position.y));
+    const last: number = Math.max(first, ...nodes.map(({ position }) => position.y));
+    const x: number = nodes.find(({ id }) => id === recipe.start)?.position.x ?? 0;
+    nodes.push(
+      { id: "@start", position: recipe.layout?.["@start"] ?? { x, y: first - 176 }, data: { label: <BoundaryCard boundary="start" /> },
+        className: s.node, sourcePosition: Position.Bottom, selectable: false },
+      { id: "@end", position: recipe.layout?.["@end"] ?? { x, y: last + 176 }, data: { label: <BoundaryCard boundary="end" /> },
+        className: s.node, targetPosition: Position.Top, selectable: false },
+    );
+    edges.push({
+      id: "start", source: "@start", target: recipe.start ?? "@end", type: "smoothstep",
+      markerEnd: { type: MarkerType.ArrowClosed, color: "var(--text-muted)" },
+    });
+    for (const [index, end] of recipe.ends.entries()) {
+      const color: string = toneColor(end.result === "succeeded" ? "success" : end.result === "failed" ? "failed" : "inactive");
+      edges.push({
+        id: `end-${index}`, source: end.from, target: "@end", type: "smoothstep", label: end.on,
+        markerEnd: { type: MarkerType.ArrowClosed, color }, style: { stroke: color }, selectable: false, focusable: false,
+      });
+    }
+  }
   const box = useRef<HTMLDivElement>(null);
   const flow = useRef<ReactFlowInstance | null>(null);
   useEffect(() => {
@@ -144,7 +183,7 @@ export function JobGraph({ recipe, definitions, runs, selected, onSelect }: {
     observer.observe(box.current);
     return () => observer.disconnect();
   }, []);
-  if (!nodes.length) return <Empty>This recipe has no nodes.</Empty>;
+  if (!nodes.length) return <EmptyState title="This recipe has no nodes." />;
   return (
     <div ref={box} className={s.graph}>
       <ReactFlow

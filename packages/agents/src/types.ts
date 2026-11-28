@@ -47,6 +47,7 @@ export type TurnResult = {
   quota?: Quota;
   context?: { used: number; size: number };
   text: string;
+  finalText: string;
 };
 
 type AcpMetadata = { _meta?: Record<string, unknown> | null };
@@ -82,6 +83,7 @@ export class StartError extends Error {
   constructor(
     readonly kind: ErrorKind,
     readonly raw: string,
+    readonly traffic?: AsyncIterable<RawLine>,
   ) {
     super(raw);
   }

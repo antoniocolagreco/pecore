@@ -1,54 +1,62 @@
 import { EventEmitter } from "node:events";
-import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, readdir, realpath, rm } from "node:fs/promises";
 import { applyTraverseAcls } from "./osuser/acl";
 import { cpus, homedir } from "node:os";
 import { join, relative } from "node:path";
 import { removeAs } from "./workdir/fs-as";
-import { BuiltInHarness, defaultJobLimit, roleProfile, withForgeHosts } from "@pecore/schemas";
+import { definitionOperations } from "./api/routes/definitions";
+import { globalFileHandlers } from "./api/routes/settings";
+import { appName, assistantAgentId, BuiltInHarness, defaultAgentId, defaultJobLimit, ForgeDiscovery, freeProjectManager, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts } from "@pecore/schemas";
 import { listOptions, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
-import type { Account, AccountOptions, Accounts, ForgeAccount, JobState, LiveMessage, LoginView, NotificationTarget, Profiles, ProjectInput, Settings, SetupView, Tiers, WhyView } from "@pecore/schemas";
+import type { Account, AccountOptions, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, Tiers, WhyView } from "@pecore/schemas";
+import type { AccountDiscovery } from "@pecore/schemas";
+import { HttpError } from "./api/server";
 import type { CompleteProjectImportBody, ExportProjectBody, ExportProjectResult, ImportProjectBody, ImportProjectPreview, ImportProjectResult } from "@pecore/schemas";
 import { AgentServices, protectedUser, spawnFor } from "./accounts/agents";
 import type { AgentPaths, LoginInfo } from "./accounts/agents";
+import { atlassianSite, checkTrackerBridge, hasTrackerTokens, setMcpHome, TrackerMcpAuthError, TrackerMcpUnavailableError, trackerIdentity } from "./accounts/atlassian";
 import { LoginRunner } from "./accounts/login";
+import type { TrackerBridge } from "./accounts/tracker-mcp";
+import { trackerTimeoutMs } from "./accounts/tracker-mcp";
+import { discoverForgeAccounts, forgeLoginUser, newForgeAccounts } from "./accounts/forges";
 import { identityOk } from "./runners/forge-env";
-import { loadGlobal, loadProject } from "./definitions/load";
+import { loadProject, validateGlobal } from "./definitions/load";
 import type { DefinitionError, Global } from "./definitions/load";
+import { seedTemplates } from "./definitions/seed";
 import { JobExecutor } from "./graph/executor";
 import type { JobRow, ProjectContext } from "./graph/executor";
+import { NodeTestManager } from "./node-tests/manager";
 import { logEvents } from "./observability/log-events";
 import { whyJob } from "./observability/why";
 import type { Notification } from "./store/chats-db";
 import { createJob } from "./jobs/create";
-import { startMergeWatch } from "./jobs/merge-watch";
+import { startWatch } from "./jobs/merge-watch";
 import { resumeOrders } from "./jobs/plan";
 import type { CreateJob } from "./jobs/create";
-import type { TicketOrder } from "./jobs/plan";
 import { homePaths, initHome } from "./home/layout";
-import { autoSetup, openCodeModels } from "./home/autosetup";
+import { closeHome, moveLegacyFolders } from "./home/legacy";
+import { ensureBuiltInAgents, findHarness, registerHarnessAccount, saveHarnessProfiles } from "./home/autosetup";
 import { takeLock } from "./home/lock";
 import { beginProject, cancelCreation, finishProject, prepareRepo, readCreation, repoCreated, setupJobId } from "./projects/create";
 import type { CreateOptions } from "./projects/create";
 import { appUser, baseEnv } from "./runners/process";
 import { protectedModeScript, protectedUserExists } from "./osuser/protected-mode";
-import { commitDefinition, commitMessage } from "./home/git-commit";
 import { ServicesRuntimeController } from "./services/runtime";
 import { isFinal } from "./graph/job-machine";
 import { Pools } from "./scheduler/pools";
 import { ChatsDb } from "./store/chats-db";
+import { Catalog } from "./store/catalog";
+import { Configuration } from "./store/configuration";
 import { ProjectDb } from "./store/project-db";
-import { startSourcePolling } from "./sources/poll";
-import type { OrderSink } from "./sources/poll";
 import { AgentChats } from "./chat/chat";
-import { intakeSink } from "./chat/intake";
 import { exportProject } from "./share/export";
 import { InvalidArchive } from "./share/archive";
 import { beginImport, previewImport } from "./share/import";
 import { reviewProjectContents } from "./share/review";
 
-export type EngineOptions = { home: string; library: string; downloads?: string; agents?: AgentPaths; checkLogins?: boolean; admin?: (script: string) => Promise<void>; orders?: OrderSink; notify?: (notification: Pick<Notification, "kind" | "title" | "body">) => void };
+export type EngineOptions = { home: string; templates: string; sampleProject?: string; downloads?: string; development?: boolean; agents?: AgentPaths; checkLogins?: boolean; discoverForges?: boolean; discoverTrackers?: boolean; detectRuntime?: () => Promise<Settings["servicesRuntime"]>; admin?: (script: string) => Promise<void>; notify?: (notification: Pick<Notification, "kind" | "title" | "body">) => void };
 
 export class EngineStartError extends Error {
   constructor(readonly errors: DefinitionError[]) {
@@ -58,7 +66,7 @@ export class EngineStartError extends Error {
 
 export class NotFoundError extends Error {}
 
-type LoadedProject = { ctx: ProjectContext; executor: JobExecutor; sourcePolling?: ReturnType<typeof startSourcePolling>; deleting?: boolean };
+type LoadedProject = { ctx: ProjectContext; executor: JobExecutor; deleting?: boolean };
 
 export class Engine extends EventEmitter {
   readonly projects = new Map<string, LoadedProject>();
@@ -68,20 +76,29 @@ export class Engine extends EventEmitter {
   private settings!: Settings;
   private accounts!: Accounts;
   private profiles!: Profiles;
+  private agentDefinitions!: AgentDefinitions;
   private tiers!: Tiers;
   agents: AgentServices | null = null;
   agentChats!: AgentChats;
+  nodeTests!: NodeTestManager;
   private chats!: ChatsDb;
-  private intake: OrderSink | null = null;
+  configuration!: Configuration;
+  catalog!: Catalog;
   private stoppingAgentChats: Promise<void> | null = null;
   private releaseLock!: () => Promise<void>;
   private stopMergeWatch: () => void = () => undefined;
+  private stopCiWatch: () => void = () => undefined;
+  private wakeCiWatch: () => void = () => undefined;
   private globalFilesPending: Promise<unknown> = Promise.resolve();
   private shuttingDown: boolean = false;
-  private readonly openCodeReady = new Map<string, boolean>();
   private readonly options = new Map<string, Promise<AccountOptions | null>>();
   private startupReads: Promise<void> = Promise.resolve();
-  private setupHarnesses: SetupView["harnesses"] = BuiltInHarness.options.map((connector) => ({ connector, installed: false, version: null, loggedIn: false }));
+  private runtimeDetection: Promise<void> = Promise.resolve();
+  setupDone: Promise<void> = Promise.resolve();
+  private modelSetupDone: Promise<void> = Promise.resolve();
+  private readonly discovering = new Set<AccountDiscovery>();
+  private readonly discoveries = new Map<AccountDiscovery, Promise<unknown>>();
+  private setupHarnesses: SetupView["harnesses"] = BuiltInHarness.options.map((connector) => ({ connector, installed: false, version: null, loggedIn: false, loginCheck: "identity" }));
   globalPause = false;
   private readonly loginRunner = new LoginRunner((p) => this.live({ type: "login.progress", ...p }));
   private readonly pausedByGlobal = new Set<string>();
@@ -98,18 +115,29 @@ export class Engine extends EventEmitter {
   }
 
   private async init(): Promise<void> {
+    process.umask(0o077);
+    setMcpHome(this.opts.home);
     const p = homePaths(this.opts.home);
-    await initHome(this.opts.home, { library: this.opts.library });
+    await initHome(this.opts.home);
     this.releaseLock = await takeLock(p.lock);
-    const global = await loadGlobal(this.opts.home);
-    if (!global.value) {
+    await moveLegacyFolders(this.opts.home, await protectedUserExists()).catch((e: unknown) => console.error("moving old folders into PECORE_HOME:", e));
+    await closeHome(this.opts.home);
+    let global: Global;
+    try {
+      this.chats = new ChatsDb(p.chatsDb);
+      this.configuration = new Configuration(this.chats.db);
+      this.catalog = new Catalog(this.chats.db);
+      await seedTemplates(this.catalog, this.opts.templates);
+      global = this.configuration.read();
+      const errors: DefinitionError[] = validateGlobal(global);
+      if (errors.length) throw new EngineStartError(errors);
+      if (ensureBuiltInAgents(this.configuration, false)) global = this.configuration.read();
+    } catch (error) {
+      this.chats?.close();
       await this.releaseLock();
-      throw new EngineStartError(global.errors);
+      throw error;
     }
-    this.settings = global.value.settings;
-    this.accounts = withForgeHosts(global.value.accounts);
-    this.profiles = global.value.profiles;
-    this.tiers = global.value.tiers;
+    this.applyConfiguration(global);
     if (this.opts.agents) {
       this.agents = new AgentServices(this.opts.agents, this.opts.home, () => this.settings, () => this.accounts);
       for (const e of await this.agents.loadConnectors()) console.error(e);
@@ -119,45 +147,65 @@ export class Engine extends EventEmitter {
       if (pool === "agents") return this.settings.limits.agents;
       return null;
     });
-    this.chats = new ChatsDb(p.chatsDb);
     this.agentChats = new AgentChats(this, this.chats, (message) => this.live(message));
-    if (this.opts.checkLogins !== false) await this.runAutoSetup();
+    this.nodeTests = new NodeTestManager({
+      home: this.opts.home,
+      sampleProject: this.opts.sampleProject ?? join(this.opts.templates, "..", "test-project"),
+      nodeDir: join(this.opts.templates, "nodes"),
+      agents: () => this.agents,
+      agentCard: (id) => this.catalogAgent(id),
+      agentContext: (id) => this.agentContext(id),
+      user: () => this.settings.protectedMode ? protectedUser : appUser,
+      development: this.opts.development ?? false,
+      live: (message) => this.live(message),
+    });
+    this.modelSetupDone = this.setupModels(BuiltInHarness.options).catch((error: unknown) => console.error("model setup:", error));
+    const forgeSetup: Promise<void> = this.opts.discoverForges
+      ? this.setupForges().catch((error: unknown) => console.error("forge setup:", error)) : Promise.resolve();
+    const trackerSetup: Promise<void> = this.opts.discoverTrackers
+      ? this.setupTrackers().catch((error: unknown) => console.error("tracker setup:", error)) : Promise.resolve();
+    this.setupDone = Promise.all([this.modelSetupDone, forgeSetup, trackerSetup]).then(() => undefined);
+    if (this.opts.detectRuntime && this.settings.servicesRuntime === null) {
+      this.runtimeDetection = this.detectServicesRuntime(this.opts.detectRuntime).catch((error: unknown) => console.error("services runtime detection:", error));
+    }
     for (const id of (await readdir(p.projects).catch(() => [] as string[])).sort()) {
       await this.openProject(id);
+      if (this.projects.has(id)) await this.assignProjectManager(id).catch((e: unknown) => console.error(`project ${id} manager:`, e));
       const creation = await readCreation(this.projectDir(id));
       if (creation) this.creating.set(id, { step: creation.step, error: "the app quit during project creation" });
     }
     for (const { executor } of this.projects.values()) await executor.recoverAfterRestart();
-    const resumedOrders: Map<LoadedProject, TicketOrder[]> = new Map();
-    for (const project of this.projects.values()) {
-      const resumed: TicketOrder[] = await resumeOrders(project.ctx);
-      if (this.opts.orders && !this.creating.has(project.ctx.id)) resumedOrders.set(project, resumed);
-    }
+    for (const { ctx } of this.projects.values()) await resumeOrders(ctx);
     if (this.settings.servicesRuntime !== null && this.projects.size > 0) {
       const live = (jobId: string) => [...this.projects.values()].some(({ executor }) => executor.jobs().some((j) => j.id === jobId && !isFinal(j.state)));
       await new ServicesRuntimeController(this.settings.servicesRuntime).sweep((jobId) => !live(jobId)).catch((e: unknown) => console.error("services sweep:", e));
     }
-    this.kick();
-    this.stopMergeWatch = startMergeWatch(
-      () => this.settings.mergeCheckSec,
+    void this.setupDone.then(() => this.kick());
+    this.stopMergeWatch = startWatch(
+      () => this.settings.mergeCheckSec * 1000,
       async () => {
         for (const { executor } of this.projects.values()) await executor.checkMerges();
       },
-    );
+    ).stop;
+    const ciWatch = startWatch(() => {
+      const next: number[] = [...this.projects.values()].flatMap(({ executor }) => executor.nextCiCheck() ?? []);
+      return next.length ? Math.min(...next) - Date.now() : null;
+    }, async () => {
+      for (const { executor } of this.projects.values()) await executor.checkCi();
+    });
+    this.stopCiWatch = ciWatch.stop;
+    this.wakeCiWatch = ciWatch.wake;
     if (this.agents && this.opts.checkLogins !== false) {
-      this.startupReads = this.checkAllLogins().then(() => this.emit("logins")).catch((error: unknown) => console.error("login check:", error))
+      this.startupReads = this.modelSetupDone.then(() => this.checkAllLogins()).then(() => this.emit("logins")).catch((error: unknown) => console.error("login check:", error))
         .then(async () => {
           if (this.shuttingDown) return;
           const reads: Promise<unknown>[] = this.accounts.accounts.filter(({ kind }) => kind === "model").map(({ id }) => this.accountOptions(id));
-          for (const role of ["assistant", "pm"] as const) {
-            const profile: Profiles["profiles"][number] | undefined = this.profiles.profiles.find(({ id }) => id === roleProfile(this.settings, role));
-            if (profile) reads.push(this.accountOptions(profile.account, profile.model));
+          const chats: (ChatAgent | undefined)[] = [this.chatAgent(), ...Array.from(this.projects.keys(), (id) => this.chatAgent(id))];
+          for (const { model } of [...this.agentCatalog().agents, ...chats.filter((agent) => agent !== undefined)]) {
+            if (model) reads.push(this.accountOptions(model.account, model.model));
           }
           await Promise.allSettled(reads);
         });
-    }
-    if (this.opts.orders) {
-      for (const [project, resumed] of resumedOrders) project.sourcePolling = startSourcePolling(project.ctx, this.opts.orders, resumed);
     }
   }
 
@@ -166,50 +214,180 @@ export class Engine extends EventEmitter {
   }
 
   global(): Global {
-    return { settings: this.settings, accounts: this.accounts, profiles: this.profiles, tiers: this.tiers };
+    return { settings: this.settings, agents: this.agentDefinitions, accounts: this.accounts, profiles: this.profiles, tiers: this.tiers };
   }
 
-  withGlobalFiles<T>(work: () => Promise<T>): Promise<T> {
+  agentCatalog(): NodeAgentCatalog {
+    return { ...this.agentDefinitions, agents: this.agentDefinitions.agents.filter((agent) => agent.kind === "agent") };
+  }
+
+  private catalogAgent(id: string): NodeAgent | undefined {
+    return this.agentDefinitions.agents.find((agent): agent is NodeAgent => agent.kind === "agent" && agent.id === id);
+  }
+
+  managerId(project: string, pm: ProjectManagerIdentity): string {
+    return pm.agentId ?? `legacy-${project}`;
+  }
+
+  chatAgent(project?: string | null): ChatAgent | undefined {
+    if (project == null) {
+      const card: NodeAgent | undefined = this.catalogAgent(assistantAgentId);
+      return card && { ...card, kind: "assistant" };
+    }
+    const pm: ProjectManagerIdentity | null | undefined = this.projects.get(project)?.ctx.project.pm;
+    if (!pm) return undefined;
+    const id: string = this.managerId(project, pm);
+    const identity: ProjectManagerAgent | undefined = this.agentDefinitions.agents.find((agent): agent is ProjectManagerAgent => agent.kind === "pm" && agent.id === id);
+    const selected: NodeAgent | undefined = identity && this.catalogAgent(identity.cardId);
+    const card: NodeAgent | undefined = selected ?? this.catalogAgent(defaultAgentId);
+    if (!card) return undefined;
+    return { id, kind: "pm", name: identity?.name ?? pm.name, color: identity?.color ?? pm.color, cardId: card.id,
+      model: card.model, compaction: card.compaction };
+  }
+
+  agentContext(id: string): string {
+    return this.chats.agentContext(id);
+  }
+
+  setAgentContext(id: string, markdown: string): void {
+    this.chats.setAgentContext(id, markdown);
+  }
+
+  withConfiguration<T>(work: () => Promise<T>): Promise<T> {
     const result: Promise<T> = this.globalFilesPending.then(work);
     this.globalFilesPending = result.catch(() => undefined);
     return result;
   }
 
-  private async runAutoSetup(): Promise<void> {
-    const agents: AgentServices | null = this.agents;
-    if (!agents || this.shuttingDown) return;
-    await this.withGlobalFiles(async () => {
-      const { harnesses, changes } = await autoSetup(this.opts.home, agents);
-      this.setupHarnesses = harnesses;
-      if (!changes) return;
-      await this.reloadGlobal();
-      this.notify({ kind: "auto-setup", title: "<PE/CORE> setup", body: changes.message });
-      for (const [kind, content] of Object.entries(changes.files)) {
-        this.definitionChanged(`${kind}.json`, createHash("sha256").update(content).digest("hex"));
+  accountDiscovery(): AccountDiscovery[] {
+    return [...this.discovering];
+  }
+
+  async discoverAccounts(): Promise<void> {
+    if (this.shuttingDown) return;
+    await Promise.all([this.setupForges(false), this.setupTrackers(false)]);
+  }
+
+  private async discoverAccount<T>(provider: AccountDiscovery, work: () => Promise<T>): Promise<T | undefined> {
+    const running = this.discoveries.get(provider);
+    if (running) return running.then((value) => value as T | undefined);
+    const run: Promise<T | undefined> = (async () => {
+      this.discovering.add(provider);
+      this.live({ type: "accounts.discovery_changed" });
+      try {
+        return await work();
+      } catch (error) {
+        console.error(`Discovering ${provider} accounts:`, error);
+        return undefined;
+      } finally {
+        this.discovering.delete(provider);
+        this.live({ type: "accounts.discovery_changed" });
       }
-    }).catch((error: unknown) => console.error("auto-setup:", error));
+    })();
+    this.discoveries.set(provider, run);
+    try {
+      return await run;
+    } finally {
+      if (this.discoveries.get(provider) === run) this.discoveries.delete(provider);
+    }
+  }
+
+  private async setupModels(providers: readonly BuiltInHarness[]): Promise<void> {
+    const agents: AgentServices | null = this.agents;
+    if (this.shuttingDown) return;
+    const added = new Set<BuiltInHarness>();
+    const findings = agents && this.opts.checkLogins !== false ? await Promise.all(providers.map((provider) => this.discoverAccount(provider, async () => {
+      const result = await findHarness(agents, provider);
+      this.setupHarnesses = this.setupHarnesses.map((harness) => harness.connector === provider ? result.harness : harness);
+      if (!this.shuttingDown) await this.withConfiguration(async () => {
+        if (!registerHarnessAccount(this.configuration, result)) return;
+        added.add(provider);
+        this.accounts = withForgeHosts(this.configuration.accounts());
+        this.configurationChanged("accounts");
+      });
+      return result;
+    }))) : [];
+    if (this.shuttingDown) return;
+    await this.withConfiguration(async () => {
+      const changes = saveHarnessProfiles(this.configuration, findings.filter((result) => result !== undefined), added);
+      const cardsChanged: boolean = ensureBuiltInAgents(this.configuration, true);
+      if (!changes && !cardsChanged) return;
+      await this.reloadGlobal();
+      if (changes) {
+        this.notify({ kind: "auto-setup", title: `${appName} setup`, body: changes.message });
+        for (const kind of changes.changed) this.configurationChanged(kind);
+      }
+      if (cardsChanged) this.configurationChanged("agents");
+    });
+  }
+
+  private async setupForges(notify: boolean = true): Promise<void> {
+    const counts: (number | undefined)[] = await Promise.all(ForgeDiscovery.options.map((forge) => this.discoverAccount(forge, async () => {
+      const logins = await discoverForgeAccounts(forge);
+      if (!logins.length || this.shuttingDown) return 0;
+      return this.withConfiguration(async () => {
+        const accounts: Accounts = this.configuration.accounts();
+        const added: ForgeAccount[] = await newForgeAccounts(accounts, logins);
+        if (!added.length) return 0;
+        this.configuration.write({ accounts: { accounts: [...accounts.accounts, ...added] } });
+        this.accounts = withForgeHosts(this.configuration.accounts());
+        this.configurationChanged("accounts");
+        return added.length;
+      });
+    })));
+    const added: number = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
+    if (notify && added) this.notify({ kind: "auto-setup", title: `${appName} setup`, body: `Added ${added} Git hosting ${added === 1 ? "account" : "accounts"}.` });
+  }
+
+  private async setupTrackers(notify: boolean = true): Promise<void> {
+    const counts: (number | undefined)[] = await Promise.all(TrackerDiscovery.options.map((tracker) => this.discoverAccount(tracker, async () => {
+      const server: TrackerBridge = tracker === "jira" ? "atlassian" : "linear";
+      const existing = this.accounts.accounts.find((account): account is ServiceAccount => account.kind === "service" && account.tool === server);
+      if (this.shuttingDown) return 0;
+      if (!await hasTrackerTokens(server)) return 0;
+      try {
+        const id: string = existing?.id ?? this.trackerAccountId(server);
+        const options = { timeoutMs: trackerTimeoutMs };
+        const site: string | null = server === "atlassian" ? await atlassianSite(id, options) : null;
+        if (server === "atlassian" && !site) return 0;
+        await checkTrackerBridge(id, server, options);
+        const user: string | null = await trackerIdentity(id, server, options).catch(() => null);
+        await this.saveService(id, server, site, user);
+        return existing ? 0 : 1;
+      } catch (error) {
+        if (error instanceof TrackerMcpAuthError || error instanceof TrackerMcpUnavailableError) return 0;
+        throw error;
+      }
+    })));
+    const added: number = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
+    if (notify && added) this.notify({ kind: "auto-setup", title: `${appName} setup`, body: `Added ${added} tracker ${added === 1 ? "account" : "accounts"}.` });
+  }
+
+  private async detectServicesRuntime(detect: () => Promise<Settings["servicesRuntime"]>): Promise<void> {
+    const runtime = await detect();
+    if (!runtime || this.shuttingDown) return;
+    const files = globalFileHandlers(this);
+    const file = await files.getSettings();
+    if (file.value.servicesRuntime !== null) return;
+    await files.putSettings({ params: undefined, query: undefined, body: { value: { ...file.value, servicesRuntime: runtime }, baseSha256: file.sha256 } });
+    this.notify({ kind: "auto-setup", title: `${appName} setup`, body: `Found ${runtime} for project services.` });
   }
 
   async setupView(): Promise<SetupView> {
+    await this.modelSetupDone;
     const logins: LoginView[] = await this.loginViews().catch(() => []);
-    const modelAccountWorks: boolean = logins.some((login) => {
+    const working: LoginView[] = logins.filter((login) => {
       const harness: SetupView["harnesses"][number] | undefined = this.setupHarnesses.find((item) => item.connector === login.connector);
       if (!harness) return login.state === "logged_in";
-      if (harness.connector === "opencode") return harness.loggedIn;
+      if (login.loginCheck === "models") return login.state === "logged_in" && harness.loggedIn;
       const range: string | undefined = this.agents?.connector(login.connector)?.harness.versionRange;
       return login.state === "logged_in" && harness.version !== null && range !== undefined && satisfies(harness.version, range);
     });
-    return { harnesses: this.setupHarnesses, modelAccountWorks };
-  }
-
-  private orderSink(): OrderSink | null {
-    return this.opts.orders ?? (roleProfile(this.settings, "pm") ? this.intake : null);
+    return { harnesses: this.setupHarnesses, workingAccounts: [...new Set(working.map((login) => login.account))].sort() };
   }
 
   async startAgentChats(url: string, token: string): Promise<void> {
     await this.agentChats.start(url, token);
-    this.intake = intakeSink(this.agentChats);
-    await this.refreshSourcePolling();
   }
 
   stopAgentChats(): Promise<void> {
@@ -217,31 +395,14 @@ export class Engine extends EventEmitter {
     return this.stoppingAgentChats;
   }
 
-  private async refreshSourcePolling(): Promise<void> {
-    const sink: OrderSink | null = this.orderSink();
-    for (const project of this.projects.values()) {
-      if (!sink && project.sourcePolling) {
-        const existing = project.sourcePolling;
-        delete project.sourcePolling;
-        await existing.close();
-      }
-      if (sink && !project.sourcePolling && !this.creating.has(project.ctx.id)) {
-        const resumed: TicketOrder[] = await resumeOrders(project.ctx);
-        if (sink === this.orderSink() && !this.stoppingAgentChats && !project.sourcePolling) {
-          project.sourcePolling = startSourcePolling(project.ctx, sink, resumed);
-        }
-      }
-    }
-  }
-
   async reloadProject(id: string): Promise<DefinitionError[]> {
     const p = this.projects.get(id);
     if (!p) return [];
-    const loaded = await loadProject(p.ctx.dir);
+    const project = p.ctx.db.definition.read();
+    const loaded = await loadProject(p.ctx.dir, p.ctx.templates, project, { global: this.catalog, project: p.ctx.db.catalog });
     if (loaded.project) {
       p.ctx.project = loaded.project;
       p.ctx.defs = loaded;
-      p.sourcePolling?.wake();
     }
     if (loaded.errors.length) this.projectErrors.set(id, loaded.errors);
     else this.projectErrors.delete(id);
@@ -250,16 +411,21 @@ export class Engine extends EventEmitter {
   }
 
   async reloadGlobal(): Promise<DefinitionError[]> {
-    const g = await loadGlobal(this.opts.home);
-    if (!g.value) return g.errors;
-    this.settings = g.value.settings;
-    this.accounts = withForgeHosts(g.value.accounts);
-    this.profiles = g.value.profiles;
-    this.tiers = g.value.tiers;
+    const value: Global = this.configuration.read();
+    const errors: DefinitionError[] = validateGlobal(value);
+    if (errors.length) return errors;
+    this.applyConfiguration(value);
     for (const { ctx } of this.projects.values()) ctx.settings = this.settings;
-    await this.refreshSourcePolling();
     this.kick();
     return [];
+  }
+
+  private applyConfiguration(value: Global): void {
+    this.settings = value.settings;
+    this.agentDefinitions = value.agents;
+    this.accounts = withForgeHosts(value.accounts);
+    this.profiles = value.profiles;
+    this.tiers = value.tiers;
   }
 
   private loginView(l: LoginInfo): LoginView {
@@ -270,8 +436,9 @@ export class Engine extends EventEmitter {
       osUser: l.osUser,
       connector: l.connector,
       defaultDir: l.defaultDir,
-      state: s.state === "unknown" && this.openCodeReady.get(l.id) ? "logged_in" : s.state,
-      email: s.state === "logged_in" ? s.email : null,
+      loginCheck: this.agents?.connector(l.connector)?.loginCheck.kind ?? "identity",
+      state: s.state,
+      email: s.state === "logged_in" && s.email ? s.email : null,
       plan: s.state === "logged_in" ? (s.plan ?? null) : null,
       running: this.loginRunner.isActive(l.id),
     };
@@ -293,41 +460,45 @@ export class Engine extends EventEmitter {
 
   private async checkLoginInfo(l: LoginInfo): Promise<LoginState> {
     const state = await this.agents!.check(l);
-    await this.checkOpenCode(l, state);
     if (state.state !== "logged_out") await this.releaseAuth(l.account, l.osUser);
     return state;
   }
 
-  private async checkOpenCode(l: LoginInfo, state: LoginState): Promise<void> {
-    if (state.state !== "unknown" || l.connector !== "opencode") return;
-    const connector = await this.agents!.resolve(l.connector);
-    this.openCodeReady.set(l.id, (await openCodeModels(connector, l).catch(() => null)) !== null);
-  }
-
   private async checkAllLogins(): Promise<void> {
     await this.agents!.checkAll();
-    for (const l of await this.agents!.logins()) await this.checkOpenCode(l, l.state.state === "unchecked" ? { state: "unknown" } : l.state);
   }
 
-  async startLogin(account: string, osUser: string): Promise<string> {
-    const l = (await this.agents?.logins())?.find((x) => x.account === account && x.osUser === osUser);
-    if (!l) throw new NotFoundError(`no login for account ${account} and user ${osUser}`);
-    await this.loginRunner.harness(this.agents!, l, () => this.finishHarnessLogin(l));
-    return l.id;
-  }
-
-  async startSetupLogin(connector: BuiltInHarness): Promise<string> {
-    if (!this.agents || !this.setupHarnesses.some((harness) => harness.connector === connector && harness.installed)) throw new NotFoundError(`${connector} is not installed`);
-    const login: LoginInfo = await this.agents.setupLogin(connector);
-    await this.loginRunner.harness(this.agents, login, () => this.finishHarnessLogin(login));
+  async startHarnessLogin(connector: string, provider?: string, loginId?: string): Promise<string> {
+    if (!this.agents) throw new NotFoundError(`connector ${connector} not found`);
+    const logins: LoginInfo[] = await this.agents.logins();
+    const existing: LoginInfo | undefined = loginId
+      ? logins.find((login) => login.id === loginId && login.connector === connector)
+      : logins.find((login) => login.connector === connector);
+    if (loginId && !existing) throw new NotFoundError(`login ${loginId} not found for connector ${connector}`);
+    if (!existing && !this.setupHarnesses.some((harness) => harness.connector === connector && harness.installed)) {
+      throw new NotFoundError(`${connector} is not installed`);
+    }
+    const login: LoginInfo = existing ?? await this.agents.setupLogin(connector);
+    await this.loginRunner.harness(this.agents, login, () => this.finishHarnessLogin(login), provider);
     return login.id;
+  }
+
+  async loginProviders(connector: string, loginId?: string): Promise<string[]> {
+    if (!this.agents) throw new NotFoundError(`connector ${connector} not found`);
+    const selected: LoginInfo | undefined = loginId
+      ? (await this.agents.logins()).find((login) => login.id === loginId && login.connector === connector)
+      : undefined;
+    if (loginId && !selected) throw new NotFoundError(`login ${loginId} not found for connector ${connector}`);
+    return this.loginRunner.providers(this.agents, selected ?? await this.agents.setupLogin(connector));
   }
 
   private async finishHarnessLogin(login: LoginInfo): Promise<string> {
     try {
-      return (await this.checkLoginInfo(login)).state;
+      return this.loginView({ ...login, state: await this.checkLoginInfo(login) }).state;
     } finally {
-      await this.runAutoSetup();
+      await this.modelSetupDone;
+      const provider = BuiltInHarness.safeParse(login.connector);
+      if (provider.success) await this.setupModels([provider.data]);
     }
   }
 
@@ -354,17 +525,104 @@ export class Engine extends EventEmitter {
       if (ok) await this.releaseAuth(id, null);
       return ok ? "logged_in" : "logged_out";
     }
-    if (a.kind === "service") return "unknown";
+    if (a.kind === "service") {
+      if ((a.tool !== "atlassian" && a.tool !== "linear") || this.loginRunner.isActive(`tool:${id}`)) return "unknown";
+      try {
+        const options = { timeoutMs: trackerTimeoutMs };
+        const site: string | null = a.tool === "atlassian" ? await atlassianSite(id, options) : null;
+        if (a.tool === "atlassian" && !site) return "logged_out";
+        if (a.tool !== "atlassian") await checkTrackerBridge(id, a.tool, options);
+        const user: string | null = await trackerIdentity(id, a.tool, options).catch(() => null);
+        await this.saveService(id, a.tool, site, user);
+        await this.releaseAuth(id, null);
+        return "logged_in";
+      } catch (error) {
+        if (error instanceof TrackerMcpAuthError) return "logged_out";
+        if (error instanceof TrackerMcpUnavailableError) return "unknown";
+        throw error;
+      }
+    }
     const states = [];
     for (const l of ((await this.agents?.logins()) ?? []).filter((x) => x.account === id)) states.push((await this.checkLoginInfo(l)).state);
     return states.includes("logged_out") ? "logged_out" : states.length > 0 && states.every((s) => s === "logged_in") ? "logged_in" : "unknown";
   }
 
+  private async saveService(id: string, server: TrackerBridge, site: string | null, user: string | null): Promise<void> {
+    await this.withConfiguration(async () => {
+      const accounts: Accounts = this.configuration.accounts();
+      const current = accounts.accounts.find((entry) => entry.id === id);
+      const nextSite: string | undefined = site ?? (current?.kind === "service" ? current.site : undefined);
+      const nextUser: string = user ?? (current?.kind === "service" ? current.user : server === "atlassian" ? "Atlassian account" : "Linear account");
+      if (current?.kind === "service" && current.site === nextSite && current.user === nextUser) return;
+      const account: ServiceAccount = {
+        id,
+        kind: "service",
+        service: server === "atlassian" ? "Atlassian" : "Linear",
+        tool: server,
+        user: nextUser,
+        ...(nextSite ? { site: nextSite } : {}),
+      };
+      const next: Account[] = current
+        ? accounts.accounts.map((entry) => entry.id === id ? account : entry)
+        : [...accounts.accounts, account];
+      this.configuration.write({ accounts: { accounts: next } });
+      this.accounts = withForgeHosts(this.configuration.accounts());
+      this.configurationChanged("accounts");
+    });
+    await this.reloadGlobal();
+  }
+
+  private trackerAccountId(server: TrackerBridge): string {
+    const existing = this.accounts.accounts.find((account): account is ServiceAccount => account.kind === "service" && account.tool === server);
+    if (existing) return existing.id;
+    let id: string = server;
+    const taken = new Set(this.accounts.accounts.map((account) => account.id));
+    for (let suffix = 2; taken.has(id); suffix++) id = `${server}-${suffix}`;
+    return id;
+  }
+
+  private async finishTrackerLogin(id: string, server: TrackerBridge): Promise<void> {
+    const site: string | null = server === "atlassian" ? await atlassianSite(id) : null;
+    if (server === "atlassian" && !site) throw new Error("The Atlassian account cannot access a Jira site.");
+    const user: string | null = await trackerIdentity(id, server).catch(() => null);
+    await this.saveService(id, server, site, user);
+    await this.releaseAuth(id, null);
+  }
+
+  async startTrackerLogin(server: TrackerBridge): Promise<string> {
+    const id: string = this.trackerAccountId(server);
+    const loginId: string = `tool:${id}`;
+    await this.loginRunner.trackerBridge(loginId, id, server, async () => {
+      await this.finishTrackerLogin(id, server);
+    });
+    return loginId;
+  }
+
   async startAccountLogin(id: string): Promise<string> {
     const a = this.account(id);
-    if (a.kind !== "forge") throw new Error(`account ${id} has no tool login in <PE/CORE>; log in with ${a.kind === "service" ? a.tool : "the harness"} and recheck`);
+    if (a.kind === "service" && (a.tool === "atlassian" || a.tool === "linear")) {
+      const loginId: string = `tool:${id}`;
+      const server: TrackerBridge = a.tool;
+      await this.loginRunner.trackerBridge(loginId, id, server, async () => {
+        await this.finishTrackerLogin(id, server);
+      });
+      return loginId;
+    }
+    if (a.kind !== "forge") throw new Error(`account ${id} has no tool login in ${appName}; log in with ${a.kind === "service" ? a.tool : "the harness"} and recheck`);
     const loginId = `tool:${id}`;
-    await this.loginRunner.tool(loginId, a, () => this.recheckAccount(id));
+    await this.loginRunner.tool(loginId, a, async () => {
+      if (!a.user) {
+        const user: string | undefined = await forgeLoginUser(a);
+        if (user) await this.withConfiguration(async () => {
+          const account: Account | undefined = this.accounts.accounts.find((entry) => entry.id === id);
+          if (account?.kind !== "forge" || account.user || account.tool !== a.tool || account.host !== a.host) return;
+          this.configuration.write({ accounts: { accounts: this.accounts.accounts.map((entry) => entry.id === id ? { ...account, user } : entry) } });
+          await this.reloadGlobal();
+          this.configurationChanged("accounts");
+        });
+      }
+      return this.recheckAccount(id);
+    });
     return loginId;
   }
 
@@ -374,7 +632,7 @@ export class Engine extends EventEmitter {
     const account: AccountOptions | null = await this.keptOptions(id, () => this.readAccountOptions(id));
     if (!account || model === null) return account;
     return this.keptOptions(id + "\n" + model, async () => {
-      const efforts: string[] | null = await this.readModelEfforts(id, model);
+      const efforts: string[] | null = await this.readModelEfforts(id, model, account.models);
       return efforts && { models: account.models, efforts };
     });
   }
@@ -394,17 +652,16 @@ export class Engine extends EventEmitter {
       const connector = await this.agents!.resolve(l.connector);
       await this.agents!.ensureProbeDir(l);
       const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), allowUnknownIdentity: true }).catch(() => null);
-      const cli = l.connector === "opencode" ? await openCodeModels(connector, l).catch(() => null) : null;
-      if (options || cli) return { models: cli?.models ?? options?.models ?? [], efforts: options?.efforts ?? [] };
+      if (options) return { models: options.models, efforts: options.efforts };
     }
     return null;
   }
 
-  private async readModelEfforts(id: string, model: string): Promise<string[] | null> {
+  private async readModelEfforts(id: string, model: string, models: string[]): Promise<string[] | null> {
     for (const l of ((await this.agents?.logins()) ?? []).filter((x) => x.account === id)) {
       const connector = await this.agents!.resolve(l.connector);
       await this.agents!.ensureProbeDir(l);
-      const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), model, allowUnknownIdentity: true }).catch(() => null);
+      const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), model, models, allowUnknownIdentity: true }).catch(() => null);
       if (options) return options.efforts;
     }
     return null;
@@ -414,23 +671,37 @@ export class Engine extends EventEmitter {
     this.live({ type: "definition.changed", path, sha256 });
   }
 
+  configurationChanged(kind: keyof Global): void {
+    this.live({ type: "configuration.changed", kind });
+  }
+
   private async openProject(id: string): Promise<void> {
     const dir = this.projectDir(id);
-    const loaded = await loadProject(dir);
+    const templates: string = this.opts.templates;
+    const path: string = join(dir, "pecore.db");
+    if (!(await lstat(path).catch(() => null))?.isFile()) {
+      this.projectErrors.set(id, [{ file: path, path: "", message: "project database not found" }]);
+      return;
+    }
+    const db: ProjectDb = new ProjectDb(path, this.catalog.db);
+    const project = db.definition.read();
+    const loaded: Awaited<ReturnType<typeof loadProject>> = await loadProject(dir, templates, project, { global: this.catalog, project: db.catalog });
     if (!loaded.project) {
+      db.close();
       this.projectErrors.set(id, loaded.errors);
       return;
     }
     if (loaded.errors.length) this.projectErrors.set(id, loaded.errors);
-    const db: ProjectDb = new ProjectDb(join(dir, "pecore.db"));
     const ctx: ProjectContext = {
       id,
       dir,
-      library: homePaths(this.opts.home).library,
+      templates,
+      ciScheduled: () => this.wakeCiWatch(),
       db,
-      project: loaded.project,
+      project: loaded.project!,
       defs: loaded,
       user: this.settings.protectedMode ? protectedUser : appUser,
+      development: this.opts.development ?? false,
       settings: this.settings,
       pools: this.pools,
       notify: (n) => this.notify({ kind: n.kind, title: n.title, body: n.body, target: { project: id, job: n.jobId, item: null } }),
@@ -442,9 +713,20 @@ export class Engine extends EventEmitter {
       held: () => this.globalPause,
       agents: this.agents,
       orderAttachments: (orderId, attachmentIds) => this.agentChats.jobAttachments(orderId, attachmentIds),
+      agentQuestion: (itemId) => {
+        try {
+          this.agentChats.askPm(id, itemId);
+        } catch (e) {
+          console.error(`agent question ${itemId}:`, e);
+        }
+      },
       setupEnded: (state) => this.setupEnded(id, state),
       forgeAccount: (accountId) => this.accounts.accounts.find((a): a is ForgeAccount => a.kind === "forge" && a.id === accountId),
-      global: () => ({ profiles: this.profiles, tiers: this.tiers }),
+      serviceAccount: (accountId) => this.accounts.accounts.find((a): a is Extract<Account, { kind: "service" }> => a.kind === "service" && a.id === accountId),
+      serviceAccounts: () => this.accounts.accounts.filter((a): a is Extract<Account, { kind: "service" }> => a.kind === "service"),
+      agentCard: (agentId) => this.catalogAgent(agentId),
+      agentContext: (agentId) => this.agentContext(agentId),
+      openTrackerRun: (...args) => this.agentChats.openTrackerRun(...args),
       live: (attemptId, line) => {
         this.emit("log", { projectId: id, attemptId, line });
         for (const event of logEvents(line)) this.live({ type: "log.line", attemptId, event });
@@ -455,9 +737,6 @@ export class Engine extends EventEmitter {
         if (e.type.startsWith("node_run.") && e.jobId !== null && "nodeRunId" in e.payload) this.live({ type: "node_run.updated", projectId: id, jobId: e.jobId, nodeRunId: e.payload.nodeRunId });
         if (e.type.startsWith("job.") && e.jobId !== null) this.live({ type: "job.updated", projectId: id, jobId: e.jobId });
         if (e.type === "queue.added" || e.type === "queue.resolved") this.live({ type: "queue.updated", projectId: id, itemId: e.payload.itemId });
-        if (e.type === "queue.resolved" && e.jobId === null && e.payload.choice === "confirm") {
-          this.projects.get(id)?.sourcePolling?.wake();
-        }
       }
     };
     this.projects.set(id, { ctx, executor: new JobExecutor(ctx) });
@@ -557,11 +836,58 @@ export class Engine extends EventEmitter {
   }
 
   private createOptions(): CreateOptions {
-    return { accounts: this.accounts, protectedMode: this.settings.protectedMode, ...(this.opts.admin ? { admin: this.opts.admin } : {}) };
+    return { accounts: this.accounts, protectedMode: this.settings.protectedMode, templates: this.opts.templates, ...(this.opts.admin ? { admin: this.opts.admin } : {}) };
+  }
+
+  projectManagers(except?: string): ProjectManagerIdentity[] {
+    return [...this.projects.values()].flatMap(({ ctx }) => {
+      const pm: ProjectManagerIdentity | null = this.projectManagerIdentity(ctx.id);
+      return ctx.id !== except && pm ? [pm] : [];
+    });
+  }
+
+  projectManagerIdentity(project: string): ProjectManagerIdentity | null {
+    const agent = this.chatAgent(project);
+    return agent?.kind === "pm" ? { agentId: agent.id, name: agent.name, color: agent.color } : null;
+  }
+
+  projectManagerFor(pm: ProjectManagerIdentity | null | undefined, except?: string): ProjectManagerIdentity {
+    const used: ProjectManagerIdentity[] = this.projectManagers(except);
+    if (pm) {
+      const clash = projectManagerClash(pm, used);
+      if (clash) throw new HttpError("bad_request", `Another project's Project Manager already uses this ${clash === "name" ? "name" : "colour"}.`);
+      return { name: pm.name, color: pm.color };
+    }
+    const chosen: ProjectManagerIdentity | null = freeProjectManager(used);
+    if (chosen) return chosen;
+    for (let index: number = projectManagers.length + 1; ; index++) {
+      const fallback: ProjectManagerIdentity = { name: `Manager ${index}`, color: `#${((index * 0x9e3779) & 0xffffff).toString(16).padStart(6, "0").toUpperCase()}` };
+      if (!projectManagerClash(fallback, used)) return fallback;
+    }
+  }
+
+  private async assignProjectManager(id: string): Promise<void> {
+    const { ctx } = this.project(id);
+    const current: ProjectManagerIdentity | null = ctx.project.pm;
+    const used: ProjectManagerIdentity[] = this.projectManagers(id);
+    const resolved: ProjectManagerIdentity | null = this.projectManagerIdentity(id);
+    if (current && resolved && !used.some(({ agentId }) => agentId === resolved.agentId) && !projectManagerClash(resolved, used)) return;
+    const pm: ProjectManagerIdentity = { ...this.projectManagerFor(null, id), agentId: `pm-${randomUUID()}` };
+    const path: string = `projects/${id}/project.json`;
+    const definitions = definitionOperations(this).handlers;
+    const file = await definitions.getDefinition({ params: { path }, body: undefined, query: undefined });
+    const content: string = JSON.stringify({ ...JSON.parse(file.content) as object, pm }, null, 2) + "\n";
+    await definitions.saveDefinition({ params: { path }, query: undefined, body: { content, baseSha256: file.sha256 } });
   }
 
   async createProject(input: ProjectInput): Promise<void> {
-    const project = await beginProject(this.opts.home, input, this.createOptions());
+    const project = await this.withConfiguration(async () => {
+      const pm: ProjectManagerIdentity = { ...this.projectManagerFor(input.pm), agentId: `pm-${randomUUID()}` };
+      const project = await beginProject(this.opts.home, { ...input, pm }, this.createOptions());
+      await this.openProject(project.id);
+      this.setCreating(project.id, { step: 3, error: null });
+      return project;
+    });
     await this.continueCreation(project.id);
   }
 
@@ -587,16 +913,17 @@ export class Engine extends EventEmitter {
     return previewImport(this.opts.home, path, this.importOptions(), (dir, manifest) => reviewProjectContents(this, dir, manifest));
   }
 
-  async completeProjectImport({ digest, ...input }: CompleteProjectImportBody): Promise<{ id: string }> {
+  async completeProjectImport({ digest, ...input }: CompleteProjectImportBody): Promise<{ id: string; differences?: string[] }> {
     const result: ImportProjectResult = await beginImport(this.opts.home, input, this.importOptions(), digest);
     if (result.state !== "imported") throw new InvalidArchive("Choose a local forge account for each account the project needs.");
     await this.continueCreation(result.id);
-    return { id: result.id };
+    return { id: result.id, ...(result.differences ? { differences: result.differences } : {}) };
   }
 
   private importOptions() {
     return {
       accounts: this.accounts,
+      catalog: this.catalog,
       knownProject: (id: string) => this.projects.has(id) || this.creating.has(id) || this.projectErrors.has(id),
     };
   }
@@ -605,11 +932,14 @@ export class Engine extends EventEmitter {
     const dir = this.projectDir(id);
     const creation = await readCreation(dir);
     if (!creation) return;
-    if (!this.projects.has(id)) await this.openProject(id);
+    if (!this.projects.has(id)) {
+      await this.openProject(id);
+      if (this.projects.has(id)) await this.assignProjectManager(id).catch((e: unknown) => console.error(`project ${id} manager:`, e));
+    }
     const loaded: LoadedProject = this.project(id);
     const { ctx, executor } = loaded;
     try {
-      if (creation.step < 4 && (await prepareRepo(this.opts.home, dir, ctx.project, this.createOptions())) === "setup") {
+      if (creation.step < 4 && (await prepareRepo(dir, ctx.project, this.createOptions())) === "setup") {
         const setup = executor.jobs().find((j) => j.id === setupJobId);
         if (!setup) await executor.createSetupJob(ctx.project.createRepo!);
         else if (setup.state === "succeeded") {
@@ -620,9 +950,7 @@ export class Engine extends EventEmitter {
         this.setCreating(id, { step: creation.step, error: null });
         return;
       }
-      const findings = await finishProject(this.opts.home, dir, ctx.project, this.createOptions());
-      const sink: OrderSink | null = this.orderSink();
-      if (sink && !loaded.sourcePolling) loaded.sourcePolling = startSourcePolling(ctx, sink, []);
+      const findings = await finishProject(dir, this.createOptions());
       this.setCreating(id, null);
       for (const f of findings) {
         const body = `${f.path} can be read by other users; run: ${f.fix.join(" ")}`;
@@ -639,12 +967,11 @@ export class Engine extends EventEmitter {
     if (!(await readCreation(dir))) throw new Error(`project ${id} is not being created`);
     const p = this.projects.get(id);
     if (p) {
-      await p.sourcePolling?.close();
       await p.executor.close();
       p.ctx.db.close();
       this.projects.delete(id);
     }
-    await cancelCreation(this.opts.home, dir, id);
+    await cancelCreation(dir);
     this.setCreating(id, null);
   }
 
@@ -655,7 +982,6 @@ export class Engine extends EventEmitter {
     if (running.length > 0) throw new Error(`stop the running jobs first: ${running.map((j) => j.title).join(", ")}`);
     p.deleting = true;
     try {
-      await p.sourcePolling?.close();
       const jobs = p.executor.jobs();
       for (const j of jobs) if (!isFinal(j.state)) await p.executor.stop(j.id);
       for (const j of jobs) await p.executor.services.down(j.id).catch((e: unknown) => console.error("services:", e));
@@ -666,7 +992,6 @@ export class Engine extends EventEmitter {
       this.creating.delete(id);
       if (p.ctx.user !== appUser) await removeAs(p.ctx.user, p.ctx.dir, "work").catch(() => undefined);
       await rm(p.ctx.dir, { recursive: true, force: true });
-      if (!relative(this.opts.home, p.ctx.dir).startsWith("..")) await commitDefinition(this.opts.home, [p.ctx.dir], commitMessage("project", id, "deleted"));
       this.live({ type: "project.updated", projectId: id });
     } finally {
       delete p.deleting;
@@ -688,17 +1013,16 @@ export class Engine extends EventEmitter {
     const script = protectedModeScript(on, dirs, { createUser: !exists, removeUser });
     if (script !== "") await this.opts.admin(script);
     if (on) await this.protectedTraverse();
-    await this.withGlobalFiles(async () => {
-      const file = homePaths(this.opts.home).settings;
-      const current = JSON.parse(await readFile(file, "utf8").catch(() => "{}")) as Record<string, unknown>;
-      await writeFile(file, JSON.stringify({ ...current, protectedMode: on }, null, 2) + "\n");
-      await commitDefinition(this.opts.home, [file], commitMessage("settings", "protectedMode", "edited"));
-      this.settings = { ...this.settings, protectedMode: on };
+    await this.withConfiguration(async () => {
+      const settings: Settings = { ...this.settings, protectedMode: on };
+      this.configuration.write({ settings });
+      this.settings = settings;
       for (const { ctx } of this.projects.values()) {
         ctx.settings = this.settings;
         ctx.user = on ? protectedUser : appUser;
       }
     });
+    await this.nodeTests.reset();
   }
 
   private async protectedTraverse(remove = false): Promise<void> {
@@ -734,11 +1058,14 @@ export class Engine extends EventEmitter {
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
     this.stopMergeWatch();
+    this.stopCiWatch();
+    await this.nodeTests.close();
     const chats: Promise<void> = this.stopAgentChats();
-    await Promise.all([...this.projects.values()].map(({ sourcePolling }) => sourcePolling?.close()));
     await chats;
     await this.loginRunner.stopAll();
+    await this.setupDone;
     await this.startupReads;
+    await this.runtimeDetection;
     await Promise.allSettled(this.options.values());
     await this.globalFilesPending;
     await Promise.all([...this.projects.values()].map(({ executor }) => executor.close()));
@@ -748,4 +1075,4 @@ export class Engine extends EventEmitter {
   }
 }
 
-export type { CreateJob, OrderSink };
+export type { CreateJob };

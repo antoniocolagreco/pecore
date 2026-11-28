@@ -1,75 +1,51 @@
-import { chmod, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { shippedLibrary, tempDir } from "../../test/tmp";
-import { commitDefinition, commitMessage, git } from "./git-commit";
+import { Node, Recipe } from "@pecore/schemas";
+import { shippedTemplates, tempDir } from "../../test/tmp";
+import { seedTemplates, templatesFormat } from "../definitions/seed";
+import { Catalog } from "../store/catalog";
+import { ChatsDb } from "../store/chats-db";
 import { homePaths, initHome, syncAdapters } from "./layout";
 
 describe("PECORE_HOME layout", () => {
-  it("initialises a new home: git repo, run/ 0700, schemas, library, one commit", async () => {
-    const home = join(await tempDir(), "home");
-    expect(await initHome(home, { library: shippedLibrary })).toEqual({ created: true });
-    const p = homePaths(home);
+  it("initialises a private home without generated definitions, schemas or repository files", async () => {
+    const home: string = join(await tempDir(), "home");
+    await initHome(home);
+    const p: ReturnType<typeof homePaths> = homePaths(home);
     expect((await stat(home)).mode & 0o777).toBe(0o700);
     expect((await stat(p.run)).mode & 0o777).toBe(0o700);
-    expect((await readdir(p.schemas)).sort()).toContain("node.json");
-    expect(await readdir(p.libraryNodes)).toContain("git-commit.json");
-    expect((await git(home, ["log", "--format=%s"])).trim()).toBe("home: created");
-    expect(await git(home, ["status", "--porcelain"])).toBe("");
-    expect(await readFile(join(home, ".gitignore"), "utf8")).toContain("projects/*/work/");
+    expect((await readdir(home)).sort()).toEqual(["projects", "run"]);
   });
 
-  it("does not commit again on a second start and rewrites the schemas", async () => {
-    const home = join(await tempDir(), "home");
-    await initHome(home, { library: shippedLibrary });
-    await writeFile(join(homePaths(home).schemas, "node.json"), "{}");
-    expect(await initHome(home, { library: shippedLibrary })).toEqual({ created: false });
-    expect((await git(home, ["log", "--format=%s"])).trim().split("\n")).toHaveLength(1);
-    expect(await readFile(join(homePaths(home).schemas, "node.json"), "utf8")).not.toBe("{}");
-  });
+  it("seeds a catalog once and only replaces shipped rows when the format changes", async () => {
+    const db: ChatsDb = new ChatsDb(join(await tempDir(), "chats.db"));
+    const catalog: Catalog = new Catalog(db.db);
+    try {
+      await seedTemplates(catalog, shippedTemplates);
+      expect(catalog.node("git-commit")).toMatchObject({ kind: "command", script: "git-commit.sh" });
+      expect(catalog.content("git-commit.sh")).toContain("git commit");
+      expect(catalog.recipe("feature-to-pr")).toMatchObject({ name: "feature-to-pr", start: "spec", nodes: { spec: { reads: [] } } });
+      const node: Node = Node.parse({ name: "builder", kind: "human", interface: "decision", description: "Mine", outcomes: ["accept"] });
+      catalog.saveNode(node);
+      catalog.saveContent("custom.md", "My context");
+      catalog.saveRecipe(Recipe.parse({ name: "old-shipped", description: "Retired" }), true);
+      catalog.saveRecipe(Recipe.parse({ name: "my-recipe", description: "Kept" }));
+      await seedTemplates(catalog, shippedTemplates);
+      expect(catalog.recipe("old-shipped")).not.toBeNull();
 
-  it("adds library files a newer app ships to an existing home in one commit, without touching files the user changed", async () => {
-    const root = await tempDir();
-    const home = join(root, "home");
-    const shipped = join(root, "shipped");
-    await mkdir(join(shipped, "nodes"), { recursive: true });
-    await mkdir(join(shipped, "forges"), { recursive: true });
-    await writeFile(join(shipped, "nodes", "a.json"), "shipped a\n");
-    await initHome(home, { library: shipped });
-    await writeFile(join(homePaths(home).library, "nodes", "a.json"), "edited a\n");
-    await git(home, ["commit", "-q", "-am", "node a: edited"]);
-    await writeFile(join(shipped, "nodes", "a.json"), "shipped a v2\n");
-    await writeFile(join(shipped, "nodes", "b.sh"), "echo b\n");
-    await writeFile(join(shipped, "forges", "git.json"), "{}\n");
-    expect(await initHome(home, { library: shipped })).toEqual({ created: false });
-    expect(await readFile(join(homePaths(home).library, "nodes", "a.json"), "utf8")).toBe("edited a\n");
-    expect(await readFile(join(homePaths(home).library, "nodes", "b.sh"), "utf8")).toBe("echo b\n");
-    expect(await readFile(join(homePaths(home).library, "forges", "git.json"), "utf8")).toBe("{}\n");
-    expect((await git(home, ["log", "--format=%s"])).trim().split("\n")).toEqual(["library: add 2 shipped files", "node a: edited", "home: created"]);
-    expect(await git(home, ["status", "--porcelain"])).toBe("");
-    await initHome(home, { library: shipped });
-    expect((await git(home, ["log", "--format=%s"])).trim().split("\n")).toHaveLength(3);
-  });
+      db.db.prepare("UPDATE catalog_version SET format = ?").run("old");
+      await seedTemplates(catalog, shippedTemplates);
 
-  it("ignores databases and work directories in git", async () => {
-    const home = join(await tempDir(), "home");
-    await initHome(home, { library: shippedLibrary });
-    const project = join(home, "projects", "demo");
-    await mkdir(join(project, "work", "job"), { recursive: true });
-    await writeFile(join(project, "pecore.db"), "");
-    await writeFile(join(project, "work", "job", "a.txt"), "");
-    await writeFile(join(project, "project.json"), "{}");
-    expect((await git(home, ["status", "--porcelain", "--untracked-files=all"])).trim()).toBe("?? projects/demo/project.json");
-  });
-
-  it("commits one definition change with the design message", async () => {
-    const home = join(await tempDir(), "home");
-    await initHome(home, { library: shippedLibrary });
-    const file = join(homePaths(home).libraryNodes, "typecheck.json");
-    await writeFile(file, (await readFile(file, "utf8")).replace("600", "900"));
-    expect(await commitDefinition(home, [file], commitMessage("node", "typecheck", "edited"))).toBe(true);
-    expect((await git(home, ["log", "-1", "--format=%s"])).trim()).toBe("node typecheck: edited");
-    expect(await commitDefinition(home, [file], commitMessage("node", "typecheck", "edited"))).toBe(false);
+      expect(catalog.node("builder")).toMatchObject(node);
+      expect(catalog.content("custom.md")).toBe("My context");
+      expect(catalog.recipe("old-shipped")).toBeNull();
+      expect(catalog.recipe("my-recipe")).toMatchObject({ description: "Kept" });
+      expect(catalog.content("spec-writer.md")).toContain("Open relevant attachments");
+      expect(db.db.prepare("SELECT format FROM catalog_version").pluck().get()).toBe(templatesFormat);
+    } finally {
+      db.close();
+    }
   });
 
   it("copies adapters when the app version changes and removes unpinned ones", async () => {
@@ -84,6 +60,20 @@ describe("PECORE_HOME layout", () => {
     expect((await readdir(join(home, "adapters"))).sort()).toEqual(["a@1", "node", "version"]);
     expect((await stat(join(home, "adapters", "node", "bin", "node"))).mode & 0o777).toBe(0o755);
     expect(await syncAdapters(home, { source, appVersion: "1.0.0", pinned: ["a@1"] })).toBe(false);
+  });
+
+  it("copies a newly pinned adapter without an app version change", async () => {
+    const root = await tempDir();
+    const home = join(root, "home");
+    const source = join(root, "adapters");
+    await mkdir(join(source, "a@1"), { recursive: true });
+    await mkdir(join(source, "b@2"), { recursive: true });
+    await mkdir(join(source, "node", "bin"), { recursive: true });
+    await writeFile(join(source, "node", "bin", "node"), "", { mode: 0o755 });
+    expect(await syncAdapters(home, { source, appVersion: "1.0.0", pinned: ["a@1"] })).toBe(true);
+    expect(await syncAdapters(home, { source, appVersion: "1.0.0", pinned: ["a@1"] })).toBe(false);
+    expect(await syncAdapters(home, { source, appVersion: "1.0.0", pinned: ["a@1", "b@2"] })).toBe(true);
+    expect((await readdir(join(home, "adapters"))).sort()).toEqual(["a@1", "b@2", "node", "version"]);
   });
 
   it("makes the copied adapters readable by every user even when the app's own copy is private, keeping executables executable", async () => {

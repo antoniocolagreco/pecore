@@ -1,59 +1,86 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { shippedLibrary, tempDir } from "../../test/tmp";
-import { instantiateRecipe } from "../definitions/instantiate";
-import { loadForgeDefaults, projectDefaults } from "./defaults";
+import { Accounts } from "@pecore/schemas";
+import type { ForgeAccount } from "@pecore/schemas";
+import { apiProject } from "../../test/api-project";
+import { shippedTemplates } from "../../test/tmp";
+import { listNodeTools } from "../chat/node-tools";
+import { loadTemplates } from "../definitions/load";
+import { prepareJob } from "../jobs/create";
+import { repositorySetupDefinition } from "../runners/repository";
+import { loadForgeDefaults } from "./defaults";
 
-const repo = { url: "https://gitlab.example.com/acme/shop.git", account: "work-gitlab" };
+const cases = [
+  { forge: "github", host: "github.com", tool: "gh", executable: "gh pr list", pullRequest: true, create: "gh repo view" },
+  { forge: "gitlab", host: "gitlab.example.com", tool: "glab", executable: "glab mr list", pullRequest: true, create: "glab repo view" },
+  { forge: "git", host: "git.example.com", tool: "git", executable: "PECORE_JOB_BRANCH", pullRequest: false, create: null },
+  { forge: "codecommit", host: "git-codecommit.eu-south-1.amazonaws.com", tool: "aws", executable: "PECORE_JOB_BRANCH", pullRequest: false, create: null },
+] as const;
 
-describe("project defaults (decision 8)", () => {
-  it("a local project has no forge and no renames", async () => {
-    const d = await projectDefaults(shippedLibrary, null, null);
-    expect(d.forge).toBeNull();
-    expect(d.rename).toEqual({});
+describe("forge operations", () => {
+  it.each(cases)("resolves the same recipe for $forge when creating a job", async ({ forge, host, tool, executable, pullRequest, create }) => {
+    const { engine, close } = await apiProject();
+    try {
+      const account: ForgeAccount = { id: "remote", kind: "forge", forge, host, tool, user: "dev", author: { name: "Developer", email: "dev@example.com" } };
+      engine.configuration.write({ accounts: Accounts.parse({ accounts: [account] }) });
+      await engine.reloadGlobal();
+      const { ctx } = engine.project("demo");
+      ctx.db.definition.write({ ...ctx.project, repo: { url: `https://${host}/team/shop.git`, account: account.id }, recipes: ["feature-to-pr", "bugfix-to-pr"] });
+      expect(await engine.reloadProject("demo")).toEqual([]);
+      for (const name of ["feature-to-pr", "bugfix-to-pr"]) {
+        const { recipe, definitions } = await prepareJob(ctx, name);
+        expect(recipe.nodes.pr?.use).toBe("open-pr");
+        expect(recipe.edges).toContainEqual(expect.objectContaining({ from: "push", on: "success", to: pullRequest ? "write-pr" : "pr" }));
+        expect(recipe.nodes.pr?.reads).toEqual(pullRequest ? ["write-pr"] : []);
+        expect(Boolean(recipe.nodes["write-pr"])).toBe(pullRequest);
+        expect(ctx.defs.recipes.get(name)?.nodes["write-pr"]).toBeDefined();
+        expect(definitions.nodes["open-pr"]!.definition).toMatchObject({
+          name: "open-pr", account: account.id, script: expect.stringContaining(executable), mergedCheck: expect.anything(),
+          outputs: pullRequest ? { success: "pull_request" } : {},
+        });
+        expect(Object.keys(definitions.nodes["open-pr"]!.sidecars)).not.toHaveLength(0);
+      }
+      const setup = repositorySetupDefinition(ctx);
+      if (create) await expect(setup).resolves.toMatchObject({ definition: { name: "create-repo", script: expect.stringContaining(create) } });
+      else await expect(setup).rejects.toThrow("requires an existing repository");
+      const tools = await listNodeTools(engine, "demo");
+      const delivery = tools.find(({ name }) => name === "node_open-pr");
+      expect(delivery?.inputSchema.required).toEqual(pullRequest ? ["inputs"] : []);
+      expect(tools.some(({ name }) => name === "node_create-repo")).toBe(false);
+      expect(tools.some(({ name }) => ["node_github-pr", "node_gitlab-mr", "node_git-delivery"].includes(name))).toBe(false);
+    } finally {
+      await close();
+    }
   });
 
-  it("a GitLab project maps every GitHub template to its GitLab one", async () => {
-    const d = await projectDefaults(shippedLibrary, repo, "gitlab");
-    expect(d.rename).toMatchObject({
-      "github-pr": "gitlab-mr",
-      "github-issue-comment": "gitlab-issue-comment",
-      "github-create-repo": "gitlab-create-repo",
-      "github-issues": "gitlab-issues",
-      "gitlab-mr": "gitlab-mr",
-    });
+  it("keeps the provider definitions outside the template library", async () => {
+    const { nodes, errors } = await loadTemplates(shippedTemplates);
+    expect(errors).toEqual([]);
+    expect([...nodes.keys()].filter((name) => /^(?:github|gitlab)-|^git-delivery$/.test(name))).toEqual([]);
+    expect(nodes.get("open-pr")).toMatchObject({ kind: "repository", script: "", account: "project.account" });
+    expect(nodes.has("create-repo")).toBe(false);
+    await expect(loadForgeDefaults(shippedTemplates, "bitbucket")).rejects.toThrow();
+    expect((await loadForgeDefaults(shippedTemplates, "github")).credentialHelper).toBe("!gh auth git-credential");
   });
 
-  it("a repository project needs a forge, and the forge file must match its name", async () => {
-    await expect(projectDefaults(shippedLibrary, repo, null)).rejects.toThrow("needs a forge");
-    await expect(loadForgeDefaults(shippedLibrary, "bitbucket")).rejects.toThrow();
-    expect((await loadForgeDefaults(shippedLibrary, "github")).credentialHelper).toBe("!gh auth git-credential");
-  });
-
-  it("a private Git server project delivers the pushed branch, skips the ticket comment, and has no repo creation or ticket source", async () => {
-    const forge = await loadForgeDefaults(shippedLibrary, "git");
-    expect(forge).toEqual({ forge: "git", tool: "git", credentialHelper: null, delivery: "git-delivery", comment: "git-no-comment", createRepo: null, source: null });
-    const d = await projectDefaults(shippedLibrary, { url: "git@git.example.com:team/app.git", account: "git-dev" }, "git");
-    expect(d.rename).toMatchObject({ "github-pr": "git-delivery", "gitlab-mr": "git-delivery", "github-issue-comment": "git-no-comment", "gitlab-issue-comment": "git-no-comment" });
-    expect(d.rename).not.toHaveProperty("github-create-repo");
-    expect(d.rename).not.toHaveProperty("github-issues");
-    const project = await tempDir();
-    for (const name of ["feature", "bugfix"]) expect((await instantiateRecipe(shippedLibrary, project, name, d.rename)).errors).toEqual([]);
-    const bugfix = JSON.parse(await readFile(join(project, "recipes", "bugfix.json"), "utf8"));
-    expect(bugfix.nodes.pr.use).toBe("git-delivery");
-    expect(bugfix.nodes.comment.use).toBe("git-no-comment");
-  });
-
-  it("instantiating a recipe with the rename map writes the GitLab node and recipe", async () => {
-    const project = await tempDir();
-    const d = await projectDefaults(shippedLibrary, repo, "gitlab");
-    const r = await instantiateRecipe(shippedLibrary, project, "bugfix", d.rename);
-    expect(r.errors).toEqual([]);
-    const recipe = JSON.parse(await readFile(join(project, "recipes", "bugfix.json"), "utf8"));
-    expect(recipe.nodes.pr.use).toBe("gitlab-mr");
-    expect(recipe.nodes.comment.use).toBe("gitlab-issue-comment");
-    expect(r.written).toContain(join(project, "nodes", "gitlab-mr.json"));
-    expect(r.written.some((f) => f.includes("github-"))).toBe(false);
+  it("installs the portable definition instead of the GitLab implementation", async () => {
+    const { engine, call, close } = await apiProject();
+    try {
+      const account: ForgeAccount = {
+        id: "work-gitlab", kind: "forge", forge: "gitlab", host: "gitlab.example.com", tool: "glab",
+        user: "dev", author: { name: "Developer", email: "dev@example.com" },
+      };
+      engine.configuration.write({ accounts: Accounts.parse({ accounts: [account] }) });
+      await engine.reloadGlobal();
+      const { ctx } = engine.project("demo");
+      ctx.db.definition.write({ ...ctx.project, repo: { url: "https://gitlab.example.com/team/shop.git", account: account.id }, recipes: undefined });
+      await engine.reloadProject("demo");
+      const result = await call("instantiate", { body: { kind: "recipe", name: "bugfix-to-pr", project: "demo" } });
+      expect(ctx.db.catalog.recipe("bugfix-to-pr")?.nodes.pr?.use).toBe("open-pr");
+      expect(ctx.db.catalog.recipe("bugfix-to-pr")?.nodes.comment?.use).toBe("post-delivery-to-ticket");
+      expect(result.created).toContain("projects/demo/nodes/open-pr.json");
+      expect(result.created.some((path) => /github-|gitlab-/.test(path))).toBe(false);
+    } finally {
+      await close();
+    }
   });
 });

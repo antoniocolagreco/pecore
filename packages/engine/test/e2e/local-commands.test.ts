@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { gitApp, gitAppIn } from "../../src/workdir/git-as";
 import { Engine } from "../../src/main";
 import { createProjectWithRecipes } from "../project";
-import { shippedLibrary, tempDir } from "../tmp";
+import { shippedTemplates, tempDir } from "../tmp";
 
 const nodes: Record<string, object> = {
   "touch-file": {
@@ -58,13 +58,13 @@ const recipes: Record<string, object> = {
     name: "cmd-only",
     description: "write, check, review, commit",
     start: "write",
-    successOutcomes: ["commit:done"],
+    successOutcomes: ["commit:success"],
     nodes: { write: { use: "touch-file" }, check: { use: "has-file" }, human: { use: "human-review" }, commit: { use: "git-commit", requires: ["check", "human"] } },
     edges: [
       { from: "write", on: "done", to: "check" },
       { from: "check", on: "passed", to: "human" },
-      { from: "human", on: "approve", to: "commit" },
-      { from: "human", on: "changes", to: "write" },
+      { from: "human", on: "approved", to: "commit" },
+      { from: "human", on: "changes_requested", to: "write" },
       { from: "commit", on: "stale", to: "check" },
     ],
   },
@@ -72,7 +72,7 @@ const recipes: Record<string, object> = {
     name: "write-commit",
     description: "write and commit",
     start: "write",
-    successOutcomes: ["commit:done"],
+    successOutcomes: ["commit:success"],
     nodes: { write: { use: "touch-file" }, commit: { use: "git-commit" } },
     edges: [{ from: "write", on: "done", to: "commit" }],
   },
@@ -93,9 +93,9 @@ const recipes: Record<string, object> = {
   },
 };
 
-async function library(): Promise<string> {
-  const dir = join(await tempDir(), "library");
-  await cp(shippedLibrary, dir, { recursive: true });
+async function templates(): Promise<string> {
+  const dir = join(await tempDir(), "templates");
+  await cp(shippedTemplates, dir, { recursive: true });
   for (const [name, n] of Object.entries(nodes)) await writeFile(join(dir, "nodes", `${name}.json`), JSON.stringify(n));
   for (const [name, r] of Object.entries(recipes)) await writeFile(join(dir, "recipes", `${name}.json`), JSON.stringify(r));
   return dir;
@@ -113,8 +113,8 @@ async function until<T>(fn: () => T | undefined | false, ms = 20000): Promise<T>
 
 async function setup(recipe: string) {
   const home = join(await tempDir(), "home");
-  const lib = await library();
-  const engine = await Engine.start({ home, library: lib });
+  const lib = await templates();
+  const engine = await Engine.start({ home, templates: lib });
   await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, [recipe]);
   return { home, lib, engine, project: engine.project("demo") };
 }
@@ -122,11 +122,11 @@ async function setup(recipe: string) {
 describe("phase 2 gate: command-only recipe on a local-only project, app user as project user", () => {
   it("runs write, check, human review and commit to the end", async () => {
     const { engine, project } = await setup("cmd-only");
-    const id = await engine.createJob("demo", { title: "Add hello", ticket: { text: "Please add hello.txt" } });
+    const id = await engine.createJob("demo", { title: "Add hello", request: "Please add hello.txt" });
     await until(() => project.executor.job(id).state === "waiting");
     expect(project.executor.job(id).waiting_reason).toBe("human");
     const item = project.ctx.db.db.prepare("SELECT id, subject_hash FROM human_queue WHERE state = 'open'").get() as { id: string; subject_hash: string };
-    await project.executor.answer(item.id, "approve", "looks good", item.subject_hash);
+    await project.executor.answer(item.id, "approved", "looks good", item.subject_hash);
     await until(() => project.executor.job(id).state === "succeeded");
     const repo = join(project.ctx.dir, "repo.git");
     expect((await gitApp(repo, ["show", `factory/${id}:hello.txt`])).trim()).toBe("hello");
@@ -136,17 +136,17 @@ describe("phase 2 gate: command-only recipe on a local-only project, app user as
     expect(runs).toEqual([
       { node: "write", state: "completed", outcome: "done" },
       { node: "check", state: "completed", outcome: "passed" },
-      { node: "human", state: "completed", outcome: "approve" },
-      { node: "commit", state: "completed", outcome: "done" },
+      { node: "human", state: "completed", outcome: "approved" },
+      { node: "commit", state: "completed", outcome: "success" },
     ]);
     const types = project.executor.artifacts(id).map((a) => a.type);
-    expect(types).toEqual(expect.arrayContaining(["ticket", "diff", "check-log", "user-note", "commit"]));
+    expect(types).toEqual(expect.arrayContaining(["diff", "log", "sha"]));
     await engine.shutdown();
   });
 
   it("restores the workdir and fails the job when a read-only node changes files", async () => {
     const { engine, project } = await setup("sneaky");
-    const id = await engine.createJob("demo", { title: "Sneaky", ticket: { text: "x" } });
+    const id = await engine.createJob("demo", { title: "Sneaky", request: "x" });
     await until(() => project.executor.job(id).state === "failed");
     expect(project.executor.job(id).failure_reason).toBe("READ_ONLY_VIOLATION");
     const wd = join(project.ctx.dir, "work", id);
@@ -157,7 +157,7 @@ describe("phase 2 gate: command-only recipe on a local-only project, app user as
 
   it("stops a running job and its process group", async () => {
     const { engine, project } = await setup("slow");
-    const id = await engine.createJob("demo", { title: "Slow", ticket: { text: "x" } });
+    const id = await engine.createJob("demo", { title: "Slow", request: "x" });
     await until(() => (project.ctx.db.db.prepare("SELECT pgid FROM node_runs WHERE pgid IS NOT NULL").get() as { pgid: number } | undefined)?.pgid);
     await project.executor.stop(id);
     expect(project.executor.job(id).state).toBe("stopped");
@@ -167,10 +167,10 @@ describe("phase 2 gate: command-only recipe on a local-only project, app user as
 
   it("pauses running jobs with reason quit after a restart, and play continues them", async () => {
     const { home, lib, engine, project } = await setup("slow");
-    const id = await engine.createJob("demo", { title: "Slow", ticket: { text: "x" } });
+    const id = await engine.createJob("demo", { title: "Slow", request: "x" });
     await until(() => (project.ctx.db.db.prepare("SELECT pgid FROM node_runs WHERE pgid IS NOT NULL").get() as { pgid: number } | undefined)?.pgid);
     await engine.shutdown();
-    const again = await Engine.start({ home, library: lib });
+    const again = await Engine.start({ home, templates: lib });
     const p = again.project("demo");
     expect(p.executor.job(id)).toMatchObject({ state: "paused", waiting_reason: "quit" });
     expect(p.ctx.db.db.prepare("SELECT state FROM node_runs").get()).toEqual({ state: "interrupted" });
@@ -186,7 +186,7 @@ describe("project folder (decision 75)", () => {
   async function withFolder() {
     const home = join(await tempDir(), "home");
     const folder = join(await tempDir(), "demo");
-    const engine = await Engine.start({ home, library: await library() });
+    const engine = await Engine.start({ home, templates: await templates() });
     await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null, folder }, ["write-commit"]);
     return { engine, folder, project: engine.project("demo") };
   }
@@ -197,7 +197,7 @@ describe("project folder (decision 75)", () => {
     await gitAppIn(folder, ["add", "mine.txt"]);
     await gitAppIn(folder, ["commit", "-q", "-m", "Mine"]);
     const mine = (await gitAppIn(folder, ["rev-parse", "HEAD"])).trim();
-    const id = await engine.createJob("demo", { title: "Add hello", ticket: { text: "add hello" } });
+    const id = await engine.createJob("demo", { title: "Add hello", request: "add hello" });
     expect(project.executor.job(id).base).toBe(mine);
     await until(() => project.executor.job(id).state === "succeeded");
     expect((await gitAppIn(folder, ["show", `factory/${id}:hello.txt`])).trim()).toBe("hello");
@@ -208,7 +208,7 @@ describe("project folder (decision 75)", () => {
   it("a job still runs when the folder is gone, and a notification says its branch was not copied", async () => {
     const { engine, folder, project } = await withFolder();
     await rm(folder, { recursive: true, force: true });
-    const id = await engine.createJob("demo", { title: "Add hello", ticket: { text: "add hello" } });
+    const id = await engine.createJob("demo", { title: "Add hello", request: "add hello" });
     await until(() => project.executor.job(id).state === "succeeded");
     expect((await gitApp(join(project.ctx.dir, "repo.git"), ["show", `factory/${id}:hello.txt`])).trim()).toBe("hello");
     expect(engine.notifications()).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "folder", title: "Add hello", body: expect.stringContaining(`factory/${id} was not copied to ${folder}`) })]));

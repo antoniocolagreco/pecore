@@ -1,39 +1,41 @@
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { ApiError, forgeHost, Settings as SettingsSchema } from "@pecore/schemas";
-import type { Account, BuiltInHarness, ForgeAccount, LiveMessage, Role, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
+import { appName, atlassianAccount, BuiltInHarness, codeCommitProfile, ForgeAccount, ForgeDiscovery, ForgeKind, forgeHost, forgeServices, harnessColor, harnessLogo, harnesses, linearAccount, nextForgeAccountId, Settings as SettingsSchema } from "@pecore/schemas";
+import type { AiLogo as AiLogoName, ServiceAccount } from "@pecore/schemas";
+import type { Account, HarnessInfo, LiveMessage, LoginView, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
 import { call } from "../api/client";
-import { errorText, useAction, useData } from "../api/hooks";
+import { useAction, useAutoSave, useData } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
-import { ErrorText, Field, Page, ui } from "../components/ui";
-import { Button, IconButton } from "../ds/button";
+import { ErrorText, Page, ui } from "../components/ui";
+import { useOpenLoginUrl } from "../components/useOpenLoginUrl";
+import { useViewState } from "../components/useViewState";
+import { AiLogo } from "../components/AiLogo";
+import { harnessName } from "../components/AgentFields";
+import { HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
+import { Button } from "../ds/button";
 import { Switch } from "../ds/choice";
-import { Alert, Badge, Card, Spinner } from "../ds/feedback";
-import { TextField } from "../ds/field";
-import { CheckCircleIcon, AlertIcon, PlusIcon, RefreshIcon } from "../ds/icons";
+import { Alert, Badge, Card } from "../ds/feedback";
+import { PasswordField, TextField } from "../ds/field";
+import { CheckCircleIcon, AlertIcon, EyeIcon, EyeOffIcon, PlusIcon, RefreshIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
-import { Combobox, Select } from "../ds/select";
+import { Select } from "../ds/select";
 import { NumberField, Segmented } from "../ds/values";
-import { install } from "../shell/SetupBanner";
 import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { builtInThemes, themePrefs } from "../theme/themes";
 import type { ThemePrefs } from "../theme/themes";
-import { DefinitionErrors, settingUrl } from "./NodeEditor";
+import { settingUrl } from "./NodeEditor";
 import s from "./Settings.module.css";
 
 type Snapshot<T> = { value: T; sha256: string };
 type LoginProgress = Extract<LiveMessage, { type: "login.progress" }>;
 type Progress = { lines: string[]; url: string | null; done: boolean };
-
-const roleProfiles: Record<Role, string> = { assistant: "assistant", pm: "background" };
-const roleTitles: Record<Role, string> = { assistant: "Assistant", pm: "Project Manager" };
-const sameValue = "same";
+type ExtraAccountRow = { key: string; name: string; detail?: ReactNode; state: string; checking?: boolean; actions?: ReactNode; children?: ReactNode };
+type RowOverride = { detail?: ReactNode; state?: string; badge?: ReactNode };
 
 const sections: { id: string; title: string }[] = [
+  { id: "you", title: "You" },
   { id: "accounts", title: "Accounts" },
-  { id: "assistant", title: "Assistant" },
-  { id: "pm", title: "Project Manager" },
   { id: "projects", title: "Projects" },
   { id: "limits", title: "Limits" },
   { id: "protectedMode", title: "Protected mode" },
@@ -41,78 +43,13 @@ const sections: { id: string; title: string }[] = [
   { id: "prerequisites", title: "Diagnostics" },
 ];
 
-const saveDelayMs = 600;
-
-function useGlobalFile<T>(name: string, get: () => Promise<Snapshot<T>>, put: (body: { value: T; baseSha256: string }) => Promise<{ sha256: string }>, valid: (value: T) => boolean = () => true) {
-  const remote = useData(get, [], (message) => message.type === "definition.changed" && message.path === name + ".json");
-  const [local, setLocal] = useState<T>();
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const shown: T | undefined = local ?? remote.data?.value;
-  const latest = useRef<T | undefined>(shown);
-  latest.current = shown;
-  const sha = useRef<string | undefined>(undefined);
-  const writes = useRef<Promise<unknown>>(Promise.resolve());
-  const inFlight = useRef(0);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const waiting = useRef<T | undefined>(undefined);
-  useEffect(() => {
-    if (!remote.data || inFlight.current || remote.data.sha256 === sha.current) return;
-    const first: boolean = sha.current === undefined;
-    sha.current = remote.data.sha256;
-    if (first) return;
-    setLocal(undefined);
-  }, [remote.data]);
-  const commit = (value: T): Promise<boolean> => {
-    inFlight.current += 1;
-    setSaving(true);
-    const write: Promise<boolean> = writes.current.then(async () => {
-      try {
-        const result = await put({ value, baseSha256: sha.current ?? "" });
-        sha.current = result.sha256;
-        setError(null);
-        return true;
-      } catch (failure) {
-        if (failure instanceof ApiError && failure.status === 409) {
-          sha.current = undefined;
-          setLocal(undefined);
-          remote.reload();
-          setError("Changed elsewhere, so <PE/CORE> loaded the new version. Make your last change again.");
-        } else setError(errorText(failure));
-        return false;
-      } finally {
-        inFlight.current -= 1;
-        if (!inFlight.current) setSaving(false);
-      }
-    });
-    writes.current = write;
-    return write;
-  };
-  const flush = (): void => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = undefined;
-    const value: T | undefined = waiting.current;
-    waiting.current = undefined;
-    if (value !== undefined && valid(value)) void commit(value);
-  };
-  const flushOnLeave = useRef(flush);
-  flushOnLeave.current = flush;
-  useEffect(() => () => flushOnLeave.current(), []);
+function useGlobalFile<T>(name: string, get: () => Promise<Snapshot<T>>, put: (body: { value: T; baseSha256: string }) => Promise<{ sha256: string }>, valid?: (value: T) => boolean) {
+  const remote = useData(get, [], (message) => (message.type === "definition.changed" && message.path === name + ".json")
+    || (message.type === "configuration.changed" && message.kind === name));
   return {
-    value: shown, current: remote.data?.value, reload: remote.reload, saving, commit, error,
-    update(change: T | ((value: T) => T)): void {
-      if (latest.current === undefined) return;
-      const value: T = typeof change === "function" ? (change as (value: T) => T)(latest.current) : change;
-      latest.current = value;
-      setLocal(value);
-      waiting.current = value;
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(flush, saveDelayMs);
-    },
-    feedback: <>
-      {remote.loading && !remote.data && <Spinner />}
-      <ErrorText error={remote.error} />
-    </>,
+    ...useAutoSave(remote, put, valid),
+    loadError: remote.error,
+    loading: remote.loading,
   };
 }
 
@@ -130,7 +67,7 @@ function Issues({ issues }: { issues: { path: PropertyKey[]; message: string }[]
   return <>{issues?.map((issue, index) => <ErrorText key={index} error={issue.path.join(".") + ": " + issue.message} />)}</>;
 }
 
-function LoginOutput({ id, progress, running }: { id: string; progress?: Progress; running: boolean }) {
+function LoginOutput({ id, progress, running, openUrl = false }: { id: string; progress?: Progress; running: boolean; openUrl?: boolean }) {
   const connected: boolean = useConnected();
   const [code, setCode] = useState("");
   const send = useAction(async () => {
@@ -138,18 +75,19 @@ function LoginOutput({ id, progress, running }: { id: string; progress?: Progres
     setCode("");
   });
   const url: string | undefined = progress?.url && progress.url.startsWith("https://") ? progress.url : undefined;
+  useOpenLoginUrl(id, openUrl && running ? url : undefined);
   return <>
     {url && connected && <a href={url} target="_blank" rel="noreferrer">Open login URL</a>}
     {!!progress?.lines.length && <pre className={s.log} aria-label="Login progress">{progress.lines.join("\n")}</pre>}
     {running && <form className={ui.row} onSubmit={(event) => { event.preventDefault(); if (connected && !send.busy && code.trim()) void send.run(); }}>
-      <Field label="Login code"><input type="password" autoComplete="off" disabled={!connected || send.busy} value={code} onChange={(event) => setCode(event.target.value)} /></Field>
+      <PasswordField label="Login code" disabled={!connected || send.busy} value={code} onValueChange={setCode} />
       <Button type="submit" size="sm" disabled={!connected || send.busy || !code.trim()}>Send code</Button>
     </form>}
     <ErrorText error={send.error} />
   </>;
 }
 
-const stateText: Record<string, string> = { logged_in: "Logged in", logged_out: "Logged out", no_models: "No models", error: "Error", unknown: "Unknown", unchecked: "Checking…" };
+const stateText: Record<string, string> = { logged_in: "Logged in", logged_out: "Logged out", not_installed: "Not installed", no_models: "No models", error: "Error", unknown: "Unknown", unchecked: "Checking…", coming_soon: "Coming soon" };
 
 function stateBadge(state: string, checking: boolean): ReactNode {
   if (checking || state === "unchecked") return <Badge>Checking…</Badge>;
@@ -163,30 +101,72 @@ function initials(name: string): string {
   return name.split(/[\s·-]+/).filter(Boolean).slice(0, 2).map((word) => word[0]!.toUpperCase()).join("");
 }
 
-function AccountRow({ name, detail, state, checking, actions, children }: { name: string; detail?: ReactNode; state: string; checking: boolean; actions: ReactNode; children?: ReactNode }) {
-  return <li className={s.row}>
+function ComingSoonTools() {
+  return <ul className={s.rows} aria-label="Coming soon">
+    {harnesses.filter(({ supported }) => !supported).map((harness) => (
+      <AccountRow key={harness.id} name={harness.name} detail="Not supported yet." state="coming_soon" checking={false} color={harnessColor(harness.id)} logo={harnessLogo(harness.id)} muted actions={null} />
+    ))}
+  </ul>;
+}
+
+function AccountRow({ name, detail, state, checking, badge, actions, color, logo, muted, children }: { name: string; detail?: ReactNode; state: string; checking: boolean; badge?: ReactNode; actions: ReactNode; color?: string; logo?: AiLogoName | null; muted?: boolean; children?: ReactNode }) {
+  return <li className={[s.row, muted ? s.rowMuted : ""].join(" ")}>
     <div className={s.rowMain}>
-      <span className={s.avatar} aria-hidden>{initials(name)}</span>
+      <span className={[s.avatar, color ? s.harnessAvatar : ""].join(" ")} style={color ? { "--harness": color } as CSSProperties : undefined} aria-hidden>{logo ? <AiLogo logo={logo} size="md" /> : initials(name)}</span>
       <div className={s.rowText}>
         <span className={s.rowTitle}>{name}</span>
         {detail && <span className={s.rowDetail}>{detail}</span>}
       </div>
-      {stateBadge(state, checking)}
-      <div className={s.rowActions}>{actions}</div>
+      <div className={s.rowActions}>{actions}{badge}{stateBadge(state, checking)}</div>
     </div>
     {children && <div className={s.rowExtra}>{children}</div>}
   </li>;
 }
 
-export function harnessName(account: Account, all: Account[]): string {
-  if (account.kind !== "model") return account.id;
-  const name: string = install[account.connector as BuiltInHarness]?.name ?? account.connector;
-  return all.filter((other) => other.kind === "model" && other.connector === account.connector).length > 1 ? `${name} · ${account.id}` : name;
+function DiscoveringProviders({ providers }: { providers: { id: string; name: string }[] }) {
+  if (!providers.length) return null;
+  return <ul className={s.rows} aria-label="Checking for accounts">
+    {providers.map(({ id, name }) => {
+      const logo = harnessLogo(id);
+      return <AccountRow key={id} name={name} state="unchecked" checking logo={logo} color={logo ? harnessColor(id) : undefined} actions={null} />;
+    })}
+  </ul>;
 }
 
-function LoginControls({ accounts, protectedOnly = false, kind = "model" }: { accounts: Account[]; protectedOnly?: boolean; kind?: "model" | "tool" }) {
+function ModelLoginRow({ login, name, color, detail, state, checking, locked, onStarted }: { login: LoginView; name: string; color: string; detail: string; state: string; checking: boolean; locked: boolean; onStarted(): void }) {
+  const flow = useHarnessLogin(login.id, onStarted);
+  const canLogin: boolean = !login.defaultDir && login.state !== "logged_in";
+  return <AccountRow name={name} color={color} logo={harnessLogo(login.connector)} detail={detail} state={state} checking={checking} actions={
+    canLogin && <Button size="sm" variant="primary" disabled={locked || login.running || flow.busy || flow.active}
+      onClick={() => flow.begin(login.connector, name, login.id)}>Log in</Button>
+  }>
+    <HarnessLogin flow={flow} state={login.state} running={login.running} disabled={locked} />
+  </AccountRow>;
+}
+
+function MissingHarnessRow({ harness, detail, state, checking, locked, canLogin }: { harness: HarnessInfo; detail: string; state: string; checking: boolean; locked: boolean; canLogin: boolean }) {
+  const flow = useHarnessLogin();
+  return <AccountRow name={harness.name} color={harnessColor(harness.id)} logo={harnessLogo(harness.id)} detail={detail} state={state} checking={checking} actions={
+    canLogin && <Button size="sm" variant="primary" disabled={locked || flow.busy || flow.active} onClick={() => flow.begin(harness.id, harness.name)}>Log in</Button>
+  }>
+    <HarnessLogin flow={flow} state={state} disabled={locked} />
+  </AccountRow>;
+}
+
+function LoginControls({ title, actions, children, accounts, protectedMode = false, kind = "model", hideMissing = false, pendingLogin, onLoginStarted, onEdit, extra, rowOverrides, refresh, onStateChange, onLoginComplete, checkIds, autoCheckKinds = ["forge", "service"], pendingTracker, onPendingDismiss }: {
+  title?: string; actions?: ReactNode; children?: ReactNode;
+  accounts: Account[]; protectedMode?: boolean; kind?: "model" | "tool"; hideMissing?: boolean;
+  pendingLogin?: string; onLoginStarted?(): void; onEdit?(account: ForgeAccount): void; extra?: ExtraAccountRow[];
+  rowOverrides?: Record<string, RowOverride>; refresh?(): Promise<unknown> | void; onStateChange?(id: string, state: string): void; onLoginComplete?(id: string): void; checkIds?: string[]; autoCheckKinds?: ("forge" | "service")[];
+  pendingTracker?: { account: ServiceAccount; loginId: string }; onPendingDismiss?(): void;
+}) {
   const connected: boolean = useConnected();
-  const logins = useData(() => call("listLogins"), [], (message) => (message.type === "login.progress" && message.done) || (message.type === "definition.changed" && ["settings.json", "accounts.json"].includes(message.path)));
+  const logins = useData(() => kind === "model" ? call("listLogins") : Promise.resolve([]), [kind, protectedMode],
+    (message) => kind === "model" && ((message.type === "login.progress" && message.done) || (message.type === "configuration.changed" && ["settings", "accounts"].includes(message.kind))));
+  const setup = useData(() => kind === "model" ? call("getSetup") : Promise.resolve(null), [kind, protectedMode],
+    (message) => kind === "model" && ((message.type === "login.progress" && message.done)
+      || (message.type === "configuration.changed" && message.kind === "accounts")
+      || message.type === "accounts.discovery_changed"));
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [toolRuns, setToolRuns] = useState<Record<string, string>>({});
   const [toolStates, setToolStates] = useState<Record<string, string>>({});
@@ -197,7 +177,10 @@ function LoginControls({ accounts, protectedOnly = false, kind = "model" }: { ac
     for (const [account, loginId] of Object.entries(toolRuns)) {
       if (!progress[loginId]?.done || checkedRuns.current.has(loginId)) continue;
       checkedRuns.current.add(loginId);
-      void call("recheckAccount", { params: { id: account } }).then(({ state }) => setToolStates((old) => ({ ...old, [account]: state })), () => undefined);
+      void call("recheckAccount", { params: { id: account } }).then(({ state }) => {
+        setToolStates((old) => ({ ...old, [account]: state }));
+        onStateChange?.(account, state);
+      }, () => undefined).finally(() => onLoginComplete?.(account));
     }
   }, [progress, toolRuns]);
   useLive((message): void => {
@@ -212,17 +195,21 @@ function LoginControls({ accounts, protectedOnly = false, kind = "model" }: { ac
       } };
     });
   }, []);
-  const start = useAction(async (account: Account, osUser?: string, loginId?: string) => {
-    if (account.kind === "model" && osUser && loginId) {
-      setProgress((old) => ({ ...old, [loginId]: { lines: [], url: null, done: false } }));
-      try { await call("startLogin", { body: { account: account.id, osUser } }); }
-      catch (error) { setProgress((old) => ({ ...old, [loginId]: { lines: [], url: null, done: true } })); throw error; }
-    } else {
-      const result = await call("startAccountLogin", { params: { id: account.id } });
-      setToolRuns((old) => ({ ...old, [account.id]: result.loginId }));
-    }
+  const start = useAction(async (account: Account) => {
+    const loginId: string = `tool:${account.id}`;
+    checkedRuns.current.delete(loginId);
+    setProgress((old) => ({ ...old, [loginId]: { lines: [], url: null, done: false } }));
+    const result = await call("startAccountLogin", { params: { id: account.id } });
+    setToolRuns((old) => ({ ...old, [account.id]: result.loginId }));
     logins.reload();
   });
+  useEffect(() => {
+    if (!pendingLogin || !connected) return;
+    const account: Account | undefined = accounts.find(({ id }) => id === pendingLogin);
+    if (!account) return;
+    onLoginStarted?.();
+    void start.run(account);
+  }, [accounts, connected, pendingLogin]);
   const recheck = useAction(async (id: string, isModel: boolean) => {
     setChecking((old) => new Set(old).add(id));
     try {
@@ -232,19 +219,25 @@ function LoginControls({ accounts, protectedOnly = false, kind = "model" }: { ac
       } else {
         const { state } = await call("recheckAccount", { params: { id } });
         setToolStates((old) => ({ ...old, [id]: state }));
+        onStateChange?.(id, state);
       }
     } finally {
       setChecking((old) => { const next = new Set(old); next.delete(id); return next; });
     }
   });
-  const visible = accounts.filter((account) => kind === "model" ? account.kind === "model" : account.kind !== "model" && !protectedOnly);
+  const visible = accounts.filter((account) => kind === "model" ? account.kind === "model" : account.kind !== "model");
+  const missingHarnesses: HarnessInfo[] = kind === "model"
+    ? harnesses.filter((harness) => harness.supported && !visible.some((account) => account.kind === "model" && account.connector === harness.id))
+    : [];
+  const shownMissing: HarnessInfo[] = hideMissing ? [] : missingHarnesses;
+  const modelLogins = (logins.data ?? []).filter((login) => (login.osUser === "pecore-agent") === protectedMode
+    && visible.some((account) => account.kind === "model" && account.id === login.account));
+  const loginRunning = (id: string, running: boolean = false): boolean => progress[id] ? !progress[id].done : running;
   useEffect(() => {
     if (!connected) return;
     const due: [string, boolean][] = [];
-    for (const account of visible) {
-      if (account.kind !== "model") due.push([account.id, false]);
-      else for (const login of logins.data ?? []) if (login.account === account.id && login.state === "unchecked" && !login.running) due.push([login.id, true]);
-    }
+    for (const account of visible) if ((account.kind === "forge" && autoCheckKinds.includes("forge")) || (account.kind === "service" && autoCheckKinds.includes("service"))) due.push([account.id, false]);
+    for (const login of modelLogins) if (login.state === "unchecked" && !loginRunning(login.id, login.running)) due.push([login.id, true]);
     for (const [id, isModel] of due) {
       if (autoChecked.current.has(id)) continue;
       autoChecked.current.add(id);
@@ -252,144 +245,144 @@ function LoginControls({ accounts, protectedOnly = false, kind = "model" }: { ac
     }
   }, [connected, logins.data, visible.map(({ id }) => id).join(",")]);
   const locked: boolean = !connected || start.busy;
-  const checkButton = (id: string, isModel: boolean, disabled: boolean): ReactNode =>
-    <Button size="sm" icon={<RefreshIcon />} loading={checking.has(id)} disabled={locked || disabled || checking.has(id)} onClick={() => void recheck.run(id, isModel)}>Check</Button>;
-  return <>
-    <ErrorText error={start.error ?? recheck.error ?? logins.error} />
-    {protectedOnly && !visible.length && <p className={s.groupText}>No AI tools yet.</p>}
-    {!!visible.length && <ul className={s.rows}>
+  const targets: [id: string, isModel: boolean][] = kind === "model"
+    ? modelLogins.filter((login) => !loginRunning(login.id, login.running)).map((login) => [login.id, true])
+    : [
+      ...visible.filter(({ id }) => !loginRunning(toolRuns[id] ?? `tool:${id}`)).map(({ id }): [string, boolean] => [id, false]),
+      ...(checkIds ?? []).filter((id) => !visible.some((account) => account.id === id) && !loginRunning(toolRuns[id] ?? `tool:${id}`)).map((id): [string, boolean] => [id, false]),
+    ];
+  const available: [string, boolean][] = targets.filter(([id]) => !checking.has(id));
+  const checkPanel = useAction(async () => {
+    await Promise.all([...available.map(([id, isModel]) => recheck.run(id, isModel)), ...(refresh ? [refresh()] : [])]);
+  });
+  const checkButton: ReactNode = <Button size="sm" icon={<RefreshIcon />} loading={checkPanel.busy}
+    disabled={locked || checkPanel.busy || (!available.length && !refresh)} onClick={() => void checkPanel.run()}>Check</Button>;
+  const rows: ReactNode = <>
+    <ErrorText error={start.error ?? recheck.error ?? logins.error ?? setup.error} />
+    {!!(visible.length || extra?.length || shownMissing.length || pendingTracker) && <ul className={s.rows}>
+      {pendingTracker && (() => {
+        const pendingProgress: Progress | undefined = progress[pendingTracker.loginId];
+        return <AccountRow key={`pending:${pendingTracker.loginId}`} name={pendingTracker.account.tool === "atlassian" ? "Jira" : pendingTracker.account.service} detail={pendingProgress?.done ? "Sign-in finished." : "Signing in…"}
+          state={pendingProgress?.done ? "logged_out" : "unchecked"} checking={!pendingProgress?.done}
+          actions={pendingProgress?.done ? <Button size="sm" variant="ghost" onClick={onPendingDismiss}>Dismiss</Button> : null}>
+          {pendingProgress && <LoginOutput id={pendingTracker.loginId} progress={pendingProgress} running={false} />}
+        </AccountRow>;
+      })()}
       {visible.map((account) => {
         if (account.kind === "model") {
           const name: string = harnessName(account, accounts);
-          const items = logins.data?.filter((login) => login.account === account.id && (protectedOnly ? login.osUser === "pecore-agent" : login.osUser !== "pecore-agent")) ?? [];
-          if (!items.length) return <AccountRow key={account.id} name={name} detail={logins.loading ? "Loading…" : "No login found."} state="unknown" checking={logins.loading} actions={null} />;
+          const harness: HarnessInfo = harnesses.find(({ id }) => id === account.connector) ?? { id: account.connector, name, color: harnessColor(account.connector), supported: true };
+          const color: string = harnessColor(harness.id);
+          const items = modelLogins.filter((login) => login.account === account.id);
+          if (!items.length && !logins.loading && hideMissing) return null;
+          if (!items.length) return <AccountRow key={account.id} name={name} color={color} logo={harnessLogo(harness.id)} detail={logins.loading ? "Loading…" : "No login found."} state="unknown" checking={logins.loading} actions={null} />;
           return items.map((login) => {
-            const current: Progress | undefined = progress[login.id];
-            const running: boolean = current ? !current.done : login.running;
-            const checked: string = login.state === "unchecked" && autoChecked.current.has(login.id) && !checking.has(login.id) ? "unknown" : login.state;
-            const state: string = login.connector === "opencode" && checked === "unknown" ? "no_models" : checked;
-            const detail: string = login.email
-              ? login.email + (login.plan ? " · " + login.plan : "")
-              : state === "no_models" ? `Open ${name} and set up a model provider, then check again.`
-              : state === "logged_out" && login.defaultDir ? `Log in with ${name} on this computer, then check again.` : protectedOnly ? "As pecore-agent" : "";
-            return <AccountRow key={login.id} name={name} detail={detail} state={state} checking={checking.has(login.id)} actions={<>
-              {!login.defaultDir && login.state !== "logged_in" && <Button size="sm" variant="primary" disabled={locked || running} onClick={() => void start.run(account, login.osUser, login.id)}>Log in</Button>}
-              {checkButton(login.id, true, running)}
-            </>}>
-              {(current || running) && <LoginOutput id={login.id} progress={current} running={running} />}
-            </AccountRow>;
+            const state: string = login.loginCheck === "models" && login.state === "unknown" ? "no_models" : login.state;
+            const detail: string = [
+              login.email ? login.email + (login.plan ? " · " + login.plan : "")
+                : state === "no_models" ? `Open ${name} and set up a model provider, then check again.`
+                : state === "logged_out" && login.defaultDir ? `Log in with ${name} on this computer, then check again.`
+                : "",
+              protectedMode ? "Runs as pecore-agent" : "",
+            ].filter(Boolean).join(" · ");
+            return <ModelLoginRow key={login.id} login={login} name={name} color={color} detail={detail} state={state} checking={checking.has(login.id)} locked={locked}
+              onStarted={() => logins.reload()} />;
           });
         }
         const id: string | undefined = toolRuns[account.id];
         const output: Progress | undefined = id ? progress[id] : undefined;
         const busy: boolean = !!id && !output?.done;
-        const state: string = toolStates[account.id] ?? (autoChecked.current.has(account.id) && !checking.has(account.id) ? "unknown" : "unchecked");
+        const override: RowOverride | undefined = rowOverrides?.[account.id];
+        const state: string = override?.state ?? toolStates[account.id] ?? (autoChecked.current.has(account.id) && !checking.has(account.id) ? "unknown" : "unchecked");
         return <AccountRow key={account.id}
-          name={account.kind === "forge" ? `${forgeLabel(account.forge)} · ${account.user}` : account.service}
-          detail={account.kind === "forge" ? account.host : `Log in with ${account.tool}, then check again.`}
-          state={state} checking={checking.has(account.id)}
+          name={account.kind === "forge" ? [forgeServices[account.forge].label, account.user].filter(Boolean).join(" · ") : account.tool === "atlassian" ? "Jira" : account.service}
+          detail={override?.detail ?? (account.kind === "forge"
+            ? account.forge === "codecommit" ? `${account.host} · ${codeCommitProfile(account)}` : account.host
+            : account.tool === "atlassian" ? account.site ?? "" : account.user)}
+          state={state} checking={checking.has(account.id)} badge={override?.badge}
           actions={<>
-            {account.kind === "forge" && account.tool !== "git" && state !== "logged_in" && <Button size="sm" variant="primary" disabled={locked || busy} onClick={() => {
-              if (id) setProgress((old) => { const next = { ...old }; delete next[id]; return next; });
-              void start.run(account);
-            }}>Log in</Button>}
-            {checkButton(account.id, false, busy)}
+            {(account.tool === "gh" || account.tool === "glab" || account.tool === "atlassian" || account.tool === "linear") && state !== "logged_in" &&
+              <Button size="sm" variant="primary" disabled={locked || busy} onClick={() => void start.run(account)}>Log in</Button>}
+            {account.kind === "forge" && onEdit && <Button size="sm" variant="ghost" disabled={locked || busy} onClick={() => onEdit(account)}>Edit</Button>}
           </>}>
-          {id && <LoginOutput id={id} progress={output} running={!output?.done} />}
+          {id && <LoginOutput id={id} progress={output} running={!output?.done && account.tool !== "atlassian" && account.tool !== "linear"} />}
         </AccountRow>;
       })}
+      {shownMissing.map((harness) => {
+        const state = setup.data?.harnesses.find((item) => item.connector === harness.id);
+        const loading: boolean = setup.loading || !setup.data;
+        const installed: boolean = state?.installed ?? false;
+        const loggedIn: boolean = state?.loggedIn ?? false;
+        const models: boolean = state?.loginCheck === "models";
+        const label: string = loading ? "unchecked" : !installed ? "not_installed" : models ? "no_models" : "logged_out";
+        const detail: string = [
+          loading ? "Loading…" : !installed ? `Install ${harness.name}, then check again.`
+            : models ? `Log in or set up a model provider in ${harness.name}, then check again.`
+            : `Log in with ${harness.name}, then check again.`,
+          protectedMode && installed ? "Runs as pecore-agent" : "",
+        ].filter(Boolean).join(" · ");
+        return <MissingHarnessRow key={`harness:${harness.id}`} harness={harness} detail={detail} state={label} checking={loading}
+          locked={locked} canLogin={!loading && installed && !loggedIn} />;
+      })}
+      {extra?.map((row) => <AccountRow key={row.key} name={row.name} detail={row.detail} state={row.state} checking={row.checking ?? false} actions={row.actions}>
+        {row.children}
+      </AccountRow>)}
     </ul>}
+    {children}
   </>;
+  if (title) return <Card title={title} actions={<div className={s.panelActions}>{actions}{checkButton}</div>}>{rows}</Card>;
+  return <>{visible.length > 0 && <div className={s.sectionActions}>{checkButton}</div>}{rows}</>;
 }
 
-type SupportedForge = "github" | "gitlab" | "git";
-
-const forges: Record<SupportedForge, { host: string; tool: ForgeAccount["tool"]; label: string }> = {
-  github: { host: "github.com", tool: "gh", label: "GitHub" },
-  gitlab: { host: "gitlab.com", tool: "glab", label: "GitLab" },
-  git: { host: "", tool: "git", label: "Private Git server" },
-};
-
-function forgeLabel(forge: string): string {
-  return forges[forge as SupportedForge]?.label ?? forge;
-}
-
-function AddForgeAccount({ open, onClose, onAdd, taken }: { open: boolean; onClose(): void; onAdd(account: ForgeAccount): void; taken: string[] }) {
-  const [forge, setForge] = useState<SupportedForge>("github");
-  const [host, setHost] = useState("");
-  const [user, setUser] = useState("");
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const base: (typeof forges)[SupportedForge] = forges[forge];
-  const server: string = forgeHost(host) || base.host;
-  const id: string = `${base.tool}-${user || "account"}`.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
-  const valid: boolean = !!server && !!user.trim() && !!name.trim() && /^[^@\s]+@[^@\s]+$/.test(email) && !taken.includes(id);
+function ForgeAccountDialog({ account, onClose, onSave, taken }: { account?: ForgeAccount; onClose(): void; onSave(account: ForgeAccount): Promise<boolean>; taken: string[] }) {
+  const [forge, setForge] = useState<ForgeKind>(account?.forge ?? "github");
+  const [host, setHost] = useState(account?.host ?? "");
+  const [user, setUser] = useState(account?.user ?? "");
+  const [profile, setProfile] = useState(account?.forge === "codecommit" ? codeCommitProfile(account) : "default");
+  const [name, setName] = useState(account?.author.name);
+  const [email, setEmail] = useState(account?.author.email);
+  const defaults = useData(() => account ? Promise.resolve(undefined) : call("getForgeAccountDefaults", { query: {} }), []);
+  const base = forgeServices[forge];
+  const awsProfile: string | undefined = forge === "codecommit" ? profile.trim() : undefined;
+  const server: string = host.trim() ? forgeHost(host) : base.host;
+  const author: ForgeAccount["author"] = { name: (name ?? defaults.data?.author.name ?? "").trim(), email: (email ?? defaults.data?.author.email ?? "").trim() };
+  const valid: boolean = (forge === "codecommit" ? !!awsProfile : !!server) && (!author.email || /^[^@\s]+@[^@\s]+$/.test(author.email));
+  const save = useAction(async () => {
+    const identity = awsProfile && !server ? (await call("getForgeAccountDefaults", { query: { awsProfile } })).codeCommit : null;
+    const resolved: string = server || identity?.host || "";
+    if (!resolved) throw new Error("Configure a region for this AWS profile in the AWS CLI, then try again.");
+    const id: string = account?.id ?? nextForgeAccountId(base.tool, awsProfile ?? resolved, new Set(taken));
+    const parsed: ForgeAccount = ForgeAccount.parse({ id, kind: "forge", forge, host: resolved, tool: base.tool, user: account ? user.trim() : identity?.user ?? "", ...(awsProfile && { awsProfile }), author });
+    if (await onSave(parsed)) onClose();
+    else throw new Error("The account could not be saved. Review the account settings and try again.");
+  });
   return (
     <Dialog
-      open={open}
-      onOpenChange={(o) => !o && onClose()}
-      title="Add a Git hosting account"
-      description={forge === "git" ? "<PE/CORE> uses your configured Git credentials to push branches." : "<PE/CORE> uses it to push branches and open pull requests. You log in right after adding it."}
+      open
+      onOpenChange={(o) => !o && !save.busy && onClose()}
+      title={account ? "Edit Git hosting account" : "Add a Git hosting account"}
+      description={forge === "git" ? "Uses your configured Git credentials." : forge === "codecommit" ? "Uses the selected AWS CLI profile." : account ? undefined : "Sign in with the forge tool after adding the account."}
       width={480}
       footer={<>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={!valid} onClick={() => {
-          onAdd({ id, kind: "forge", forge, host: server, tool: base.tool, user: user.trim(), author: { name: name.trim(), email: email.trim() } });
-          onClose();
-        }}>Add account</Button>
+        <Button disabled={save.busy} onClick={onClose}>Cancel</Button>
+        <Button variant="primary" loading={save.busy} disabled={!valid || save.busy || defaults.loading} onClick={() => void save.run()}>{account ? "Save" : "Add account"}</Button>
       </>}
     >
-      <Select label="Service" value={forge} onValueChange={(v) => { if (v) setForge(v as SupportedForge); }}
-        options={Object.entries(forges).map(([value, { label }]) => ({ value, label }))} />
-      <TextField label="Username" value={user} onValueChange={setUser} placeholder={`your ${base.label} username`} autoFocus />
-      <TextField label="Server" value={host} onValueChange={setHost} required={forge === "git"} placeholder={base.host || "git.example.com"} description="For a company or self-hosted server, enter its address, for example git.example.com." mono />
+      <Select label="Service" value={forge} disabled={save.busy} onValueChange={(v) => {
+        const next: ForgeKind | undefined = ForgeKind.safeParse(v).data;
+        if (next && next !== forge) { setForge(next); setHost(""); setUser(""); }
+      }} options={Object.entries(forgeServices).map(([value, { label }]) => ({ value, label }))} />
+      {(forge !== "codecommit" || account) && <TextField label="Server" disabled={save.busy} value={host} onValueChange={setHost}
+        required={forge === "git"} placeholder={base.host || (forge === "git" ? "git.example.com" : undefined)} mono />}
+      {forge === "codecommit" && <TextField label="AWS profile" disabled={save.busy} value={profile} onValueChange={setProfile} required mono />}
+      {account && <TextField label="Username" disabled={save.busy} value={user} onValueChange={setUser} />}
       <div className={s.pair}>
-        <TextField label="Commit author name" value={name} onValueChange={setName} />
-        <TextField label="Commit author email" value={email} onValueChange={setEmail} type="email" />
+        <TextField label="Commit author name" disabled={save.busy} value={name ?? defaults.data?.author.name ?? ""} onValueChange={setName} />
+        <TextField label="Commit author email" disabled={save.busy} value={email ?? defaults.data?.author.email ?? ""} onValueChange={setEmail} type="email" />
       </div>
-      {taken.includes(id) && <ErrorText error={`An account called ${id} already exists.`} />}
+      <ErrorText error={save.error ?? defaults.error} />
     </Dialog>
   );
-}
-
-type ModelChoice = { account: string; model: string; effort: string | null };
-
-function ModelPicker({ accounts, choice, onChoice, disabled, same = false }: { accounts: Account[]; choice: ModelChoice | null; onChoice(choice: ModelChoice | null): void; disabled: boolean; same?: boolean }) {
-  const account: string = choice?.account ?? "";
-  const model: string = choice?.model ?? "";
-  const options = useData(() => account ? call("accountOptions", { params: { id: account }, query: {} }) : Promise.resolve(null), [account]);
-  const offered = useData(() => account && model ? call("accountOptions", { params: { id: account }, query: { model } }) : Promise.resolve(null), [account, model]);
-  const refresh = useAction(async () => {
-    await call("refreshAccountOptions", { params: { id: account } });
-    options.reload();
-    offered.reload();
-  });
-  const models: string[] = [...new Set([...(options.data?.models ?? []), ...(model ? [model] : [])])];
-  const efforts: string[] = [...new Set([...(offered.data?.efforts ?? []).filter((effort) => effort !== "default"), ...(choice?.effort ? [choice.effort] : [])])];
-  const loading: boolean = !!account && (options.loading || refresh.busy);
-  const readingEfforts: boolean = !!model && (offered.loading || refresh.busy);
-  const current: Account | undefined = accounts.find(({ id }) => id === account);
-  return <div className={s.grid}>
-    <Select label="Provider" value={account || (same ? sameValue : null)} disabled={disabled} placeholder="Choose a provider"
-      onValueChange={(next) => {
-        if (next === sameValue) onChoice(null);
-        else if (next && next !== account) onChoice({ account: next, model: "", effort: null });
-      }}
-      options={[...same ? [{ value: sameValue, label: "Same as the Assistant" }] : [], ...accounts.map((item) => ({ value: item.id, label: harnessName(item, accounts) }))]} />
-    <div className={s.withButton}>
-      {loading
-        ? <TextField label="Model" leading={<Spinner />} value="" placeholder={`Reading models from ${current ? harnessName(current, accounts) : account}…`} readOnly />
-        : <Combobox label="Model" value={choice?.model || null} disabled={disabled || !account} placeholder="Choose a model"
-          onValueChange={(next) => { if (choice && next && next !== model) onChoice({ ...choice, model: next, effort: null }); }}
-          options={models.map((model) => ({ value: model, label: model }))} />}
-      <IconButton label="Read the models again" icon={<RefreshIcon />} disabled={disabled || !account || loading} onClick={() => void refresh.run()} />
-    </div>
-    {loading || readingEfforts
-      ? <TextField label="Effort" leading={<Spinner />} value="" placeholder="Reading…" readOnly />
-      : <Select label="Effort" value={choice?.effort ?? "default"} disabled={disabled || !choice?.model}
-        onValueChange={(effort) => { if (choice) onChoice({ ...choice, effort: !effort || effort === "default" ? null : effort }); }}
-        options={[{ value: "default", label: "Default" }, ...efforts.map((effort) => ({ value: effort, label: effort }))]} />}
-  </div>;
 }
 
 export function Settings() {
@@ -397,13 +390,96 @@ export function Settings() {
   const { search } = useLocation();
   const settings = useGlobalFile("settings", () => call("getSettings"), (body) => call("putSettings", { body }), (value) => SettingsSchema.safeParse(value).success);
   const accounts = useGlobalFile("accounts", () => call("getAccounts"), (body) => call("putAccounts", { body }));
-  const profiles = useData(() => call("getProfiles"), [], (message) => message.type === "definition.changed" && message.path === "profiles.json");
+  const discovery = useData(() => call("getAccountDiscovery"), [], (message) => message.type === "accounts.discovery_changed");
+  const jira = useData(() => call("getActiveJira"), []);
   const status = useData(() => call("getStatus"), []);
-  const themes = useData(() => call("listThemes"), [], (message) => message.type === "definition.changed" && message.path.startsWith("themes/"));
-  const [checks, setChecks] = useState<RouteResult<"checkPrerequisites">>();
+  const [checks, setChecks] = useViewState<RouteResult<"checkPrerequisites"> | undefined>("settings.checks", undefined);
   const [disableDialog, setDisableDialog] = useState(false);
-  const [addForge, setAddForge] = useState(false);
-  const [active, setActive] = useState<string>(sections[0]!.id);
+  const [forgeDialog, setForgeDialog] = useState<ForgeAccount | "new">();
+  const [pendingLogin, setPendingLogin] = useState<string>();
+  const [trackerLogin, setTrackerLogin] = useState<{ account: ServiceAccount; loginId: string }>();
+  const [trackerDone, setTrackerDone] = useState<string | null>(null);
+  const trackerChecked = useRef<string | null>(null);
+  const [accountStates, setAccountStates] = useState<Record<string, string>>({});
+  const [trackerShowUnavailable, setTrackerShowUnavailable] = useViewState("settings.trackersShowUnavailable", false);
+  const trackerAccounts: ServiceAccount[] = (accounts.current?.accounts ?? []).filter((account): account is ServiceAccount =>
+    account.kind === "service" && (account.tool === "atlassian" || account.tool === "linear"));
+  const jiraAccount: ServiceAccount | undefined = trackerAccounts.find(({ tool }) => tool === "atlassian");
+  const linearTracker: ServiceAccount | undefined = trackerAccounts.find(({ tool }) => tool === "linear");
+  const trackerForges: ForgeAccount[] = (accounts.current?.accounts ?? []).filter((account): account is ForgeAccount =>
+    account.kind === "forge" && (account.forge === "github" || account.forge === "gitlab"));
+  const jiraState: string | undefined = jiraAccount ? accountStates[jiraAccount.id] : undefined;
+  const jiraFallback: boolean = !!jiraAccount && !!jira.data && (jiraState === "logged_out" || jiraState === "unknown");
+  const visibleTrackers: Account[] = [...trackerForges, ...trackerAccounts.filter((account) => !(jiraFallback && account.id === jiraAccount?.id))];
+  const startTracker = useAction(async (server: "atlassian" | "linear") => {
+    const account: ServiceAccount = server === "atlassian" ? atlassianAccount : linearAccount;
+    const result = await call("startTrackerLogin", { params: { server } });
+    trackerChecked.current = null;
+    setTrackerDone(null);
+    setTrackerLogin({ account, loginId: result.loginId });
+  });
+  useLive((message): void => {
+    if (message.type === "login.progress" && trackerLogin && message.loginId === trackerLogin.loginId && message.done) setTrackerDone(message.loginId);
+  }, [trackerLogin]);
+  useEffect(() => {
+    if (!trackerLogin || trackerDone !== trackerLogin.loginId || trackerChecked.current === trackerLogin.loginId) return;
+    const account = accounts.current?.accounts.find((entry) => entry.kind === "service" && entry.tool === trackerLogin.account.tool);
+    if (!account) return;
+    trackerChecked.current = trackerLogin.loginId;
+    const id: string = account.id;
+    void call("recheckAccount", { params: { id } }).then(({ state }) => {
+      setAccountStates((old) => ({ ...old, [id]: state }));
+      if (state === "logged_in") {
+        trackerChecked.current = null;
+        setTrackerLogin(undefined);
+        setTrackerDone(null);
+        void call("discoverAccounts").catch(() => undefined);
+      }
+    }, () => undefined);
+  }, [accounts.current, trackerDone, trackerLogin]);
+  useEffect(() => {
+    if (!connected) return;
+    void call("discoverAccounts").catch(() => undefined);
+  }, [connected]);
+  const trackerRows: Record<string, RowOverride> = Object.fromEntries([
+    ...trackerForges.map((account) => [account.id, { detail: `${account.host} · From Git hosting`, ...(accountStates[account.id] ? { state: accountStates[account.id] } : {}) }]),
+    ...trackerAccounts.map((account) => [account.id, {
+      detail: account.tool === "atlassian" ? account.site ?? "" : account.user,
+      ...(accountStates[account.id] ? { state: accountStates[account.id] } : {}),
+      ...(accountStates[account.id] === "logged_in" ? { badge: <Badge tone="accent">MCP</Badge> } : {}),
+    }]),
+  ]);
+  const forgeRows: Record<string, RowOverride> = Object.fromEntries(trackerForges.flatMap((account) => accountStates[account.id] ? [[account.id, { state: accountStates[account.id] }]] : []));
+  const jiraCli = jira.data
+    ? { key: "jira-cli", name: "Jira", detail: `${jira.data.account.user} · ${jira.data.site}`, state: "logged_in",
+      actions: <Button size="sm" variant="primary" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("atlassian")}>Connect MCP</Button> }
+    : undefined;
+  const extras: ExtraAccountRow[] = [
+    ...(jiraFallback || (!jiraAccount && jira.data) ? (jiraCli ? [jiraCli] : []) : []),
+    ...(!jiraAccount && !jira.data && trackerShowUnavailable ? [{
+      key: "jira-unavailable", name: "Jira", detail: "Log in with Jira or connect Atlassian MCP.", state: "logged_out",
+      actions: <Button size="sm" variant="primary" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("atlassian")}>Log in</Button>,
+    }] : []),
+    ...(!linearTracker && trackerShowUnavailable ? [{
+      key: "linear-unavailable", name: "Linear", detail: "Log in with Linear to search and read issues.", state: "logged_out",
+      actions: <Button size="sm" variant="primary" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("linear")}>Log in</Button>,
+    }] : []),
+    ...(!trackerForges.some(({ forge }) => forge === "github") && trackerShowUnavailable ? [{
+      key: "github-unavailable", name: "GitHub", detail: "Add or log in to GitHub in Git hosting.", state: "logged_out",
+    }] : []),
+    ...(!trackerForges.some(({ forge }) => forge === "gitlab") && trackerShowUnavailable ? [{
+      key: "gitlab-unavailable", name: "GitLab", detail: "Add or log in to GitLab in Git hosting.", state: "logged_out",
+    }] : []),
+  ];
+  const pendingTrackers = [
+    ...(discovery.data?.includes("jira") && !jiraAccount && !jira.data ? [{ id: "jira", name: "Jira" }] : []),
+    ...(discovery.data?.includes("linear") && !linearTracker ? [{ id: "linear", name: "Linear" }] : []),
+    ...(discovery.data?.includes("github") && !trackerForges.some(({ forge }) => forge === "github") ? [{ id: "github", name: "GitHub" }] : []),
+    ...(discovery.data?.includes("gitlab") && !trackerForges.some(({ forge }) => forge === "gitlab") ? [{ id: "gitlab", name: "GitLab" }] : []),
+  ];
+  const sectionId = new URLSearchParams(search).get("section");
+  const [showUnavailable, setShowUnavailable] = useViewState("settings.showUnavailable", false);
+  const [active, setActive] = useViewState("settings.active", sections.find(({ id }) => id === sectionId)?.id ?? sections[0]!.id);
   const actualProtected: boolean = settings.current?.protectedMode ?? false;
   const check = useAction(async () => setChecks(await call("checkPrerequisites")));
   const protect = useAction(async (on: boolean, removeUser: boolean = false) => {
@@ -415,80 +491,75 @@ export function Settings() {
   const value: SettingsValue | undefined = settings.value;
   const problems = value ? SettingsSchema.safeParse(value).error?.issues : undefined;
   const update = settings.update;
-  const [choices, setChoices] = useState<Partial<Record<Role, ModelChoice | null>>>({});
-  const profileChoice = (id: string | null | undefined): ModelChoice | null => {
-    const profile = profiles.data?.value.profiles.find((entry) => entry.id === id);
-    return profile ? { account: profile.account, model: profile.model, effort: profile.effort } : null;
-  };
-  const shown = (role: Role): ModelChoice | null => role in choices ? choices[role] ?? null : profileChoice(settings.current?.[role].profile);
-  const profileWrites = useRef<Promise<unknown>>(Promise.resolve());
-  const saveChoice = useAction(async (role: Role, choice: ModelChoice) => {
-    const id: string = roleProfiles[role];
-    const write: Promise<unknown> = profileWrites.current.then(async () => {
-      const file = await call("getProfiles");
-      await call("putProfiles", { body: { value: { ...file.value, profiles: [...file.value.profiles.filter((profile) => profile.id !== id), { id, ...choice }] }, baseSha256: file.sha256 } });
-    });
-    profileWrites.current = write.catch(() => undefined);
-    await write;
-    update((old) => old[role].profile === id ? old : { ...old, [role]: { ...old[role], profile: id } });
-  });
-  const choose = (role: Role, choice: ModelChoice | null): void => {
-    setChoices((old) => ({ ...old, [role]: choice }));
-    if (!choice) update((old) => ({ ...old, [role]: { ...old[role], profile: null } }));
-    else if (choice.model) void saveChoice.run(role, choice);
-  };
-  const roleSection = (role: Role, description: string): ReactNode => value &&
-    <Section id={role} title={roleTitles[role]} description={description}>
-      <ModelPicker accounts={(accounts.current?.accounts ?? []).filter(({ kind }) => kind === "model")} disabled={!connected || !profiles.data}
-        same={role === "pm"} choice={shown(role)} onChoice={(choice) => choose(role, choice)} />
-      <div className={s.grid}>
-        <NumberField label="Compact when idle above" unit="tokens" value={value[role].compaction.auto} min={1} step={1000}
-          onValueChange={(auto) => update({ ...value, [role]: { ...value[role], compaction: { ...value[role].compaction, auto: auto ?? 0 } } })} description="After 5 minutes without messages." />
-        <NumberField label="Compact at once above" unit="tokens" value={value[role].compaction.max} min={1} step={1000}
-          onValueChange={(max) => update({ ...value, [role]: { ...value[role], compaction: { ...value[role].compaction, max: max ?? 0 } } })} />
-      </div>
-    </Section>;
   const prefs: ThemePrefs = themePrefs(value?.ui);
-
-  useEffect(() => {
-    const id: string | null = new URLSearchParams(search).get("section");
-    if (id) document.getElementById(id)?.scrollIntoView({ block: "start" });
-  }, [search, !!settings.value, !!accounts.value]);
+  const pendingHarnesses = BuiltInHarness.options.filter((id) => discovery.data?.includes(id)
+    && !accounts.current?.accounts.some((account) => account.kind === "model" && account.connector === id))
+    .flatMap((id) => harnesses.filter((harness) => harness.id === id));
+  const pendingForges = ForgeDiscovery.options.filter((id) => discovery.data?.includes(id)).map((id) => ({ id, name: forgeServices[id].label }));
 
   const go = (id: string): void => {
     setActive(id);
     document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
 
-  return <Page title="Settings" width={820}>
+  return <Page title="Settings" width={820} scrollTo={sectionId} scrollReady={!settings.loading && !accounts.loading}>
     <SidebarSection title="Settings" label="Settings sections">
       {sections.map((section) => <SidebarItem key={section.id} active={active === section.id} onClick={() => go(section.id)}>{section.title}</SidebarItem>)}
     </SidebarSection>
     <div>
       <div className={s.content}>
-        <Section id="accounts" title="Accounts" description="The AI tools and the code hosting accounts &lt;PE/CORE&gt; works with." plain>
-          {accounts.feedback}
-          <ErrorText error={accounts.error} />
+        {value && <Section id="you" title="You" description="How the Assistant and the Project Managers call you.">
+          <TextField label="Your name" value={value.user.name ?? ""} disabled={!connected}            onValueChange={(name) => update({ ...value, user: { name: name.trim() ? name : null } })} />
+        </Section>}
+        <Section id="accounts" title="Accounts" description={`The AI tools, code hosting and tracker accounts ${appName} works with.`} plain>
+          <ErrorText error={accounts.error ?? accounts.loadError ?? discovery.error} />
           <div className={s.groups}>
-            <Card title="AI tools">
-              {(accounts.current?.accounts ?? []).some(({ kind }) => kind === "model")
-                ? <LoginControls accounts={accounts.current?.accounts ?? []} />
-                : <p className={s.groupText}>No AI tools yet. The ones you log in to on this computer show up here on their own.</p>}
-            </Card>
-            <Card title="Git hosting" actions={<Button size="sm" icon={<PlusIcon />} disabled={!connected || !accounts.value || accounts.saving} onClick={() => setAddForge(true)}>Add account</Button>}>
-              {(accounts.current?.accounts ?? []).some(({ kind }) => kind !== "model")
-                ? <LoginControls accounts={accounts.current?.accounts ?? []} kind="tool" />
-                : <p className={s.groupText}>Add an account, on a public service or on your own server, to push branches and open pull requests.</p>}
-            </Card>
+            <LoginControls title="AI tools" accounts={accounts.current?.accounts ?? []} protectedMode={actualProtected} hideMissing={!showUnavailable}
+              actions={<Button size="sm" icon={showUnavailable ? <EyeOffIcon /> : <EyeIcon />} aria-pressed={showUnavailable}
+                onClick={() => setShowUnavailable(!showUnavailable)}>{showUnavailable ? "Hide unavailable" : "Show unavailable"}</Button>}>
+              {!showUnavailable && !accounts.current?.accounts.some(({ kind }) => kind === "model") && !pendingHarnesses.length && accounts.current && discovery.data &&
+                <p className={s.groupText}>No AI tools yet. The ones you log in to on this computer show up here on their own.</p>}
+              {!showUnavailable && <DiscoveringProviders providers={pendingHarnesses} />}
+              {showUnavailable && <ComingSoonTools />}
+            </LoginControls>
+            <LoginControls title="Git hosting" accounts={accounts.current?.accounts.filter(({ kind }) => kind === "forge") ?? []} kind="tool" pendingLogin={pendingLogin}
+              onLoginStarted={() => setPendingLogin(undefined)} onEdit={setForgeDialog} rowOverrides={forgeRows}
+              onStateChange={(id, state) => setAccountStates((old) => ({ ...old, [id]: state }))}
+              onLoginComplete={() => void call("discoverAccounts").catch(() => undefined)}
+              actions={<Button size="sm" icon={<PlusIcon />} disabled={!connected || !accounts.value || accounts.saving} onClick={() => setForgeDialog("new")}>Add account</Button>}>
+              {!accounts.current?.accounts.some(({ kind }) => kind === "forge") && !pendingForges.length && accounts.current && discovery.data &&
+                <p className={s.groupText}>Add an account, on a public service or on your own server, to push branches and open pull requests.</p>}
+              <DiscoveringProviders providers={pendingForges} />
+            </LoginControls>
+            <LoginControls title="Trackers" accounts={visibleTrackers} kind="tool" pendingTracker={trackerLogin}
+              onPendingDismiss={() => { trackerChecked.current = null; setTrackerLogin(undefined); setTrackerDone(null); startTracker.clear(); }}
+              refresh={async () => { await call("discoverAccounts"); await jira.reload(); }}
+              onStateChange={(id, state) => setAccountStates((old) => ({ ...old, [id]: state }))}
+              onLoginComplete={() => void call("discoverAccounts").catch(() => undefined)}
+              autoCheckKinds={["service"]}
+              checkIds={jiraFallback && jiraAccount ? [jiraAccount.id] : []}
+              rowOverrides={trackerRows} extra={extras}
+              actions={<Button size="sm" icon={trackerShowUnavailable ? <EyeOffIcon /> : <EyeIcon />} aria-pressed={trackerShowUnavailable}
+                onClick={() => setTrackerShowUnavailable(!trackerShowUnavailable)}>{trackerShowUnavailable ? "Hide unavailable" : "Show unavailable"}</Button>}>
+              <ErrorText error={jira.error ?? startTracker.error} />
+              {!visibleTrackers.length && !extras.length && !pendingTrackers.length && accounts.current && discovery.data && !jira.loading &&
+                <p className={s.groupText}>No tracker accounts yet. Log in to GitHub, GitLab, Jira or Linear on this computer; they show up here on their own. Use Show unavailable to see every provider.</p>}
+              <DiscoveringProviders providers={pendingTrackers} />
+            </LoginControls>
           </div>
         </Section>
-        <AddForgeAccount open={addForge} onClose={() => setAddForge(false)} taken={(accounts.value?.accounts ?? []).map(({ id }) => id)}
-          onAdd={(account) => { if (accounts.value) void accounts.commit({ ...accounts.value, accounts: [...accounts.value.accounts, account] }); }} />
+        {forgeDialog && <ForgeAccountDialog account={forgeDialog === "new" ? undefined : forgeDialog} onClose={() => setForgeDialog(undefined)}
+          taken={(accounts.value?.accounts ?? []).map(({ id }) => id)} onSave={async (account) => {
+            if (!accounts.value) return false;
+            const next: Account[] = forgeDialog === "new" ? [...accounts.value.accounts, account] : accounts.value.accounts.map((entry) => entry.id === account.id ? account : entry);
+            if (!await accounts.commit({ accounts: next })) return false;
+            if (forgeDialog === "new" && (account.tool === "gh" || account.tool === "glab")) setPendingLogin(account.id);
+            accounts.reload();
+            return true;
+          }} />}
 
-        {settings.feedback}
+        <ErrorText error={settings.loadError} />
         {value && <>
-          {roleSection("assistant", "The model you talk with in the chat.")}
-          {roleSection("pm", "The model that plans jobs for new tickets in the background.")}
 
           <Section id="projects" title="Projects" description="Where the code of new projects goes.">
             <TextField label="Projects folder" mono value={value.projectsFolder} disabled={!connected}
@@ -497,14 +568,14 @@ export function Settings() {
               action={<Button disabled={!connected} onClick={() => void window.pecore.pickFolder().then((picked) => picked && update({ ...value, projectsFolder: picked }))}>Choose…</Button>} />
           </Section>
 
-          <Section id="limits" title="Limits" description="How much &lt;PE/CORE&gt; runs at the same time.">
+          <Section id="limits" title="Limits" description={`How much ${appName} runs at the same time.`}>
             <div className={s.grid}>
               <NumberField label="Concurrent jobs" value={value.limits.jobs} min={1} onValueChange={(jobs) => update({ ...value, limits: { ...value.limits, jobs } })} description="Blank for automatic." />
               <NumberField label="Concurrent agents" value={value.limits.agents} min={1} onValueChange={(agents) => update({ ...value, limits: { ...value.limits, agents: agents ?? 0 } })} />
               <NumberField label="Minimum free disk" unit="GB" value={value.minFreeDiskGb} min={0} step={0.5} onValueChange={(gb) => update({ ...value, minFreeDiskGb: gb ?? 0 })} />
             </div>
             <div className={s.grid} id="mergeCheckSec">
-              <NumberField label="Seconds" value={value.mergeCheckSec} min={1} onValueChange={(seconds) => update({ ...value, mergeCheckSec: seconds ?? 0 })} description="How often &lt;PE/CORE&gt; checks whether a pull request was merged." />
+              <NumberField label="Seconds" value={value.mergeCheckSec} min={1} onValueChange={(seconds) => update({ ...value, mergeCheckSec: seconds ?? 0 })} description={`How often ${appName} checks whether a pull request was merged.`} />
               <div id="servicesRuntime">
                 <Select label="Services runtime" value={value.servicesRuntime ?? "none"}
                   onValueChange={(runtime) => update({ ...value, servicesRuntime: (runtime && runtime !== "none" ? runtime : null) as SettingsValue["servicesRuntime"] })}
@@ -514,10 +585,9 @@ export function Settings() {
           </Section>
 
           <Section id="protectedMode" title="Protected mode" description="Agents run as a separate user, so they cannot read your files or your logins.">
-            <Switch label="Protected mode" detail="You log in once per AI account as pecore-agent." checked={actualProtected} disabled={!connected || protect.busy || settings.saving || !settings.current}
+            <Switch label="Protected mode" detail="You log in once per AI account in Accounts, as pecore-agent." checked={actualProtected} disabled={!connected || protect.busy || settings.saving || !settings.current}
               onCheckedChange={(checked) => { if (checked) void protect.run(true); else setDisableDialog(true); }} />
             <ErrorText error={protect.error} />
-            {actualProtected && <div className={s.nested}><LoginControls accounts={accounts.current?.accounts ?? []} protectedOnly /></div>}
           </Section>
           <Dialog open={disableDialog} onOpenChange={(o) => { if (!o && !protect.busy) setDisableDialog(false); }} title="Turn off protected mode" description="Also remove the pecore-agent user?" width={420}
             footer={<>
@@ -527,22 +597,20 @@ export function Settings() {
             <ErrorText error={protect.error} />
           </Dialog>
 
-          <Section id="appearance" title="Appearance" description="The look of &lt;PE/CORE&gt; in light and dark mode.">
+          <Section id="appearance" title="Appearance" description={`The look of ${appName} in light and dark mode.`}>
             <div className={ui.stack}>
               <span className={s.label}>Mode</span>
-              <Segmented accent label="Mode" value={prefs.mode}
+              <Segmented label="Mode" value={prefs.mode}
                 onValueChange={(mode) => update({ ...value, ui: { ...value.ui, mode, theme: prefs.theme } })}
                 options={[{ value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
               <Select label="Theme" value={prefs.theme}
                 onValueChange={(theme) => theme && update({ ...value, ui: { ...value.ui, theme } })}
-                options={[...builtInThemes, ...(themes.data ?? []).flatMap((item) => item.theme ? [{ value: item.file, label: item.theme.name }] : [])]} />
-              <ErrorText error={themes.error} />
-              {themes.data?.filter((item) => item.errors.length).map((item) => <div key={item.file}><strong>{item.file}</strong><DefinitionErrors errors={item.errors} /></div>)}
+                options={builtInThemes} />
             </div>
           </Section>
         </>}
 
-        <Section id="prerequisites" title="Diagnostics">
+        <Section id="prerequisites" title="Diagnostics" description={`Checks that the tools ${appName} needs are installed and that your ${appName} data folder is private to you.`}>
           <div className={ui.stack}>
             <div className={s.sectionActions} style={{ justifyContent: "flex-start" }}>
               <Button loading={check.busy} disabled={!connected} onClick={() => void check.run()}>Recheck prerequisites</Button>
@@ -555,16 +623,16 @@ export function Settings() {
               {item.setting && connected && <Link to={settingUrl(item.setting)}>Open setting</Link>}
             </li>)}</ul>}
             <div id="home">
-              {status.data?.homeFindings.length === 0 && <span className={ui.muted}>PECORE_HOME permissions are fine.</span>}
+              {status.data?.homeFindings.length === 0 && <span className={s.dataFolder}><CheckCircleIcon className={s.ok} />Only you can read your {appName} data folder.</span>}
               {status.data?.homeFindings.map((finding) => <Alert key={finding.path} tone="warning" title={finding.path + " can be read by other users."}><pre className={s.log}>{finding.fix.join(" ")}</pre></Alert>)}
             </div>
           </div>
         </Section>
       </div>
     </div>
-    {(problems || settings.error || saveChoice.error) && <div className={s.problems} role="alert">
+    {(problems || settings.error) && <div className={s.problems} role="alert">
       <Issues issues={problems} />
-      <ErrorText error={settings.error ?? saveChoice.error} />
+      <ErrorText error={settings.error} />
     </div>}
   </Page>;
 }

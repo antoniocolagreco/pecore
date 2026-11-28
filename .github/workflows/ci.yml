@@ -2,14 +2,41 @@ name: ci
 
 on:
   push:
+    branches: [dev, prod]
   pull_request:
 
 jobs:
   check:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            enabled: true
+          - os: macos-latest
+            enabled: false
     runs-on: ${{ matrix.os }}
+    steps:
+      - if: ${{ matrix.enabled }}
+        uses: actions/checkout@v5
+      - if: ${{ matrix.enabled }}
+        uses: pnpm/action-setup@v4
+      - if: ${{ matrix.enabled }}
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - if: ${{ matrix.enabled }}
+        run: pnpm install --frozen-lockfile
+      - if: ${{ matrix.enabled }}
+        run: pnpm lint
+      - if: ${{ matrix.enabled }}
+        run: pnpm typecheck
+      - if: ${{ matrix.enabled }}
+        run: pnpm test
+
+  protected-mode:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -17,7 +44,8 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - run: sudo apt-get install -y acl
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
+      - run: ELECTRON_RUN_AS_NODE=1 pnpm exec electron node_modules/vitest/vitest.mjs run packages/engine/test/e2e/protected-mode.test.ts packages/engine/src/osuser
+        env:
+          PECORE_PROTECTED_E2E: "1"

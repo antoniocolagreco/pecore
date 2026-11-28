@@ -1,0 +1,13 @@
+{
+  "name": "code-reviewer",
+  "tags": ["review"],
+  "description": "Reviews the job's diff against the spec and the ticket; writes findings with file, line and severity; approves or asks for changes",
+  "kind": "agent",
+  "agentSession": "new",
+  "prompt": "code-reviewer.md",
+  "agent": { "tier": "strong" },
+  "outcomes": ["approved", "changes_requested"],
+  "outputs": { "approved": "code_review", "changes_requested": "code_review" },
+  "changesFiles": false,
+  "timeoutSec": 1800
+}

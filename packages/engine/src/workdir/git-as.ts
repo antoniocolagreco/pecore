@@ -1,4 +1,5 @@
 import { appUser, baseEnv, run } from "../runners/process";
+import type { CommitAuthor } from "@pecore/schemas";
 
 export class GitError extends Error {
   constructor(
@@ -19,6 +20,27 @@ async function git(user: string, cwd: string, prefix: string[], args: string[], 
   const r = await run({ user, cwd, env, argv: ["git", ...safety, ...prefix, ...args], ...(opts.input !== undefined ? { input: opts.input } : {}) });
   if (r.code !== 0 && !opts.allowFail) throw new GitError(args, r.code, r.stderr);
   return { stdout: r.stdout, code: r.code, stderr: r.stderr };
+}
+
+let identity: Promise<Record<string, string>> | undefined;
+
+export async function readGitAuthor(): Promise<CommitAuthor> {
+  const env: Record<string, string> = await baseEnv(appUser);
+  const value = async (key: string): Promise<string> => {
+    const result = await run({ user: appUser, cwd: "/", env, argv: ["git", "config", "--global", "--get", key] }).catch(() => null);
+    return result?.code === 0 ? result.stdout.trim() : "";
+  };
+  const [name, email] = await Promise.all([value("user.name"), value("user.email")]);
+  return { name, email };
+}
+
+export function gitIdentityEnv(): Promise<Record<string, string>> {
+  identity ??= readGitAuthor().then((author) => {
+    const name: string = author.name || "PeCore";
+    const email: string = author.email || "pecore@localhost";
+    return { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email };
+  });
+  return identity;
 }
 
 export async function gitApp(repoGit: string, args: string[], opts: Opts = {}): Promise<string> {

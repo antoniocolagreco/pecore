@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { access, constants } from "node:fs/promises";
 import { delimiter, join, relative } from "node:path";
+import { privateDirectory } from "../osuser/acl";
 import { mkdirAs } from "../workdir/fs-as";
 import { promisify } from "node:util";
 import { checkLogin, parseConnector } from "@pecore/agents";
@@ -42,8 +43,9 @@ export async function resolveProgram(program: string): Promise<string | null> {
 }
 
 export function spawnFor(user: string, extraEnv: Record<string, string> = {}): Spawn {
+  const config: Record<string, string> = user === appUser && process.env.XDG_CONFIG_HOME ? { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME } : {};
   return async (p) => {
-    const env = { ...(await baseEnv(user)), ...extraEnv, ...p.env };
+    const env = { ...(await baseEnv(user)), ...config, ...extraEnv, ...p.env };
     return spawnAs({ user, argv: p.argv, env, cwd: p.cwd });
   };
 }
@@ -122,7 +124,11 @@ export class AgentServices {
 
   private loginTarget(connector: string, account: string, osUser: string, home: string, defaultDir: boolean): LoginInfo {
     const id: string = `${account}:${osUser}`;
-    return { id, account, osUser, connector, configDir: join(home, ".pecore-harness", account), defaultDir, home, state: this.loginStates.get(id) ?? { state: "unchecked" } };
+    return { id, account, osUser, connector, configDir: join(this.harnessDir(osUser), account), defaultDir, home, state: this.loginStates.get(id) ?? { state: "unchecked" } };
+  }
+
+  private harnessDir(osUser: string): string {
+    return join(this.home, "harness", osUser);
   }
 
   async login(accountId: string): Promise<LoginInfo> {
@@ -133,8 +139,10 @@ export class AgentServices {
   }
 
   async ensureProbeDir(l: LoginInfo): Promise<void> {
-    if (l.osUser === appUser) await mkdir(join(l.configDir, "probe"), { recursive: true });
-    else await mkdirAs(l.osUser, l.home, relative(l.home, join(l.configDir, "probe")));
+    const base: string = this.harnessDir(l.osUser);
+    await privateDirectory(base, l.osUser, this.home);
+    if (l.osUser === appUser) await mkdir(join(l.configDir, "probe"), { recursive: true, mode: 0o700 });
+    else await mkdirAs(l.osUser, base, relative(base, join(l.configDir, "probe")));
   }
 
   account(id: string): ModelAccount | undefined {
@@ -147,7 +155,7 @@ export class AgentServices {
     const connector = await this.resolve(l.connector);
     const state = await checkLogin({ connector, login: l, spawn: spawnFor(l.osUser) }).catch((): LoginState => ({ state: "unknown" }));
     const expected = this.account(l.account)?.email;
-    const final: LoginState = state.state === "logged_in" && expected && state.email.toLowerCase() !== expected.toLowerCase() ? { state: "logged_out" } : state;
+    const final: LoginState = state.state === "logged_in" && expected && state.email && state.email.toLowerCase() !== expected.toLowerCase() ? { state: "logged_out" } : state;
     this.loginStates.set(l.id, final);
     return final;
   }

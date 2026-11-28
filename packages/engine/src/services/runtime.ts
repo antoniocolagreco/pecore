@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -9,7 +9,7 @@ import { appUser, baseEnv, run } from "../runners/process";
 import type { ComposeFile } from "./compose-file";
 
 type ServicesRuntime = Settings["servicesRuntime"];
-type ComposeCommand = (args: string[], timeoutMs?: number) => Promise<string>;
+type ComposeCommand = (args: string[], timeoutMs?: number, input?: string | Buffer) => Promise<string>;
 
 const projectPrefix = "pecore-";
 const healthTimeoutMs = 120_000;
@@ -21,6 +21,29 @@ export function composeBinary(runtime: NonNullable<ServicesRuntime>): "docker" |
   return runtime === "podman" ? "podman" : "docker";
 }
 
+async function runtimeEnv(): Promise<Record<string, string>> {
+  const env: Record<string, string> = { ...(await baseEnv(appUser)), COMPOSE_DISABLE_ENV_FILE: "1" };
+  for (const key of ["DOCKER_CONFIG", "DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "CONTAINER_HOST", "CONTAINER_CONNECTION"]) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return env;
+}
+
+export async function detectServicesRuntime(): Promise<NonNullable<ServicesRuntime> | null> {
+  const env: Record<string, string> = await runtimeEnv();
+  const output = async (argv: string[]): Promise<string | null> => {
+    const result = await run({ user: appUser, cwd: "/", env, argv, timeoutMs: 10_000 }).catch(() => null);
+    return result && result.code === 0 && !result.timedOut ? result.stdout.trim() : null;
+  };
+  if (await output(["docker", "compose", "version", "--short"]) !== null && await output(["docker", "info", "--format", "{{.ServerVersion}}"])) {
+    const context: string = (await output(["docker", "context", "show"]))?.toLowerCase() ?? "";
+    return context.includes("orbstack") ? "orbstack" : context.includes("colima") ? "colima" : "docker";
+  }
+  if (await output(["podman", "info", "--format", "{{.Version.Version}}"])) return "podman";
+  return null;
+}
+
 export async function withComposeDirectory<T>(
   runtime: ServicesRuntime,
   action: (directory: string, compose: ComposeCommand) => Promise<T>,
@@ -28,19 +51,15 @@ export async function withComposeDirectory<T>(
   if (process.platform === "darwin") throw new Error("not supported on macOS yet");
   if (runtime === null) throw new Error("Set servicesRuntime before using Compose");
   const binary = composeBinary(runtime);
-  const env: Record<string, string> = { ...(await baseEnv(appUser)), COMPOSE_DISABLE_ENV_FILE: "1" };
-  for (const key of ["DOCKER_CONFIG", "DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "CONTAINER_HOST", "CONTAINER_CONNECTION"]) {
-    const value = process.env[key];
-    if (value !== undefined) env[key] = value;
-  }
+  const env: Record<string, string> = await runtimeEnv();
   if (runtime === "podman") env.PODMAN_COMPOSE_PROVIDER = "docker-compose";
 
   const directory = await mkdtemp(join(tmpdir(), "pecore-compose-"));
   try {
     const cwd = join(directory, "project");
     await mkdir(cwd);
-    return await action(directory, async (args, timeoutMs = healthTimeoutMs) => {
-      const result = await run({ user: appUser, cwd, env, argv: [binary, "compose", "--project-directory", cwd, ...args], timeoutMs });
+    return await action(directory, async (args, timeoutMs = healthTimeoutMs, input) => {
+      const result = await run({ user: appUser, cwd, env, argv: [binary, "compose", "--project-directory", cwd, ...args], timeoutMs, ...(input === undefined ? {} : { input }) });
       if (result.timedOut) throw new Error(`${binary} compose timed out`);
       if (result.code !== 0) throw new Error(`${binary} compose ${args.join(" ")} failed: ${result.stderr.trim() || result.code}`);
       return result.stdout;
@@ -87,11 +106,8 @@ export class ServicesRuntimeController {
     const project = composeProjectName(jobId);
     const bytes: Buffer = Buffer.from(file.bytes);
     if (createHash("sha256").update(bytes).digest("hex") !== file.sha256) throw new Error("Compose copy does not match its confirmed SHA-256");
-    return withComposeDirectory(this.runtime, async (directory, compose) => {
-      const copy = join(directory, "compose.json");
-      await writeFile(copy, bytes, { mode: 0o600 });
-      return action((args, timeoutMs) => compose(["-p", project, "-f", copy, ...args], timeoutMs));
-    });
+    return withComposeDirectory(this.runtime, (_directory, compose) =>
+      action((args, timeoutMs) => compose(["-p", project, "-f", "-", ...args], timeoutMs, bytes)));
   }
 
   private async activate(jobId: string, file: ComposeFile, command: "up" | "start"): Promise<void> {

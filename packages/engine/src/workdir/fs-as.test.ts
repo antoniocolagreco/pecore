@@ -1,11 +1,11 @@
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readlink, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CommandNode } from "@pecore/schemas";
 import { tempDir } from "../../test/tmp";
-import { runCommandNode } from "../runners/command";
+import { outcomeOutputs, runCommandNode } from "../runners/command";
 import { appUser } from "../runners/process";
-import { contentState, deleteScratch } from "./content-state";
+import { filesHash, deleteScratch } from "./files-hash";
 import { FsAsError, readFileAs, removeFilesAs, writeFileAs } from "./fs-as";
 import { createLocalRepo } from "./repo";
 import { addWorktree } from "./worktrees";
@@ -29,46 +29,46 @@ describe("fs-as: symlinks at every engine file path", () => {
     await expect(readFileAs(u, wd, "out.json")).rejects.toBeInstanceOf(FsAsError);
     await expect(writeFileAs(u, wd, "out.json", "x")).rejects.toMatchObject({ reason: "symlink" });
     await symlink(secretDir, join(wd, ".pecore"));
-    await expect(writeFileAs(u, wd, ".pecore/inputs/spec.json", "x")).rejects.toMatchObject({ reason: "symlink" });
+    await expect(writeFileAs(u, wd, ".pecore/output.schema.json", "x")).rejects.toMatchObject({ reason: "symlink" });
     await expect(readFileAs(u, wd, "../token")).rejects.toMatchObject({ reason: "outside" });
     expect(await readFile(secret, "utf8")).toBe("token");
   });
 
-  it("input copy: a planted .pecore/inputs symlink fails the node and leaves the target alone", async () => {
+  it("command stdin leaves a planted .pecore/inputs symlink and its target alone", async () => {
     const { wd, base, project, secret } = await setup();
     await mkdir(join(wd, ".pecore"));
-    await symlink(secret, join(wd, ".pecore", "inputs"));
-    const spec = join(project, "spec.json");
-    await writeFile(spec, "{}");
-    const node = CommandNode.parse({ name: "c", description: "c", kind: "command", command: ["true"], inputs: ["spec"], outcomes: ["passed"], changesFiles: false, outcomeRules: [{ exitCode: 0, outcome: "passed" }], timeoutSec: 10 });
+    const link: string = join(wd, ".pecore", "inputs");
+    await symlink(secret, link);
+    const node = CommandNode.parse({ name: "c", description: "c", kind: "command", command: ["cat"], inputs: ["log"], outcomes: ["passed"], changesFiles: false, outcomeRules: [{ exitCode: 0, outcome: "passed" }], timeoutSec: 10 });
     await expect(
       runCommandNode({
         node,
+        outputs: outcomeOutputs(node),
         nodeDir: project,
         params: {},
         user: u,
         workdir: wd,
-        context: { job: { id: "J1", title: "t", branch: "factory/J1", base, oldBase: base, target: "main", commit: null }, ticketId: null, project: { repoDir: join(project, "repo.git"), repoUrl: null, baseBranch: "main" } },
-        inputs: [{ type: "spec", path: spec }],
-        cleanTree: null,
+        context: { job: { id: "J1", title: "t", request: "Verify the job", branch: "factory/J1", base, oldBase: base, target: "main", commit: null }, ticketId: null, project: { repoDir: join(project, "repo.git"), repoUrl: null, baseBranch: "main" } },
+        inputs: [{ type: "log", content: "input" }],
       }),
-    ).rejects.toMatchObject({ reason: "symlink" });
+    ).resolves.toMatchObject({ kind: "completed", log: expect.stringContaining('{"log":"input","job":{"title":"t","request":"Verify the job"}}') });
+    expect(await readlink(link)).toBe(secret);
     expect(await readFile(secret, "utf8")).toBe("token");
   });
 
   it("output read: outputRules.file through a symlink fails the node", async () => {
     const { wd, base, project, secret } = await setup();
     await symlink(secret, join(wd, "result.json"));
-    const node = CommandNode.parse({ name: "c", description: "c", kind: "command", command: ["true"], outputs: ["findings"], outputRules: { findings: { file: "result.json" } }, outcomes: ["passed"], changesFiles: false, outcomeRules: [{ exitCode: 0, outcome: "passed" }], timeoutSec: 10 });
+    const node = CommandNode.parse({ name: "c", description: "c", kind: "command", command: ["true"], outputs: { passed: "code_analysis" }, outputRules: { passed: { file: "result.json" } }, outcomes: ["passed"], changesFiles: false, outcomeRules: [{ exitCode: 0, outcome: "passed" }], timeoutSec: 10 });
     const r = await runCommandNode({
       node,
+      outputs: outcomeOutputs(node),
       nodeDir: project,
       params: {},
       user: u,
       workdir: wd,
-      context: { job: { id: "J1", title: "t", branch: "factory/J1", base, oldBase: base, target: "main", commit: null }, ticketId: null, project: { repoDir: join(project, "repo.git"), repoUrl: null, baseBranch: "main" } },
+      context: { job: { id: "J1", title: "t", request: "Verify the job", branch: "factory/J1", base, oldBase: base, target: "main", commit: null }, ticketId: null, project: { repoDir: join(project, "repo.git"), repoUrl: null, baseBranch: "main" } },
       inputs: [],
-      cleanTree: null,
     });
     expect(r).toMatchObject({ kind: "failed", reason: "HARNESS_ERROR" });
     expect(r.log).not.toContain("token");
@@ -76,7 +76,7 @@ describe("fs-as: symlinks at every engine file path", () => {
 
   it("scratch delete: removes a planted symlink, never its target", async () => {
     const { wd, secret } = await setup();
-    const before = await contentState(u, wd);
+    const before = await filesHash(u, wd);
     await symlink(secret, join(wd, "x.tmp"));
     expect(await deleteScratch(u, wd, ["*.tmp"], before)).toEqual(["x.tmp"]);
     expect(await readFile(secret, "utf8")).toBe("token");
@@ -91,8 +91,8 @@ describe("fs-as: symlinks at every engine file path", () => {
 
   it("writes and reads files under the root", async () => {
     const { wd } = await setup();
-    await writeFileAs(u, wd, ".pecore/inputs/spec.json", '{"a":1}');
-    expect(await readFileAs(u, wd, ".pecore/inputs/spec.json")).toBe('{"a":1}');
+    await writeFileAs(u, wd, ".pecore/output.json", '{"a":1}');
+    expect(await readFileAs(u, wd, ".pecore/output.json")).toBe('{"a":1}');
     await expect(readFileAs(u, wd, "missing.json")).rejects.toMatchObject({ reason: "missing" });
   });
 });

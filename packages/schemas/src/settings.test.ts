@@ -1,18 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { Settings, roleProfile } from "./settings";
+import { Compaction, Settings } from "./settings";
 
-describe("Assistant and Project Manager settings", () => {
-  it("default to no model and compaction at 128k when idle and 256k at once, for each role", () => {
-    const settings: Settings = Settings.parse({});
-    expect(settings.assistant).toEqual({ profile: null, compaction: { auto: 128_000, max: 256_000 } });
-    expect(settings.pm).toEqual({ profile: null, compaction: { auto: 128_000, max: 256_000 } });
+describe("settings", () => {
+  it("keep compaction thresholds on 64K, 128K, 256K, 512K or 1024K, with at once at least twice idle", () => {
+    const compaction = (value: object) => Compaction.parse(value);
+    expect(compaction({ auto: 128_000, max: 256_000 })).toEqual({ auto: 131_072, max: 262_144 });
+    expect(compaction({ auto: 1000, max: 2000 })).toEqual({ auto: 65_536, max: 131_072 });
+    expect(compaction({ auto: 262_144, max: 262_144 })).toEqual({ auto: 262_144, max: 524_288 });
+    expect(compaction({ auto: 2_000_000, max: 5_000_000 })).toEqual({ auto: 524_288, max: 1_048_576 });
   });
 
-  it("give the Project Manager the Assistant's model unless it has its own", () => {
-    const settings: Settings = Settings.parse({ assistant: { profile: "a" } });
-    expect(roleProfile(settings, "assistant")).toBe("a");
-    expect(roleProfile(settings, "pm")).toBe("a");
-    expect(roleProfile(Settings.parse({ assistant: { profile: "a" }, pm: { profile: "p" } }), "pm")).toBe("p");
-    expect(roleProfile(Settings.parse({}), "pm")).toBeNull();
+  it("refuses the removed AI tool colours setting", () => {
+    expect(Settings.safeParse({ harnessColors: { codex: "#EEF1F2" } }).success).toBe(false);
+  });
+
+  it("keep the user's name trimmed and refuse an empty one", () => {
+    expect(Settings.parse({ user: { name: " Antonio " } }).user).toEqual({ name: "Antonio" });
+    expect(Settings.safeParse({ user: { name: " " } }).success).toBe(false);
   });
 });

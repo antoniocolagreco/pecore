@@ -1,13 +1,11 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CommandNode } from "@pecore/schemas";
 import { tempDir } from "../../test/tmp";
-import { readLog, LogWriter } from "../observability/logs";
-import { contentState } from "../workdir/content-state";
 import { createLocalRepo } from "../workdir/repo";
 import { addWorktree } from "../workdir/worktrees";
-import { pickOutcome, runCommandNode } from "./command";
+import { outcomeOutputs, pickOutcome, runCommandNode } from "./command";
 import type { CommandRun } from "./command";
 import { placeholderValues, repoOwnerAndName, substituteArgv } from "./placeholders";
 import { readProbe } from "./probe";
@@ -37,15 +35,15 @@ async function setup() {
   const wd = await addWorktree(u, project, "J1", base);
   const nodeDir = join(project, "nodes");
   await mkdir(nodeDir);
-  const ctx = (n: CommandNode, extra: Partial<CommandRun> = {}): CommandRun => ({
+  const ctx = (n: CommandRun["node"] & Pick<CommandNode, "outputs" | "outputRules">, extra: Partial<CommandRun> = {}): CommandRun => ({
     node: n,
+    outputs: outcomeOutputs(n),
     nodeDir,
     params: {},
     user: u,
     workdir: wd,
-    context: { job: { id: "J1", title: "Fix it", branch: "factory/J1", base, oldBase: base, target: "main", commit: null }, ticketId: null, project: { repoDir: join(project, "repo.git"), repoUrl: null, baseBranch: "main" } },
+    context: { job: { id: "J1", title: "Fix it", request: "Verify the job", branch: "factory/J1", base, oldBase: base, target: "main", commit: null }, ticketId: null, project: { repoDir: join(project, "repo.git"), repoUrl: null, baseBranch: "main" } },
     inputs: [],
-    cleanTree: null,
     ...extra,
   });
   return { project, wd, nodeDir, ctx };
@@ -101,7 +99,7 @@ describe("placeholders", () => {
   });
 
   it("substitutes into single arguments and refuses missing values", () => {
-    const v = placeholderValues({ job: { id: "J", title: "t; rm -rf /", branch: "b", base: "1", oldBase: "0", target: "main", commit: null }, ticketId: null, workdir: "/w", project: { repoDir: "/r", repoUrl: null, baseBranch: "develop" }, params: { suite: "unit" }, inputs: {} });
+    const v = placeholderValues({ job: { id: "J", title: "t; rm -rf /", request: "Verify the job", branch: "b", base: "1", oldBase: "0", target: "main", commit: null }, ticketId: null, workdir: "/w", project: { repoDir: "/r", repoUrl: null, baseBranch: "develop" }, params: { suite: "unit" } });
     expect(substituteArgv(["echo", "{job.title}", "--suite={params.suite}"], v)).toEqual(["echo", "t; rm -rf /", "--suite=unit"]);
     expect(() => substituteArgv(["{job.commit}"], v)).toThrow("no value for placeholder {job.commit}");
   });
@@ -136,14 +134,32 @@ describe("command nodes", () => {
     expect(await runCommandNode(ctx(node({ command: ["test", "-f", "nope"] })))).toMatchObject({ kind: "completed", outcome: "failed" });
   });
 
-  it("runs a script with placeholders as environment variables, not in the source", async () => {
+  it("feeds declared inputs as JSON to the probe and command without creating input files", async () => {
+    const { nodeDir, ctx, wd } = await setup();
+    await writeFile(join(nodeDir, "s.sh"), 'set -e; test -z "${PECORE_INPUTS_SPEC_PATH:-}"; printf "%s" "$PECORE_JOB_TITLE" > title.txt; cat');
+    const n: CommandNode = node({
+      script: "s.sh",
+      inputs: ["spec", "log", "diff"], optionalInputs: ["pull_request"], outputs: { passed: "log" }, outputRules: { passed: { file: "title.txt" } },
+    });
+    const input: CommandRun["inputs"] = [
+      { type: "spec", content: '{"feature":"Test","scenarios":[{"name":"Example","given":["Input"],"when":"Run","then":["Output"]}]}' },
+      { type: "log", content: 'first\n"second"\n' },
+      { type: "diff", content: "+change\n" },
+    ];
+    const run: CommandRun = ctx(n, { inputs: input, remote: true });
+    run.node = { ...n, probe: ["/bin/sh", "-c", `jq -e 'has("spec")' >/dev/null`] };
+    const r = await runCommandNode(run);
+    expect(r).toMatchObject({ kind: "completed", outcome: "passed", outputs: [{ type: "log", content: "Fix it" }] });
+    expect(r.log).toContain(JSON.stringify({ spec: { feature: "Test", scenarios: [{ name: "Example", given: ["Input"], when: "Run", then: ["Output"] }] }, log: 'first\n"second"\n', diff: "+change\n", job: { title: "Fix it", request: "Verify the job" } }));
+    await expect(stat(join(wd, ".pecore", "inputs"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("reads only the output of the outcome it reached", async () => {
     const { nodeDir, ctx } = await setup();
-    await writeFile(join(nodeDir, "s.sh"), 'printf "%s" "$PECORE_JOB_TITLE" > title.txt; cat "$PECORE_INPUTS_SPEC_PATH"');
-    const spec = join(nodeDir, "spec.json");
-    await writeFile(spec, '{"criteria":[]}');
-    const r = await runCommandNode(ctx(node({ script: "s.sh", inputs: ["spec"], outputs: ["check-log"], outputRules: { "check-log": { file: "title.txt" } } }), { inputs: [{ type: "spec", path: spec }] }));
-    expect(r).toMatchObject({ kind: "completed", outcome: "passed", outputs: [{ type: "check-log", content: "Fix it" }] });
-    expect(r.log).toContain('{"criteria":[]}');
+    await writeFile(join(nodeDir, "s.sh"), 'echo "https://x/pr/1"; exit "$PECORE_PARAMS_CODE"');
+    const n = node({ script: "s.sh", outputs: { passed: "pull_request" }, outputRules: { passed: { stdoutLastLine: "url" } } });
+    expect(await runCommandNode(ctx(n, { params: { code: "0" } }))).toMatchObject({ outcome: "passed", outputs: [{ type: "pull_request", content: '{"url":"https://x/pr/1"}' }] });
+    expect(await runCommandNode(ctx(n, { params: { code: "1" } }))).toMatchObject({ outcome: "failed", outputs: [] });
   });
 
   it("reports timeout and a missing command", async () => {
@@ -155,35 +171,55 @@ describe("command nodes", () => {
   it("skips the command when the probe says done, waits when it cannot tell", async () => {
     const { project, ctx } = await setup();
     const marker = join(project, "ran");
-    const n = (probe: string[]) => node({ command: ["touch", marker], probe, outputs: ["delivery"], outputRules: { delivery: { stdoutLastLine: "url" } } });
-    expect(await runCommandNode(ctx(n(["echo", "https://x/pr/1"])))).toMatchObject({ kind: "completed", outcome: "passed", fromProbe: true, outputs: [{ type: "delivery", content: '{"url":"https://x/pr/1"}' }] });
+    const n = (probe: string[]): CommandRun["node"] & Pick<CommandNode, "outputs" | "outputRules"> => ({
+      ...node({ command: ["touch", marker], outputs: { passed: "pull_request" }, outputRules: { passed: { stdoutLastLine: "url" } } }), probe,
+    });
+    expect(await runCommandNode(ctx(n(["echo", "https://x/pr/1"])))).toMatchObject({ kind: "completed", outcome: "passed", fromProbe: true, outputs: [{ type: "pull_request", content: '{"url":"https://x/pr/1"}' }] });
     expect(await runCommandNode(ctx(n(["false"])))).toMatchObject({ kind: "waiting", reason: "network" });
     await expect(readFile(marker)).rejects.toThrow();
     expect(await runCommandNode(ctx(n(["true"])))).toMatchObject({ kind: "completed", fromProbe: false });
     expect(await readFile(marker, "utf8")).toBe("");
   });
 
-  it("runs cleanCheckout nodes in a checkout of the content state, without ignored files", async () => {
-    const { wd, ctx } = await setup();
-    await writeFile(join(wd, ".gitignore"), "secret\n");
-    await writeFile(join(wd, "secret"), "");
-    await writeFile(join(wd, "a.txt"), "");
-    const tree = await contentState(u, wd);
-    const r = await runCommandNode(ctx(node({ command: ["/bin/sh", "-c", "test -f a.txt && test ! -f secret"], cleanCheckout: true }), { cleanTree: tree }));
-    expect(r).toMatchObject({ kind: "completed", outcome: "passed" });
+  it("distinguishes missing tools, expired login, network loss and permanent repository errors", async () => {
+    const { ctx } = await setup();
+    const template: CommandNode = node({ command: ["true"] });
+    const missing: CommandRun = ctx({ ...template, probe: ["pecore-no-such-command"] }, { remote: true });
+    await expect(runCommandNode(missing)).resolves.toMatchObject({ kind: "failed", reason: "COMMAND_NOT_FOUND" });
+    const denied: CommandRun = ctx({ ...template, probe: ["/bin/sh", "-c", "echo 'HTTP 403: Forbidden' >&2; exit 1"] }, { remote: true });
+    await expect(runCommandNode(denied)).resolves.toMatchObject({ kind: "failed", reason: "HARNESS_ERROR" });
+
+    const action: CommandRun = ctx({ ...template, probe: ["true"] }, { remote: true, inlineScript: "echo 'Could not resolve host: example.com' >&2; exit 128" });
+    await expect(runCommandNode(action)).resolves.toMatchObject({ kind: "waiting", reason: "network" });
+    await expect(runCommandNode({ ...action, inlineScript: "echo 'HTTP 401: Unauthorized' >&2; exit 1" })).resolves.toMatchObject({ kind: "waiting", reason: "auth" });
+    await expect(runCommandNode({ ...action, inlineScript: "exit 1" })).resolves.toMatchObject({ kind: "completed", outcome: "failed" });
+  });
+
+  it("redacts repository credentials from probe and action output before recording it", async () => {
+    const { ctx } = await setup();
+    const token: string = "fixture-github-token";
+    const effects: unknown[] = [];
+    const template: CommandNode = node({ command: ["true"], outputs: { passed: "log" }, outputRules: { passed: { stdoutLastLine: "log" } } });
+    const run: CommandRun = ctx({ ...template, probe: ["/bin/sh", "-c", 'printf "%s\\n" "$GH_TOKEN" >&2'] }, {
+      remote: true, extraEnv: { GH_TOKEN: token }, inlineScript: 'printf "%s\\n" "$GH_TOKEN"',
+      effect: { requested: (hash) => effects.push(hash), done: (_ok, result) => effects.push(result) },
+    });
+    const result = await runCommandNode(run);
+    expect(result).toMatchObject({ kind: "completed", outputs: [{ type: "log", content: "[redacted]" }] });
+    expect(result.log).toContain("[redacted]");
+    expect(result.log).not.toContain(token);
+    expect(effects).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/), { code: 0 }]);
+  });
+
+  it("registers the repository probe for cancellation and skips the action after Stop", async () => {
+    const { ctx } = await setup();
+    const processes: number[] = [];
+    const template: CommandNode = node({ command: ["true"] });
+    const run: CommandRun = ctx({ ...template, probe: ["true"] }, {
+      remote: true, inlineScript: "exit 91", onStart: (pid) => processes.push(pid), stopping: () => processes.length > 0,
+    });
+    await expect(runCommandNode(run)).resolves.toMatchObject({ kind: "failed", reason: "PROCESS_KILLED" });
+    expect(processes).toHaveLength(1);
   });
 });
 
-describe("logs", () => {
-  it("writes and reads a zstd JSONL log", async () => {
-    const path = join(await tempDir(), "logs", "A1.jsonl.zst");
-    const w = await LogWriter.open(path);
-    w.write({ dir: "out", msg: { id: 1 }, at: 1 });
-    w.write({ dir: "err", line: "boom", at: 2 });
-    await w.close();
-    expect(await readLog(path)).toEqual([
-      { dir: "out", msg: { id: 1 }, at: 1 },
-      { dir: "err", line: "boom", at: 2 },
-    ]);
-  });
-});

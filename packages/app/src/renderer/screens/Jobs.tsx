@@ -6,8 +6,11 @@ import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { isFinal, JobControls } from "../components/JobControls";
 import { jobState, needsYou, reasonLabel, StateLabel } from "../components/states";
-import { Button, dateTime, duration, Empty, ErrorText, Page, ui } from "../components/ui";
-import { Card } from "../ds/feedback";
+import { dateTime, duration, ErrorText, Page } from "../components/ui";
+import { useViewState } from "../components/useViewState";
+import { Button, IconButton } from "../ds/button";
+import { TextTable } from "../ds/data";
+import { Card, EmptyState } from "../ds/feedback";
 import { SearchField } from "../ds/field";
 import { ChevronDownIcon } from "../ds/icons";
 import { Select } from "../ds/select";
@@ -66,10 +69,7 @@ function Row({ row, factory, project, collapsed, toggle, now }: { row: JobRow; f
   const open = useAction(async () => {
     let to: string = `/jobs/${encodeURIComponent(job.id)}`;
     if (factory && needsYou(job)) {
-      if (job.waitingReason === "auth") {
-        const section: string = current?.auth?.kind === "harness" && current.auth.osUser === "pecore-agent" ? "protectedMode" : "accounts";
-        to = `/settings?section=${section}`;
-      }
+      if (job.waitingReason === "auth") to = "/settings?section=accounts";
       else if (job.waitingReason === "parent_failed" && job.parentJobId) to = `/jobs/${encodeURIComponent(job.parentJobId)}`;
       else {
         const { reasons } = await call("whyJob", { params: { id: job.id } });
@@ -84,11 +84,9 @@ function Row({ row, factory, project, collapsed, toggle, now }: { row: JobRow; f
     <tr className={connected ? s.clickable : undefined} onClick={openRow}>
       <td style={{ paddingInlineStart: 8 + depth * 16 }}>
         {!factory && hasChildren && (
-          <button type="button" className={s.disclosure} aria-label={collapsed ? "Expand stacked jobs" : "Collapse stacked jobs"} aria-expanded={!collapsed} disabled={!connected} onClick={(event) => { event.stopPropagation(); toggle(); }}>
-            {collapsed ? <ChevronDownIcon style={{ rotate: "-90deg" }} /> : <ChevronDownIcon />}
-          </button>
+          <IconButton className={s.disclosure} size="sm" label={collapsed ? "Expand stacked jobs" : "Collapse stacked jobs"} aria-expanded={!collapsed} disabled={!connected} icon={<ChevronDownIcon style={collapsed ? { rotate: "-90deg" } : undefined} />} onClick={(event) => { event.stopPropagation(); toggle(); }} />
         )}
-        <button type="button" className={s.titleLink} disabled={!connected || open.busy} onClick={(event) => { event.stopPropagation(); openRow(); }}>{job.title}</button>
+        <Button variant="link" disabled={!connected || open.busy} onClick={(event) => { event.stopPropagation(); openRow(); }}>{job.title}</Button>
         <ErrorText error={open.error ?? detail.error} />
       </td>
       {project && <td>{job.projectId}</td>}
@@ -101,10 +99,10 @@ function Row({ row, factory, project, collapsed, toggle, now }: { row: JobRow; f
   );
 }
 
-export function JobTable({ jobs, factory = false, project = true, loading, empty }: { jobs: JobView[]; factory?: boolean; project?: boolean; loading: boolean; empty?: string }) {
+export function JobTable({ jobs, factory = false, project = true, loading, empty, filterKey = "" }: { jobs: JobView[]; factory?: boolean; project?: boolean; loading: boolean; empty?: string; filterKey?: string }) {
   const connected: boolean = useConnected();
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set<string>());
-  const [page, setPage] = useState<number>(0);
+  const [collapsed, setCollapsed] = useViewState<ReadonlySet<string>>(`jobTable.collapsed:${filterKey}`, () => new Set<string>());
+  const [page, setPage] = useViewState(`jobTable.page:${filterKey}`, 0);
   const [now, setNow] = useState<number>(Date.now);
   useEffect(() => {
     if (factory) return;
@@ -116,8 +114,7 @@ export function JobTable({ jobs, factory = false, project = true, loading, empty
   const headings: string[] = ["Title", ...(project ? ["Project"] : []), "State", factory ? "Node" : "Node or outcome", "Waiting reason", ...(factory ? [] : ["Duration", "Updated"]), "Actions"];
   return (
     <Card padded={false} className={s.card}>
-      <div className={s.tableWrap}>
-        <table className={ui.table}>
+      <TextTable hover>
           <thead><tr>{headings.map((heading) => <th key={heading} scope="col">{heading}</th>)}</tr></thead>
           <tbody>
             {rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((row) => (
@@ -132,9 +129,8 @@ export function JobTable({ jobs, factory = false, project = true, loading, empty
               <tr key={index} aria-hidden="true">{headings.map((heading) => <td key={heading}><span className={s.placeholder} /></td>)}</tr>
             ))}
           </tbody>
-        </table>
-      </div>
-      {rows.length === 0 && (loading ? <span role="status" className={s.visuallyHidden}>Loading jobs…</span> : <Empty>{empty ?? (factory ? "No active jobs." : "No jobs match these filters.")}</Empty>)}
+      </TextTable>
+      {rows.length === 0 && (loading ? <span role="status" className={s.visuallyHidden}>Loading jobs…</span> : <EmptyState title={empty ?? (factory ? "No active jobs." : "No jobs match these filters.")} />)}
       {rows.length > pageSize && (
         <div className={s.pagination}>
           <Button disabled={!connected || currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</Button>
@@ -150,8 +146,8 @@ export function Jobs() {
   const [query, setQuery] = useSearchParams();
   const label: string = query.get("label") ?? "";
   const project: string | null = query.get("project");
-  const [archived, setArchived] = useState<ArchiveFilter>("false");
-  const [search, setSearch] = useState<string>("");
+  const [archived, setArchived] = useViewState<ArchiveFilter>("jobs.archived", "false");
+  const [search, setSearch] = useViewState("jobs.search", "");
   const jobs = useJobs(archived, project);
   const projects = useData(() => call("listProjects"), [], (m) => m.type === "project.updated");
   const setFilter = (name: string, value: string | null): void => {
@@ -160,9 +156,7 @@ export function Jobs() {
     else next.delete(name);
     void setQuery(next, { replace: true });
   };
-  const visible: JobView[] = (jobs.data ?? []).filter((job) => (!project || job.projectId === project) &&
-    (archived === "all" || job.archived === (archived === "true")) &&
-    (!label || jobState(job).label === label) && job.title.toLowerCase().includes(search.trim().toLowerCase()));
+  const visible: JobView[] = (jobs.data ?? []).filter((job) => (!label || jobState(job).label === label) && job.title.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <Page title="Jobs">
       <div className={s.filters}>
@@ -191,7 +185,7 @@ export function Jobs() {
         />
       </div>
       <ErrorText error={jobs.error} />
-      <JobTable key={JSON.stringify([project, label, archived, search])} jobs={visible} loading={jobs.loading} />
+      <JobTable filterKey={JSON.stringify([project, label, archived, search])} jobs={visible} loading={jobs.loading && !jobs.data} />
     </Page>
   );
 }

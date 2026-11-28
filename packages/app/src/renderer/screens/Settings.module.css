@@ -32,11 +32,15 @@
   font-weight: 500;
 }
 
-.grid {
+.grid,
+.modelGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: 16px;
   align-items: start;
+}
+
+.grid {
   margin-top: 14px;
 }
 
@@ -48,10 +52,6 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
-}
-
-.nested {
-  margin-top: 14px;
 }
 
 .groups {
@@ -77,8 +77,23 @@
   padding: 10px 0;
 }
 
-.row + .row {
+.row + .row,
+.rows + .rows {
   border-top: 1px solid var(--separator);
+}
+
+.rows + .rows {
+  margin-top: 8px;
+}
+
+.rowMuted .rowText,
+.rowMuted .avatar {
+  opacity: 0.55;
+}
+
+.avatar.harnessAvatar {
+  background: color-mix(in srgb, var(--harness) 22%, transparent);
+  color: color-mix(in srgb, var(--harness) 65%, var(--text));
 }
 
 .rowMain {
@@ -119,6 +134,12 @@
   white-space: nowrap;
   font-size: var(--text-size-sm);
   color: var(--text-2);
+}
+
+.panelActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .rowActions {
@@ -180,6 +201,12 @@
   gap: 8px;
 }
 
+.dataFolder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .ok {
   color: var(--success);
 }
@@ -192,6 +219,10 @@
   display: flex;
   align-items: flex-end;
   gap: 6px;
+}
+
+.withButton > button {
+  margin-bottom: calc((var(--control-h) - var(--icon-button-size)) / 2);
 }
 
 .withButton > :first-child {

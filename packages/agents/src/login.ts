@@ -1,41 +1,58 @@
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { requestTimeoutMs } from "./acp/client";
+import { requestTimeoutMs, RpcError } from "./acp/client";
 import { connectorProcess, fill, forPlatform } from "./connectors";
 import { openConnection } from "./session";
 import type { Login, ResolvedConnector, Spawn } from "./types";
 
-export function prepareLogin({ connector: c, login }: { connector: ResolvedConnector; login: Login }) {
+export function prepareLogin({ connector: c, login, provider }: { connector: ResolvedConnector; login: Login; provider?: string }) {
   const loginCommand = forPlatform(c.loginCommand, c.platform);
   if (!loginCommand) throw new Error(`connector ${c.name} has no login command for ${c.platform}`);
+  if (c.loginProviders && !provider) throw new Error(`choose a ${c.title} provider to log in`);
   const { env } = connectorProcess(c, login);
-  const extra = { home: login.home };
+  const extra: Record<string, string> = provider ? { home: login.home, provider } : { home: login.home };
   return {
     files: login.defaultDir ? [] : c.configDirFiles.map((f) => ({ path: join(login.configDir, f.path), content: f.content })),
     before: login.defaultDir ? [] : (forPlatform(c.beforeLogin, c.platform) ?? []).map((cmd) => cmd.map((a) => fill(a, c, extra))),
-    command: { argv: loginCommand.map((a) => fill(a, c, extra)), env },
+    command: { argv: loginCommand.map((a) => fill(a, c, extra)), env: provider ? { ...env, PECORE_LOGIN_PROVIDER: provider } : env },
     urlPattern: c.loginUrlPattern ?? "https://\\S+",
     readsCode: c.loginReadsCode,
   };
 }
 
-export type LoginState = { state: "logged_in"; email: string; plan?: string } | { state: "logged_out" } | { state: "unknown" };
+export function prepareLoginProviders({ connector: c, login }: { connector: ResolvedConnector; login: Login }) {
+  const command = forPlatform(c.loginProviders?.command, c.platform);
+  if (!c.loginProviders || !command) return null;
+  const { env } = connectorProcess(c, login);
+  return { command: { argv: command.map((a) => fill(a, c, { home: login.home })), env }, pattern: c.loginProviders.pattern };
+}
+
+export function parseLoginProviders(output: string, pattern: string): string[] {
+  const list: string | undefined = new RegExp(pattern).exec(output)?.[1];
+  return list ? [...new Set(list.split(",").map((provider) => provider.trim()).filter(Boolean))] : [];
+}
+
+export type LoginState = { state: "logged_in"; email: string; plan?: string; models?: string[] } | { state: "logged_out" } | { state: "unknown" };
 
 type ConfigOption = { id: string; category?: string; currentValue?: unknown; options?: { value: string }[] };
 type SessionOptions = { sessionId?: string; configOptions?: ConfigOption[]; models?: { availableModels?: unknown; currentModelId?: unknown } };
 type LoginProbeParams = { connector: ResolvedConnector; login: Login; spawn: Spawn };
-type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean };
+export type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean };
 
 export async function probeSession(p: LoginProbeParams & { model?: string }): Promise<SessionProbe> {
   const cwd = join(p.login.configDir, "probe");
   const conn = await openConnection({ connector: p.connector, login: p.login, spawn: p.spawn, cwd });
   try {
     const meta = p.connector.sessionMeta ?? undefined;
+    let missingAuth = false;
     const s: SessionOptions | undefined = await conn.client
       .request<SessionOptions>("session/new", { cwd, mcpServers: [], ...(meta ? { _meta: meta } : {}) })
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        missingAuth = error instanceof RpcError && error.error.code === -32000 && error.error.message.startsWith("Authentication required");
+        return undefined;
+      });
     const a = conn.account();
-    const state: LoginState = a ?? { state: "unknown" };
+    const state: LoginState = a ?? (missingAuth ? { state: "logged_out" } : { state: "unknown" });
     const availableModels: unknown = s?.models?.availableModels;
     const models: string[] = p.connector.reader === "codex" && Array.isArray(availableModels)
       ? availableModels.flatMap((model: { modelId?: unknown } | null) => typeof model?.modelId === "string" && model.modelId ? [model.modelId] : [])
@@ -87,7 +104,56 @@ async function checkLoggedOut(p: LoginProbeParams, command: string[], loggedOutT
   }
 }
 
+export function modelsFromSession(probe: SessionProbe): string[] {
+  const configured: string[] = probe.options.filter((option) => option.category === "model").flatMap((option) => (option.options ?? []).map((value) => value.value));
+  const listed: string[] = configured.length ? configured : probe.models;
+  return probe.defaultModel && !listed.includes(probe.defaultModel) ? [probe.defaultModel, ...listed] : listed;
+}
+
+export async function listLoginModels(p: LoginProbeParams): Promise<string[] | null> {
+  const check = p.connector.loginCheck;
+  if (check.kind !== "models" || check.source !== "command" || !check.command || !check.pattern) return null;
+  const command = forPlatform(check.command, p.connector.platform);
+  if (!command) return null;
+  const { env } = connectorProcess(p.connector, p.login);
+  const proc = await p.spawn({
+    argv: command.map((arg) => fill(arg, p.connector, { home: p.login.home })),
+    env,
+    cwd: p.login.home,
+  });
+  let stdout = "";
+  proc.stdout.on("data", (chunk: Buffer | string) => (stdout += chunk));
+  proc.stderr.on("data", () => undefined);
+  proc.stdin.on("error", () => undefined);
+  proc.stdin.end();
+  const timeout: AbortController = new AbortController();
+  try {
+    const exit = await Promise.race([proc.exited, delay(requestTimeoutMs, null, { signal: timeout.signal })]);
+    if (exit === null) await proc.stop();
+    if (exit?.code !== 0) return null;
+    const pattern: RegExp = new RegExp(check.pattern);
+    return [...new Set(stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && pattern.test(line)))];
+  } finally {
+    timeout.abort();
+  }
+}
+
+async function checkModels(p: LoginProbeParams): Promise<LoginState> {
+  const check = p.connector.loginCheck;
+  if (check.kind !== "models") return { state: "unknown" };
+  if (check.source === "command") {
+    const models: string[] | null = await listLoginModels(p).catch(() => null);
+    return models?.length ? { state: "logged_in", email: "", models } : { state: "unknown" };
+  }
+  const probe: SessionProbe | null = await probeSession(p).catch(() => null);
+  if (probe?.state.state === "logged_out") return probe.state;
+  const models: string[] = probe ? modelsFromSession(probe) : [];
+  if (!models.length) return { state: "unknown" };
+  return probe?.state.state === "logged_in" ? { ...probe.state, models } : { state: "logged_in", email: "", models };
+}
+
 export async function checkLogin(p: LoginProbeParams): Promise<LoginState> {
+  if (p.connector.loginCheck.kind === "models") return checkModels(p);
   const { identityCommand, identityLoggedOutText } = p.connector;
   if (!identityCommand || !identityLoggedOutText) return (await probeSession(p)).state;
   const state: LoginState = await probeSession(p).then((probe) => probe.state, () => ({ state: "unknown" }));

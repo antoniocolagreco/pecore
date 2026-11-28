@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseConnector } from "./connectors";
 import { fixturesDir, login, readFixture, replaySpawn, resolved } from "../test/helpers";
-import { classify } from "./errors";
+import { classify, errorMessage } from "./errors";
+import { prepareLogin } from "./login";
 import { claudeCodeReader } from "./readers/claude-code";
 import { startSession } from "./session";
 import type { AgentEvent, TurnResult } from "./types";
@@ -88,9 +89,9 @@ describe("claude-code connector: recorded traffic through the reader and the cla
 
 describe("shipped connector files", () => {
   const dir = fileURLToPath(new URL("../../app/resources/connectors/", import.meta.url));
-  it("are claude-code, codex and opencode, and each one is valid", () => {
+  it("are claude-code, codex, opencode and pi, and each one is valid", () => {
     const files = readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
-    expect(files).toEqual(["claude-code.json", "codex.json", "opencode.json"]);
+    expect(files).toEqual(["claude-code.json", "codex.json", "opencode.json", "pi.json"]);
     for (const f of files) expect({ file: f, errors: parseConnector(JSON.parse(readFileSync(join(dir, f), "utf8"))).errors }).toEqual({ file: f, errors: [] });
   });
 });
@@ -110,6 +111,18 @@ describe("codex and opencode connectors: recorded traffic through their readers"
     const { connector } = parseConnector(JSON.parse(readFileSync(file, "utf8")));
     const error = { code: -32603, message: "Internal error: Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.", data: { service: "session", errorName: "provider.free-limit" } };
     expect(classify({ error, text: "", rules: connector!.errors, at: 1000 })).toEqual({ kind: "quota", raw: JSON.stringify(error) });
+    expect(errorMessage(JSON.stringify(error))).toBe(error.message);
+    expect(errorMessage(JSON.stringify({ code: -32603, message: "Internal error", data: { message: "You've hit your usage limit." } }))).toBe("You've hit your usage limit.");
+    expect(errorMessage("stopReason max_tokens")).toBe("stopReason max_tokens");
+  });
+
+  it("opencode login connects OpenCode's own service with the device flow and a private server, so it needs no terminal and no shared port", () => {
+    const file = fileURLToPath(new URL("../../app/resources/connectors/opencode.json", import.meta.url));
+    const { connector } = parseConnector(JSON.parse(readFileSync(file, "utf8")));
+    const plan = prepareLogin({ connector: resolved(connector!), login });
+    expect(plan.command.argv).toEqual([process.execPath, "auth", "login", "opencode", "--method", "device", "--standalone"]);
+    expect(plan.urlPattern).toBe("https://\\S+");
+    expect(plan.readsCode).toBe(false);
   });
 
   it("opencode auth-missing: -32000 Authentication required is auth", async () => {

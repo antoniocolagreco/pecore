@@ -1,0 +1,56 @@
+{
+  "name": "github-pr",
+  "tags": [
+    "github",
+    "source control"
+  ],
+  "description": "Open a GitHub pull request for the job branch or move it to the job's target branch.",
+  "kind": "repository",
+  "account": "project.account",
+  "inputs": [
+    "pull_request"
+  ],
+  "outcomes": [
+    "success",
+    "failure"
+  ],
+  "outputs": {
+    "success": "pull_request"
+  },
+  "failOutcomes": [
+    "failure"
+  ],
+  "changesFiles": false,
+  "script": "set -eu\nrepo=\"$PECORE_PROJECT_REPO_OWNER/$PECORE_PROJECT_REPO_NAME\"\ndraft=$(jq -ce '.pull_request')\ntitle=$(printf '%s\\n' \"$draft\" | jq -er '.title')\nurl=$(gh pr list --repo \"$repo\" --head \"$PECORE_JOB_BRANCH\" --json url --jq '.[0].url // empty')\nif [ -n \"$url\" ]; then\n  printf '%s\\n' \"$draft\" | jq -j '.body' | gh pr edit \"$url\" --base \"$PECORE_JOB_TARGET\" --title \"$title\" --body-file - >/dev/null\nelse\n  url=$(printf '%s\\n' \"$draft\" | jq -j '.body' | gh pr create --repo \"$repo\" --base \"$PECORE_JOB_TARGET\" --head \"$PECORE_JOB_BRANCH\" --title \"$title\" --body-file -)\nfi\nprintf '%s\\n' \"$draft\" | jq -c --arg url \"$url\" '. + {url: $url}'",
+  "outcomeRules": [
+    {
+      "exitCode": 0,
+      "outcome": "success"
+    },
+    {
+      "exitCode": "other",
+      "outcome": "failure"
+    }
+  ],
+  "outputRules": {
+    "success": {
+      "stdoutJson": ""
+    }
+  },
+  "probe": {
+    "script": "github-pr-probe.sh"
+  },
+  "mergedCheck": [
+    "gh",
+    "pr",
+    "view",
+    "--repo",
+    "{project.repo.owner}/{project.repo.name}",
+    "{job.branch}",
+    "--json",
+    "state",
+    "--jq",
+    "select(.state==\"MERGED\") | .state"
+  ],
+  "timeoutSec": 120
+}

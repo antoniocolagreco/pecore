@@ -64,6 +64,7 @@ export function projectAccessScript(projectDir: string, appUser: string, protect
   const repo = join(project, "repo.git");
   const owner = quote(protectedMode ? protectedUser : app);
   const group = protectedMode ? quote(protectedUser) : `"$(id -gn -- ${quote(app)})"`;
+  const regroup = (flags: string, path: string): string => (protectedMode ? `chgrp ${flags}-- ${group} ${path}` : `chown ${flags}-- ${quote(app)}:${group} ${path}`);
   const commands = [
     "set -eu",
     "export PATH=/usr/sbin:/usr/bin:/sbin:/bin",
@@ -73,14 +74,14 @@ export function projectAccessScript(projectDir: string, appUser: string, protect
     const path = quote(join(repo, name));
     commands.push(`test ! -L ${path}`);
     commands.push(name === "hooks" || name === "info" ? `mkdir -p -- ${path}` : `test -f ${path}`);
-    commands.push(`chown -hRP -- ${quote(app)} ${path}`, `chmod -R go-w -- ${path}`);
+    commands.push(`chown -hRP -- ${quote(app)} ${path}`, `chmod -R go-w,a+rX -- ${path}`);
   }
   for (const name of ["objects", "refs", "logs", "worktrees"]) {
     const path = quote(join(repo, name));
     commands.push(
       `test ! -L ${path}`,
       `if test -d ${path}; then`,
-      `  chgrp -hRP -- ${group} ${path}`,
+      `  ${regroup("-hRP ", path)}`,
       `  chmod -R ${protectedMode ? "g+rwX" : "g-w"} -- ${path}`,
       `  find -P ${path} -type d -exec chmod ${protectedMode ? "g+s" : "g-s"} -- {} +`,
       "fi",
@@ -89,13 +90,14 @@ export function projectAccessScript(projectDir: string, appUser: string, protect
   const packedRefs = quote(join(repo, "packed-refs"));
   commands.push(
     `test ! -L ${packedRefs}`,
-    `if test -f ${packedRefs}; then chgrp -- ${group} ${packedRefs}; chmod ${protectedMode ? "g+rw" : "g-w"} -- ${packedRefs}; fi`,
+    `if test -f ${packedRefs}; then ${regroup("", packedRefs)}; chmod ${protectedMode ? "g+rw" : "g-w"} -- ${packedRefs}; fi`,
     `chown -- ${quote(app)}:${group} ${quote(repo)} ${quote(work)}`,
     `chmod ${protectedMode ? "3775" : "00755"} -- ${quote(repo)}`,
     `chmod ${protectedMode ? "2770" : "00700"} -- ${quote(work)}`,
     `find -P ${quote(work)} -mindepth 1 -maxdepth 1 -type d -exec chown -hRP -- ${owner}:${group} {} +`,
   );
   if (protectedMode) {
+    commands.push(`setfacl -RP -m ${quote(`u:${app}:rwX,d:u:${app}:rwX`)} -- ${quote(repo)}`);
     commands.push(...traverseAclCommands(work, protectedUser).map((argv) => argv.map(quote).join(" ")));
   }
   return [...commands, ""].join("\n");

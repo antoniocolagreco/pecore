@@ -1,0 +1,12 @@
+{
+  "name": "spec-writer",
+  "tags": ["specification"],
+  "description": "Uses the job request, attachments and code to write acceptance criteria, test cases and interfaces, or explain why the request cannot be implemented",
+  "kind": "agent",
+  "prompt": "spec-writer.md",
+  "agent": { "tier": "strong" },
+  "outcomes": ["success", "rejected"],
+  "outputs": { "success": "spec", "rejected": "feedback" },
+  "changesFiles": false,
+  "timeoutSec": 1800
+}

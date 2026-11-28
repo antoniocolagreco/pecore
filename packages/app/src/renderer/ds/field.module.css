@@ -12,6 +12,12 @@
   gap: 8px;
 }
 
+.labelRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .label {
   font-size: var(--text-size);
   font-weight: 500;
@@ -136,6 +142,13 @@
   line-height: 1.5;
   resize: none;
   field-sizing: content;
+}
+
+.textarea[rows] {
+  min-height: 0;
+  max-height: none;
+  field-sizing: fixed;
+  overflow-y: auto;
 }
 
 .mono {

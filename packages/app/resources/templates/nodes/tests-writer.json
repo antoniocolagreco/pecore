@@ -1,0 +1,11 @@
+{
+  "name": "tests-writer",
+  "tags": ["test"],
+  "description": "Writes the tests the spec asks for, and stubs of the spec's interfaces that throw \"not implemented\", so the tests compile and fail",
+  "kind": "agent",
+  "prompt": "tests-writer.md",
+  "agent": { "tier": "strong" },
+  "outcomes": ["success"],
+  "changesFiles": true,
+  "timeoutSec": 2700
+}

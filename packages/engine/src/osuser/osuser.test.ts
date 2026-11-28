@@ -74,6 +74,7 @@ describe("project access script", () => {
     expect(script).toContain("chmod 2770 -- '/home/ann/pecore/projects/demo/work'");
     expect(script).toContain("chown -- 'ann':'pecore-agent' '/home/ann/pecore/projects/demo/repo.git' '/home/ann/pecore/projects/demo/work'");
     expect(script).toContain("chown -hRP -- 'ann' '/home/ann/pecore/projects/demo/repo.git/hooks'");
+    expect(script).toContain("setfacl -RP -m 'u:ann:rwX,d:u:ann:rwX' -- '/home/ann/pecore/projects/demo/repo.git'");
     expect(script).toContain("'setfacl' '-m' 'u:pecore-agent:x' '--' '/home/ann/pecore/projects/demo'");
   });
 
@@ -86,6 +87,7 @@ describe("project access script", () => {
     expect(await mode(join(project, "repo.git"))).toBe(0o755);
     expect(await mode(join(project, "work"))).toBe(0o700);
     expect((await mode(join(project, "repo.git", "config"))) & 0o022).toBe(0);
+    expect(projectAccessScript("/home/ann/pecore/projects/demo", "ann", false)).toContain(`chown -hRP -- 'ann':"$(id -gn -- 'ann')" '/home/ann/pecore/projects/demo/repo.git/objects'`);
   });
 
   it("refuses a project directory that is a symlink", async () => {
@@ -127,6 +129,7 @@ describe("home check", () => {
     await chmod(join(home, ".aws"), 0o750);
     await writeFile(join(home, ".claude.json"), "{}");
     await chmod(join(home, ".claude.json"), 0o600);
+    await mkdir(join(home, ".claude.lock"), { mode: 0o755 });
     const findings = await checkHome(home);
     expect(findings).toEqual([
       { path: join(home, ".config", "gh", "hosts.yml"), mode: 0o644, fix: ["chmod", "go-r", "--", join(home, ".config", "gh", "hosts.yml")] },

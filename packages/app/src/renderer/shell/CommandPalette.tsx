@@ -1,3 +1,4 @@
+import { appName } from "@pecore/schemas";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Command } from "cmdk";
@@ -5,7 +6,9 @@ import type { JobView } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { Button, ErrorText, Modal, ui } from "../components/ui";
+import { ErrorText, ui } from "../components/ui";
+import { Button } from "../ds/button";
+import { Dialog } from "../ds/overlay";
 import { definitionUrl, object, string } from "../screens/NodeEditor";
 import { Kbd } from "../ds/feedback";
 import { SearchIcon } from "../ds/icons";
@@ -14,8 +17,8 @@ import layout from "./Layout.module.css";
 
 const screens: { name: string; path: string }[] = [
   { name: "Factory", path: "/" }, { name: "Jobs", path: "/jobs" }, { name: "Notifications", path: "/notifications" },
-  { name: "Projects", path: "/projects" }, { name: "New project", path: "/projects/new" }, { name: "Library", path: "/library" },
-  { name: "Settings", path: "/settings" },
+  { name: "Projects", path: "/projects" }, { name: "New project", path: "/projects/new" }, { name: "Templates", path: "/templates" },
+  { name: "Agents", path: "/agents" }, { name: "Settings", path: "/settings" }, { name: "Showcase", path: "/showcase" },
 ];
 
 const controls = [
@@ -34,7 +37,7 @@ function PaletteContent({ close }: { close(): void }) {
   const jobs = useData(() => call("listJobs", { query: {} }), [], (message) => message.type === "job.updated");
   const catalog = useData(async () => {
     const projects = await call("listProjects");
-    const scopes: string[] = ["library", ...projects.map(({ id }) => "projects/" + id)];
+    const scopes: string[] = ["templates", ...projects.map(({ id }) => "projects/" + id)];
     const definitions = await Promise.allSettled(scopes.flatMap((scope) => (["node", "recipe"] as const).map(async (kind) => {
       const items = await call("listDefinitions", { query: { dir: scope + "/" + kind + "s" } });
       return items.filter((item) => item.path.endsWith(".json")).map((item) => ({
@@ -64,7 +67,7 @@ function PaletteContent({ close }: { close(): void }) {
   const start: number = Math.min(offset, Math.max(0, Math.ceil(options.length / 120) - 1) * 120);
   const highlightedJob: JobView | undefined = options.slice(start, start + 120).find((item) => item.path === highlighted)?.job;
 
-  return <Command key={selected ? "actions" : "search"} shouldFilter={false} label="Search &lt;PE/CORE&gt;" className={s.command}
+  return <Command key={selected ? "actions" : "search"} shouldFilter={false} label={`Search ${appName}`} className={s.command}
     onValueChange={selected ? undefined : setHighlighted}
     onKeyDown={(event) => {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && connected && !selected && highlightedJob) {
@@ -115,8 +118,8 @@ export function CommandPalette() {
       <span className={layout.searchLabel}>Search</span>
       <Kbd>Ctrl K</Kbd>
     </button>
-    <Modal open={open} onClose={() => setOpen(false)} title="Command palette">
+    <Dialog open={open} onOpenChange={setOpen} title="Command palette" width={640}>
       {open && <PaletteContent close={() => setOpen(false)} />}
-    </Modal>
+    </Dialog>
   </>;
 }

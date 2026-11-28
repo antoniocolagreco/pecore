@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createHashRouter, Navigate, RouterProvider } from "react-router";
 import { startLive } from "./api/live";
+import { ViewHistoryProvider } from "./components/ViewHistoryProvider";
+import { Showcase } from "./gallery/Showcase";
 import { Layout } from "./shell/Layout";
 import { ThemeLoader } from "./theme/ThemeLoader";
 import * as screens from "./screens";
@@ -21,11 +23,15 @@ const router = createHashRouter([
       { path: "/projects", element: <screens.Projects /> },
       { path: "/projects/new", element: <screens.NewProjectWizard /> },
       { path: "/projects/:id", element: <screens.ProjectPage /> },
-      { path: "/projects/:id/recipes/new", element: <screens.RecipeEditor /> },
       { path: "/edit/node/*", element: <screens.NodeEditor /> },
       { path: "/edit/recipe/*", element: <screens.RecipeEditor /> },
-      { path: "/library", element: <screens.Library /> },
+      { path: "/templates", element: <screens.Templates /> },
+      { path: "/templates/nodes/new", element: <screens.NodeEditor newTemplate /> },
+      { path: "/templates/recipes/new", element: <screens.RecipeEditor newTemplate /> },
+      { path: "/agents", element: <screens.Agents /> },
+      { path: "/agents/edit/:id?", element: <screens.AgentCatalogEditor /> },
       { path: "/settings", element: <screens.Settings /> },
+      { path: "/showcase", element: <Showcase /> },
       { path: "*", element: <Navigate to="/" replace /> },
     ],
   },
@@ -37,7 +43,7 @@ createRoot(document.getElementById("root")!).render(
     <TooltipProvider>
       <ToastProvider>
         <ThemeLoader />
-        <RouterProvider router={router} />
+        <ViewHistoryProvider><RouterProvider router={router} /></ViewHistoryProvider>
       </ToastProvider>
     </TooltipProvider>
   </StrictMode>,

@@ -1,0 +1,12 @@
+{
+  "name": "builder",
+  "tags": ["implementation"],
+  "description": "Implements the spec by filling the stubs until the tests pass; never edits tests; reports a test it believes is wrong instead of changing it",
+  "kind": "agent",
+  "prompt": "builder.md",
+  "agent": { "tier": "strong" },
+  "outcomes": ["success", "tests_disputed"],
+  "outputs": { "tests_disputed": "feedback" },
+  "changesFiles": true,
+  "timeoutSec": 3600
+}

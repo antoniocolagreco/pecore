@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { utilityProcess } from "electron";
 import type { UtilityProcess } from "electron";
-import { EngineMessage } from "@pecore/schemas";
+import { appName, EngineMessage } from "@pecore/schemas";
 import type { MainMessage } from "@pecore/schemas";
 import { runAdmin } from "./admin";
 
@@ -14,9 +14,9 @@ export type EngineHandle = {
 
 export type EngineCallbacks = { notify(n: { title: string; body: string; kind: string }): void; exited(code: number): void };
 
-export function startEngine(opts: { home: string; resources: string; version: string; devOrigin: string | null; downloads: string }, cb: EngineCallbacks): Promise<EngineHandle> {
+export function startEngine(opts: { home: string; resources: string; version: string; devOrigin: string | null; downloads: string; development: boolean }, cb: EngineCallbacks): Promise<EngineHandle> {
   const child: UtilityProcess = utilityProcess.fork(join(import.meta.dirname, "engine.js"), [], {
-    serviceName: "<PE/CORE> engine",
+    serviceName: `${appName} engine`,
     stdio: "inherit",
     env: {
       ...process.env,
@@ -24,6 +24,7 @@ export function startEngine(opts: { home: string; resources: string; version: st
       PECORE_RESOURCES: opts.resources,
       PECORE_APP_VERSION: opts.version,
       PECORE_DOWNLOADS: opts.downloads,
+      PECORE_STAGE: opts.development ? "dev" : "prod",
       ...(opts.devOrigin ? { PECORE_DEV_ORIGIN: opts.devOrigin } : {}),
     },
   });

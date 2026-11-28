@@ -1,6 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { apiClient } from "@pecore/schemas";
 import type { LiveMessage } from "@pecore/schemas";
 import { apiProject } from "../../test/api-project";
@@ -39,21 +38,6 @@ describe("system routes", () => {
     }
   });
 
-  it("lists theme files with their tokens or their errors", async () => {
-    const { home, call, close } = await apiProject();
-    await mkdir(join(home, "themes"), { recursive: true });
-    await writeFile(join(home, "themes", "night.json"), JSON.stringify({ name: "Night", tokens: { bg: "#000", accent: "rgb(1, 2, 3)" } }));
-    await writeFile(join(home, "themes", "bad.json"), JSON.stringify({ name: "Bad", tokens: { bg: "url(x)", nope: "#fff" } }));
-    await writeFile(join(home, "themes", "broken.json"), "{");
-    const themes = await call("listThemes");
-    expect(themes.map((t) => t.file)).toEqual(["bad.json", "broken.json", "night.json"]);
-    expect(themes[2]).toMatchObject({ theme: { name: "Night", tokens: { bg: "#000" } }, errors: [] });
-    expect(themes[0]!.theme).toBeNull();
-    expect(themes[0]!.errors.length).toBeGreaterThan(0);
-    expect(themes[1]!.errors.length).toBe(1);
-    await close();
-  });
-
   it("checks prerequisites with the setting each one points to; unknown accounts are 404", async () => {
     const { call, close } = await apiProject();
     expect(await call("checkPrerequisites")).toContainEqual(expect.objectContaining({ tool: "git", ok: true, setting: null }));
@@ -63,12 +47,23 @@ describe("system routes", () => {
     await close();
   });
 
+  it("starts account discovery from the API", async () => {
+    const { engine, call, close } = await apiProject();
+    try {
+      const discover = vi.spyOn(engine, "discoverAccounts").mockResolvedValue();
+      expect(await call("discoverAccounts")).toEqual({ ok: true });
+      expect(discover).toHaveBeenCalledOnce();
+    } finally {
+      await close();
+    }
+  });
+
   it("recheck of a forge account releases the job waiting with auth; a tool login streams progress", async () => {
     const { forge, engine } = await forgeProject();
     const api = await startApi(engine, { handlers: handlers("t"), validateResponses: true });
     const call = apiClient({ port: api.port, token: api.token });
     const p = engine.project("shop");
-    const { id } = await call("createJob", { body: { project: "shop", title: "Add hello", ticket: { text: "x", id: "7" } } });
+    const { id } = await call("createJob", { body: { project: "shop", title: "Add hello", request: "x", ticketId: "7" } });
     await until(() => p.executor.job(id).state !== "queued");
     await forge.set({ tokenValid: false });
     await until(() => p.executor.job(id).waiting_reason === "auth");

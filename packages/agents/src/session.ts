@@ -68,7 +68,7 @@ export async function openConnection(p: { connector: ResolvedConnector; login: L
     return { client, init, account: () => account };
   } catch (e) {
     await proc.stop();
-    throw new StartError("other", errorText(e));
+    throw new StartError("other", errorText(e), client.raw);
   }
 }
 
@@ -101,7 +101,7 @@ export async function startSession(p: StartParams): Promise<Session> {
   const { client, init } = await openConnection({ connector, login: p.login, spawn: p.spawn, cwd: p.cwd, secrets, ...(p.requestTimeoutMs !== undefined ? { requestTimeoutMs: p.requestTimeoutMs } : {}) });
   const reader = readerFor(c.reader);
   const events = new AsyncQueue<AgentEvent>();
-  const turn = { text: "", quota: undefined as Quota | undefined, model: undefined as string | undefined, cost: undefined as { amount: number; currency: string } | undefined, context: undefined as TurnResult["context"] };
+  const turn = { text: "", finalText: "", messageId: undefined as string | undefined, afterTool: false, quota: undefined as Quota | undefined, model: undefined as string | undefined, cost: undefined as { amount: number; currency: string } | undefined, context: undefined as TurnResult["context"] };
   let dropReplay = false;
   let prompting: boolean = false;
 
@@ -118,10 +118,19 @@ export async function startSession(p: StartParams): Promise<Session> {
     const u = (params as { update?: Record<string, unknown> }).update ?? {};
     if (u.sessionUpdate === "agent_message_chunk") {
       if (!prompting) return;
-      const text = (u.content as { text?: string } | undefined)?.text ?? "";
+      const chunk = (u.content as { text?: string } | undefined)?.text ?? "";
+      const text = turn.afterTool && chunk && turn.text && !turn.text.endsWith("\n\n") ? `${turn.text.endsWith("\n") ? "\n" : "\n\n"}${chunk}` : chunk;
+      if (chunk) {
+        const messageId: string | undefined = typeof u.messageId === "string" ? u.messageId : undefined;
+        if (messageId === undefined ? turn.afterTool : turn.messageId !== messageId) turn.finalText = "";
+        turn.messageId = messageId;
+        turn.finalText += chunk;
+        turn.afterTool = false;
+      }
       turn.text += text;
       events.push({ type: "text", text });
     } else if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") {
+      turn.afterTool = true;
       events.push({ type: "tool_call", toolCallId: String(u.toolCallId ?? ""), title: String(u.title ?? ""), kind: String(u.kind ?? ""), status: String(u.status ?? "") });
     } else if (u.sessionUpdate === "usage_update" && typeof u.used === "number" && typeof u.size === "number") {
       turn.context = { used: u.used, size: u.size };
@@ -138,9 +147,9 @@ export async function startSession(p: StartParams): Promise<Session> {
   const fail = async (e: unknown): Promise<never> => {
     await client.proc.stop();
     events.end();
-    if (e instanceof StartError) throw e;
+    if (e instanceof StartError) throw new StartError(e.kind, e.raw, client.raw);
     const kind = e instanceof RpcError && e.error.code === -32000 && e.error.message.startsWith("Authentication required") ? "auth" : "other";
-    throw new StartError(kind, errorText(e));
+    throw new StartError(kind, errorText(e), client.raw);
   };
 
   const meta = c.sessionMeta ?? undefined;
@@ -195,6 +204,9 @@ export async function startSession(p: StartParams): Promise<Session> {
     raw: client.raw,
     async prompt(content: string | readonly PromptContent[]): Promise<TurnResult> {
       turn.text = "";
+      turn.finalText = "";
+      turn.messageId = undefined;
+      turn.afterTool = false;
       turn.quota = undefined;
       const at = Date.now();
       let result: { stopReason?: TurnResult["stopReason"] } | undefined;
@@ -213,7 +225,7 @@ export async function startSession(p: StartParams): Promise<Session> {
       const usage = result ? reader.usage(result) : { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
       events.push({ type: "usage", usage });
       const err = classify({ ...(error ? { error } : {}), ...(result?.stopReason ? { stopReason: result.stopReason } : {}), ...(turn.quota ? { quota: turn.quota } : {}), text: turn.text, rules: c.errors, at });
-      const out: TurnResult = { usage, text: turn.text };
+      const out: TurnResult = { usage, text: turn.text, finalText: turn.finalText };
       if (result?.stopReason) out.stopReason = result.stopReason;
       if (err) out.error = err;
       const model: string | undefined = reader.model?.(result) ?? turn.model;

@@ -1,5 +1,4 @@
 {
-  "$schema": "../../schemas/connector.json",
   "name": "claude-code",
   "title": "Claude Code",
   "kind": "adapter",
@@ -15,6 +14,7 @@
   "loginCommand": ["{harnessPath}", "auth", "login", "--claudeai"],
   "loginUrlPattern": "https://\\S+",
   "loginReadsCode": true,
+  "loginCheck": { "kind": "identity" },
   "beforeLogin": {
     "darwin": [
       ["security", "create-keychain", "-p", "", "{home}/Library/Keychains/pecore.keychain-db"],

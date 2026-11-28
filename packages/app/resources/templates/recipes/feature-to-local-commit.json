@@ -1,0 +1,44 @@
+{
+  "name": "feature-to-local-commit",
+  "description": "Feature on a local repository with one provider: spec, tests, code, checks, review, human approval, commit to the job branch",
+  "start": "spec",
+  "ends": [
+    { "from": "spec", "on": "rejected", "result": "not_delivered" },
+    { "from": "human", "on": "rejected", "result": "not_delivered" },
+    { "from": "commit", "on": "success", "result": "succeeded" },
+    { "from": "commit", "on": "failure", "result": "failed" }
+  ],
+  "nodes": {
+    "spec": { "use": "spec-writer" },
+    "tests": { "use": "tests-writer", "reads": ["spec", "tests-check", "code"] },
+    "tests-check": { "use": "typecheck" },
+    "code": { "use": "builder", "reads": ["spec", "lint", "types", "test", "review", "human"] },
+    "lint": { "use": "eslint" },
+    "types": { "use": "typecheck" },
+    "test": { "use": "vitest" },
+    "review": { "use": "code-reviewer", "reads": ["spec", "lint", "types", "test"] },
+    "approve": { "use": "approver", "reads": ["spec", "review"] },
+    "human": { "use": "human-review", "reads": ["approve"] },
+    "commit": { "use": "git-commit", "requires": ["lint", "types", "test", "human"] }
+  },
+  "edges": [
+    { "from": "spec", "on": "success", "to": "tests" },
+    { "from": "tests", "on": "success", "to": "tests-check" },
+    { "from": "tests-check", "on": "failure", "to": "tests", "maxRounds": 3 },
+    { "from": "tests-check", "on": "success", "to": "code" },
+    { "from": "code", "on": "success", "to": "lint" },
+    { "from": "code", "on": "tests_disputed", "to": "tests", "maxRounds": 2 },
+    { "from": "lint", "on": "success", "to": "types" },
+    { "from": "types", "on": "success", "to": "test" },
+    { "from": "lint", "on": "failure", "to": "code", "maxRounds": 3 },
+    { "from": "types", "on": "failure", "to": "code", "maxRounds": 3 },
+    { "from": "test", "on": "failure", "to": "code", "maxRounds": 3 },
+    { "from": "test", "on": "success", "to": "review" },
+    { "from": "review", "on": "changes_requested", "to": "code", "maxRounds": 3 },
+    { "from": "review", "on": "approved", "to": "approve" },
+    { "from": "approve", "on": "success", "to": "human" },
+    { "from": "human", "on": "approved", "to": "commit" },
+    { "from": "human", "on": "changes_requested", "to": "code" },
+    { "from": "commit", "on": "stale", "to": "lint" }
+  ]
+}

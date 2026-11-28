@@ -1,0 +1,8 @@
+{
+  "forge": "git",
+  "tool": "git",
+  "credentialHelper": null,
+  "delivery": "git-delivery",
+  "comment": null,
+  "createRepo": null
+}

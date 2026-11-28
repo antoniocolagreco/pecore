@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { Artifact } from "./artifacts";
 import { AuthKind, FailureReason, JobState, JobWaitingReason, NodeRunState, PauseReason, WaitingReason } from "./errors";
+import { JobDefinitions } from "./job-definitions";
+import { AgentSession } from "./node";
 
 const Tokens = z.object({
   input: z.number().int().nonnegative(),
@@ -11,6 +13,7 @@ const Tokens = z.object({
 
 const QueueKind = z.enum([
   "human-node",
+  "ci-head",
   "agent-question",
   "engine-node",
   "source-node",
@@ -37,18 +40,17 @@ export type TicketSnapshot = z.infer<typeof TicketSnapshot>;
 export const TicketReply = z.object({ id: z.string().optional(), body: z.string(), author: z.string().nullable(), createdAt: z.string() });
 export type TicketReply = z.infer<typeof TicketReply>;
 
-export const OrderPlan = z.array(z.object({
+export const JobRequest = z.object({
   key: z.string().min(1),
   title: z.string().min(1),
   recipe: z.string().min(1).optional(),
-  ticketText: z.string(),
+  request: z.string().trim().min(1).describe("The complete request, including relevant ticket, page, and chat context."),
+  ticketId: z.string().trim().min(1).optional().describe("The original tracker ticket ID or link when this job is for a ticket."),
   dependsOn: z.array(z.string().min(1)).max(1),
   baseBranch: z.string().min(1).optional(),
-  attachmentIds: z.array(z.ulid()).optional(),
-}).strict());
-export type OrderPlan = z.infer<typeof OrderPlan>;
-
-const StoredOrderPlan = z.array(OrderPlan.element.extend({ recipeConfirmationId: z.ulid().optional() }));
+  attachmentIds: z.array(z.ulid()).optional().describe("IDs of original files from the current order to attach to this job."),
+}).strict();
+export type JobRequest = z.infer<typeof JobRequest>;
 const OrderId = z.string().min(1);
 const ev = <T extends string, P extends z.ZodType>(type: T, payload: P) => z.object({ type: z.literal(type), payload });
 
@@ -58,7 +60,9 @@ export const EventBody = z.discriminatedUnion("type", [
     z.object({
       title: z.string(),
       recipe: z.unknown(),
-      ticket: Artifact.nullable(),
+      definitions: JobDefinitions.optional(),
+      request: z.string(),
+      ticketId: z.string().optional(),
       attachments: z.array(Artifact).optional(),
       recipeConfirmationId: z.ulid().optional(),
       parentJobId: z.string().nullable(),
@@ -70,7 +74,18 @@ export const EventBody = z.discriminatedUnion("type", [
       orderKey: z.string().min(1).optional(),
     }),
   ),
-  ev("job.state_changed", z.object({ state: JobState, reason: z.union([JobWaitingReason, PauseReason, z.string()]).nullable() })),
+  ev("job.definitions_saved", JobDefinitions),
+  ev("job.ci_check", z.object({
+    runId: z.string(),
+    commit: z.string().regex(/^[a-f0-9]{40}$/i),
+    pullRequest: z.number().int().positive(),
+    deadline: z.number().int(),
+    nextCheck: z.number().int(),
+    corrections: z.number().int().nonnegative(),
+    result: z.enum(["pending", "ci_passed", "ci_failed", "ci_exhausted", "ci_timeout"]),
+    log: Artifact.optional(),
+  })),
+  ev("job.state_changed", z.object({ state: JobState, reason: z.union([JobWaitingReason, PauseReason, z.string()]).nullable(), detail: z.string().optional() })),
   ev(
     "job.base_changed",
     z.object({ cause: z.enum(["parent_commit", "parent_merged", "realign", "fetched"]), base: z.string(), oldBase: z.string(), target: z.string() }),
@@ -102,7 +117,7 @@ export const EventBody = z.discriminatedUnion("type", [
   ),
   ev(
     "node_run.completed",
-    z.object({ nodeRunId: z.string(), outcome: z.string(), contentBefore: z.string().nullable(), contentAfter: z.string().nullable(), artifacts: z.array(Artifact) }),
+    z.object({ nodeRunId: z.string(), outcome: z.string(), filesHashBefore: z.string().nullable(), filesHashAfter: z.string().nullable(), artifacts: z.array(Artifact) }),
   ),
   ev("node_run.failed", z.object({ nodeRunId: z.string(), reason: FailureReason })),
   ev(
@@ -116,8 +131,8 @@ export const EventBody = z.discriminatedUnion("type", [
       connectorVersion: z.string().nullable(),
       account: z.string().nullable(),
       osUser: z.string(),
-      sessionGroup: z.string().nullable(),
-      logPath: z.string(),
+      agentId: z.string().optional(),
+      agentSession: AgentSession.optional(),
     }),
   ),
   ev("attempt.session_started", z.object({ attemptId: z.string(), sessionId: z.string(), resumed: z.boolean() })),
@@ -148,7 +163,7 @@ export const EventBody = z.discriminatedUnion("type", [
   ev("order.read", z.object({ orderId: OrderId, ticket: TicketSnapshot, trusted: z.boolean() })),
   ev("order.handed", z.object({ orderId: OrderId, replies: z.array(TicketReply).optional(), askId: z.ulid().nullish() })),
   ev("order.asked", z.object({ orderId: OrderId, commentAt: z.number().int().nonnegative() })),
-  ev("order.planned", z.object({ orderId: OrderId, plan: StoredOrderPlan })),
+  ev("order.planned", z.object({ orderId: OrderId, plan: z.array(JobRequest) })),
   ev("order.done", z.object({ orderId: OrderId })),
   ev("order.dropped", z.object({ orderId: OrderId, reason: z.string() })),
 ]);

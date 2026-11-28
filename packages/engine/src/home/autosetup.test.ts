@@ -2,15 +2,16 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "@pecore/schemas";
-import type { LiveMessage } from "@pecore/schemas";
+import type { LiveMessage, NodeAgent } from "@pecore/schemas";
+import { setTestConfiguration, testConfiguration } from "../../test/configuration";
 import { fakeHarnesses } from "../../test/fake-harness";
 import type { FakeHarness } from "../../test/fake-harness";
 import { until } from "../../test/forge-project";
-import { shippedLibrary, tempDir } from "../../test/tmp";
+import { shippedTemplates, tempDir } from "../../test/tmp";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
 import { Engine } from "../main";
-import { git } from "./git-commit";
+import type { AgentServices } from "../accounts/agents";
 
 type Notice = { kind: string; title: string; body: string };
 
@@ -35,6 +36,14 @@ const opencode: FakeHarness = {
   defaultModel: "opencode/big-pickle",
   cliModels: ["openrouter/qwen/qwen3-max", "opencode/big-pickle", "openrouter/deepseek/deepseek-v4-flash"],
   models: { "opencode/big-pickle": ["low", "high"], "openrouter/qwen/qwen3-max": ["low", "medium", "high"], "openrouter/deepseek/deepseek-v4-flash": ["minimal", "low"] },
+};
+
+
+const pi: FakeHarness = {
+  version: "1.5.2",
+  email: null,
+  defaultModel: "opencode-go/kimi-k3",
+  models: { "opencode-go/kimi-k3": ["low", "high", "max"], "opencode-go/glm-5.3": ["low", "high"] },
 };
 
 const opencodeConfig = `{
@@ -64,40 +73,58 @@ async function setup() {
   await writeFile(join(process.env.HOME, ".config", "opencode", "opencode.jsonc"), opencodeConfig);
   const harnesses = await fakeHarnesses(root);
   const notices: Notice[] = [];
-  const start = async () => {
+  const start = async (waitForDiscovery: boolean = true, checkLogins: boolean = true) => {
     const engine = await Engine.start({
       home,
-      library: shippedLibrary,
+      templates: shippedTemplates,
       agents: { connectorsDir: harnesses.connectorsDir, adaptersDir: join(root, "adapters"), adapters: {} },
       notify: (n) => notices.push(n),
+      checkLogins,
     });
+    if (waitForDiscovery) await engine.setupDone;
     const api = await startApi(engine, { handlers: handlers("0.0.0-test"), validateResponses: true });
     const call = apiClient({ port: api.port, token: api.token });
     return { engine, call, close: async () => { await api.close(); await engine.shutdown(); } };
   };
-  const json = async (file: string): Promise<unknown> => JSON.parse(await readFile(join(home, file), "utf8"));
-  const text = (file: string): Promise<string | null> => readFile(join(home, file), "utf8").catch(() => null);
-  const head = async (): Promise<string> => (await git(home, ["log", "-1", "--format=%H %s"])).trim();
-  return { home, harnesses, notices, start, json, text, head };
+  const records = () => testConfiguration(home, (configuration) => ({ ...configuration.read(), tracking: configuration.autoSetupProfiles() }));
+  return { home, harnesses, notices, start, records };
 }
 
 describe("auto-setup", () => {
+  it("makes a model account available before the other harnesses finish checking", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", claude);
+    const gate: string = join(await tempDir(), "release");
+    await writeFile(join(s.harnesses.connectorsDir, "..", "bin", "opencode"),
+      `#!/bin/sh\nwhile [ ! -f "${gate}" ]; do /bin/sleep 0.05; done\nexit 1\n`, { mode: 0o700 });
+    const app = await s.start(false);
+    try {
+      await until(() => app.engine.global().accounts.accounts.some(({ id }) => id === "claude-code")
+        && !app.engine.accountDiscovery().includes("claude-code"), 3000);
+      expect(await app.call("getAccountDiscovery")).toContain("opencode");
+      expect((await app.call("getAccounts")).value.accounts).toContainEqual(expect.objectContaining({ id: "claude-code" }));
+      expect((await app.call("getSettings")).value).toHaveProperty("projectsFolder");
+    } finally {
+      await writeFile(gate, "");
+      await app.close();
+    }
+  });
+
   it("sets up every logged-in harness at start with models and efforts read from the harness", async () => {
     const s = await setup();
     await s.harnesses.set("claude-code", claude);
     await s.harnesses.set("codex", codex);
     await s.harnesses.set("opencode", opencode);
     await mkdir(s.home, { recursive: true });
-    await writeFile(join(s.home, "settings.json"), JSON.stringify({ firstRunDone: true }));
     const app = await s.start();
 
-    expect(await s.json("accounts.json")).toEqual({
-      accounts: [
+    const { accounts } = (await s.records()).accounts;
+    expect(accounts).toHaveLength(3);
+    expect(accounts).toEqual(expect.arrayContaining([
         expect.objectContaining({ id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }),
         expect.objectContaining({ id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" }),
         expect.objectContaining({ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }),
-      ],
-    });
+    ]));
     const profiles = [
       { id: "claude-code-frontier", account: "claude-code", model: "claude-opus-9", effort: "max" },
       { id: "claude-code-strong", account: "claude-code", model: "claude-sonnet-9", effort: "high" },
@@ -112,9 +139,9 @@ describe("auto-setup", () => {
       { id: "opencode-standard", account: "opencode", model: "opencode/big-pickle", effort: "low" },
       { id: "opencode-cheap", account: "opencode", model: "openrouter/deepseek/deepseek-v4-flash", effort: "minimal" },
     ];
-    expect(await s.json("profiles.json")).toEqual({ profiles });
-    expect(await s.json("auto-setup.json")).toEqual({ profiles });
-    expect(await s.json("tiers.json")).toEqual({
+    expect((await s.records()).profiles).toEqual({ profiles });
+    expect((await s.records()).tracking).toEqual({ profiles });
+    expect((await s.records()).tiers).toEqual({
       tiers: {
         frontier: ["claude-code-frontier", "codex-frontier", "opencode-frontier"],
         strong: ["claude-code-strong", "codex-strong", "opencode-strong"],
@@ -122,20 +149,19 @@ describe("auto-setup", () => {
         cheap: ["claude-code-cheap", "codex-cheap", "opencode-cheap"],
       },
     });
-    expect(await s.json("settings.json")).toEqual({ assistant: { profile: "claude-code-frontier" } });
-    expect(app.engine.global().settings.assistant.profile).toBe("claude-code-frontier");
-    expect(app.engine.global().settings.pm.profile).toBeNull();
+    const standard = app.engine.global().profiles.profiles.find(({ id }) => id === "claude-code-standard")!;
+    expect(app.engine.chatAgent()?.model).toEqual({ account: standard.account, model: standard.model, effort: standard.effort });
     expect(app.engine.global().profiles.profiles).toHaveLength(12);
-    expect(await s.head()).toMatch(/ auto-setup: Set up Claude Code, Codex, and OpenCode: 12 profiles added$/);
     expect(s.notices).toEqual([{ kind: "auto-setup", title: "<PE/CORE> setup", body: "Set up Claude Code, Codex, and OpenCode: 12 profiles added" }]);
     expect(await app.call("listNotifications")).toContainEqual(expect.objectContaining({ kind: "auto-setup", body: "Set up Claude Code, Codex, and OpenCode: 12 profiles added" }));
     expect(await app.call("getSetup")).toEqual({
       harnesses: [
-        { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: true },
-        { connector: "codex", installed: true, version: "0.170.0", loggedIn: true },
-        { connector: "opencode", installed: true, version: "2.4.0", loggedIn: true },
+        { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: true, loginCheck: "identity" },
+        { connector: "codex", installed: true, version: "0.170.0", loggedIn: true, loginCheck: "identity" },
+        { connector: "opencode", installed: true, version: "2.4.0", loggedIn: true, loginCheck: "models" },
+        { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
       ],
-      modelAccountWorks: true,
+      workingAccounts: ["claude-code", "codex", "opencode"],
     });
     await app.close();
   });
@@ -146,42 +172,67 @@ describe("auto-setup", () => {
     await s.harnesses.set("codex", codex);
     await s.harnesses.set("opencode", opencode);
     await (await s.start()).close();
-    const files = ["accounts.json", "profiles.json", "tiers.json", "settings.json", "auto-setup.json"];
-    const before = await Promise.all(files.map(s.text));
-    const commit = await s.head();
+    const before = await s.records();
 
     await (await s.start()).close();
-    expect(await Promise.all(files.map(s.text))).toEqual(before);
-    expect(await s.head()).toBe(commit);
+    expect(await s.records()).toEqual(before);
     expect(s.notices).toHaveLength(1);
+  });
+
+  it("creates and protects both cards, then preserves edits across restarts", async () => {
+    const s = await setup();
+    await s.harnesses.set("codex", codex);
+    const app = await s.start();
+    const catalog = await app.call("getAgents");
+    expect(catalog.value.agents).toMatchObject([
+      { id: "assistant", name: "Assistant", color: "#FFFFFF", model: { account: "codex", model: "gpt-9", effort: "medium" } },
+      { id: "agent-default", name: "Default Agent", color: "#68389A", model: { account: "codex", model: "gpt-9", effort: "medium" } },
+    ]);
+    for (const card of catalog.value.agents) {
+      const others: NodeAgent[] = catalog.value.agents.filter(({ id }) => id !== card.id);
+      await expect(app.call("putAgents", { body: { value: { agents: others }, baseSha256: catalog.sha256 } })).rejects.toThrow("cannot be renamed or deleted");
+      await expect(app.call("putAgents", { body: { value: { agents: [...others, { ...card, name: "Renamed" }] }, baseSha256: catalog.sha256 } })).rejects.toThrow("cannot be renamed or deleted");
+    }
+    const agents: NodeAgent[] = catalog.value.agents.map((card) => ({ ...card, color: "#224466", model: { account: "codex", model: "gpt-9-mini", effort: "low" } }));
+    await app.call("putAgents", { body: { value: { agents }, baseSha256: catalog.sha256 } });
+    expect(app.engine.chatAgent()?.model).toEqual(agents[0]?.model);
+    await app.close();
+
+    const reopened = await s.start();
+    expect((await reopened.call("getAgents")).value.agents).toEqual(agents);
+    await reopened.close();
+
+    await setTestConfiguration(s.home, "agents", { agents: [] });
+    const recovered = await s.start();
+    expect((await recovered.call("getAgents")).value.agents).toEqual(catalog.value.agents);
+    await recovered.close();
   });
 
   it("refreshes the profiles it wrote when the harness offer changes; profiles the user changed or removed stay as they are", async () => {
     const s = await setup();
     await s.harnesses.set("claude-code", claude);
     await (await s.start()).close();
-    const profiles = (await s.json("profiles.json")) as { profiles: { id: string; model: string; effort: string | null }[] };
-    const tiers = (await s.json("tiers.json")) as { tiers: Record<string, string[]> };
-    await writeFile(join(s.home, "profiles.json"), JSON.stringify({
+    const { profiles, tiers } = await s.records();
+    await setTestConfiguration(s.home, "profiles", {
       profiles: profiles.profiles
         .filter((p) => p.id !== "claude-code-cheap")
         .map((p) => (p.id === "claude-code-strong" ? { ...p, model: "claude-opus-9", effort: "low" } : p)),
-    }));
-    await writeFile(join(s.home, "tiers.json"), JSON.stringify({ tiers: { ...tiers.tiers, cheap: [] } }));
+    });
+    await setTestConfiguration(s.home, "tiers", { tiers: { ...tiers.tiers, cheap: [] } });
     await s.harnesses.set("claude-code", {
       ...claude,
       models: { "claude-opus-10": ["low", "high", "max"], "claude-sonnet-9": ["low", "medium", "high", "xhigh"], "claude-opus-9": ["low", "max"], "claude-haiku-9": [] },
     });
 
     const app = await s.start();
-    expect(await s.json("profiles.json")).toEqual({
+    expect((await s.records()).profiles).toEqual({
       profiles: [
         { id: "claude-code-frontier", account: "claude-code", model: "claude-opus-10", effort: "max" },
         { id: "claude-code-strong", account: "claude-code", model: "claude-opus-9", effort: "low" },
         { id: "claude-code-standard", account: "claude-code", model: "claude-sonnet-9", effort: "medium" },
       ],
     });
-    expect(await s.json("auto-setup.json")).toEqual({
+    expect((await s.records()).tracking).toEqual({
       profiles: [
         { id: "claude-code-frontier", account: "claude-code", model: "claude-opus-10", effort: "max" },
         { id: "claude-code-strong", account: "claude-code", model: "claude-sonnet-9", effort: "high" },
@@ -189,8 +240,8 @@ describe("auto-setup", () => {
         { id: "claude-code-cheap", account: "claude-code", model: "claude-haiku-9", effort: null },
       ],
     });
-    expect(((await s.json("tiers.json")) as { tiers: Record<string, string[]> }).tiers.cheap).toEqual([]);
-    expect(await s.head()).toMatch(/ auto-setup: Set up Claude Code: 1 profile updated$/);
+    expect((((await s.records()).tiers) as { tiers: Record<string, string[]> }).tiers.cheap).toEqual([]);
+    expect(s.notices.at(-1)?.body).toBe("Set up Claude Code: 1 profile updated");
     expect(app.engine.global().profiles.profiles.find((p) => p.id === "claude-code-frontier")?.model).toBe("claude-opus-10");
     expect(s.notices.at(-1)?.body).toBe("Set up Claude Code: 1 profile updated");
     await app.close();
@@ -203,59 +254,134 @@ describe("auto-setup", () => {
     await s.harnesses.set("opencode", null);
     const app = await s.start();
 
-    for (const file of ["accounts.json", "profiles.json", "tiers.json", "auto-setup.json"]) expect(await s.text(file)).toBeNull();
+    expect(await s.records()).toMatchObject({
+      accounts: { accounts: [] },
+      profiles: { profiles: [] },
+      tiers: { tiers: { frontier: [], strong: [], standard: [], cheap: [] } },
+      tracking: { profiles: [] },
+    });
     expect(s.notices).toEqual([]);
+    expect((await app.call("getAgents")).value.agents).toMatchObject([{ name: "Assistant", color: "#FFFFFF", model: null }, { name: "Default Agent", color: "#68389A", model: null }]);
     expect(await app.call("getSetup")).toEqual({
       harnesses: [
-        { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: false },
-        { connector: "codex", installed: true, version: "0.100.0", loggedIn: false },
-        { connector: "opencode", installed: false, version: null, loggedIn: false },
+        { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: false, loginCheck: "identity" },
+        { connector: "codex", installed: true, version: "0.100.0", loggedIn: false, loginCheck: "identity" },
+        { connector: "opencode", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+        { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
       ],
-      modelAccountWorks: false,
+      workingAccounts: [],
     });
-    await expect(app.call("startSetupLogin", { params: { connector: "opencode" } })).rejects.toMatchObject({ status: 404 });
+    await expect(app.call("startHarnessLogin", { params: { connector: "opencode" }, body: {} })).rejects.toMatchObject({ status: 404 });
 
     const messages: LiveMessage[] = [];
     app.engine.on("live", (m: LiveMessage) => messages.push(m));
-    const { loginId } = await app.call("startSetupLogin", { params: { connector: "claude-code" } });
+    const { loginId } = await app.call("startHarnessLogin", { params: { connector: "claude-code" }, body: {} });
     expect(loginId).toMatch(/^claude-code:/);
     await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === loginId && m.done));
     expect(messages).toContainEqual(expect.objectContaining({ type: "login.progress", loginId, url: "https://login.example.test/device" }));
-    expect(await s.json("accounts.json")).toEqual({ accounts: [expect.objectContaining({ id: "claude-code", connector: "claude-code" })] });
-    expect(((await s.json("profiles.json")) as { profiles: unknown[] }).profiles).toHaveLength(4);
+    expect((await s.records()).accounts).toEqual({ accounts: [expect.objectContaining({ id: "claude-code", connector: "claude-code" })] });
+    expect((((await s.records()).profiles) as { profiles: unknown[] }).profiles).toHaveLength(4);
+    expect((await app.call("getAgents")).value.agents).toMatchObject([{ name: "Assistant", model: { account: "claude-code" } }, { name: "Default Agent", model: { account: "claude-code" } }]);
     expect(s.notices).toEqual([{ kind: "auto-setup", title: "<PE/CORE> setup", body: "Set up Claude Code: 4 profiles added" }]);
     expect(await app.call("getSetup")).toEqual({
       harnesses: [
-        { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: true },
-        { connector: "codex", installed: true, version: "0.100.0", loggedIn: false },
-        { connector: "opencode", installed: false, version: null, loggedIn: false },
+        { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: true, loginCheck: "identity" },
+        { connector: "codex", installed: true, version: "0.100.0", loggedIn: false, loginCheck: "identity" },
+        { connector: "opencode", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+        { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
       ],
-      modelAccountWorks: true,
+      workingAccounts: ["claude-code"],
     });
     await app.close();
+  });
+
+  it("starts the login named by loginId when a harness has more than one account", async () => {
+    const s = await setup();
+    await s.harnesses.set("codex", codex);
+    await setTestConfiguration(s.home, "accounts", { accounts: [
+      { id: "work1", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+      { id: "work2", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+    ] });
+    const app = await s.start();
+    try {
+      const selected = (await app.engine.loginViews()).find((login) => login.account === "work2")!;
+      expect(await app.call("loginProviders", { params: { connector: "codex" }, query: { loginId: selected.id } })).toEqual([]);
+      await expect(app.call("loginProviders", { params: { connector: "codex" }, query: { loginId: "missing" } })).rejects.toMatchObject({ status: 404 });
+      const { loginId } = await app.call("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: selected.id } });
+      expect(loginId).toBe(selected.id);
+      await expect(app.call("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: "missing" } })).rejects.toMatchObject({ status: 404 });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("reads providers from the login selected by loginId", async () => {
+    const s = await setup();
+    await s.harnesses.set("pi", pi);
+    await setTestConfiguration(s.home, "accounts", { accounts: [
+      { id: "work1", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+      { id: "work2", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+    ] });
+    const app = await s.start();
+    try {
+      const selected = (await app.engine.loginViews()).find((login) => login.account === "work2")!;
+      expect(await app.call("loginProviders", { params: { connector: "pi" }, query: { loginId: selected.id } })).toEqual(["openai-codex", "anthropic", "selected-login"]);
+      expect(await app.call("loginProviders", { params: { connector: "pi" }, query: {} })).toEqual(["openai-codex", "anthropic"]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("lists the providers a harness logs in to and logs in to the chosen one", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", { ...claude, email: null });
+    await s.harnesses.set("pi", pi);
+    const app = await s.start();
+    try {
+      expect(await app.call("loginProviders", { params: { connector: "pi" }, query: {} })).toEqual(["openai-codex", "anthropic"]);
+      expect(await app.call("loginProviders", { params: { connector: "claude-code" }, query: {} })).toEqual([]);
+      await expect(app.call("startHarnessLogin", { params: { connector: "pi" }, body: {} })).rejects.toMatchObject({ status: 409 });
+      await expect(app.call("startHarnessLogin", { params: { connector: "pi" }, body: { provider: "x; touch y" } })).rejects.toMatchObject({ status: 400 });
+
+      const messages: LiveMessage[] = [];
+      app.engine.on("live", (m: LiveMessage) => messages.push(m));
+      const { loginId } = await app.call("startHarnessLogin", { params: { connector: "pi" }, body: { provider: "anthropic" } });
+      await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === loginId && m.done));
+      expect(messages).toContainEqual(expect.objectContaining({ type: "login.progress", loginId, url: "https://login.example.test/device?provider=anthropic&env=anthropic" }));
+      expect(messages).toContainEqual(expect.objectContaining({ loginId, done: true, text: "login ended (exit 0); state: logged_in" }));
+
+      messages.length = 0;
+      const key = await app.call("startHarnessLogin", { params: { connector: "pi" }, body: { provider: "opencode-go" } });
+      await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === key.loginId && m.text === "Enter OpenCode API key: "));
+      await app.call("loginCode", { params: { id: key.loginId }, body: { code: "sk-test" } });
+      await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === key.loginId && m.done));
+      expect(messages).toContainEqual(expect.objectContaining({ loginId: key.loginId, text: "Saved API key of 7 characters" }));
+    } finally {
+      await app.close();
+    }
   });
 
   it("uses the account and Assistant model the user already has; with no ranked model every tier uses the harness default", async () => {
     const s = await setup();
     await s.harnesses.set("codex", { ...codex, variants: false, models: { "gpt-9": ["low", "medium", "high"], "gpt-9-codex": ["medium"] } });
     await mkdir(s.home, { recursive: true });
-    await writeFile(join(s.home, "accounts.json"), JSON.stringify({ accounts: [{ id: "work", kind: "model", provider: "openai", connector: "codex", login: "subscription" }] }));
-    await writeFile(join(s.home, "profiles.json"), JSON.stringify({ profiles: [{ id: "mine", account: "work", model: "gpt-9" }] }));
-    await writeFile(join(s.home, "settings.json"), JSON.stringify({ assistant: { profile: "mine" } }));
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "work", kind: "model", provider: "openai", connector: "codex", login: "subscription" }] });
+    await setTestConfiguration(s.home, "profiles", { profiles: [{ id: "mine", account: "work", model: "gpt-9" }] });
+    await setTestConfiguration(s.home, "agents", { agents: [{ id: "assistant", kind: "agent", name: "Assistant", color: "#FFFFFF", model: { account: "work", model: "gpt-9", effort: null }, compaction: { auto: 131_072, max: 262_144 } }] });
     const app = await s.start();
 
-    expect(await s.json("accounts.json")).toEqual({ accounts: [{ id: "work", kind: "model", provider: "openai", connector: "codex", login: "subscription" }] });
-    expect(await s.json("profiles.json")).toEqual({
+    expect((await s.records()).accounts).toEqual({ accounts: [{ id: "work", kind: "model", provider: "openai", connector: "codex", login: "subscription", email: null, maxParallel: 2 }] });
+    expect((await s.records()).profiles).toEqual({
       profiles: [
-        { id: "mine", account: "work", model: "gpt-9" },
+        { id: "mine", account: "work", model: "gpt-9", effort: null },
         { id: "codex-frontier", account: "work", model: "gpt-9", effort: "high" },
         { id: "codex-strong", account: "work", model: "gpt-9", effort: "high" },
         { id: "codex-standard", account: "work", model: "gpt-9", effort: "medium" },
         { id: "codex-cheap", account: "work", model: "gpt-9", effort: "low" },
       ],
     });
-    expect(await s.json("settings.json")).toEqual({ assistant: { profile: "mine" } });
-    expect(await s.head()).toMatch(/ auto-setup: Set up Codex: 4 profiles added$/);
+    expect(app.engine.chatAgent()?.model).toEqual({ account: "work", model: "gpt-9", effort: null });
+    expect(s.notices.at(-1)?.body).toBe("Set up Codex: 4 profiles added");
     await app.close();
   });
 
@@ -278,6 +404,47 @@ describe("auto-setup", () => {
     await app.close();
   });
 
+  it("reports a model-only login as unchecked until its connector check reads the models", async () => {
+    const s = await setup();
+    await s.harnesses.set("pi", pi);
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" }] });
+    const app = await s.start(false, false);
+    try {
+      const agents = (app.engine as unknown as { agents: AgentServices }).agents;
+      const login = (await agents.logins())[0]!;
+      expect(await app.engine.loginViews()).toEqual([expect.objectContaining({ id: login.id, state: "unchecked" })]);
+      await agents.check(login);
+      expect(await app.engine.loginViews()).toEqual([expect.objectContaining({ id: login.id, state: "logged_in" })]);
+      expect(await app.engine.recheckLogin(login.id)).toMatchObject({ state: "logged_in", email: null });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("shows pi as logged in when its ACP session lists models, and takes its models and efforts from the session", async () => {
+    const s = await setup();
+    await s.harnesses.set("pi", pi);
+    const app = await s.start();
+    const login = async () => (await app.call("listLogins")).find((item) => item.connector === "pi");
+    await vi.waitFor(async () => expect(await login()).toMatchObject({ state: "logged_in", email: null }), { timeout: 15_000 });
+    expect(await app.call("recheckLogin", { params: { id: (await login())!.id } })).toMatchObject({ state: "logged_in", email: null, plan: null });
+    expect(await app.call("accountOptions", { params: { id: "pi" }, query: {} })).toEqual({
+      models: ["opencode-go/kimi-k3", "opencode-go/glm-5.3"],
+      efforts: ["low", "high", "max"],
+    });
+    expect(await app.call("accountOptions", { params: { id: "pi" }, query: { model: "opencode-go/glm-5.3" } })).toEqual({
+      models: ["opencode-go/kimi-k3", "opencode-go/glm-5.3"],
+      efforts: ["low", "high"],
+    });
+    expect((await s.records()).profiles).toEqual({ profiles: [
+      { id: "pi-frontier", account: "pi", model: "opencode-go/kimi-k3", effort: "max" },
+      { id: "pi-strong", account: "pi", model: "opencode-go/kimi-k3", effort: "max" },
+      { id: "pi-standard", account: "pi", model: "opencode-go/kimi-k3", effort: "high" },
+      { id: "pi-cheap", account: "pi", model: "opencode-go/kimi-k3", effort: "low" },
+    ] });
+    await app.close();
+  });
+
   it("reads an account's models once and again only when asked to refresh", async () => {
     const s = await setup();
     await s.harnesses.set("opencode", opencode);
@@ -289,6 +456,24 @@ describe("auto-setup", () => {
     const refreshed = { models: ["opencode/big-pickle"], efforts: ["low", "high"] };
     expect(await app.call("refreshAccountOptions", { params: { id: "opencode" } })).toEqual(refreshed);
     expect(await app.call("accountOptions", { params: { id: "opencode" }, query: {} })).toEqual(refreshed);
+    await app.close();
+  });
+
+  it("does not rerun the model command to read a chosen model's efforts", async () => {
+    const s = await setup();
+    const log = join(await tempDir(), "models.log");
+    await s.harnesses.set("opencode", { ...opencode, modelsLog: log });
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start(false, false);
+    const calls = async (): Promise<number> => (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean).length;
+    await app.call("refreshAccountOptions", { params: { id: "opencode" } });
+    const before: number = await calls();
+    expect(before).toBeGreaterThan(0);
+    expect(await app.call("accountOptions", { params: { id: "opencode" }, query: { model: "openrouter/qwen/qwen3-max" } })).toEqual({
+      models: ["openrouter/qwen/qwen3-max", "opencode/big-pickle", "openrouter/deepseek/deepseek-v4-flash"],
+      efforts: ["low", "medium", "high"],
+    });
+    expect(await calls()).toBe(before);
     await app.close();
   });
 
@@ -309,16 +494,16 @@ describe("auto-setup", () => {
     await app.close();
   });
 
-  it("writes nothing when its own record of past writes cannot be read", async () => {
+  it("ignores old tracking files when setting up accounts", async () => {
     const s = await setup();
     await s.harnesses.set("claude-code", claude);
     await mkdir(s.home, { recursive: true });
     await writeFile(join(s.home, "auto-setup.json"), "{");
     const app = await s.start();
-    expect(await s.text("accounts.json")).toBeNull();
-    expect(await s.text("profiles.json")).toBeNull();
-    expect(await s.text("auto-setup.json")).toBe("{");
-    expect(s.notices).toEqual([]);
+    expect((await s.records()).accounts.accounts).toMatchObject([{ id: "claude-code" }]);
+    expect((await s.records()).profiles.profiles).toHaveLength(4);
+    expect((await s.records()).tracking.profiles).toHaveLength(4);
+    expect(s.notices).toHaveLength(1);
     await app.close();
   });
 });

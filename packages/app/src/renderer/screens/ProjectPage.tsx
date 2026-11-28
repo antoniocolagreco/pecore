@@ -1,206 +1,103 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import type { DefinitionEntry, DefinitionFile, ForgeAccount, Project, ProjectView } from "@pecore/schemas";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { accountLabel, activeJiraAccountLabel, appName } from "@pecore/schemas";
+import type { DefinitionEntry, ForgeAccount, Project, ProjectView, TrackerProvider } from "@pecore/schemas";
+import { ProjectManagerSettings } from "./Agents";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { Button, Empty, ErrorText, Field, Page, ui } from "../components/ui";
-import { Button as DsButton } from "../ds/button";
+import { DefinitionIcon, useDefinitionIcons } from "../components/DefinitionIcon";
+import { PageActions, PageActionsSlot } from "../components/PageActions";
+import { ErrorText, Page, ui } from "../components/ui";
+import { useViewState } from "../components/useViewState";
+import { Button, IconButton } from "../ds/button";
 import { RadioGroup } from "../ds/choice";
-import { Tabs } from "../ds/data";
-import { Alert, Card, Spinner } from "../ds/feedback";
+import { Details, Table, Tabs } from "../ds/data";
+import { Alert, Card, EmptyState, Spinner } from "../ds/feedback";
 import { TextArea, TextField } from "../ds/field";
-import { PlusIcon } from "../ds/icons";
+import { PlusIcon, TrashIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
 import { JobTable, useJobs } from "./Jobs";
+import { KnowledgeBase } from "./KnowledgeBase";
+import { object, string } from "./NodeEditor";
+import { ProjectsSidebar } from "./Projects";
 import { ProjectExportDialog } from "./ProjectShareDialogs";
 import s from "./ProjectPage.module.css";
 
 const pageSize: number = 100;
 
-type Draft = { text: string; baseSha256: string | null };
-
-function FileEditor({ file, path, onSaved }: {
-  file: DefinitionFile | null;
-  path: string;
-  onSaved(file: DefinitionFile): void;
-}) {
+function Recipes({ id }: { id: string }) {
   const connected: boolean = useConnected();
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [comparison, setComparison] = useState<{ sha256: string | null } | null>(null);
-  const latestText: string = file?.content ?? "";
-  const latestHash: string | null = file?.sha256 ?? null;
-  const text: string = draft?.text ?? latestText;
-  const changed: boolean = draft !== null && draft.baseSha256 !== latestHash;
-  const comparing: boolean = comparison !== null && comparison.sha256 === latestHash;
-  const save = useAction(async (baseSha256: string | null) => {
-    const { sha256 } = await call("saveDefinition", { params: { path }, body: { content: text, baseSha256 } });
-    setDraft(null);
-    setComparison(null);
-    onSaved({ path, content: text, sha256 });
+  const { search: recipesSearch } = useLocation();
+  const icons = useDefinitionIcons();
+  const dir: string = `projects/${id}/recipes`;
+  const templatesDir: string = "templates/recipes";
+  const entries = useData(() => call("listDefinitions", { query: { dir } }), [dir], (m) => m.type === "project.updated" && m.projectId === id);
+  const available = useData(() => call("listDefinitions", { query: { dir: templatesDir } }), [], (m) => m.type === "definition.changed" && m.path.startsWith(templatesDir + "/"));
+  const [name, setName] = useViewState("project.recipes.template", "");
+  const [page, setPage] = useViewState("project.recipes.page", 0);
+  const add = useAction(async () => {
+    await call("instantiate", { body: { kind: "recipe", name, project: id } });
+    setName("");
+    entries.reload();
   });
-  const disabled: boolean = !connected || save.busy;
-  return (
-    <div className={ui.stack}>
-      <Field label={path.split("/knowledge/")[1] ?? path}>
-        <textarea className={s.editor} rows={10} spellCheck={false} disabled={disabled} value={text}
-          onChange={(e) => setDraft({ text: e.target.value, baseSha256: draft ? draft.baseSha256 : latestHash })} />
-      </Field>
-      {changed && (
-        <div className={ui.banner}>
-          Changed elsewhere.
-          <div className={ui.row}>
-            <Button disabled={disabled} onClick={() => { setDraft(null); setComparison(null); save.clear(); }}>Reload</Button>
-            <Button disabled={disabled} onClick={() => setComparison(comparing ? null : { sha256: latestHash })}>{comparing ? "Hide comparison" : "Compare"}</Button>
-            {comparing && <Button disabled={disabled} onClick={() => void save.run(latestHash)}>Keep mine and save</Button>}
-          </div>
-        </div>
-      )}
-      {changed && comparing && <Field label="Current file"><textarea className={s.editor} rows={10} readOnly disabled={!connected} value={latestText} /></Field>}
-      <ErrorText error={save.error} />
-      <div>
-        <Button kind="primary" disabled={disabled || changed || (file !== null && text === latestText)} onClick={() => void save.run(latestHash)}>
-          {save.busy ? "Saving…" : "Save"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function ExistingEditor({ path }: { path: string }) {
-  const data = useData(() => call("getDefinition", { params: { path } }), [path], (m) => m.type === "definition.changed" && m.path === path);
-  const [saved, setSaved] = useState<{ file: DefinitionFile; previous: DefinitionFile } | null>(null);
-  const file: DefinitionFile | undefined = saved && data.data === saved.previous ? saved.file : data.data;
-  return (
-    <>
-      <ErrorText error={data.error} />
-      {data.loading && !file && <Empty>Loading file…</Empty>}
-      {file && data.data && <FileEditor path={path} file={file} onSaved={(result) => {
-        if (data.data) setSaved({ file: result, previous: data.data });
-        data.reload();
-      }} />}
-    </>
-  );
-}
-
-function Definitions({ id, kind }: { id: string; kind: "node" | "recipe" }) {
-  const connected: boolean = useConnected();
-  const dir: string = `projects/${id}/${kind}s`;
-  const libraryDir: string = `library/${kind}s`;
-  const entries = useData(() => call("listDefinitions", { query: { dir } }), [dir], (m) => m.type === "definition.changed" && m.path.startsWith(dir + "/"));
-  const library = useData(() => kind === "node" ? call("listDefinitions", { query: { dir: libraryDir } }) : Promise.resolve([]), [libraryDir], (m) => m.type === "definition.changed" && m.path.startsWith(libraryDir + "/"));
-  const navigate = useNavigate();
-  const [name, setName] = useState<string>("");
-  const [page, setPage] = useState<number>(0);
-  const [result, setResult] = useState<string>("");
-  const instantiate = useAction(async () => {
-    const response = await call("instantiate", { body: { kind, name, project: id } });
-    setResult(response.created.length === 0 ? "Template files already exist." : "Template instantiated.");
+  const remove = useAction(async (name: string) => {
+    const path: string = `projects/${id}/project.json`;
+    const project = await call("getDefinition", { params: { path } });
+    const value = object(JSON.parse(project.content));
+    if (!Array.isArray(value.recipes)) return;
+    const content: string = JSON.stringify({ ...value, recipes: value.recipes.filter((recipe) => recipe !== name) }, null, 2) + "\n";
+    await call("saveDefinition", { params: { path }, body: { content, baseSha256: project.sha256 } });
     entries.reload();
   });
   const files: DefinitionEntry[] = (entries.data ?? []).filter((entry) => entry.path.endsWith(".json"));
-  const templates: DefinitionEntry[] = (library.data ?? []).filter((entry) => entry.path.endsWith(".json") && entry.errors.length === 0);
+  const templates: DefinitionEntry[] = (available.data ?? []).filter((entry) => entry.path.endsWith(".json") && entry.errors.length === 0 && !files.some(({ path }) => entry.path === path));
   const start: number = Math.min(page, Math.max(0, Math.ceil(files.length / pageSize) - 1)) * pageSize;
   return (
     <div className={ui.stack}>
-      {kind === "recipe" && <div><DsButton variant="primary" icon={<PlusIcon />} disabled={!connected}
-        onClick={() => void navigate(`/projects/${encodeURIComponent(id)}/recipes/new`)}>New Recipe</DsButton></div>}
-      <ErrorText error={entries.error ?? library.error} />
+      <ErrorText error={entries.error ?? available.error} />
       {entries.loading && !entries.data ? <Spinner /> :
-        files.length === 0 && !entries.error ? <Empty>{kind === "node" ? "No nodes" : "No recipes"}</Empty> : (
-          <ul className={s.files}>{files.slice(start, start + pageSize).map(({ path, errors }) => (
-            <li key={path}>
+        files.length === 0 && !entries.error ? <EmptyState title="No recipes selected" /> : (
+          <ul className={s.files}>{files.slice(start, start + pageSize).map(({ path, value, errors }) => {
+            const name: string = string(object(value).name);
+            const label = <><DefinitionIcon icons={icons.data} type="recipe" name={name} selected={string(object(value).icon)} size="sm" /> {name}</>;
+            return <li key={path}>
               {connected
-                ? <Link className={s.file} to={`/edit/${kind}/${path.split("/").map(encodeURIComponent).join("/")}`}>{path.slice(dir.length + 1).replace(/\.json$/, "")}</Link>
-                : <span className={s.file}>{path.slice(dir.length + 1)}</span>}
+                ? <Link className={s.file} to={`/edit/recipe/${path.split("/").map(encodeURIComponent).join("/")}?project=${encodeURIComponent(id)}`} state={{ recipesSearch }}>{label}</Link>
+                : <span className={s.file}>{label}</span>}
               {errors.length > 0 && <span className={ui.error}> · Definition errors</span>}
-            </li>
-          ))}</ul>
+              {path.startsWith("templates/") && <Button disabled={!connected || remove.busy} onClick={() => void remove.run(name)}>Remove</Button>}
+            </li>;
+          })}</ul>
         )}
       {files.length > pageSize && <div className={ui.row}>
         <Button disabled={!connected || start === 0} onClick={() => setPage(start / pageSize - 1)}>Previous</Button>
         <Button disabled={!connected || start + pageSize >= files.length} onClick={() => setPage(start / pageSize + 1)}>Show more</Button>
       </div>}
-      {kind === "node" && <div className={s.instantiate}>
+      <div className={s.instantiate}>
         <Select
-          label="Add from the library"
+          label="Add from templates"
           value={name || null}
-          disabled={!connected || instantiate.busy || templates.length === 0}
-          onValueChange={(v) => { setName(v ?? ""); setResult(""); }}
-          options={templates.map(({ path }) => path.slice(libraryDir.length + 1, -5)).map((template) => ({ value: template, label: template }))}
+          disabled={!connected || add.busy || templates.length === 0}
+          onValueChange={(v) => setName(v ?? "")}
+          options={templates.map(({ path }) => path.slice(templatesDir.length + 1, -5)).map((template) => ({ value: template, label: template }))}
           placeholder="Choose a template"
         />
-        <Button disabled={!connected || instantiate.busy || !templates.some(({ path }) => path === `${libraryDir}/${name}.json`)}
-          onClick={() => { setResult(""); void instantiate.run(); }}>Add to project</Button>
-      </div>}
-      <ErrorText error={instantiate.error} />
-      {result && <p role="status">{result}</p>}
-    </div>
-  );
-}
-
-function Knowledge({ id }: { id: string }) {
-  const connected: boolean = useConnected();
-  const dir: string = `projects/${id}/knowledge`;
-  const entries = useData(() => call("listDefinitions", { query: { dir } }), [dir], (m) => m.type === "definition.changed" && m.path.startsWith(dir + "/"));
-  const [selected, setSelected] = useState<string>("");
-  const [newName, setNewName] = useState<string>("");
-  const [newPath, setNewPath] = useState<string>("");
-  const [page, setPage] = useState<number>(0);
-  const files: DefinitionEntry[] = (entries.data ?? []).filter((entry) => entry.path.endsWith(".md"));
-  const start: number = Math.min(page, Math.max(0, Math.ceil(files.length / pageSize) - 1)) * pageSize;
-  const name: string = newName.trim();
-  const validName: boolean = /^[^/\\]+\.md$/.test(name) && !name.includes("\0") && name.length > 3;
-  const exists: boolean = files.some((entry) => entry.path === `${dir}/${name}`);
-  return (
-    <div>
-      <div className={ui.stack}>
-        <span className={ui.muted}>Markdown notes every agent of this project reads: conventions, architecture, how to run the app.</span>
-        <ErrorText error={entries.error} />
-        {entries.loading && !entries.data && <Spinner />}
-        {entries.data && files.length === 0 && <Empty>No knowledge files</Empty>}
-        {files.length > 0 && (
-          <ul className={s.files}>{files.slice(start, start + pageSize).map(({ path }) => (
-            <li key={path}><button type="button" className={s.file} aria-pressed={path === selected} disabled={!connected} onClick={() => { setNewPath(""); setSelected(path); }}>{path.slice(dir.length + 1)}</button></li>
-          ))}</ul>
-        )}
-        {files.length > pageSize && <div className={ui.row}>
-          <Button disabled={!connected || start === 0} onClick={() => setPage(start / pageSize - 1)}>Previous</Button>
-          <Button disabled={!connected || start + pageSize >= files.length} onClick={() => setPage(start / pageSize + 1)}>Show more</Button>
-        </div>}
-        <form className={s.instantiate} onSubmit={(e) => {
-          e.preventDefault();
-          if (connected && validName && !exists) { setNewPath(`${dir}/${name}`); setSelected(""); }
-        }}>
-          <TextField label="New Markdown file" mono placeholder="notes.md" value={newName} disabled={!connected} onValueChange={setNewName}
-            error={exists ? "File already exists." : undefined} />
-          <Button type="submit" disabled={!connected || !validName || exists}>New file</Button>
-        </form>
-        {newPath && <FileEditor key={newPath} path={newPath} file={null} onSaved={() => {
-          entries.reload();
-          setSelected(newPath);
-          setNewPath("");
-          setNewName("");
-        }} />}
-        {selected && <ExistingEditor key={selected} path={selected} />}
+        <Button disabled={!connected || add.busy || !name} onClick={() => void add.run()}>Add to project</Button>
       </div>
+      <ErrorText error={add.error ?? remove.error} />
     </div>
   );
 }
 
-type SettingsForm = { name: string; baseBranch: string; services: string; folder: string; remote: boolean; account: string; url: string };
 
-function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: string; onSaved(): void; projectActions: ReactNode; deleteNotice: ReactNode }) {
-  const connected: boolean = useConnected();
+type SettingsForm = { name: string; baseBranch: string; services: string; folder: string; remote: boolean; account: string; url: string; tracker: string };
+
+function useProjectDefinition(id: string) {
   const path: string = `projects/${id}/project.json`;
   const file = useData(() => call("getDefinition", { params: { path } }), [path], (m) => m.type === "definition.changed" && m.path === path);
-  const accounts = useData(() => call("getAccounts"), [], (m) => m.type === "definition.changed" && m.path === "accounts.json");
-  const forgeAccounts: ForgeAccount[] = (accounts.data?.value.accounts ?? []).filter((account) => account.kind === "forge");
-  const [draft, setDraft] = useState<{ values: SettingsForm; sha256: string } | null>(null);
-  const [savedAt, setSavedAt] = useState<number | null>(null);
-  const [pickError, setPickError] = useState<string | null>(null);
   const raw: Record<string, unknown> | null = (() => {
     try {
       return file.data ? JSON.parse(file.data.content) as Record<string, unknown> : null;
@@ -208,7 +105,30 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
       return null;
     }
   })();
+  return { path, file, raw };
+}
+
+function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: string; onSaved(): void; projectActions: ReactNode; deleteNotice: ReactNode }) {
+  const connected: boolean = useConnected();
+  const { path, file, raw } = useProjectDefinition(id);
+  const accounts = useData(() => call("getAccounts"), [], (m) => m.type === "configuration.changed" && m.kind === "accounts");
+  const jira = useData(() => call("getActiveJira"), []);
+  const forgeAccounts: ForgeAccount[] = (accounts.data?.value.accounts ?? []).filter((account) => account.kind === "forge");
+  const trackerAccounts: { value: string; label: string; provider: TrackerProvider }[] = [];
+  for (const account of accounts.data?.value.accounts ?? []) {
+    if (account.kind === "forge" && (account.forge === "github" || account.forge === "gitlab")) {
+      trackerAccounts.push({ value: account.id, label: accountLabel(account), provider: account.forge });
+    }
+    if (account.kind === "service" && (account.tool === "atlassian" || account.tool === "linear")) {
+      trackerAccounts.push({ value: account.id, label: accountLabel(account), provider: account.tool === "linear" ? "linear" : "jira" });
+    }
+  }
+  if (jira.data) trackerAccounts.push({ value: "active-jira", label: activeJiraAccountLabel(jira.data.site), provider: "jira" });
+  const [draft, setDraft] = useViewState<{ values: SettingsForm; sha256: string } | null>("project.settings.draft", null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
   const repo: Project["repo"] = raw?.repo as Project["repo"] | undefined ?? null;
+  const tracker: Project["tracker"] = raw?.tracker as Project["tracker"] | undefined ?? null;
   const current: SettingsForm | null = raw && {
     name: String(raw.name ?? ""),
     baseBranch: String(raw.baseBranch ?? "main"),
@@ -217,6 +137,7 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
     remote: repo !== null,
     account: repo?.account ?? "",
     url: repo?.url ?? "",
+    tracker: tracker?.account ?? (tracker?.provider === "jira" ? "active-jira" : "project.account"),
   };
   const value: SettingsForm | null = draft?.values ?? current;
   const dirty: boolean = draft !== null && JSON.stringify(draft.values) !== JSON.stringify(current);
@@ -225,6 +146,7 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
   };
   const save = useAction(async () => {
     if (!raw || !value || !draft) return;
+    const trackerAccount = trackerAccounts.find(({ value: id }) => id === value.tracker);
     const next = {
       ...raw,
       name: value.name.trim(),
@@ -233,6 +155,7 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
       folder: value.folder.trim() || null,
       repo: value.remote ? { url: value.url.trim(), account: value.account } : null,
       createRepo: value.remote && value.url.trim() === repo?.url ? raw.createRepo ?? null : null,
+      tracker: value.tracker === current?.tracker ? tracker : trackerAccount ? { provider: trackerAccount.provider, account: trackerAccount.value } : null,
     };
     Reflect.deleteProperty(next, "limits");
     Reflect.deleteProperty(next, "defaultRecipe");
@@ -256,10 +179,10 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
     else set({ services: picked.slice(folder.length + 1) });
   };
   return (
-    <form className={s.form} onSubmit={(e) => { e.preventDefault(); if (dirty && valid && !disabled) void save.run(); }}>
-      <dl className={`${ui.kv} ${s.details}`}>
+    <form id="project-settings" className={s.form} onSubmit={(e) => { e.preventDefault(); if (dirty && valid && !disabled) void save.run(); }}>
+      <Details className={s.details}>
         <dt>Project ID</dt><dd>{id}</dd>
-      </dl>
+      </Details>
       <div className={s.pair}>
         <TextField label="Name" value={value.name} onValueChange={(name) => set({ name })} disabled={disabled} error={value.name.trim() ? undefined : "Give the project a name."} />
         <TextField label="Base branch" mono value={value.baseBranch} onValueChange={(baseBranch) => set({ baseBranch })} disabled={disabled} description="New jobs start from here." />
@@ -267,9 +190,14 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
       <RadioGroup label="Repository" value={value.remote ? "remote" : "local"} disabled={disabled}
         options={[{ value: "local", label: "Local only" }, { value: "remote", label: "Existing remote repository" }]}
         onValueChange={(mode) => set({ remote: mode === "remote", account: value.account || (forgeAccounts.length === 1 ? forgeAccounts[0]!.id : "") })} />
+      <Select label="Tracker account" value={value.tracker} disabled={disabled}
+        description="Used by the Project Manager and by Agent nodes set to Project account."
+        options={[{ value: "project.account", label: "Use repository account" }, ...trackerAccounts,
+          ...(value.tracker !== "project.account" && !trackerAccounts.some(({ value: id }) => id === value.tracker) ? [{ value: value.tracker, label: "Account unavailable" }] : [])]}
+        onValueChange={(tracker) => set({ tracker: tracker ?? "project.account" })} />
       {value.remote && <div className={s.pair}>
         <Select label="Forge account" value={account?.id ?? null} disabled={disabled || forgeAccounts.length === 0}
-          options={forgeAccounts.map(({ id, host }) => ({ value: id, label: `${id} · ${host}` }))} placeholder="Select an account"
+          options={forgeAccounts.map((entry) => ({ value: entry.id, label: accountLabel(entry) }))} placeholder="Select an account"
           onValueChange={(id) => set({ account: id ?? "", url: forgeAccounts.find((entry) => entry.id === id)?.host === account?.host ? value.url : "" })} />
         <TextField label="Repository URL" mono value={value.url} onValueChange={(url) => set({ url })} disabled={disabled || !account}
           placeholder={account ? `https://${account.host}/owner/name.git` : undefined} />
@@ -279,18 +207,150 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
       {repo && (value.remote ? value.url.trim() !== repo.url : true) && <span className={ui.muted}>Changing the remote keeps your local files and the old repository. Review the project's recipes for the new setup.</span>}
       <TextField label="Folder" mono value={value.folder} onValueChange={(folder) => set({ folder })} disabled={disabled}
         description={folder ? "Enter a new path or choose an empty folder to move your copy of the code." : "Choose an existing checkout or an empty folder to create a local copy."}
-        action={<DsButton disabled={disabled} onClick={() => void window.pecore.pickFolder().then((picked) => picked && set({ folder: picked }))}>Choose…</DsButton>} />
+        action={<Button disabled={disabled} onClick={() => void window.pecore.pickFolder().then((picked) => picked && set({ folder: picked }))}>Choose…</Button>} />
       <TextField label="Services compose file" mono value={value.services} onValueChange={(services) => { setPickError(null); set({ services }); }} disabled={disabled}
         placeholder="Automatic" error={pickError ?? undefined} description="Empty: a compose file at the repository root, if there is one."
-        action={<DsButton disabled={disabled} onClick={() => void pickCompose()}>Choose…</DsButton>} />
+        action={<Button disabled={disabled} onClick={() => void pickCompose()}>Choose…</Button>} />
       <ErrorText error={save.error} />
       {deleteNotice}
-      <div className={s.formActions}>
-        <div className={`${s.grow} ${ui.row}`}>{projectActions}</div>
+      <PageActions>
+        {projectActions}
         {savedAt && !dirty && <span className={ui.muted} role="status">Saved</span>}
-        <DsButton disabled={!dirty || disabled} onClick={() => setDraft(null)}>Discard</DsButton>
-        <DsButton type="submit" variant="primary" disabled={!dirty || !valid || disabled} loading={save.busy}>Save settings</DsButton>
+        <Button disabled={!dirty || disabled} onClick={() => setDraft(null)}>Discard</Button>
+        <Button type="submit" form="project-settings" variant="primary" disabled={!dirty || !valid || disabled} loading={save.busy}>Save</Button>
+      </PageActions>
+    </form>
+  );
+}
+
+type VariableRow = { id: string; name: string; value: VariableValue };
+type ScalarKind = "text" | "number" | "boolean" | "null";
+type VariableValue = { kind: ScalarKind; text: string } | { kind: "object" | "list"; rows: VariableRow[] };
+
+const variableKinds: { value: VariableValue["kind"]; label: string }[] = [
+  { value: "text", label: "Text" }, { value: "number", label: "Number" },
+  { value: "boolean", label: "Yes / No" }, { value: "null", label: "Null" },
+  { value: "list", label: "List" }, { value: "object", label: "Object" },
+];
+
+function variableValue(value: unknown): VariableValue {
+  if (value === null) return { kind: "null", text: "" };
+  if (typeof value === "object") return {
+    kind: Array.isArray(value) ? "list" : "object",
+    rows: Object.entries(value).map(([name, item], index) => ({ id: String(index), name, value: variableValue(item) })),
+  };
+  if (typeof value === "boolean" || typeof value === "number") return { kind: typeof value === "boolean" ? "boolean" : "number", text: String(value) };
+  return { kind: "text", text: String(value) };
+}
+
+function newVariable(): VariableRow {
+  return { id: crypto.randomUUID(), name: "", value: { kind: "text", text: "" } };
+}
+
+function VariableTypeSelect({ value, disabled, onChange }: { value: VariableValue; disabled: boolean; onChange(value: VariableValue): void }) {
+  return <Select ariaLabel="Value type" value={value.kind} options={variableKinds} disabled={disabled} onValueChange={(next) => {
+      const kind: VariableValue["kind"] | undefined = variableKinds.find((option) => option.value === next)?.value;
+      if (!kind || kind === value.kind) return;
+      if (kind === "list" || kind === "object") {
+        const rows: VariableRow[] = "rows" in value ? value.rows : [];
+        onChange({ kind, rows: kind === "object" && value.kind === "list" ? rows.map((row, index) => ({ ...row, name: String(index) })) : rows });
+      } else onChange({ kind, text: kind === "boolean" ? "true" : kind === "null" || !("text" in value) ? "" : value.text });
+  }} />;
+}
+
+function VariableCell({ rowPath, value, disabled, onChange }: { rowPath: string; value: VariableValue; disabled: boolean; onChange(value: VariableValue): void }) {
+  const [open, setOpen] = useViewState(`project.variables.open:${rowPath}`, false);
+  if ("rows" in value) return <details className={s.nestedValues} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{value.rows.length} {value.kind === "list" ? "items" : "keys"}</summary>
+      <VariableTable label={value.kind === "list" ? "List items" : "Object keys"} keyLabel={value.kind === "object" ? "Key" : undefined}
+        parent={rowPath} rows={value.rows} disabled={disabled} onChange={(rows) => onChange({ ...value, rows })} />
+      <Button size="sm" icon={<PlusIcon />} disabled={disabled} onClick={() => onChange({ ...value, rows: [...value.rows, newVariable()] })}>{value.kind === "list" ? "Add item" : "Add key"}</Button>
+    </details>;
+  if (value.kind === "null") return null;
+  if (value.kind === "boolean") return <Select ariaLabel="Value" value={value.text} options={[{ value: "true", label: "Yes" }, { value: "false", label: "No" }]}
+    disabled={disabled} onValueChange={(text) => { if (text) onChange({ ...value, text }); }} />;
+  return value.text.includes("\n")
+    ? <TextArea ariaLabel="Value" mono value={value.text} disabled={disabled} onValueChange={(text) => onChange({ ...value, text })} />
+    : <TextField ariaLabel="Value" mono value={value.text} disabled={disabled} onValueChange={(text) => onChange({ ...value, text })} />;
+}
+
+function VariableTable({ label, keyLabel, rows, disabled, onChange, parent = "" }: {
+  label: string; keyLabel?: string; rows: VariableRow[]; disabled: boolean; parent?: string;
+  onChange(rows: VariableRow[]): void;
+}) {
+  const update = (id: string, changes: Partial<Pick<VariableRow, "name" | "value">>): void => onChange(rows.map((row) => row.id === id ? { ...row, ...changes } : row));
+  return <div className={s.variableTable}><Table label={label} rows={rows} rowKey={(row) => row.id} columns={[
+    ...(keyLabel ? [{ key: "name", header: keyLabel, width: "30%", cell: (row: VariableRow) => <TextField ariaLabel={keyLabel} autoFocus={!row.name} mono disabled={disabled} value={row.name} onValueChange={(name) => update(row.id, { name })} /> }] : []),
+    { key: "type", header: "Type", width: "9.5rem", cell: (row) => <VariableTypeSelect value={row.value} disabled={disabled} onChange={(value) => update(row.id, { value })} /> },
+    { key: "value", header: "Value", cell: (row) => <VariableCell rowPath={`${parent}/${row.id}`} value={row.value} disabled={disabled} onChange={(value) => update(row.id, { value })} /> },
+    { key: "remove", header: "", width: "3rem", cell: (row) => <IconButton label={row.name ? `Remove ${row.name}` : "Remove row"} icon={<TrashIcon />}
+      disabled={disabled} onClick={() => onChange(rows.filter(({ id }) => id !== row.id))} /> },
+  ]} /></div>;
+}
+
+function rowsToRecord(rows: VariableRow[], parent?: string): Record<string, unknown> {
+  const label: string = parent === undefined ? "variable" : "key";
+  const names: Set<string> = new Set();
+  return Object.fromEntries(rows.map(({ name, value }) => {
+    if (!name.trim()) throw new Error(`Enter a name for each ${label}.`);
+    if (names.has(name)) throw new Error(`Duplicate ${label} name: ${name}.`);
+    names.add(name);
+    return [name, parseVariable(value, parent === undefined ? name : `${parent}.${name}`)];
+  }));
+}
+
+function parseVariable(value: VariableValue, name: string): unknown {
+  if ("rows" in value) return value.kind === "list"
+    ? value.rows.map((row, index) => parseVariable(row.value, `${name}[${index}]`))
+    : rowsToRecord(value.rows, name);
+  if (value.kind === "null") return null;
+  if (value.kind === "boolean") return value.text === "true";
+  if (value.kind === "text") return value.text;
+  const number: number = Number(value.text);
+  if (!value.text.trim() || !Number.isFinite(number)) throw new Error(`Enter a number for ${name}.`);
+  return number;
+}
+
+function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
+  const connected: boolean = useConnected();
+  const { path, file, raw } = useProjectDefinition(id);
+  const [draft, setDraft] = useViewState<{ rows: VariableRow[]; sha256: string } | null>("project.variables.draft", null);
+  const [saved, setSaved] = useState(false);
+  const current: VariableRow[] | null = raw && Object.entries(object(raw.variables))
+    .map(([name, value], index) => ({ id: String(index), name, value: variableValue(value) }));
+  const rows: VariableRow[] | null = draft?.rows ?? current;
+  const dirty: boolean = !!draft && JSON.stringify(draft.rows) !== JSON.stringify(current);
+  const set = (rows: VariableRow[]): void => {
+    if (file.data) setDraft({ rows, sha256: draft?.sha256 ?? file.data.sha256 });
+    setSaved(false);
+  };
+  const save = useAction(async () => {
+    if (!raw || !draft) return;
+    const content: string = JSON.stringify({ ...raw, variables: rowsToRecord(draft.rows) }, null, 2) + "\n";
+    await call("saveDefinition", { params: { path }, body: { content, baseSha256: draft.sha256 } });
+    setDraft(null);
+    setSaved(true);
+    file.reload();
+    onSaved();
+  });
+  if (!rows) return file.loading ? <Spinner /> : <ErrorText error={file.error ?? "Unable to read the project definition."} />;
+  const disabled: boolean = !connected || save.busy;
+  return (
+    <form id="project-variables" className={s.form} onSubmit={(event) => { event.preventDefault(); if (dirty && !disabled) void save.run(); }}>
+      <section className={s.keyValues}>
+        <h2>Project variables</h2>
+        <p className={ui.muted}>A recipe can use a variable such as <code>build-dir</code> with <code>{"{project.vars.build-dir}"}</code>.</p>
+        <VariableTable label="Project variables" keyLabel="Name" rows={rows} disabled={disabled} onChange={set} />
+      </section>
+      <ErrorText error={save.error ?? file.error} />
+      <div className={ui.row}>
+        <Button icon={<PlusIcon />} disabled={disabled} onClick={() => set([...rows, newVariable()])}>Add variable</Button>
       </div>
+      <PageActions>
+        {saved && <span className={ui.muted} role="status">Saved</span>}
+        <Button disabled={!dirty || disabled} onClick={() => { setDraft(null); save.clear(); }}>Discard</Button>
+        <Button type="submit" form="project-variables" variant="primary" disabled={!dirty || disabled} loading={save.busy}>Save</Button>
+      </PageActions>
     </form>
   );
 }
@@ -298,23 +358,23 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
 function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
   const connected: boolean = useConnected();
   const dir: string = `projects/${id}/recipes`;
-  const recipes = useData(() => call("listDefinitions", { query: { dir } }), [dir], (m) => m.type === "definition.changed" && m.path.startsWith(dir + "/"));
-  const names: string[] = (recipes.data ?? []).filter(({ path, errors }) => path.endsWith(".json") && errors.length === 0).map(({ path }) => path.slice(dir.length + 1, -5));
+  const recipes = useData(() => call("listDefinitions", { query: { dir } }), [dir], (m) => m.type === "project.updated" && m.projectId === id);
+  const names: string[] = (recipes.data ?? []).filter(({ path, errors }) => path.endsWith(".json") && errors.length === 0).map(({ value }) => string(object(value).name));
   const [title, setTitle] = useState<string>("");
   const [text, setText] = useState<string>("");
   const [chosen, setChosen] = useState<string | null>(null);
   const recipe: string | null = chosen ?? (names.length === 1 ? names[0]! : null);
   const valid: boolean = !!title.trim() && !!text.trim() && recipe !== null;
   const create = useAction(async () => {
-    await call("createJob", { body: { project: id, recipe: recipe!, title: title.trim(), ticket: { text: text.trim() }, parentJobId: null } });
+    await call("createJob", { body: { project: id, recipe: recipe!, title: title.trim(), request: text.trim(), parentJobId: null } });
     onClose();
   });
   const disabled: boolean = !connected || create.busy;
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !create.busy) onClose(); }} title="New job" width={560}
       footer={<>
-        <DsButton disabled={create.busy} onClick={onClose}>Cancel</DsButton>
-        <DsButton variant="primary" loading={create.busy} disabled={disabled || !valid} onClick={() => void create.run()}>Create job</DsButton>
+        <Button disabled={create.busy} onClick={onClose}>Cancel</Button>
+        <Button variant="primary" loading={create.busy} disabled={disabled || !valid} onClick={() => void create.run()}>Create job</Button>
       </>}>
       <form className={s.form} onSubmit={(e) => { e.preventDefault(); if (valid && !disabled) void create.run(); }}>
         <TextField label="Title" required autoFocus value={title} onValueChange={setTitle} disabled={disabled} placeholder="e.g. Add dark mode" />
@@ -332,11 +392,14 @@ function ProjectDetails({ id }: { id: string }) {
   const connected: boolean = useConnected();
   const navigate = useNavigate();
   const [query] = useSearchParams();
+  const tab: string | null = query.get("tab");
+  const [activeTab, setActiveTab] = useViewState("project.tab", tab === "recipes" || tab === "variables" || tab === "knowledge" || tab === "project-manager" ? tab : "jobs");
   const [deleting, setDeleting] = useState<boolean>(false);
   const [exporting, setExporting] = useState<boolean>(false);
   const [creatingJob, setCreatingJob] = useState<boolean>(false);
+  const [actionSlot, setActionSlot] = useState<HTMLSpanElement | null>(null);
   const data = useData(() => call("getProject", { params: { id } }), [id], (m) =>
-    (m.type === "project.updated" && m.projectId === id) || (m.type === "definition.changed" && m.path.startsWith(`projects/${id}/`)),
+    (m.type === "project.updated" && m.projectId === id) || (m.type === "definition.changed" && m.path.startsWith(`projects/${id}/`)) || (m.type === "configuration.changed" && m.kind === "agents"),
   );
   const jobs = useJobs("false", id);
   const running: boolean = jobs.data?.some((job) => job.state === "running") ?? false;
@@ -347,17 +410,21 @@ function ProjectDetails({ id }: { id: string }) {
   const view: ProjectView | undefined = data.data;
   const project: ProjectView["project"] | undefined = view?.project;
   return (
-    <Page title={project?.name ?? id} actions={project && !view?.creating &&
-      <DsButton variant="primary" icon={<PlusIcon />} disabled={!connected} onClick={() => setCreatingJob(true)}>New job</DsButton>}>
+    <Page title={project?.name ?? id} fillHeight={activeTab === "knowledge"} actions={project && !view?.creating && <>
+      <span ref={setActionSlot} className={ui.row} />
+      {activeTab === "jobs" && <Button variant="primary" icon={<PlusIcon />} disabled={!connected} onClick={() => setCreatingJob(true)}>New job</Button>}
+    </>}>
       {creatingJob && <NewJobDialog id={id} onClose={() => setCreatingJob(false)} />}
       {exporting && <ProjectExportDialog id={id} onClose={() => setExporting(false)} />}
       <ErrorText error={data.error} />
       {data.loading && !view && <Spinner />}
       {view?.errors.map(({ file, path, message }, index) => <ErrorText key={index} error={`${file}${path ? ` · ${path}` : ""}: ${message}`} />)}
       {view?.creating ? <Alert tone="warning" actions={connected && <Link to={`/projects/new?resume=${id}`}>Resume creation</Link>}>This project was not fully created.</Alert> : project && (
-        <>
+        <PageActionsSlot.Provider value={actionSlot}>
           <Tabs
-            defaultValue={query.get("tab") === "recipes" ? "recipes" : "jobs"}
+            value={activeTab}
+            onValueChange={setActiveTab}
+            fill={activeTab === "knowledge"}
             tabs={[
               {
                 value: "jobs",
@@ -373,8 +440,8 @@ function ProjectDetails({ id }: { id: string }) {
                       id={id}
                       onSaved={data.reload}
                       projectActions={<>
-                        <DsButton variant="danger" disabled={!connected || !jobs.data || !!jobs.error || running} onClick={() => setDeleting(true)}>Delete project</DsButton>
-                        <DsButton disabled={!connected} onClick={() => setExporting(true)}>Export</DsButton>
+                        <Button variant="danger" disabled={!connected || !jobs.data || !!jobs.error || running} onClick={() => setDeleting(true)}>Delete project</Button>
+                        <Button disabled={!connected} onClick={() => setExporting(true)}>Export</Button>
                       </>}
                       deleteNotice={<>
                         <ErrorText error={jobs.error} />
@@ -384,26 +451,27 @@ function ProjectDetails({ id }: { id: string }) {
                   </Card>
                 ),
               },
-              { value: "recipes", label: "Recipes", content: <Card padded className={s.narrow}><Definitions id={id} kind="recipe" /></Card> },
-              { value: "nodes", label: "Nodes", content: <Card padded className={s.narrow}><Definitions id={id} kind="node" /></Card> },
-              { value: "knowledge", label: "Knowledge", content: <Card padded className={s.narrow}><Knowledge id={id} /></Card> },
+              { value: "variables", label: "Variables", content: <Card padded className={s.narrow}><ProjectVariables id={id} onSaved={data.reload} /></Card> },
+              { value: "recipes", label: "Recipes", content: <Card padded className={s.narrow}><Recipes id={id} /></Card> },
+              { value: "knowledge", label: "Knowledge", content: <KnowledgeBase id={id} /> },
+              { value: "project-manager", label: "PM", content: <div className={s.narrow}><ProjectManagerSettings project={id} /></div> },
             ]}
           />
           <Dialog
             open={deleting}
             onOpenChange={(open) => { if (!open && !remove.busy) setDeleting(false); }}
             title={`Delete ${project.name}?`}
-            description="&lt;PE/CORE&gt;'s copy of the repository, work folders, artifacts, logs, database, definitions and service containers are removed. Your project folder and the repositories and pull requests on the forge stay."
+            description={`${appName}'s copy of the repository, work folders, artifacts, logs, database, definitions and service containers are removed. Your project folder and the repositories and pull requests on the forge stay.`}
             width={460}
             footer={<>
               <Button disabled={!connected || remove.busy} onClick={() => setDeleting(false)}>Cancel</Button>
-              <DsButton variant="dangerSolid" loading={remove.busy} disabled={!connected || !jobs.data || !!jobs.error || running} onClick={() => void remove.run()}>Delete project</DsButton>
+              <Button variant="dangerSolid" loading={remove.busy} disabled={!connected || !jobs.data || !!jobs.error || running} onClick={() => void remove.run()}>Delete project</Button>
             </>}
           >
             {running && <span>Stop the running jobs first.</span>}
             <ErrorText error={remove.error} />
           </Dialog>
-        </>
+        </PageActionsSlot.Provider>
       )}
     </Page>
   );
@@ -411,5 +479,8 @@ function ProjectDetails({ id }: { id: string }) {
 
 export function ProjectPage() {
   const { id } = useParams();
-  return id ? <ProjectDetails key={id} id={id} /> : <Page title="Project"><Empty>Project not found</Empty></Page>;
+  return <>
+    <ProjectsSidebar active={id} />
+    {id ? <ProjectDetails key={id} id={id} /> : <Page title="Project"><EmptyState title="Project not found" /></Page>}
+  </>;
 }

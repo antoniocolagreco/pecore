@@ -1,0 +1,10 @@
+.log {
+  max-height: 200px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--fill);
+  overflow: auto;
+  font-size: var(--text-size-sm);
+  white-space: pre-wrap;
+}

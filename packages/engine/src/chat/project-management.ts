@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
-import { Project, ProjectId } from "@pecore/schemas";
+import { appName, JsonSchemaObject, Name, Project, ProjectId, ProjectManagerIdentity, TrackerProvider } from "@pecore/schemas";
 import type { ChatConfirmationRow } from "@pecore/schemas";
 import { definitionOperations } from "../api/routes/definitions";
+import { globalFileHandlers } from "../api/routes/settings";
 import type { Engine } from "../main";
 import { validateBaseBranch } from "./project-creation";
 
@@ -16,8 +17,36 @@ export const ProjectUpdate = ProjectSelection.extend({
     baseBranch: text.optional(),
     services: text.refine((path) => !isAbsolute(path) && !path.split("/").some((part) => part === "." || part === "..") && !path.includes("\0"),
       "Enter a Compose path relative to the repository root.").nullable().optional(),
+    pm: ProjectManagerIdentity.optional(),
+    recipes: z.array(Name).optional(),
+    variables: JsonSchemaObject.optional(),
+    credentials: z.record(z.string(), text).optional(),
+    tracker: z.strictObject({ provider: TrackerProvider, account: text.optional() }).nullable().optional(),
   }).refine((changes) => Object.keys(changes).length > 0, "Provide at least one setting to change."),
 });
+
+export async function projectUpdateRows(engine: Engine, { project, changes }: z.infer<typeof ProjectUpdate>): Promise<ChatConfirmationRow[]> {
+  const loaded = engine.project(project);
+  if (engine.creating.has(project) || loaded.deleting) throw new Error("Wait for project setup or deletion to finish.");
+  if (changes.baseBranch !== undefined) await validateBaseBranch(engine.opts.home, changes.baseBranch);
+  const current: Project = loaded.ctx.project;
+  Project.parse({ ...current, ...changes });
+  const nextManager = changes.pm && engine.projectManagerFor(changes.pm, project);
+  const compose = (path: string | null): string => path ?? "Detected automatically";
+  const manager = (pm: ProjectManagerIdentity | null): string => pm ? `${pm.name} (${pm.color})` : "None";
+  return [
+    { label: "Project", value: current.name },
+    { label: "Project ID", value: project },
+    ...(changes.name !== undefined ? [{ label: "Name", value: `${current.name} → ${changes.name}` }] : []),
+    ...(changes.baseBranch !== undefined ? [{ label: "Base branch", value: `${current.baseBranch} → ${changes.baseBranch}` }] : []),
+    ...(changes.services !== undefined ? [{ label: "Compose file", value: `${compose(current.services)} → ${compose(changes.services)}` }] : []),
+    ...(nextManager ? [{ label: "Project Manager", value: `${manager(engine.projectManagerIdentity(project))} → ${manager(nextManager)}` }] : []),
+    ...(changes.recipes !== undefined ? [{ label: "Recipes", value: changes.recipes.join(", ") || "None" }] : []),
+    ...(changes.variables !== undefined ? [{ label: "Variables", value: JSON.stringify(changes.variables) }] : []),
+    ...(changes.credentials !== undefined ? [{ label: "Account bindings", value: JSON.stringify(changes.credentials) }] : []),
+    ...(changes.tracker !== undefined ? [{ label: "Tracker", value: changes.tracker?.provider ?? "None" }] : []),
+  ];
+}
 
 export async function updateProject(engine: Engine, { project, changes }: z.infer<typeof ProjectUpdate>): Promise<void> {
   const loaded = engine.project(project);
@@ -27,10 +56,18 @@ export async function updateProject(engine: Engine, { project, changes }: z.infe
   const file = await definitions.getDefinition({ params: { path }, body: undefined, query: undefined });
   if (changes.baseBranch !== undefined) await validateBaseBranch(engine.opts.home, changes.baseBranch);
   const current: Project = Project.parse(JSON.parse(file.content));
-  const next: Project = Project.parse({ ...current, ...changes });
+  const next: Project = Project.parse({ ...current, ...changes, pm: current.pm });
   if (engine.project(project) !== loaded || loaded.deleting) throw new Error("The project changed. Try again with its current settings.");
-  if (JSON.stringify(current) === JSON.stringify(next)) return;
-  await definitions.saveDefinition({ params: { path }, query: undefined, body: { content: JSON.stringify(next, null, 2) + "\n", baseSha256: file.sha256 } });
+  if (changes.pm) {
+    const { getChatAgentSettings, putChatAgentSettings } = globalFileHandlers(engine);
+    const query = { role: "pm" as const, project };
+    const file = await getChatAgentSettings({ query, params: undefined, body: undefined });
+    const pm: ProjectManagerIdentity = engine.projectManagerFor(changes.pm, project);
+    await putChatAgentSettings({ query, params: undefined, body: { value: { id: file.value.id, kind: "pm", name: pm.name, color: pm.color }, baseSha256: file.sha256 } });
+  }
+  if (JSON.stringify(current) !== JSON.stringify(next)) {
+    await definitions.saveDefinition({ params: { path }, query: undefined, body: { content: JSON.stringify(next, null, 2) + "\n", baseSha256: file.sha256 } });
+  }
 }
 
 export const ProjectDeletion = ProjectSelection.extend({ identity: z.string().min(1) });
@@ -44,7 +81,7 @@ export function projectDeletion(engine: Engine, project: string): { identity: st
   const rows: ChatConfirmationRow[] = [
     { label: "Project", value: name },
     { label: "Project ID", value: project },
-    { label: "Data to delete", value: "<PE/CORE>’s repository copy, work folders, artifacts, logs, database, definitions and service containers." },
+    { label: "Data to delete", value: `${appName}’s repository copy, work folders, artifacts, logs, database, definitions and service containers.` },
     ...(folder ? [{ label: "Project folder kept", value: folder }] : []),
     ...(repo ? [{ label: "Remote repository and pull requests kept", value: repo.url }] : []),
   ];

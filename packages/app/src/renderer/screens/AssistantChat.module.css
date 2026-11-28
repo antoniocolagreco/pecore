@@ -9,6 +9,7 @@
 }
 
 .pane {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -25,26 +26,13 @@
   padding: 0 12px;
 }
 
-.heading {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
 .title {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: var(--text-size);
   font-weight: 600;
   color: var(--text);
-}
-
-.model {
-  overflow: hidden;
-  font-size: var(--text-size-sm);
-  color: var(--text-3);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .history {
@@ -53,6 +41,13 @@
   overflow-y: auto;
   outline: 0;
   mask-image: linear-gradient(to bottom, transparent, black 16px);
+}
+
+.welcome {
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+  overflow-wrap: anywhere;
 }
 
 .thread {
@@ -115,6 +110,13 @@
 .author {
   font-weight: 600;
   color: var(--text-2);
+}
+
+.authorProject {
+  flex-basis: 100%;
+  margin-top: -3px;
+  font-size: var(--text-size-sm);
+  color: var(--text-3);
 }
 
 .reads {
@@ -187,7 +189,7 @@
 .bubble {
   padding: 9px 13px;
   border-radius: 16px;
-  font-size: var(--text-size-md);
+  font-size: var(--text-size-sm);
   line-height: var(--line-height);
   overflow-wrap: anywhere;
 }
@@ -206,6 +208,15 @@
 
 .assistant .bubble {
   padding: 2px 0;
+}
+
+.forwarded .bubble {
+  padding: 2px 0 2px 12px;
+  box-shadow: inset 2px 0 0 var(--separator);
+}
+
+.more {
+  align-self: flex-start;
 }
 
 .bubble > :first-child {
@@ -227,6 +238,16 @@
   font-size: var(--text-size-sm);
 }
 
+.colorSwatch {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.35em;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  vertical-align: -0.05em;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -241,12 +262,21 @@
   display: grid;
   place-items: center;
   width: 128px;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 1;
   overflow: hidden;
   border: 1px solid var(--separator);
   border-radius: var(--radius);
   background: var(--fill);
   animation: chip-in var(--spring-time) var(--spring);
+}
+
+.thumbName {
+  max-width: 100%;
+  padding: 0 24px 0 8px;
+  overflow: hidden;
+  font-size: var(--text-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .thumbImage {
@@ -312,6 +342,43 @@
   font-size: var(--text-size-sm);
 }
 
+.form {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 10px 12px 12px;
+}
+
+.formQuestion {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.formPrompt {
+  font-weight: 600;
+}
+
+.formAnswers {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.delegation {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-size-sm);
+}
+
 .actionHead svg {
   flex: none;
   color: var(--accent);
@@ -368,6 +435,19 @@
   padding: 8px 12px 12px;
 }
 
+.dropNotice {
+  position: absolute;
+  z-index: 1;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  font-weight: 600;
+  pointer-events: none;
+}
+
 .composer {
   display: flex;
   flex-direction: column;
@@ -397,7 +477,7 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  font-size: var(--text-size-md);
+  font-size: var(--text-size-sm);
   line-height: 1.45;
   resize: none;
   field-sizing: content;
@@ -448,4 +528,10 @@
   background: var(--fill);
   overflow: auto;
   white-space: pre-wrap;
+}
+
+.actionDetails {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

@@ -1,5 +1,4 @@
 {
-  "$schema": "../../schemas/connector.json",
   "name": "codex",
   "title": "Codex",
   "kind": "adapter",
@@ -13,6 +12,7 @@
   "loginCommand": ["{harnessPath}", "login", "--device-auth"],
   "loginUrlPattern": "https://\\S+",
   "loginReadsCode": false,
+  "loginCheck": { "kind": "identity" },
   "identityCommand": ["{harnessPath}", "login", "status"],
   "identityLoggedOutText": "Not logged in"
 }

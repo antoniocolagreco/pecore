@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { monotonicFactory } from "ulid";
-import type { ChatActionView, ChatAttachmentView, ChatMessageView, ChatReference } from "@pecore/schemas";
+import type { ChatActionView, ChatAttachmentView, ChatMessageView, ChatReference, ChatSender } from "@pecore/schemas";
 import { migrate } from "./migrate";
 
 const ulid = monotonicFactory();
@@ -12,13 +12,13 @@ export type Notification = { id: string; kind: string; title: string; body: stri
 
 export type Chat = { id: string; project: string | null };
 export type ChatSession = { sessionId: string | null; sessionKey: string | null };
-export type ChatTurn = ChatMessageView & { chatId: string; orderId: string; orderProject: string | null };
-export type ChatAttachment = ChatAttachmentView & { path: string };
+export type ChatTurn = Omit<ChatMessageView, "sender"> & { chatId: string; orderId: string; orderProject: string | null; sender: ChatSender | null };
+export type ChatAttachment = Omit<ChatAttachmentView, "name"> & { path: string };
 type MessageRow = Omit<ChatTurn, "context"> & { context: string };
 type ActionRow = Omit<ChatActionView, "target"> & { target: string };
 
 const messageColumns = `id, chat_id AS chatId, role, text, context, created_at AS createdAt, state, error, reply_to AS replyTo,
-  COALESCE(order_id, id) AS orderId, order_project AS orderProject`;
+  COALESCE(order_id, id) AS orderId, order_project AS orderProject, sender`;
 const attachmentColumns = "id, message_id AS messageId, mime, size, path";
 
 function messageView(row: MessageRow): ChatTurn {
@@ -42,6 +42,15 @@ export class ChatsDb {
 
   version(): number {
     return (this.db.prepare("SELECT version FROM schema_version").get() as { version: number }).version;
+  }
+
+  agentContext(agentId: string): string {
+    return this.db.prepare<[string], string>("SELECT markdown FROM agent_contexts WHERE agent_id = ?").pluck().get(agentId) ?? "";
+  }
+
+  setAgentContext(agentId: string, markdown: string): void {
+    this.db.prepare(`INSERT INTO agent_contexts (agent_id, markdown) VALUES (?, ?)
+      ON CONFLICT (agent_id) DO UPDATE SET markdown = excluded.markdown`).run(agentId, markdown);
   }
 
   chats(): Chat[] {
@@ -73,8 +82,17 @@ export class ChatsDb {
     this.db.transaction(() => {
       this.db.prepare("DELETE FROM attachments WHERE chat_id = ?").run(id);
       this.db.prepare("DELETE FROM messages WHERE chat_id = ?").run(id);
-      this.db.prepare("UPDATE chats SET session_id = NULL, session_key = NULL, context_tokens = NULL, last_read_message_id = NULL WHERE id = ?").run(id);
+      this.db.prepare("UPDATE chats SET session_id = NULL, session_key = NULL, context_tokens = NULL, last_read_message_id = NULL, reported_until = NULL, instructions = NULL WHERE id = ?").run(id);
     })();
+  }
+
+  reportsSince(chatId: string): ChatTurn[] {
+    return (this.db.prepare(`SELECT ${messageColumns} FROM messages WHERE chat_id = ? AND sender = 'pm'
+      AND id > COALESCE((SELECT reported_until FROM chats WHERE id = ?), '') ORDER BY rowid`).all(chatId, chatId) as MessageRow[]).map(messageView);
+  }
+
+  setReportedUntil(chatId: string, messageId: string): void {
+    this.db.prepare("UPDATE chats SET reported_until = ? WHERE id = ?").run(messageId, chatId);
   }
 
   session(id: string): ChatSession {
@@ -83,6 +101,14 @@ export class ChatsDb {
 
   setSession(id: string, sessionId: string, sessionKey: string): void {
     this.db.prepare("UPDATE chats SET session_id = ?, session_key = ? WHERE id = ?").run(sessionId, sessionKey, id);
+  }
+
+  instructions(id: string): string | null {
+    return (this.db.prepare("SELECT instructions FROM chats WHERE id = ?").get(id) as { instructions: string | null } | undefined)?.instructions ?? null;
+  }
+
+  setInstructions(id: string, digest: string | null): void {
+    this.db.prepare("UPDATE chats SET instructions = ? WHERE id = ?").run(digest, id);
   }
 
   contextTokens(id: string): number | null {
@@ -115,11 +141,15 @@ export class ChatsDb {
     return row && messageView(row);
   }
 
-  addMessage(chatId: string, role: ChatMessageView["role"], text: string, context: ChatReference[], { order, replyTo }: { order?: { id: string; project: string }; replyTo?: string } = {}): ChatTurn {
+  addMessage(chatId: string, role: ChatMessageView["role"], text: string, context: ChatReference[], { order, replyTo, sender }: { order?: { id: string; project: string }; replyTo?: string; sender?: ChatSender } = {}): ChatTurn {
     const id: string = ulid();
-    this.db.prepare(`INSERT INTO messages (id, chat_id, role, text, context, state, order_id, order_project, reply_to, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, chatId, role, text, JSON.stringify(context), role === "user" ? "queued" : "completed", order?.id ?? null, order?.project ?? null, replyTo ?? null, Date.now());
+    this.db.prepare(`INSERT INTO messages (id, chat_id, role, text, context, state, order_id, order_project, reply_to, sender, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, chatId, role, text, JSON.stringify(context), role === "user" ? "queued" : "completed", order?.id ?? null, order?.project ?? null, replyTo ?? null, sender ?? null, Date.now());
     return this.message(chatId, id)!;
+  }
+
+  pendingDelegations(): ChatTurn[] {
+    return (this.db.prepare(`SELECT ${messageColumns} FROM messages WHERE sender = 'assistant' AND state IN ('queued', 'running') ORDER BY rowid`).all() as MessageRow[]).map(messageView);
   }
 
   setMessageState(id: string, state: ChatMessageView["state"], error: string | null = null): void {
@@ -132,9 +162,12 @@ export class ChatsDb {
 
   interruptMessages(): void {
     this.db.transaction(() => {
+      this.db.prepare(`UPDATE messages SET state = 'failed', error = 'Automatic ticket intake has ended.'
+        WHERE role = 'user' AND sender IS NULL AND order_id <> id AND state IN ('queued', 'running', 'interrupted')`).run();
       this.db.prepare("UPDATE messages SET state = 'interrupted' WHERE state IN ('queued', 'running')").run();
-      this.db.prepare("UPDATE actions SET target = ? WHERE json_extract(target, '$.state') = 'running'").run(JSON.stringify({ state: "interrupted" }));
-      this.db.prepare("UPDATE actions SET target = json_set(target, '$.state', 'interrupted') WHERE json_extract(target, '$.state') IN ('creating_project', 'deleting_project', 'importing_project', 'exporting_project')").run();
+      this.db.prepare(`UPDATE actions SET target = CASE WHEN json_type(target, '$.nodeProposal') IS NULL THEN ?
+        ELSE json_set(target, '$.state', 'interrupted') END WHERE json_extract(target, '$.state') = 'running'`).run(JSON.stringify({ state: "interrupted" }));
+      this.db.prepare("UPDATE actions SET target = json_set(target, '$.state', 'interrupted') WHERE json_extract(target, '$.state') IN ('creating_project', 'updating_project', 'deleting_project', 'importing_project', 'exporting_project', 'deleting_agent')").run();
     })();
   }
 

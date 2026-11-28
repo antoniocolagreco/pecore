@@ -1,6 +1,7 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
+import { IconButton } from "./button";
 import s from "./feedback.module.css";
-import { AlertIcon, CheckCircleIcon, InfoIcon } from "./icons";
+import { AlertIcon, CheckCircleIcon, InfoIcon, XIcon } from "./icons";
 import type { IconSize } from "./icons";
 
 export type Tone = "neutral" | "accent" | "success" | "warning" | "danger";
@@ -36,15 +37,18 @@ const alertIcons: Record<Tone, ReactNode> = {
   danger: <AlertIcon />,
 };
 
-export function Alert({ tone = "accent", title, children, actions }: { tone?: Tone; title?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
+export function Alert({ tone = "accent", title, children, actions, onClose }: {
+  tone?: Tone; title?: ReactNode; children?: ReactNode; actions?: ReactNode; onClose?(): void;
+}) {
   return (
-    <div className={`${s.alert} ${s[tone]}`} role={tone === "danger" ? "alert" : "status"}>
+    <div className={`${s.alert} ${s[tone]}`} data-dismissible={onClose ? "" : undefined} role={tone === "danger" ? "alert" : "status"}>
       {alertIcons[tone]}
       <div className={s.alertBody}>
         {title && <span className={s.alertTitle}>{title}</span>}
         {children && <span className={title ? s.alertText : undefined}>{children}</span>}
       </div>
       {actions && <div className={s.alertActions}>{actions}</div>}
+      {onClose && <IconButton className={s.alertClose} size="sm" label="Dismiss alert" icon={<XIcon size="xs" />} onClick={onClose} />}
     </div>
   );
 }
@@ -60,16 +64,16 @@ export function EmptyState({ icon, title, children, action }: { icon?: ReactNode
   );
 }
 
-export function Card({ title, actions, padded, className, children }: { title?: ReactNode; actions?: ReactNode; padded?: boolean; className?: string; children: ReactNode }) {
+export function Card({ title, actions, padded, className, children, ref, bodyRef }: { title?: ReactNode; actions?: ReactNode; padded?: boolean; className?: string; children: ReactNode; ref?: Ref<HTMLElement>; bodyRef?: Ref<HTMLDivElement> }) {
   return (
-    <section className={[s.card, padded && !title ? s.cardPadded : "", className ?? ""].join(" ")}>
+    <section ref={ref} className={[s.card, padded && !title ? s.cardPadded : "", className ?? ""].join(" ")}>
       {title !== undefined && (
         <header className={s.cardHeader}>
           <h3 className={s.cardTitle}>{title}</h3>
           {actions}
         </header>
       )}
-      {title !== undefined ? <div className={padded === false ? undefined : s.cardBody}>{children}</div> : children}
+      {title !== undefined ? <div ref={bodyRef} className={padded === false ? undefined : s.cardBody}>{children}</div> : children}
     </section>
   );
 }
