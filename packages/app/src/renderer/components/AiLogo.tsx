@@ -5,14 +5,14 @@ import antigravity from "../assets/ai/antigravity-color.svg";
 import claude from "../assets/ai/claude-color.svg";
 import deepseek from "../assets/ai/deepseek-color.svg";
 import gemini from "../assets/ai/gemini-color.svg";
-import githubcopilot from "../assets/ai/githubcopilot.svg";
-import grok from "../assets/ai/grok.svg";
+import github from "../assets/ai/github.svg";
 import minimax from "../assets/ai/minimax-color.svg";
 import mistral from "../assets/ai/mistral-color.svg";
 import moonshot from "../assets/ai/moonshot.svg";
 import openai from "../assets/ai/openai.svg";
 import openrouter from "../assets/ai/openrouter-color.svg";
 import pi from "../assets/ai/pi.svg";
+import grok from "../assets/ai/xai.svg";
 import qwen from "../assets/ai/qwen-color.svg";
 import zhipu from "../assets/ai/zhipu-color.svg";
 import s from "./AiLogo.module.css";
@@ -23,7 +23,7 @@ const logos: Readonly<Record<ImageLogo, { src: string; color: boolean }>> = {
   claude: { src: claude, color: true },
   pi: { src: pi, color: false },
   antigravity: { src: antigravity, color: true },
-  githubcopilot: { src: githubcopilot, color: false },
+  github: { src: github, color: false },
   grok: { src: grok, color: false },
   deepseek: { src: deepseek, color: true },
   openai: { src: openai, color: false },

@@ -46,7 +46,7 @@ describe("displayName", () => {
 describe("AI logos", () => {
   it("maps each AI tool", () => {
     expect(["claude-code", "codex", "opencode", "pi", "antigravity", "copilot", "deepseek", "grok"].map(harnessLogo))
-      .toEqual(["claude", "openai", "opencode", "pi", "antigravity", "githubcopilot", "deepseek", "grok"]);
+      .toEqual(["claude", "openai", "opencode", "pi", "antigravity", "github", "deepseek", "grok"]);
     expect(harnessLogo("unknown")).toBeNull();
   });
 
@@ -75,7 +75,7 @@ describe("AI logos", () => {
     expect(["anthropic", "OpenAI", "openrouter", "moonshotai", "deepseek", "qwen", "kimi", "zai", "minimax", "google", "xai", "mistralai"].map(providerLogo))
       .toEqual(["anthropic", "openai", "openrouter", "moonshot", "deepseek", "qwen", "kimi", "zhipu", "minimax", "gemini", "grok", "mistral"]);
     expect(["opencode", "opencode-go", "pi", "codex", "openai-codex", "github-copilot", "claude-code"].map(providerLogo))
-      .toEqual(["opencode", "opencode", "pi", "openai", "openai", "githubcopilot", "claude"]);
+      .toEqual(["opencode", "opencode", "pi", "openai", "openai", "github", "claude"]);
     expect(providerLogo("unknown")).toBeNull();
     expect(providerLogo("constructor")).toBeNull();
     expect(harnessLogo("constructor")).toBeNull();
