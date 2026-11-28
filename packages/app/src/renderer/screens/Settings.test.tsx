@@ -630,7 +630,7 @@ it("keeps AI tool colours fixed and puts the state badge last", async () => {
   expect(within(codex).queryByRole("button", { name: "Colour" })).toBeNull();
   const codexLogo: HTMLElement = codex.querySelector('[data-ai-logo="openai"]')!;
   expect(codexLogo).toBeTruthy();
-  expect((codexLogo.parentElement as HTMLElement).style.getPropertyValue("--harness")).toBe("#EEF1F2");
+  expect((codexLogo.parentElement as HTMLElement).style.getPropertyValue("--harness")).toBe("#000000");
   const badge: HTMLElement = within(codex).getByText("Logged out");
   const actions: HTMLElement = within(codex).getByRole("button", { name: "Log in" }).parentElement!;
   expect(actions.contains(badge)).toBe(true);

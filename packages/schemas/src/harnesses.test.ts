@@ -10,17 +10,17 @@ describe("AI tool colours", () => {
     ]);
     for (const { color } of harnesses) expect(agentColors.some(({ hex }) => hex === color)).toBe(false);
     expect(harnesses.find(({ id }) => id === "claude-code")?.color).toBe("#D97757");
-    expect(harnesses.find(({ id }) => id === "codex")?.color).toBe("#EEF1F2");
-    expect(harnesses.find(({ id }) => id === "opencode")?.color).toBe("#EEF1F2");
-    expect(harnesses.find(({ id }) => id === "pi")).toMatchObject({ name: "Pi", color: "#EEF1F2" });
+    expect(harnesses.find(({ id }) => id === "codex")?.color).toBe("#000000");
+    expect(harnesses.find(({ id }) => id === "opencode")?.color).toBe("#000000");
+    expect(harnesses.find(({ id }) => id === "pi")).toMatchObject({ name: "Pi", color: "#000000" });
     expect(harnesses.find(({ id }) => id === "antigravity")?.color).toBe("#FFFFFF");
     expect(harnesses.find(({ id }) => id === "deepseek")?.color).toBe("#4D6BFE");
     expect(harnesses.find(({ id }) => id === "grok")?.color).toBe("#000000");
-    expect(harnesses.find(({ id }) => id === "copilot")?.color).toBe("#EEF1F2");
+    expect(harnesses.find(({ id }) => id === "copilot")?.color).toBe("#000000");
   });
 
   it("returns the AI tool's own colour, else slate", () => {
-    expect(harnessColor("codex")).toBe("#EEF1F2");
+    expect(harnessColor("codex")).toBe("#000000");
     expect(harnessColor("something-else")).toBe("#64748B");
   });
 });
