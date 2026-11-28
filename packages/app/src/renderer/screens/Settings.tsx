@@ -11,6 +11,7 @@ import { ErrorText, Page, ui } from "../components/ui";
 import { useOpenLoginUrl } from "../components/useOpenLoginUrl";
 import { useViewState } from "../components/useViewState";
 import { harnessName } from "../components/AgentFields";
+import { useLoginProviders } from "../components/LoginProviders";
 import { Button } from "../ds/button";
 import { Switch } from "../ds/choice";
 import { Alert, Badge, Card } from "../ds/feedback";
@@ -171,10 +172,11 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
       } };
     });
   }, []);
-  const start = useAction(async (account: Account, osUser?: string, loginId?: string) => {
+  const providers = useLoginProviders();
+  const start = useAction(async (account: Account, osUser?: string, loginId?: string, provider?: string) => {
     if (account.kind === "model" && osUser && loginId) {
       setProgress((old) => ({ ...old, [loginId]: { lines: [], url: null, done: false } }));
-      try { await call("startLogin", { body: { account: account.id, osUser } }); }
+      try { await call("startLogin", { body: provider ? { account: account.id, osUser, provider } : { account: account.id, osUser } }); }
       catch (error) { setProgress((old) => ({ ...old, [loginId]: { lines: [], url: null, done: true } })); throw error; }
     } else {
       const loginId: string = `tool:${account.id}`;
@@ -185,8 +187,8 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
     }
     logins.reload();
   });
-  const startSetup = useAction(async (connector: BuiltInHarnessId) => {
-    const result = await call("startSetupLogin", { params: { connector } });
+  const startSetup = useAction(async (connector: BuiltInHarnessId, provider?: string) => {
+    const result = await call("startSetupLogin", { params: { connector }, body: provider ? { provider } : {} });
     setSetupRuns((old) => ({ ...old, [connector]: result.loginId }));
     setProgress((old) => old[result.loginId] ? old : { ...old, [result.loginId]: { lines: [], url: null, done: false } });
   });
@@ -231,7 +233,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
       void recheck.run(id, isModel);
     }
   }, [connected, logins.data, visible.map(({ id }) => id).join(",")]);
-  const locked: boolean = !connected || start.busy || startSetup.busy;
+  const locked: boolean = !connected || start.busy || startSetup.busy || providers.begin.busy;
   const targets: [id: string, isModel: boolean][] = kind === "model"
     ? modelLogins.filter((login) => !loginRunning(login.id, login.running)).map((login) => [login.id, true])
     : [
@@ -245,7 +247,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
   const checkButton: ReactNode = <Button size="sm" icon={<RefreshIcon />} loading={checkPanel.busy}
     disabled={locked || checkPanel.busy || (!available.length && !refresh)} onClick={() => void checkPanel.run()}>Check</Button>;
   const rows: ReactNode = <>
-    <ErrorText error={start.error ?? startSetup.error ?? recheck.error ?? logins.error ?? setup.error} />
+    <ErrorText error={start.error ?? startSetup.error ?? providers.begin.error ?? recheck.error ?? logins.error ?? setup.error} />
     {!!(visible.length || extra?.length || shownMissing.length || pendingTracker) && <ul className={s.rows}>
       {pendingTracker && (() => {
         const pendingProgress: Progress | undefined = progress[pendingTracker.loginId];
@@ -275,8 +277,10 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
               protectedMode ? "Runs as pecore-agent" : "",
             ].filter(Boolean).join(" · ");
             return <AccountRow key={login.id} name={name} color={color} detail={detail} state={state} checking={checking.has(login.id)} actions={
-              !login.defaultDir && login.state !== "logged_in" && <Button size="sm" variant="primary" disabled={locked || running} onClick={() => void start.run(account, login.osUser, login.id)}>Log in</Button>
+              !login.defaultDir && login.state !== "logged_in" && <Button size="sm" variant="primary" disabled={locked || running}
+                onClick={() => void providers.begin.run(login.id, name, login.connector, (provider) => void start.run(account, login.osUser, login.id, provider))}>Log in</Button>
             }>
+              {providers.view(login.id, locked || running)}
               {(current || running) && <LoginOutput id={login.id} progress={current} running={running} openUrl />}
             </AccountRow>;
           });
@@ -317,8 +321,10 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
         const running: boolean = !!id && !current?.done;
         return <AccountRow key={`harness:${harness.id}`} name={harness.name} color={harnessColor(harness.id)}
           detail={detail} state={label} checking={loading} actions={
-            !loading && installed && !loggedIn && <Button size="sm" variant="primary" disabled={locked || running} onClick={() => void startSetup.run(harness.id as BuiltInHarnessId)}>Log in</Button>
+            !loading && installed && !loggedIn && <Button size="sm" variant="primary" disabled={locked || running}
+              onClick={() => void providers.begin.run(`harness:${harness.id}`, harness.name, harness.id, (provider) => void startSetup.run(harness.id as BuiltInHarnessId, provider))}>Log in</Button>
           }>
+          {providers.view(`harness:${harness.id}`, locked || running)}
           {id && <LoginOutput id={id} progress={current} running={running} openUrl />}
         </AccountRow>;
       })}

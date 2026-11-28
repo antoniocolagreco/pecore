@@ -492,18 +492,23 @@ export class Engine extends EventEmitter {
     for (const l of await this.agents!.logins()) await this.checkModelLogin(l, l.state.state === "unchecked" ? { state: "unknown" } : l.state);
   }
 
-  async startLogin(account: string, osUser: string): Promise<string> {
+  async startLogin(account: string, osUser: string, provider?: string): Promise<string> {
     const l = (await this.agents?.logins())?.find((x) => x.account === account && x.osUser === osUser);
     if (!l) throw new NotFoundError(`no login for account ${account} and user ${osUser}`);
-    await this.loginRunner.harness(this.agents!, l, () => this.finishHarnessLogin(l));
+    await this.loginRunner.harness(this.agents!, l, () => this.finishHarnessLogin(l), provider);
     return l.id;
   }
 
-  async startSetupLogin(connector: BuiltInHarness): Promise<string> {
+  async startSetupLogin(connector: BuiltInHarness, provider?: string): Promise<string> {
     if (!this.agents || !this.setupHarnesses.some((harness) => harness.connector === connector && harness.installed)) throw new NotFoundError(`${connector} is not installed`);
     const login: LoginInfo = await this.agents.setupLogin(connector);
-    await this.loginRunner.harness(this.agents, login, () => this.finishHarnessLogin(login));
+    await this.loginRunner.harness(this.agents, login, () => this.finishHarnessLogin(login), provider);
     return login.id;
+  }
+
+  async loginProviders(connector: string): Promise<string[]> {
+    if (!this.agents) throw new NotFoundError(`connector ${connector} not found`);
+    return this.loginRunner.providers(this.agents, await this.agents.setupLogin(connector));
   }
 
   private async finishHarnessLogin(login: LoginInfo): Promise<string> {

@@ -5,18 +5,31 @@ import { connectorProcess, fill, forPlatform } from "./connectors";
 import { openConnection } from "./session";
 import type { Login, ResolvedConnector, Spawn } from "./types";
 
-export function prepareLogin({ connector: c, login }: { connector: ResolvedConnector; login: Login }) {
+export function prepareLogin({ connector: c, login, provider }: { connector: ResolvedConnector; login: Login; provider?: string }) {
   const loginCommand = forPlatform(c.loginCommand, c.platform);
   if (!loginCommand) throw new Error(`connector ${c.name} has no login command for ${c.platform}`);
+  if (c.loginProviders && !provider) throw new Error(`choose a ${c.title} provider to log in`);
   const { env } = connectorProcess(c, login);
-  const extra = { home: login.home };
+  const extra: Record<string, string> = provider ? { home: login.home, provider } : { home: login.home };
   return {
     files: login.defaultDir ? [] : c.configDirFiles.map((f) => ({ path: join(login.configDir, f.path), content: f.content })),
     before: login.defaultDir ? [] : (forPlatform(c.beforeLogin, c.platform) ?? []).map((cmd) => cmd.map((a) => fill(a, c, extra))),
-    command: { argv: loginCommand.map((a) => fill(a, c, extra)), env },
+    command: { argv: loginCommand.map((a) => fill(a, c, extra)), env: provider ? { ...env, PECORE_LOGIN_PROVIDER: provider } : env },
     urlPattern: c.loginUrlPattern ?? "https://\\S+",
     readsCode: c.loginReadsCode,
   };
+}
+
+export function prepareLoginProviders({ connector: c, login }: { connector: ResolvedConnector; login: Login }) {
+  const command = forPlatform(c.loginProviders?.command, c.platform);
+  if (!c.loginProviders || !command) return null;
+  const { env } = connectorProcess(c, login);
+  return { command: { argv: command.map((a) => fill(a, c, { home: login.home })), env }, pattern: c.loginProviders.pattern };
+}
+
+export function parseLoginProviders(output: string, pattern: string): string[] {
+  const list: string | undefined = new RegExp(pattern).exec(output)?.[1];
+  return list ? [...new Set(list.split(",").map((provider) => provider.trim()).filter(Boolean))] : [];
 }
 
 export type LoginState = { state: "logged_in"; email: string; plan?: string } | { state: "logged_out" } | { state: "unknown" };

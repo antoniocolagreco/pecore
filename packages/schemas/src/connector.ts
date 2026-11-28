@@ -45,6 +45,7 @@ export const Connector = z
     loginCommand: platformValue(Argv).nullable().default(null),
     loginUrlPattern: z.string().nullable().default(null),
     loginReadsCode: z.boolean().default(false),
+    loginProviders: z.object({ command: platformValue(Argv), pattern: z.string().min(1) }).strict().nullable().default(null),
     beforeLogin: platformValue(z.array(Argv)).optional(),
     beforeStart: platformValue(z.array(Argv)).optional(),
     identityCommand: Argv.nullable().default(null),

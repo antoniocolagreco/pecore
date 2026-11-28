@@ -351,7 +351,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
   const fallback = api.call.getMockImplementation()!;
   let accounts: Accounts = Accounts.parse({ accounts: [] });
   let logins: LoginView[] = [];
-  api.call.mockImplementation(async (route: string) => {
+  api.call.mockImplementation(async (route: string, input?: { params?: { connector?: string } }) => {
     if (route === "getSetup") return { modelAccountWorks: false, harnesses: [
       { connector: "claude-code", installed: false, version: null, loggedIn: false },
       { connector: "codex", installed: true, version: "0.1.0", loggedIn: false },
@@ -362,6 +362,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
     if (route === "listLogins") return logins;
     if (route === "startSetupLogin") return { loginId: "pi:local" };
     if (route === "recheckLogin") return logins.find(({ id }) => id === "pi:local")!;
+    if (route === "loginProviders") return input?.params?.connector === "pi" ? ["openai-codex", "anthropic"] : [];
     return fallback(route);
   });
   const user = userEvent.setup();
@@ -385,8 +386,19 @@ it("shows every supported AI tool without an account and logs in from its row", 
   expect(screen.queryByText("Pi")).toBeNull();
   await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
 
-  await user.click(within(screen.getByText("Pi").closest("li")!).getByRole("button", { name: "Log in" }));
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startSetupLogin", { params: { connector: "pi" } }));
+  const codexRow: HTMLElement = screen.getByText("Codex").closest("li")!;
+  await user.click(within(codexRow).getByRole("button", { name: "Log in" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startSetupLogin", { params: { connector: "codex" }, body: {} }));
+  expect(within(codexRow).queryByRole("combobox")).toBeNull();
+
+  const piRow: HTMLElement = screen.getByText("Pi").closest("li")!;
+  await user.click(within(piRow).getByRole("button", { name: "Log in" }));
+  await user.click(await within(piRow).findByRole("combobox", { name: "Pi provider" }));
+  await user.click(await screen.findByRole("option", { name: "anthropic" }));
+  expect(api.call).not.toHaveBeenCalledWith("startSetupLogin", expect.objectContaining({ params: { connector: "pi" } }));
+  await user.click(within(piRow).getAllByRole("button", { name: "Log in" }).at(-1)!);
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startSetupLogin", { params: { connector: "pi" }, body: { provider: "anthropic" } }));
+  expect(within(piRow).queryByRole("combobox")).toBeNull();
   const open = vi.spyOn(window, "open").mockReturnValue(null);
   act(() => {
     for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "pi:local", text: "Open the page", url: "https://pi.example.test/login?state=one", done: false });
@@ -432,6 +444,7 @@ it("lists the AI tools in Accounts in protected mode and keeps them out of Prote
     if (route === "listLogins") return logins;
     if (route === "startLogin") return { loginId: "codex:pecore-agent" };
     if (route === "recheckLogin") return logins.find(({ id }) => id === "codex:pecore-agent")!;
+    if (route === "loginProviders") return [];
     return fallback(route);
   });
   const user = userEvent.setup();

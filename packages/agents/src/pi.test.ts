@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseConnector } from "./connectors";
 import { classify } from "./errors";
-import { checkLogin, listOptions, prepareLogin } from "./index";
+import { checkLogin, listOptions, parseLoginProviders, prepareLogin, prepareLoginProviders } from "./index";
 import { piReader } from "./readers/pi";
 import { replaySpawn, login, processSpawn, readFixture, resolved } from "../test/helpers";
 
@@ -22,6 +22,13 @@ const connector = resolved({ name: "pi", title: "pi", reader: "pi", sessionConfi
 const configDir = mkdtempSync(join(tmpdir(), "pecore-pi-login-"));
 mkdirSync(join(configDir, "probe"), { recursive: true });
 const probeLogin = { ...login, configDir, home: configDir };
+
+function shippedPi() {
+  const file = fileURLToPath(new URL("../../app/resources/connectors/pi.json", import.meta.url));
+  const { connector: shipped } = parseConnector(JSON.parse(readFileSync(file, "utf8")));
+  const pins = JSON.parse(readFileSync(fileURLToPath(new URL("../adapters.json", import.meta.url)), "utf8")) as { adapters: Record<string, { version: string; entry: string }> };
+  return { ...resolved(shipped!), adapters: pins.adapters, adaptersDir: "/tmp/adapters" };
+}
 
 describe("pi connector", () => {
   it("reads the models and efforts of the ACP session, without an identity notification", async () => {
@@ -53,21 +60,31 @@ describe("pi connector", () => {
     })).toEqual({ model: "fake/model" });
   });
 
-  it("runs pi's own interactive login through the adapter in a pseudo-terminal", () => {
-    const file = fileURLToPath(new URL("../../app/resources/connectors/pi.json", import.meta.url));
-    const { connector: shipped } = parseConnector(JSON.parse(readFileSync(file, "utf8")));
-    const pins = JSON.parse(readFileSync(fileURLToPath(new URL("../adapters.json", import.meta.url)), "utf8")) as { adapters: Record<string, { version: string; entry: string }> };
-    const adapter = `/tmp/adapters/pi-acp@${pins.adapters["pi-acp"]!.version}/node_modules/pi-acp/${pins.adapters["pi-acp"]!.entry}`;
-    const base = { ...resolved(shipped!), adapters: pins.adapters, adaptersDir: "/tmp/adapters" };
-    const plan = prepareLogin({ connector: { ...base, platform: "linux" }, login: probeLogin });
-    expect(plan.command.argv).toEqual(["script", "-qefc", 'exec "$PECORE_PI_NODE" "$PECORE_PI_ADAPTER" --terminal-login', "/dev/null"]);
-    expect(plan.command.env.PECORE_PI_NODE).toBe(process.execPath);
-    expect(plan.command.env.PECORE_PI_ADAPTER).toBe(adapter);
+  it("logs in to the chosen provider with pi's own login in a pseudo-terminal, passing the provider outside the shell text", () => {
+    const base = shippedPi();
+    expect(() => prepareLogin({ connector: { ...base, platform: "linux" }, login: probeLogin })).toThrow("choose a pi provider to log in");
+    const plan = prepareLogin({ connector: { ...base, platform: "linux" }, login: { ...probeLogin, defaultDir: false }, provider: "openai-codex" });
+    expect(plan.command.argv).toEqual(["script", "-qefc", 'exec "$PI_ACP_PI_COMMAND" auth login "$PECORE_LOGIN_PROVIDER"', "/dev/null"]);
     expect(plan.command.env.PI_ACP_PI_COMMAND).toBe(process.execPath);
+    expect(plan.command.env.PECORE_LOGIN_PROVIDER).toBe("openai-codex");
+    expect(plan.command.env.PI_CODING_AGENT_DIR).toBe(configDir);
     expect(plan.readsCode).toBe(true);
-    expect(prepareLogin({ connector: { ...base, platform: "darwin" }, login: probeLogin }).command.argv).toEqual([
-      "script", "-q", "/dev/null", process.execPath, adapter, "--terminal-login",
+    expect(prepareLogin({ connector: { ...base, platform: "darwin" }, login: probeLogin, provider: "anthropic" }).command.argv).toEqual([
+      "script", "-q", "/dev/null", process.execPath, "auth", "login", "anthropic",
     ]);
+  });
+
+  it("reads pi's providers from the list it prints for an unknown provider", () => {
+    const base = shippedPi();
+    const plan = prepareLoginProviders({ connector: { ...base, platform: "linux" }, login: probeLogin })!;
+    expect(plan.command.argv).toEqual(["script", "-qefc", 'exec "$PI_ACP_PI_COMMAND" auth login "?"', "/dev/null"]);
+    expect(plan.command.env.PI_ACP_PI_COMMAND).toBe(process.execPath);
+    expect(prepareLoginProviders({ connector: { ...base, platform: "darwin" }, login: probeLogin })!.command.argv).toEqual([
+      "script", "-q", "/dev/null", process.execPath, "auth", "login", "?",
+    ]);
+    expect(parseLoginProviders('Unknown provider "?".\r\nProviders: amazon-bedrock, anthropic, openai-codex\r\n', plan.pattern)).toEqual(["amazon-bedrock", "anthropic", "openai-codex"]);
+    expect(parseLoginProviders("pi: command not found\n", plan.pattern)).toEqual([]);
+    expect(prepareLoginProviders({ connector, login: probeLogin })).toBeNull();
   });
 
   it("classifies the adapter's auto retry as a rate limit wait", () => {

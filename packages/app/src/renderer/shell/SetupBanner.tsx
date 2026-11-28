@@ -4,6 +4,7 @@ import type { BuiltInHarness } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
+import { useLoginProviders } from "../components/LoginProviders";
 import { ErrorText, ui } from "../components/ui";
 import { useOpenLoginUrl } from "../components/useOpenLoginUrl";
 import { Button } from "../ds/button";
@@ -29,11 +30,12 @@ export function SetupBanner() {
     if (message.type !== "login.progress") return;
     setProgress((current) => ({ ...current, [message.loginId]: { url: message.url, text: message.text, done: message.done } }));
   }, []);
-  const start = useAction(async (connector: BuiltInHarness) => {
+  const providers = useLoginProviders();
+  const start = useAction(async (connector: BuiltInHarness, provider?: string) => {
     setLoginId(null);
     setProgress({});
     setCode("");
-    const result = await call("startSetupLogin", { params: { connector } });
+    const result = await call("startSetupLogin", { params: { connector }, body: provider ? { provider } : {} });
     setLoginId(result.loginId);
   });
   const send = useAction(async (id: string) => {
@@ -51,11 +53,13 @@ export function SetupBanner() {
         <span>{appName} works through Claude Code, Codex, OpenCode or Pi. Install one, or log in to one you already have; {appName} sets up the rest.</span>
         <span className={ui.row}>
           {setup.data.harnesses.map(({ connector, installed }) => installed
-            ? <Button key={connector} size="sm" variant="primary" disabled={!connected || running || start.busy} onClick={() => { send.clear(); void start.run(connector); }}>Log in to {install[connector].name}</Button>
+            ? <Button key={connector} size="sm" variant="primary" disabled={!connected || running || start.busy || providers.begin.busy}
+              onClick={() => { send.clear(); void providers.begin.run("banner", install[connector].name, connector, (provider) => void start.run(connector, provider)); }}>Log in to {install[connector].name}</Button>
             : connected
               ? <a key={connector} href={install[connector].url} target="_blank" rel="noreferrer">Install {install[connector].name}</a>
               : <span key={connector}>{install[connector].name}</span>)}
         </span>
+        {providers.view("banner", !connected || running || start.busy)}
         {url && connected && running && <a href={url} target="_blank" rel="noreferrer">Open login URL</a>}
         {loginId && <span role="status" className={ui.muted}>{current?.text || "Starting login…"}</span>}
         {loginId && running && <form className={ui.row} onSubmit={(event) => {
@@ -65,7 +69,7 @@ export function SetupBanner() {
           <PasswordField label="Login code" disabled={!connected || send.busy} value={code} onValueChange={setCode} />
           <Button type="submit" size="sm" disabled={!connected || send.busy || !code.trim()}>Send code</Button>
         </form>}
-        <ErrorText error={start.error ?? send.error} />
+        <ErrorText error={start.error ?? providers.begin.error ?? send.error} />
       </span>
     </Alert>
   </aside>;

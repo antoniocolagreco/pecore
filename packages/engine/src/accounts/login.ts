@@ -1,7 +1,7 @@
 import { writeFile, mkdir } from "node:fs/promises";
 import { dirname, relative } from "node:path";
 import { createInterface } from "node:readline";
-import { prepareLogin } from "@pecore/agents";
+import { parseLoginProviders, prepareLogin, prepareLoginProviders } from "@pecore/agents";
 import type { ForgeAccount } from "@pecore/schemas";
 import { appUser, baseEnv, run, spawnAs } from "../runners/process";
 import type { Proc } from "../runners/process";
@@ -27,10 +27,19 @@ export class LoginRunner {
     return this.active.has(loginId) || this.trackerLogins.has(loginId);
   }
 
-  async harness(agents: AgentServices, l: LoginInfo, done: () => Promise<string>): Promise<void> {
-    await this.active.get(l.id)?.stop();
+  async providers(agents: AgentServices, l: LoginInfo): Promise<string[]> {
+    const plan = prepareLoginProviders({ connector: await agents.resolve(l.connector), login: l });
+    if (!plan) return [];
+    const r = await run({ user: l.osUser, argv: plan.command.argv, env: { ...(await baseEnv(l.osUser)), ...plan.command.env }, cwd: l.home, timeoutMs: 30_000 });
+    const providers: string[] = parseLoginProviders(`${r.stdout}\n${r.stderr}`, plan.pattern);
+    if (!providers.length) throw new Error(`could not read the ${l.connector} providers: ${(r.stderr || r.stdout).trim() || `exit ${r.code ?? r.signal}`}`);
+    return providers;
+  }
+
+  async harness(agents: AgentServices, l: LoginInfo, done: () => Promise<string>, provider?: string): Promise<void> {
     const connector = await agents.resolve(l.connector);
-    const plan = prepareLogin({ connector, login: l });
+    const plan = prepareLogin({ connector, login: l, provider });
+    await this.active.get(l.id)?.stop();
     for (const f of plan.files) {
       if (l.osUser === appUser) {
         await mkdir(dirname(f.path), { recursive: true });

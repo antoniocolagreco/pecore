@@ -659,3 +659,9 @@
 - Decision: OpenCode's login and model check run with `--standalone`, so each command starts a private server instead of OpenCode's background service. Agent sessions (`opencode acp`) are unchanged: they do not use that service.
 - Why: OpenCode's background service uses the same port for every user of the computer. In protected mode the app runs OpenCode as `pecore-agent` while the user's own OpenCode holds that port, so login failed with "Managed service port 49374 ... is already in use" and the row stayed on No models.
 - Replaces: login and model check through OpenCode's background service.
+
+## 2026-11-28: Pi's Log in asks for the provider first
+
+- Decision: Log in for Pi, in Settings and the setup banner, first shows the list of Pi's providers, read from Pi itself (`pi auth login "?"` prints it). The user picks one and the app runs `pi auth login <provider>` in a pseudo-terminal; the login page opens in the browser, and an API key or a redirect URL goes in the Login code field. The provider reaches the command through an environment variable, never as shell text. Connector files describe this with the new `loginProviders` field.
+- Why: Log in started Pi's full-screen interface, which the app cannot show, so the row showed nothing and the code field was useless. Pi has no provider of its own to default to.
+- Replaces: `pi-acp --terminal-login`, which started Pi's interactive interface.

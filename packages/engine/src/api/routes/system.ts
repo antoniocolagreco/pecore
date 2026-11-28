@@ -39,7 +39,7 @@ export function systemHandlers(engine: Engine) {
       const [git, codeCommit] = await Promise.all([readGitAuthor(), query.awsProfile ? codeCommitIdentity(query.awsProfile) : null]);
       return { author: CommitAuthor.safeParse(git).data ?? { name: git.name, email: "" }, codeCommit };
     },
-    startLogin: async ({ body }) => ({ loginId: await conflictOn(() => engine.startLogin(body.account, body.osUser)) }),
+    startLogin: async ({ body }) => ({ loginId: await conflictOn(() => engine.startLogin(body.account, body.osUser, body.provider)) }),
     startTrackerLogin: async ({ params }) => ({ loginId: await conflictOn(() => engine.startTrackerLogin(params.server)) }),
     loginCode: async ({ params, body }) => {
       await conflictOn(async () => engine.sendLoginCode(params.id, body.code));
@@ -57,6 +57,7 @@ export function systemHandlers(engine: Engine) {
       await engine.discoverAccounts();
       return { ok: true };
     },
-    startSetupLogin: async ({ params }) => ({ loginId: await conflictOn(() => engine.startSetupLogin(params.connector)) }),
+    startSetupLogin: async ({ params, body }) => ({ loginId: await conflictOn(() => engine.startSetupLogin(params.connector, body.provider)) }),
+    loginProviders: async ({ params }) => conflictOn(() => engine.loginProviders(params.connector)),
   } satisfies Partial<Handlers>;
 }

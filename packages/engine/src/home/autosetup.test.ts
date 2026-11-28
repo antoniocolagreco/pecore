@@ -271,11 +271,11 @@ describe("auto-setup", () => {
       ],
       modelAccountWorks: false,
     });
-    await expect(app.call("startSetupLogin", { params: { connector: "opencode" } })).rejects.toMatchObject({ status: 404 });
+    await expect(app.call("startSetupLogin", { params: { connector: "opencode" }, body: {} })).rejects.toMatchObject({ status: 404 });
 
     const messages: LiveMessage[] = [];
     app.engine.on("live", (m: LiveMessage) => messages.push(m));
-    const { loginId } = await app.call("startSetupLogin", { params: { connector: "claude-code" } });
+    const { loginId } = await app.call("startSetupLogin", { params: { connector: "claude-code" }, body: {} });
     expect(loginId).toMatch(/^claude-code:/);
     await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === loginId && m.done));
     expect(messages).toContainEqual(expect.objectContaining({ type: "login.progress", loginId, url: "https://login.example.test/device" }));
@@ -293,6 +293,27 @@ describe("auto-setup", () => {
       modelAccountWorks: true,
     });
     await app.close();
+  });
+
+  it("lists the providers a harness logs in to and logs in to the chosen one", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", { ...claude, email: null });
+    await s.harnesses.set("pi", pi);
+    const app = await s.start();
+    try {
+      expect(await app.call("loginProviders", { params: { connector: "pi" } })).toEqual(["openai-codex", "anthropic"]);
+      expect(await app.call("loginProviders", { params: { connector: "claude-code" } })).toEqual([]);
+      await expect(app.call("startSetupLogin", { params: { connector: "pi" }, body: {} })).rejects.toMatchObject({ status: 409 });
+      await expect(app.call("startSetupLogin", { params: { connector: "pi" }, body: { provider: "x; touch y" } })).rejects.toMatchObject({ status: 400 });
+
+      const messages: LiveMessage[] = [];
+      app.engine.on("live", (m: LiveMessage) => messages.push(m));
+      const { loginId } = await app.call("startSetupLogin", { params: { connector: "pi" }, body: { provider: "anthropic" } });
+      await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === loginId && m.done));
+      expect(messages).toContainEqual(expect.objectContaining({ type: "login.progress", loginId, url: "https://login.example.test/device?provider=anthropic&env=anthropic" }));
+    } finally {
+      await app.close();
+    }
   });
 
   it("uses the account and Assistant model the user already has; with no ranked model every tier uses the harness default", async () => {

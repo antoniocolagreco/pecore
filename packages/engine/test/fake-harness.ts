@@ -27,8 +27,9 @@ if (args[0] === "models") {
   process.exit(0);
 }
 if (args[0] === "login" && args[1] === "status") { process.stdout.write(c.email ? "Logged in\n" : "Not logged in\n"); process.exit(c.email ? 0 : 1); }
+if (args[0] === "auth" && args[2] === "?") { process.stdout.write('Unknown provider "?".\nProviders: openai-codex, anthropic, openai-codex\n'); process.exit(1); }
 if (args[0] === "auth") {
-  process.stdout.write("Open https://login.example.test/device\n");
+  process.stdout.write(args[2] ? "Open https://login.example.test/device?provider=" + args[2] + "&env=" + process.env.PECORE_LOGIN_PROVIDER + "\n" : "Open https://login.example.test/device\n");
   fs.writeFileSync(configFile, JSON.stringify({ ...c, email: c.loginEmail }));
   process.exit(0);
 }
@@ -87,6 +88,8 @@ export async function fakeHarnesses(root: string): Promise<{ connectorsDir: stri
     name: "pi", title: "pi", kind: "native",
     harness: { program: join(bin, "pi"), versionArgs: ["--version"], versionRange: ">=0.81.0" },
     command: ["{harnessPath}", "acp"], reader: "pi", ...login,
+    loginCommand: ["{harnessPath}", "auth", "login", "{provider}"], loginReadsCode: true,
+    loginProviders: { command: ["{harnessPath}", "auth", "login", "?"], pattern: "Providers: (.+)" },
   }));
   const set = async (name: BuiltInHarness, value: FakeHarness | null): Promise<void> => {
     const file = join(bin, programs[name]);

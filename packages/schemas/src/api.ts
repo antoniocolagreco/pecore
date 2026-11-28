@@ -117,8 +117,13 @@ export const ProtectedModeBody = z
   .refine((b) => !(b.on && b.removeUser), { message: "removeUser only with on: false", path: ["removeUser"] });
 export type ProtectedModeBody = z.infer<typeof ProtectedModeBody>;
 
-export const StartLoginBody = z.object({ account: z.string().min(1), osUser: z.string().min(1) }).strict();
+export const LoginProvider = z.string().regex(/^[A-Za-z0-9._-]+$/);
+
+export const StartLoginBody = z.object({ account: z.string().min(1), osUser: z.string().min(1), provider: LoginProvider.optional() }).strict();
 export type StartLoginBody = z.infer<typeof StartLoginBody>;
+
+export const StartSetupLoginBody = z.object({ provider: LoginProvider.optional() }).strict();
+export type StartSetupLoginBody = z.infer<typeof StartSetupLoginBody>;
 
 export const LoginCodeBody = z.object({ code: z.string().min(1) }).strict();
 export type LoginCodeBody = z.infer<typeof LoginCodeBody>;
@@ -704,7 +709,8 @@ export const routes = {
   getSetup: { method: "GET", path: "/setup", response: SetupView },
   getAccountDiscovery: { method: "GET", path: "/accounts/discovery", response: z.array(AccountDiscovery) },
   discoverAccounts: { method: "POST", path: "/accounts/discovery", response: Ok },
-  startSetupLogin: { method: "POST", path: "/setup/:connector/login", params: z.object({ connector: BuiltInHarness }), response: z.object({ loginId: z.string() }) },
+  startSetupLogin: { method: "POST", path: "/setup/:connector/login", params: z.object({ connector: BuiltInHarness }), body: StartSetupLoginBody, response: z.object({ loginId: z.string() }) },
+  loginProviders: { method: "GET", path: "/connectors/:connector/login-providers", params: z.object({ connector: z.string().min(1) }), response: z.array(z.string()) },
   getLog: { method: "GET", path: "/logs/:id", params: IdParams, query: LogQuery, response: z.union([z.object({ view: z.literal("raw"), lines: z.array(z.unknown()) }), z.object({ view: z.literal("events"), events: z.array(LogEvent) })]) },
 } as const satisfies Record<string, RouteDef>;
 
