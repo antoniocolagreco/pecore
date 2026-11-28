@@ -406,6 +406,8 @@ describe("project import (share/, CUJ 7)", () => {
     await f.engine.shutdown();
 
     const b = await secondHome(f.templates);
+    const preview = await b.call("previewProjectImport", { body: { path: out } });
+    expect(preview.accounts).toEqual([{ id: forgeAccount.id, choices: [{ id: "gh-mine", label: "GitHub · CLI · tester · github.com" }] }]);
     expect(await b.call("importProject", { body: { path: out } })).toEqual({ state: "needs-accounts", accounts: [{ id: forgeAccount.id, kind: "forge" }] });
     await expect(b.call("importProject", { body: { path: out, accounts: { [forgeAccount.id]: "nope" } } })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("forge account nope not found") });
     expect(readdirSync(join(b.home, "projects"), { withFileTypes: true }).map((e) => e.name)).toEqual([]);

@@ -1,7 +1,7 @@
 import { cloneElement, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "react-router";
-import { AgentSession, ApiError, ArtifactType, HumanInterface, humanInterfaces, isNodeKindTag, Name, Node, NodeOutputType } from "@pecore/schemas";
+import { accountLabel, activeJiraAccountLabel, AgentSession, ApiError, ArtifactType, HumanInterface, humanInterfaces, isNodeKindTag, Name, Node, NodeOutputType } from "@pecore/schemas";
 import type { DefinitionFile, NodeTestView, RouteResult } from "@pecore/schemas";
 import { basicSetup, EditorView, minimalSetup } from "codemirror";
 import { Compartment, EditorState } from "@codemirror/state";
@@ -542,13 +542,16 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const options: { value: string; label: string }[] = [{ value: "project.account", label: "Project account" }];
   for (const account of accounts.data?.value.accounts ?? []) {
     if (account.kind === "forge" && (repository || account.forge === "github" || account.forge === "gitlab")) {
-      options.push({ value: account.id, label: `${account.user || account.id} · ${account.host}` });
+      options.push({ value: account.id, label: accountLabel(account) });
     }
     if (agent && account.kind === "service" && (account.tool === "atlassian" || account.tool === "linear")) {
-      options.push({ value: account.id, label: `${account.service} · ${account.user}` });
+      options.push({ value: account.id, label: accountLabel(account) });
     }
   }
-  if (agent && jira.data) options.push({ value: "active-jira", label: `Jira (automatic) · ${jira.data.site}` }, { value: jira.data.account.id, label: jira.data.account.user });
+  if (agent && jira.data) options.push(
+    { value: "active-jira", label: activeJiraAccountLabel(jira.data.site) },
+    { value: jira.data.account.id, label: accountLabel({ ...jira.data.account, site: jira.data.site }) },
+  );
   const selectedAccount: string = string(agent ? tracker.account : draft?.account);
   if (selectedAccount && !options.some(({ value }) => value === selectedAccount)) options.push({ value: selectedAccount, label: "Account unavailable" });
   const iface: HumanInterface | undefined = HumanInterface.safeParse(draft?.interface).data;

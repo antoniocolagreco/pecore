@@ -50,10 +50,11 @@ type MockControl = {
   unauthorized: boolean;
   workspace: string;
   echoRefreshToken: boolean;
+  userInfo: Record<string, unknown> | undefined;
 };
 
 async function mockMcp(): Promise<{ base: string; control: MockControl }> {
-  const control: MockControl = { tokenMode: "ok", stateMode: "ok", hang: false, tokenRequests: 0, unauthorized: false, workspace: "workspace-one", echoRefreshToken: false };
+  const control: MockControl = { tokenMode: "ok", stateMode: "ok", hang: false, tokenRequests: 0, unauthorized: false, workspace: "workspace-one", echoRefreshToken: false, userInfo: undefined };
   const http = createServer((request, response) => {
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     const url = new URL(request.url ?? "/", base);
@@ -98,7 +99,7 @@ async function mockMcp(): Promise<{ base: string; control: MockControl }> {
             ? { data: { resources: [{ url: "https://team.atlassian.net", products: [{ id: "jira" }] }] } }
             : name === "whoami"
               ? { data: { user: { email: "alice@example.test" }, workspace: { name: control.workspace } } }
-              : { data: { accountId: "alice" } };
+              : { data: control.userInfo ?? { accountId: "alice" } };
           response.end(rpc(message.id, { content: [{ type: "text", text: JSON.stringify(value) }], isError: false }));
           return;
         }
@@ -253,6 +254,21 @@ it("opens the browser for a Linear sign-in and combines user and workspace in th
   opened.mockClear();
   await trackerBridgeTool("linear", "linear", "list_issues", { limit: 1 });
   expect(opened).not.toHaveBeenCalled();
+});
+
+it("uses the Atlassian email, then the display name, then the account ID as the identity", async () => {
+  const mock = await mockMcp();
+  trackerServers.atlassian.url = `${mock.base}/mcp`;
+  const home = await tempDir();
+  await login(mock, home);
+  mock.control.userInfo = { emailAddress: "alice@example.test", displayName: "Alice", accountId: "account-1" };
+  expect(await trackerIdentity("atlassian", "atlassian")).toBe("alice@example.test");
+  mock.control.userInfo = { email: "mail@example.test", displayName: "Alice", accountId: "account-1" };
+  expect(await trackerIdentity("atlassian", "atlassian")).toBe("mail@example.test");
+  mock.control.userInfo = { displayName: "Alice", accountId: "account-1" };
+  expect(await trackerIdentity("atlassian", "atlassian")).toBe("Alice");
+  mock.control.userInfo = { accountId: "account-1" };
+  expect(await trackerIdentity("atlassian", "atlassian")).toBe("account-1");
 });
 
 it("refreshes an expired access token and preserves the session", async () => {

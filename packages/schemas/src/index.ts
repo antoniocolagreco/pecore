@@ -1,3 +1,4 @@
+export * from "./account-label";
 export * from "./accounts";
 export * from "./agent";
 export * from "./app";

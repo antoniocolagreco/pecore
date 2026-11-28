@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { appName } from "@pecore/schemas";
+import { accountLabel, activeJiraAccountLabel, appName } from "@pecore/schemas";
 import type { DefinitionEntry, ForgeAccount, Project, ProjectView, TrackerProvider } from "@pecore/schemas";
 import { ProjectManagerSettings } from "./Agents";
 import { call } from "../api/client";
@@ -112,17 +112,18 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
   const connected: boolean = useConnected();
   const { path, file, raw } = useProjectDefinition(id);
   const accounts = useData(() => call("getAccounts"), [], (m) => m.type === "configuration.changed" && m.kind === "accounts");
+  const jira = useData(() => call("getActiveJira"), []);
   const forgeAccounts: ForgeAccount[] = (accounts.data?.value.accounts ?? []).filter((account) => account.kind === "forge");
   const trackerAccounts: { value: string; label: string; provider: TrackerProvider }[] = [];
   for (const account of accounts.data?.value.accounts ?? []) {
     if (account.kind === "forge" && (account.forge === "github" || account.forge === "gitlab")) {
-      trackerAccounts.push({ value: account.id, label: `${account.user || account.id} · ${account.host}`, provider: account.forge });
+      trackerAccounts.push({ value: account.id, label: accountLabel(account), provider: account.forge });
     }
     if (account.kind === "service" && (account.tool === "atlassian" || account.tool === "linear")) {
-      trackerAccounts.push({ value: account.id, label: account.service, provider: account.tool === "linear" ? "linear" : "jira" });
+      trackerAccounts.push({ value: account.id, label: accountLabel(account), provider: account.tool === "linear" ? "linear" : "jira" });
     }
   }
-  trackerAccounts.push({ value: "active-jira", label: "Jira (automatic)", provider: "jira" });
+  if (jira.data) trackerAccounts.push({ value: "active-jira", label: activeJiraAccountLabel(jira.data.site), provider: "jira" });
   const [draft, setDraft] = useViewState<{ values: SettingsForm; sha256: string } | null>("project.settings.draft", null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
@@ -196,7 +197,7 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
         onValueChange={(tracker) => set({ tracker: tracker ?? "project.account" })} />
       {value.remote && <div className={s.pair}>
         <Select label="Forge account" value={account?.id ?? null} disabled={disabled || forgeAccounts.length === 0}
-          options={forgeAccounts.map(({ id, host }) => ({ value: id, label: `${id} · ${host}` }))} placeholder="Select an account"
+          options={forgeAccounts.map((entry) => ({ value: entry.id, label: accountLabel(entry) }))} placeholder="Select an account"
           onValueChange={(id) => set({ account: id ?? "", url: forgeAccounts.find((entry) => entry.id === id)?.host === account?.host ? value.url : "" })} />
         <TextField label="Repository URL" mono value={value.url} onValueChange={(url) => set({ url })} disabled={disabled || !account}
           placeholder={account ? `https://${account.host}/owner/name.git` : undefined} />

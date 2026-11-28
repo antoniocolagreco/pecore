@@ -73,7 +73,7 @@ it("sets Tracker access and account on an Agent", async () => {
   });
   api.call.mockImplementation(async (route: string) => {
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
-    if (route === "getAccounts") return { value: { accounts: [{ kind: "service", id: "atlassian", tool: "atlassian", service: "Atlassian", user: "Atlassian account" }] } };
+    if (route === "getAccounts") return { value: { accounts: [{ kind: "service", id: "atlassian", tool: "atlassian", service: "Atlassian", user: "alice@example.test", site: "acme.atlassian.net" }] } };
     if (route === "getActiveJira") return null;
     if (route === "validateDefinition") return { errors: [], warnings: [] };
     if (route === "getNodeTemplateUsage" || route === "listDefinitions") return [];
@@ -91,7 +91,7 @@ it("sets Tracker access and account on an Agent", async () => {
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["None", "Read", "Read and write"]);
   await user.click(screen.getByRole("option", { name: "Read" }));
   await user.click(screen.getByRole("combobox", { name: "Tracker account" }));
-  await user.click(await screen.findByRole("option", { name: "Atlassian · Atlassian account" }));
+  await user.click(await screen.findByRole("option", { name: "Jira · MCP · alice@example.test · acme.atlassian.net" }));
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
@@ -191,7 +191,7 @@ it("creates a Repository node with a shell script and requires its account", asy
   expect(await screen.findByText(/Choose (a Git hosting|an) account/)).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
   await user.click(screen.getByRole("combobox", { name: "Account" }));
-  await user.click(await screen.findByRole("option", { name: "alice · github.com" }));
+  await user.click(await screen.findByRole("option", { name: "GitHub · CLI · alice · github.com" }));
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
