@@ -689,3 +689,33 @@
 - Decision: in an agent card, Provider lists only the model accounts that work, by the same check as the setup banner. `GET /setup` returns them as `workingAccounts`, which replaces `modelAccountWorks`. A saved provider that is not logged in stays visible as "<tool> · Not logged in" and cannot be chosen.
 - Why: the author's request: a provider that is not logged in should not be listed or selectable in the agent cards.
 - Replaces: every model account listed in Provider, logged in or not.
+
+## 2026-11-28: Agent cards show readable model names
+
+- Decision: the agent card's picture shows the model and effort in readable form ("Opus 5.5 High", "Deepseek v4.1 Flash"); below it the card lists Harness and Provider, then Idle compaction and Maximum context. `displayName` in `schemas/src/display-name.ts` formats models, companies, harnesses and efforts: it drops the provider path of a model, joins split version numbers, capitalizes each word and uses a dictionary (OpenAI, OpenCode, OpenRouter, GPT, xAI, GitHub, XHigh).
+- Why: the author found the card unclear: it showed raw ids such as `opencode-go/deepseek-v4.1-flash` and repeated model and effort as separate fields.
+- Replaces: the harness badge in the picture and the Provider, Model and Effort rows with raw values; the label Auto compaction on the card.
+
+## 2026-11-28: Official names in displayName
+
+- Decision: `displayName` uses the official spelling of a company or model family when one exists (DeepSeek, GLM, MiniMax, MiMo, Moonshot AI, NVIDIA, Hugging Face, Z.ai, TypeSafe, AWS, OSS, AI), in addition to OpenAI, OpenCode, OpenRouter, GPT, xAI, GitHub and XHigh.
+- Why: the author's request: show official names when available.
+- Replaces: "Deepseek v4.1 Flash" and the other names formatted only by capitalizing each word.
+
+## 2026-11-28: Idle compaction in the agent editor
+
+- Decision: the agent editor's first compaction threshold is labelled Idle compaction, as on the agent card.
+- Why: the author's request, so card and editor use the same name.
+- Replaces: the label Auto compaction in the agent editor.
+
+## 2026-11-28: Readable model list in the agent editor
+
+- Decision: the Model list shows readable names. A model id without a version or provider path (`opus`, `sonnet`) follows the latest release and reads "Opus (latest)"; `default` reads "Default"; pinned versions read like "Claude Opus 4.8", with the release date removed. Latest models come first, then pinned ones; an entry whose name repeats an earlier one is hidden unless it is the saved choice. Every model stays available.
+- Why: Claude Code lists aliases and dated ids together (`opus`, `claude-opus-5`, `claude-haiku-4-5-20251001`), which the author found confusing. The author chose to keep both kinds and make them readable.
+- Replaces: raw model ids in harness order.
+
+## 2026-11-28: Two milestones
+
+- Decision: work after the six phases follows two milestones, recorded in design.md "Milestones": 1. tickets of an existing project become verified PRs with no user action (new issue #95); 2. an idea becomes an approved plan whose tasks run on their own (new issue #96). Milestone 1 comes first. Other issues wait or run in parallel.
+- Why: the author's goal is structured, automated and safe software generation, from an idea or from an existing project's tickets, across several harnesses and subscriptions. Comparing with T3 Code showed that multi-harness support alone is not the value; the automated path from ticket or idea to PR is.
+- Replaces: no fixed order for the open issues.

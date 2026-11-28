@@ -190,7 +190,7 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
           <ModelPicker accounts={accounts} working={workingAccounts} choice={agent.model} disabled={!editable} onChoice={(model) => changeAgent((entry) => entry.kind === "agent" ? { ...entry, model } : entry)} />
           {!workingAccounts.length && <p className={s.hint}>Connect an AI provider in <Link to="/settings?section=accounts">Accounts</Link>.</p>}
           <div className={s.pair}>
-            <Select label="Auto compaction" description="After 5 minutes without messages." disabled={!editable} value={String(agent.compaction.auto)}
+            <Select label="Idle compaction" description="After 5 minutes without messages." disabled={!editable} value={String(agent.compaction.auto)}
               options={sizeOptions(compactionSizes.slice(0, -1))} onValueChange={(value) => {
                 const auto: number = Number(value);
                 if (auto) changeAgent((entry) => entry.kind === "agent" ? { ...entry, compaction: { auto, max: Math.max(entry.compaction.max, auto * 2) } } : entry);

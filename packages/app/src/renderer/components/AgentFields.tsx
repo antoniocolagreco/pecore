@@ -1,4 +1,4 @@
-import { AgentSession } from "@pecore/schemas";
+import { AgentSession, isLatestModel, modelName } from "@pecore/schemas";
 import type { Account, BuiltInHarness } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
@@ -49,7 +49,11 @@ export function ModelPicker({ accounts, working, choice, onChoice, disabled }: {
     options.reload();
     offered.reload();
   });
-  const models: string[] = [...new Set([...(options.data?.models ?? []), ...(model ? [model] : [])])];
+  const listed: string[] = [...new Set([...(options.data?.models ?? []), ...(model ? [model] : [])])];
+  const labels: Set<string> = new Set();
+  const models: { value: string; label: string }[] = [...listed.filter(isLatestModel), ...listed.filter((item) => !isLatestModel(item))]
+    .map((value) => ({ value, label: modelName(value) }))
+    .filter(({ value, label }) => (value === model || !labels.has(label)) && labels.add(label));
   const efforts: string[] = [...new Set([...(offered.data?.efforts ?? []).filter((effort) => effort !== "default"), ...(choice?.effort ? [choice.effort] : [])])];
   const loading: boolean = !!account && (options.loading || refresh.busy);
   const readingEfforts: boolean = !!model && (offered.loading || refresh.busy);
@@ -67,7 +71,7 @@ export function ModelPicker({ accounts, working, choice, onChoice, disabled }: {
         ? <TextField label="Model" leading={<Spinner />} value="" placeholder={`Reading models from ${current ? harnessName(current, accounts) : account}…`} readOnly />
         : <Combobox label="Model" value={model || null} disabled={disabled || !account} placeholder="Choose a model"
           onValueChange={(next) => { if (choice && next && next !== model) onChoice({ ...choice, model: next, effort: null }); }}
-          options={models.map((model) => ({ value: model, label: model }))} />}
+          options={models} />}
       <IconButton label="Read the models again" icon={<RefreshIcon />} disabled={disabled || !account || loading} onClick={() => void refresh.run()} />
     </div>
     {loading || readingEfforts

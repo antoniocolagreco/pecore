@@ -107,19 +107,16 @@ a.entry:is(:hover, :focus-visible) .card {
   transform: rotate(12deg);
 }
 
-.harness,
-.harness > span {
-  min-width: 0;
+.model {
   max-width: 100%;
-}
-
-.harness > span {
-  --tone: color-mix(in srgb, var(--agent-color) 30%, var(--text));
-
-  height: auto;
-  min-height: var(--tag-h);
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--agent-color) 34%, var(--separator));
+  border-radius: var(--radius);
   background-color: var(--surface);
-  white-space: normal;
+  color: var(--text);
+  font-size: var(--text-size-lg);
+  font-weight: 650;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 

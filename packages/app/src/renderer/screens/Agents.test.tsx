@@ -67,6 +67,28 @@ it("offers only the providers that are logged in and keeps the saved one visible
   expect(screen.getByRole("option", { name: "Pi · Not logged in" }).getAttribute("aria-disabled")).toBe("true");
 });
 
+it("lists models with readable names, latest versions first and no duplicates", async () => {
+  api.call.mockReset();
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAgents") return { value: { agents: [
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "claude-code", model: "opus", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+    ] }, sha256: "agents-v1" };
+    if (route === "getAccounts") return { value: { accounts: [{ id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }] } };
+    if (route === "getSetup") return { workingAccounts: ["claude-code"] };
+    if (route === "getAgentContext") return { content: "", sha256: "context-v1" };
+    if (route === "accountOptions") return { models: ["default", "claude-haiku-4-5", "opus", "claude-haiku-4-5-20251001", "claude-opus-4-8"], efforts: [] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/agents/edit/:id", element: <AgentCatalogEditor /> }], { initialEntries: ["/agents/edit/reviewer"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const model: HTMLElement = await screen.findByRole("combobox", { name: "Model" });
+  await waitFor(() => expect((model as HTMLInputElement).value).toBe("Opus (latest)"));
+  await user.click(model);
+  await user.keyboard("{ArrowDown}");
+  expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Default", "Opus (latest)", "Claude Haiku 4.5", "Claude Opus 4.8"]);
+});
+
 it("selects a card for the current project's PM and saves its ID", async () => {
   api.call.mockImplementation(async (route: string) => {
     if (route === "getChatAgentSettings") return {

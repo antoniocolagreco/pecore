@@ -376,15 +376,14 @@ export class Engine extends EventEmitter {
   async setupView(): Promise<SetupView> {
     await this.modelSetupDone;
     const logins: LoginView[] = await this.loginViews().catch(() => []);
-    const order: Map<string, number> = new Map(this.setupHarnesses.map((harness, index) => [harness.connector, index]));
     const working: LoginView[] = logins.filter((login) => {
       const harness: SetupView["harnesses"][number] | undefined = this.setupHarnesses.find((item) => item.connector === login.connector);
       if (!harness) return login.state === "logged_in";
       if (login.loginCheck === "models") return login.state === "logged_in" && harness.loggedIn;
       const range: string | undefined = this.agents?.connector(login.connector)?.harness.versionRange;
       return login.state === "logged_in" && harness.version !== null && range !== undefined && satisfies(harness.version, range);
-    }).sort((a, b) => (order.get(a.connector) ?? order.size) - (order.get(b.connector) ?? order.size));
-    return { harnesses: this.setupHarnesses, workingAccounts: [...new Set(working.map((login) => login.account))] };
+    });
+    return { harnesses: this.setupHarnesses, workingAccounts: [...new Set(working.map((login) => login.account))].sort() };
   }
 
   async startAgentChats(url: string, token: string): Promise<void> {
