@@ -6,7 +6,6 @@ Before planning, changing code or reviewing a change, read the design documents 
 
 - `docs/design.md` — product and engineering design.
 - `docs/ui-design.md` — UI design.
-- `docs/decisions.md` — decisions and their rationale.
 - `docs/repository-workflow.md` — branches, commits, issues and pull requests.
 
 ## Review agents

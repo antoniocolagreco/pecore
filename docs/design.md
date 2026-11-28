@@ -3,10 +3,8 @@
 *   **Author:** Antonio Colagreco
 *   **Status:** Current product and engineering design.
 *   **Date:** 2026-11-18
-*   **Maintenance:** Update this design and [ui-design.md](ui-design.md) together when a product decision changes the UI.
+*   **Maintenance:** Product decisions update this design and [ui-design.md](ui-design.md) directly. When a decision changes the UI, update both.
 *   Follow the [repository workflow](repository-workflow.md) for branches, commits and pull requests.
-*   **Inputs:** the concepts brief and the initial design, now removed. References to Dn name decisions in the concepts brief.
-*   **Changes to the brief's decisions:** see [Changes from the Concepts Brief](#changes-from-the-concepts-brief).
 
 Naming rule: "<PE/CORE>" in prose. Use `pecore` for the command, packages and file names, and `PECORE_HOME` for the environment variable.
 
@@ -95,18 +93,18 @@ What none of them offers together:
 
 ## Non-Goals
 
-*   **Automatic merge.** A job delivers; a human merges (D2). Auto-merge may be added in a later design.
+*   **Automatic merge.** A job delivers; a human merges. Auto-merge may be added in a later design.
 *   **Windows**, as host or as product target.
 *   **iOS, Android and console** targets.
 *   **Deploy** to any environment.
-*   **Agents in containers.** Agents run on the host as an OS user (D9). Containers are used only for services a job's tests need (Postgres, Kafka).
+*   **Agents in containers.** Agents run on the host as an OS user. Containers are used only for services a job's tests need (Postgres, Kafka).
 *   **Network control per node.** Agents have the network access of their OS user.
 *   **Checking the behaviour of new nodes** beyond schema validation.
 *   **Several machines** running the same `PECORE_HOME` at the same time.
 *   **Several human users** on one app, or a hosted service.
 *   **A message broker.** Events live in SQLite.
 *   **Parallel work inside one job.** The rule is in 4.5; several workdirs per job is a possible later evolution.
-*   **Storing credentials.** Every login stays in the tool that owns it (D27).
+*   **Storing credentials.** Every login stays in the tool that owns it.
 
 ## Open Questions
 
@@ -118,7 +116,7 @@ Each question must be answered before the build phase named in brackets (see Bui
 *   **Connector values for Codex and opencode:** Codex offers mode `agent-full-access` and option `reasoning_effort` in the recorded traffic. Answered on 2026-11-19 (`test/e2e/providers.test.ts` with `PECORE_REAL=1`): `CODEX_PATH` points `codex-acp` at the installed Codex (without it the adapter looks for the optional platform package that the build omits); with the user's existing logins Codex reports `logged_in`, the email and the plan, and lists its models and efforts. OpenCode now uses `opencode models` to discover models and check readiness; one agent node ran to its outcome through each, with tokens recorded. Still open: Codex account notification without a login, usage when resuming, the opencode config directory, and permission requests in practice. [Phase 6]
 *   **Harness login storage:** answered for Claude Code and Codex on macOS and Linux. Still open: opencode and pi; Antigravity, which keeps its login in the desktop keyring and cannot run as a project user. [Phase 6]
 *   **Agent assignment in recipes:** all agent nodes currently use Default Agent. Selecting a card per recipe step is open.
-*   **More connectors after phase 6:** Antigravity (agy) through OpenRouter or its own login, and other harnesses with an ACP mode or adapter. Each needs a connector file, a reader and recorded fixtures, with no engine change (G2, 5.6). pi is supported after phase 6 through the `pi-acp` adapter ([decisions.md](decisions.md), 2026-11-26); its login is `pi auth login <provider>`, for the provider the user picks in the app from the list pi prints. OpenCode's login runs `opencode auth login opencode --method device --standalone`: it connects OpenCode's own service and prints its `https://` page with the code, without a terminal; other providers are set up inside OpenCode. The login and `opencode models` run with `--standalone`, a private server for that command: OpenCode's background service uses the same port (49374) for every OS user, so as `pecore-agent` it failed while the app user's service was running. `opencode acp` does not use that service. Recorded for opencode on 2026-11-19: an exhausted free model answers `session/prompt` with `-32603` "Free usage limit reached" (`errorName` `provider.free-limit`), classified as quota by a rule in `opencode.json`. The connector sets `OPENCODE_DISABLE_CLAUDE_CODE=1`, so opencode does not read Claude Code's `~/.claude/CLAUDE.md` and skills.
+*   **More connectors after phase 6:** Antigravity (agy) through OpenRouter or its own login, and other harnesses with an ACP mode or adapter. Each needs a connector file, a reader and recorded fixtures, with no engine change (G2, 5.6). Pi is supported by the `pi-acp` adapter; its login asks for the provider from the list Pi prints and runs `pi auth login <provider>` in a pseudo-terminal. OpenCode's login runs `opencode auth login opencode --method device --standalone`: it connects OpenCode's own service and prints its `https://` page with the code, without a terminal; other providers are set up inside OpenCode. The login and `opencode models` run with `--standalone`, a private server for that command: OpenCode's background service uses the same port (49374) for every OS user, so as `pecore-agent` it failed while the app user's service was running. `opencode acp` does not use that service. Recorded for opencode on 2026-11-19: an exhausted free model answers `session/prompt` with `-32603` "Free usage limit reached" (`errorName` `provider.free-limit`), classified as quota by a rule in `opencode.json`. The connector sets `OPENCODE_DISABLE_CLAUDE_CODE=1`, so opencode does not read Claude Code's `~/.claude/CLAUDE.md` and skills.
 *   **Notification channel** outside the app (v0.5 Q2). [Phase 6]
 
 *   **Node redesign:** Consider discovering routine checks such as clippy, typecheck and tests from the repository.
@@ -156,7 +154,7 @@ Appearance has one mode (System, Light or Dark) and one bundled theme. System fo
 
 The bundled themes are Default, Autumn, Spring, Summer, Winter, Woodlands and Monochrome. Woodlands takes its green palette from Everforest and uses a warm background glow. Summer uses sand backgrounds, sky-blue accents and an orange glow. The seasonal themes use lightly tinted, near-neutral panels, sidebar and controls. Monochrome uses greys, black fills with white text in Light, and grey fills with light text in Dark. Error, warning and success states retain distinct colours.
 
-Text, including links and labels on coloured fills and statuses, needs at least 4.5:1 contrast on its background. Type starts at 14 px for secondary text, logs, graph labels and `<small>`. Body is 15 px, chat 16 px, section titles 18 px and page titles 26 px. Controls are 36 px, menu rows 34 px and icon-only buttons 32 px. Icons are 20 px with 1.5 px strokes. Sizes come from `ds/tokens.css`. Components use the tokens directly and never scale down text.
+Text, including links and labels on coloured fills and statuses, needs at least 4.5:1 contrast on its background. Type starts at 14 px for secondary text, logs, graph labels and `<small>`. Body is 15 px. Chat is 14 px, because 16 px was too large in the side panel. Section titles are 18 px and page titles 26 px. Controls are 36 px, menu rows 34 px and icon-only buttons 32 px. Icons are 20 px with 1.5 px strokes. Sizes come from `ds/tokens.css`. Components use the tokens directly and never scale down text.
 
 User bubbles fade from the accent at the bottom right to a lighter top left in Light and a darker top left in Dark. Text uses the theme's colour for text on the accent. Assistant replies have no bubble.
 
@@ -257,7 +255,7 @@ Project Settings shows the fixed project ID and lets the user edit the name, bas
 
 ### 2. Files and databases
 
-Store app data in SQLite tables with fields for each record. Keep files when the user, a harness or the operating system needs them. `PECORE_HOME` defaults to `~/.pecore`.
+Store app data in SQLite tables with fields for each record. An app keeps its data in a database, and files rewritten for every run are waste. Keep files when the user, a harness or the operating system needs them. `PECORE_HOME` is not a Git repository: a save writes the record and makes no commit, because nothing reads that history. `PECORE_HOME` defaults to `~/.pecore`.
 
 | File or directory | Contents |
 |---|---|
@@ -284,7 +282,7 @@ Node and recipe definitions use field columns and child rows for outcomes, outpu
 *   `knowledge/` holds Markdown documents about the project: architecture, conventions, domain terms. Knowledge exists only inside a project; there is no global knowledge. The directory is flat: `.md` files only, all at the same level, no subfolders. A file links to another by its bare name, for example `[naming](naming.md)`, never by an absolute or nested path.
 *   Files come from four places: the user writes a new file in the GUI, uploads a `.md` file, asks the Project Manager or the Assistant to write or improve one, or a project bootstrap or wizard writes them. Job agents never write there. In a project's chat, `write_knowledge` takes the file name alone; the full path `projects/<id>/knowledge/<name>.md` also works.
 *   An agent node receives each selected knowledge document and every document it links to, including indirect links. The prompt includes each document under a heading with its file name.
-*   The engine checks a knowledge file on every save, from the GUI, an upload, `write_knowledge` or a bootstrap. Links: a link that is not a web address must be the bare name of an existing file of the same project (no `/`, no `..`); otherwise the save is refused with the line and the link. Formatting: `markdownlint` with a small rule set (headings, lists, code fences, no line-length rule); its findings are returned as warnings and do not block the save. Deleting or renaming a file that other files link to lists those files; a rename updates their links.
+*   The engine checks a knowledge file on every save, from the GUI, an upload, `write_knowledge` or a bootstrap. Links: a link that is not a web address must be the bare name of an existing file of the same project (no `/`, no `..`); otherwise the save is refused with the line and the link. Formatting: `markdownlint` with a small rule set (headings, lists, code fences, no line-length rule); its findings are returned as warnings and do not block the save. Deleting or renaming a file that other files link to lists those files; a rename updates their links. An agent cannot follow a link to a file it did not receive, and broken links or bad formatting should be caught when the file is written.
 
 ### 3. Definitions
 
@@ -428,7 +426,7 @@ Recipe fields:
 |---|---|
 | `icon` | optional SVG icon name from `templates/icons/`, without the file extension |
 | `start` | the first node |
-| `onBaseChanged` | the node the job re-enters when its base moves (D17, 4.2) |
+| `onBaseChanged` | the node the job re-enters when its base moves (4.2) |
 | `layout` | optional node positions for the graph editor (`{ "<node id>": { "x", "y" } }`), ignored by the engine. Recipes without positions open with an initial layout. Dragging snaps to a free grid cell on release. Arrange runs only when requested. |
 | `ends` | connections to End. Each has `from`, `on` and `result` (`succeeded`, `failed` or `not_delivered`). For new connections, the editor derives the result from `success` or `failure` and suggests an editable value for other outcomes. Each reachable outcome must have exactly one connection. |
 | `successOutcomes` | legacy list of successful `<node>:<outcome>` values for recipes saved without `ends` |
@@ -483,7 +481,7 @@ An upgrade removes job history in the old format. Catalog migration removes gene
 
 #### 3.4 Accounts, profiles and tiers
 
-*   Auto-setup creates internal profiles and tiers. The Assistant card configures its chat. Each Project Manager uses the card picked in its project's PM tab. Agent nodes and PMs without a card choice use Default Agent.
+*   Auto-setup creates internal profiles and tiers. The Assistant card configures its chat. When no profile is set, the Assistant uses the first profile of the `standard` tier, so a chat does not start on the most expensive model at maximum effort. Each Project Manager uses the card picked in its project's PM tab. Agent nodes and PMs without a card choice use Default Agent.
 *   <PE/CORE> keeps no harness or forge secrets of its own. Each tool stores its login. The `accounts` table holds references. The tracker MCP client is the exception: it owns the Atlassian and Linear OAuth tokens, stored under `PECORE_HOME/mcp/<server>/` with directories `0700` and files `0600`. It never reads `~/.mcp-auth` or a harness MCP token. Accounts saved by `mcp-remote` are not migrated; the user signs in once after the switch.
 *   The `accounts` table has three kinds of account.
     *   `model`: provider, connector, login type (`subscription` or `api-key`, both configured inside the harness), the account's `email` (compared with the logged-in account, below), `maxParallel`.
@@ -524,7 +522,7 @@ An upgrade removes job history in the old format. Catalog migration removes gene
 | `recipes` | recipe template names selected by the project |
 | `variables` | project values that steps can reference |
 | `credentials` | account IDs bound to credential names used by templates |
-| `pm` | the Project Manager's `agentId`, `name` and `color` (`#RRGGBB`). AI tools (harnesses) are listed in `harnesses` in `schemas/src/harnesses.ts` with a name, a fixed colour of its own outside the 24 agent colours (Claude Code's terracotta `#D97757`, Codex's light grey `#EEF1F2`, OpenCode's blue `#5D9BEA`, Pi's amber `#F59E0B`, Antigravity CLI's green `#3DA955`, GitHub Copilot CLI's purple `#8957E5`, DeepSeek's blue `#5785FA` and Grok's near-black `#0F1419`) and whether they work yet. The colour cannot be changed. New projects receive the first free entry of the 24 agent colours (`agentColors` in `schemas/src/colors.ts`: colour name, hex and agent name, for example Crimson `#DC2626` Chris) and use Default Agent. The PM tab edits the card, identity and context |
+| `pm` | the Project Manager's `agentId`, `name` and `color` (`#RRGGBB`). AI tools (harnesses) are listed in `harnesses` in `schemas/src/harnesses.ts` with a name, a fixed colour of its own outside the 24 agent colours (Claude Code's terracotta `#D97757`, Codex's light grey `#EEF1F2`, OpenCode's blue `#5D9BEA`, Pi's amber `#F59E0B`, Antigravity CLI's green `#3DA955`, GitHub Copilot CLI's purple `#8957E5`, DeepSeek's blue `#5785FA` and Grok's near-black `#0F1419`) and whether they work yet. The colour cannot be changed, because it identifies the tool. New projects receive the first free entry of the 24 agent colours (`agentColors` in `schemas/src/colors.ts`: colour name, hex and agent name, for example Crimson `#DC2626` Chris) and use Default Agent. The PM tab edits the card, identity and context |
 | `services` | path of a compose file for job services, relative to the repo (4.9); `null` (the default) means automatic: the first of `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml` found at the root of the job's base commit, and none when the services runtime is not set |
 | `tracker` | optional project tracker account for the Project Manager and for Agent nodes that select Project account. Without it, they use the repository's account if it supports ticket tools |
 
@@ -774,8 +772,8 @@ The Assistant manages what is global: the templates and the projects themselves.
 
 Recipes can perform the external actions they define. In Project Manager chat, a Repository or Tracker action that makes a change needs confirmation even when the user asked for it.
 
-*   **Assistant:** the user's chat outside projects, including the Jobs list. It reads every project and writes only what is global: templates and projects. Project creation, settings changes, import and deletion use confirmation cards. A flagged export requires the user's decision. It treats untrusted content as data. A direct chat order authorises the requested action. It cannot do a project's work: for that it calls `delegate_to_pm`, which queues a complete, self-contained order, with any images of the current message copied, in that project's Project Manager chat. The Assistant never reads that chat and never says the work is done. When the delegated turn ends (completed, failed or interrupted) the engine posts the Project Manager's final reply, or the failure, in the Assistant chat as a message from "Project Manager · <project>". That message starts no Assistant turn. The Assistant's next turn receives the reports it has not seen yet (`reported_until` in `chats.db`).
-*   **Project Manager:** plans jobs, manages project knowledge and answers agent questions. It reads tickets through Tracker tools and public HTTP or HTTPS text pages through `read_web_page`, which returns up to 200 KB as untrusted data and reports truncation. It chooses a recipe, combines the relevant ticket, page and chat details into one self-contained request per ticket, and chooses original files from the current order by ID. `create_jobs` saves the full request in `request` and the original tracker ID or link in `ticketId` when there is one. The Project Manager's chat and calls are scoped to one project.
+*   **Assistant:** the user's chat outside projects, including the Jobs list. It reads every project and writes only what is global: templates and projects. It says it is <PE/CORE>'s Assistant, whatever other instructions say, and names the model chosen in Settings > Assistant when asked, so its identity comes from the app. Project creation, settings changes, import and deletion use confirmation cards. A flagged export requires the user's decision. It treats untrusted content as data. A direct chat order authorises the requested action. It cannot do a project's work: for that it calls `delegate_to_pm`, which queues a complete, self-contained order, with any images of the current message copied, in that project's Project Manager chat. The Assistant never reads that chat and never says the work is done. When the delegated turn ends (completed, failed or interrupted) the engine posts the Project Manager's final reply, or the failure, in the Assistant chat as a message from "Project Manager · <project>". That message starts no Assistant turn. The Assistant's next turn receives the reports it has not seen yet (`reported_until` in `chats.db`).
+*   **Project Manager:** plans jobs, manages project knowledge and answers agent questions. It reads tickets through Tracker tools and public HTTP or HTTPS text pages through `read_web_page`, which returns up to 200 KB as untrusted data and reports truncation. It chooses a recipe, combines the relevant ticket, page and chat details into one self-contained request per ticket, and chooses original files from the current order by ID. `create_jobs` saves the full request in `request` and the original tracker ID or link in `ticketId` when there is one. The Project Manager's chat and calls are scoped to one project. Asked to create a file, it saves it in the project's knowledge; a file for the repository needs a job, which it starts or offers. It never leaves a file in its working folder, which the user cannot see.
 *   Agents contains the built-in Assistant and Default Agent cards. Startup recreates missing cards before checking harnesses. Assistant starts white. Default Agent uses the Agent badge colour. Both names are fixed. Each project's PM tab selects a card and edits the PM's identity and optional additional Markdown context. The selected card supplies the account, model, effort, compaction thresholds and shared Markdown context. The choice is saved in the local database. A deleted card is replaced by Default Agent for every PM that used it. An agent step uses the card assigned in the recipe or Default Agent. If its assigned card is unavailable, the job stops and names the card.
 *   Agents lists reusable configurations with a unique name, provider, model, effort, compaction thresholds and optional Markdown context. These configurations are intended for recipe nodes. Assignment is a separate change.
 *   Agent questions: when a job's agent asks a question (an `agent-question` item), the engine also queues it in the project's Project Manager chat, starting with "Answer this agent question", with the question as untrusted data. The Project Manager answers with `answer_question` only if the project's knowledge, recipes, ticket or job already decide it; otherwise it says in one line that the user must decide, and the item stays in Notifications. During that turn its tools are `list_recipes`, `list_definitions`, `read_definition`, `read_ticket`, `job_status`, `read_artifact` and `answer_question`, for that item only. Without a Project Manager profile the question goes only to Notifications.
@@ -789,7 +787,7 @@ Recipes can perform the external actions they define. In Project Manager chat, a
 *   Protected mode exposes authorized nodes only. The catalog hashes the saved action and its execution settings. This includes saved checks for scripts and the server, tool and arguments for MCP. Shipped nodes and user saves set the hash. Agent saves leave it alone. When the hash differs, the editor shows To approve and lets the user review the action. This authorization applies to chat calls only.
 *   `update_project` validates a patch to the name, base branch or Compose path and proposes it as a card with each change as "old → new"; the engine applies it only when the user confirms. `delete_project` proposes the deletion of one project. The GUI confirms or rejects these proposals with the user API token. The engine checks the project and its running jobs again before deleting.
 *   `analyze_project_archive` reviews a local export or extracted folder without importing it. `import_project` reviews the same sources and proposes an import. The user sees the warning and coverage, chooses any required mappings and confirms with the user API token. `export_project` saves `<project id>.tar.zst` in the system's downloads folder and returns the path. If the secret scan finds a match, only the user can proceed using the findings card.
-*   `write_*` tools validate the file before saving and return the validation errors; a saved file is committed to `PECORE_HOME`.
+*   `write_*` tools validate the file before saving and return the validation errors; a saved definition is written to the database.
 *   The Assistant validates and saves templates directly. The Project Manager, on the user's order within its project, validates and saves recipe, node, script and knowledge changes directly. During intake the Project Manager can only read definitions and plan jobs.
 *   Artifacts and logs are written by agents and can carry prompt injection, like tickets. `read_artifact` gives the Assistant and the Project Manager nothing beyond their existing tools.
 *   A chat message can carry a context: references only (project id, job id, node-run id, recipe, node or template name), never content. The GUI shows it as a removable chip; the Assistant reads what it needs through its tools.
@@ -864,44 +862,44 @@ Recipes can perform the external actions they define. In Project Manager chat, a
 
 Each entry: option, status (Rejected or Deferred, with the decision if any), reason, and what is lost.
 
-*   **A reduced first version.** Rejected (D1). A cut list would drop parts the author needs from day one (several providers, stacked jobs, GUI). The build order (Detailed Implementation) still gives a usable engine early. Lost: nothing; only the order of work is fixed.
-*   **Automatic merge by an approver agent.** Deferred (D2). Merging safely needs evidence that the change meets the ticket's acceptance criteria, and no node in this design produces such evidence yet. Lost: every job needs a human merge.
-*   **Windows support.** Rejected (D5). The isolation in section 8 relies on POSIX users, `sudo`, ACLs and process groups, which Windows does not have in the same form. Lost: Windows users.
+*   **A reduced first version.** Rejected. A cut list would drop parts the author needs from day one (several providers, stacked jobs, GUI). The build order (Detailed Implementation) still gives a usable engine early. Lost: nothing; only the order of work is fixed.
+*   **Automatic merge by an approver agent.** Deferred. Merging safely needs evidence that the change meets the ticket's acceptance criteria, and no node in this design produces such evidence yet. Lost: every job needs a human merge.
+*   **Windows support.** Rejected. The isolation in section 8 relies on POSIX users, `sudo`, ACLs and process groups, which Windows does not have in the same form. Lost: Windows users.
 
 ### Running agents
 
-*   **Direct API calls instead of the vendor harnesses.** Rejected (D4). Subscriptions work only through the vendor harnesses: Anthropic forbids using a Claude subscription login in other apps. The harnesses also already handle tools, files and context.
+*   **Direct API calls instead of the vendor harnesses.** Rejected. Subscriptions work only through the vendor harnesses: Anthropic forbids using a Claude subscription login in other apps. The harnesses also already handle tools, files and context.
 *   **The Claude Agent SDK called by the engine.** Rejected. It works with a subscription login, because it drives the installed Claude Code binary, but it serves only Claude Code. The Claude Code ACP adapter is built on it and gives the same control (sessions, permission requests, usage) through the protocol <PE/CORE> uses for every harness.
 *   **One JSON manifest per harness, run in non-interactive mode (`claude -p`, `codex exec`).** Rejected after the phase 0 spikes; it was the previous version of this design. It allows one message per process and no permission requests. Each harness also needed code beyond what a manifest could describe: usage reported per session instead of per turn, ten retries before a missing login is reported, a process that never exits after a login error. Lost: a harness with no ACP mode and no adapter cannot be added.
 *   **Our own adapter per harness, on each vendor's protocol (`claude` stream JSON, `codex app-server`).** Rejected. ACP adapters for Claude Code and Codex already exist, and opencode, Copilot CLI and Gemini CLI speak ACP natively. Lost: control over adapter releases; <PE/CORE> pins the versions it ships.
 *   **Adapter binaries from the ACP registry (the archives Zed downloads).** Rejected. The Claude Code archive also holds a copy of Claude Code (about 460 MB in all), and a download at first use adds a network step and checksums to manage. The npm packages and a Node runtime, shipped with the app, add about 40 MB per platform and no download. Lost: nothing.
-*   **A container per agent, with runner images and a token proxy.** Rejected (D9). Each harness would need its own login flow inside a container, plus runner images, file ownership mapping and a network proxy per container. <PE/CORE> runs agents on the host as the project user (the app user, or `pecore-agent` in protected mode). Lost: network limits per node. Containers remain only for job services such as Postgres, with the runtime set in settings (D22).
-*   **A proxy that injects tokens or filters traffic (TLS-intercepting, or a CONNECT allowlist such as Squid).** Rejected. Without containers there is nothing to route through it, and each harness keeps its own login (D27).
+*   **A container per agent, with runner images and a token proxy.** Rejected. Each harness would need its own login flow inside a container, plus runner images, file ownership mapping and a network proxy per container. <PE/CORE> runs agents on the host as the project user (the app user, or `pecore-agent` in protected mode). Lost: network limits per node. Containers remain only for job services such as Postgres, with the runtime set in settings.
+*   **A proxy that injects tokens or filters traffic (TLS-intercepting, or a CONNECT allowlist such as Squid).** Rejected. Without containers there is nothing to route through it, and each harness keeps its own login.
 *   **An LLM gateway such as LiteLLM for rate limits.** Rejected. It needs API keys, and subscriptions do not provide them. <PE/CORE> reads token and cost figures from each harness's output.
 
 ### App and storage
 
-*   **An always-on daemon managed by systemd or LaunchAgent.** Rejected (D23). The author wants an app that is downloaded and opened, with nothing to install as a service. Closing the window keeps the app in the tray with jobs running; only Quit stops them. Lost: jobs do not run after Quit, after logout or while the machine is off.
-*   **A web app or PWA.** Rejected (D23). <PE/CORE> must start processes, create OS users and write to the disk, and a browser cannot.
-*   **No GUI: <PE/CORE> as an MCP server used from an existing harness, with recipes rendered as Mermaid.** Rejected. The author wants a full React GUI with a graphical recipe editor (D23).
-*   **One global SQLite database, or one database partitioned by project.** Rejected (D18). SQLite has no partitions. A project must be one directory that can be copied or shared, so each project has its own `pecore.db`.
+*   **An always-on daemon managed by systemd or LaunchAgent.** Rejected. The author wants an app that is downloaded and opened, with nothing to install as a service. Closing the window keeps the app in the tray with jobs running; only Quit stops them. Lost: jobs do not run after Quit, after logout or while the machine is off.
+*   **A web app or PWA.** Rejected. <PE/CORE> must start processes, create OS users and write to the disk, and a browser cannot.
+*   **No GUI: <PE/CORE> as an MCP server used from an existing harness, with recipes rendered as Mermaid.** Rejected. The author wants a full React GUI with a graphical recipe editor.
+*   **One global SQLite database, or one database partitioned by project.** Rejected. SQLite has no partitions. A project must be one directory that can be copied or shared, so each project has its own `pecore.db`.
 *   **A durable workflow engine (Temporal, Restate, DBOS) or LangGraph.js.** Rejected. They need a separate server or their own workflow SDK, and they do not store state inside the project directory. <PE/CORE> needs only a graph executor, a scheduler and one SQLite file per project.
 *   **State tables plus a separate audit log, instead of events.** Rejected. Each engine operation writes its event and updates the views in one transaction, so the history and the current state cannot drift apart. Duplicate pushes and PRs are stopped by the probe either way (4.8).
 *   **A separate telemetry database with W3C trace spans.** Deferred. Diagnosis (G13) needs only `pecore.db` and the raw logs. Spans are useful only for export to tools such as Grafana or Jaeger, which is not a goal; they can be added later.
-*   **An encrypted secrets file (`secrets.enc`).** Rejected (D27). Harnesses and CLIs such as `gh`, `glab` and the AWS CLI keep their own logins. <PE/CORE> stores only references.
+*   **An encrypted secrets file (`secrets.enc`).** Rejected. Harnesses and CLIs such as `gh`, `glab` and the AWS CLI keep their own logins. <PE/CORE> stores only references.
 *   **Encrypted storage for credentials no tool keeps (Electron `safeStorage`).** Rejected. Its only uses were a Jira token and a GitHub App key, and Jira has tools that keep their own login. It would add a decrypt service in the main process and a credentials file.
 *   **Parallel work inside a job (subtasks with their own workdirs, joins, a merge node).** Deferred. It needed per-subtask branches, join rules, a merge node and conflict routing, while separate jobs already run in parallel. Lost: parallelism inside one ticket.
 
 ### Definitions
 
-*   **JSONC files.** Rejected (D14). Files are written by the GUI and by AI as well as by hand; a program rewriting JSONC loses or misplaces comments, and JSON Schema tooling expects plain JSON. Explanations go in `description` fields. Lost: free-form comments.
-*   **Built-in support for languages and forges (a closed list of check types, a `Forge` interface).** Rejected (D3, D13). Every operation is a node written as data: checks, commit, rebase, push, PR or MR, repo creation. A new language or forge needs new nodes, created by hand or with AI, not engine code.
-*   **Workdirs and branches as nodes.** Rejected (D15). Files hashes (4.4), crash recovery and permissions (section 8) assume the engine controls the workdir's whole life; a recipe that skipped or reordered these steps would break them.
-*   **Commit and rebase done by the engine.** Rejected (D16, D17). Commit is a node, so a recipe can put a human review before it. Rebase is a node, because conflicts need an agent.
+*   **JSONC files.** Rejected. Files are written by the GUI and by AI as well as by hand; a program rewriting JSONC loses or misplaces comments, and JSON Schema tooling expects plain JSON. Explanations go in `description` fields. Lost: free-form comments.
+*   **Built-in support for languages and forges (a closed list of check types, a `Forge` interface).** Rejected. Every operation is a node written as data: checks, commit, rebase, push, PR or MR, repo creation. A new language or forge needs new nodes, created by hand or with AI, not engine code.
+*   **Workdirs and branches as nodes.** Rejected. Files hashes (4.4), crash recovery and permissions (section 8) assume the engine controls the workdir's whole life; a recipe that skipped or reordered these steps would break them.
+*   **Commit and rebase done by the engine.** Rejected. Commit is a node, so a recipe can put a human review before it. Rebase is a node, because conflicts need an agent.
 
 ### Existing tools
 
-*   **Issue-to-PR tools (Copilot coding agent, Codex cloud, Claude Code GitHub Action, OpenHands, Vibe Kanban).** Rejected. As reported in the concepts brief (not re-verified), each is tied to one vendor's agent, or is a cockpit where the user steers each agent; OpenHands supports several model providers but not several vendor harnesses with their subscriptions. <PE/CORE> runs several harnesses in one job, runs checks as recipe nodes, and delivers to any forge that has delivery nodes, or to a local repo only.
+*   **Issue-to-PR tools (Copilot coding agent, Codex cloud, Claude Code GitHub Action, OpenHands, Vibe Kanban).** Rejected. As reported by their vendors (not re-verified), each is tied to one vendor's agent, or is a cockpit where the user steers each agent; OpenHands supports several model providers but not several vendor harnesses with their subscriptions. <PE/CORE> runs several harnesses in one job, runs checks as recipe nodes, and delivers to any forge that has delivery nodes, or to a local repo only.
 
 ## Risks & Limits
 
@@ -913,7 +911,7 @@ Each entry: option, status (Rejected or Deferred, with the decision if any), rea
 | An Assistant edit changes a recipe or Repository node | security | unreviewed code can run with the user's account | validation of definitions and fixed parameters for Repository nodes | 3.2, 6, 8 |
 | An agent reads the login of the harness it runs in | security | subscription token theft by a prompt-injected agent | accepted; in protected mode the damage stays within that harness account | 8 |
 | Normal mode: agents run as the app user | security | a prompt-injected agent can read the user's files and forge logins, as when the user runs a harness by hand | author decision: normal mode is the default, for zero setup; the GUI shows the mode and offers protected mode in one step | 8 |
-| Protected mode: all protected harness logins share `pecore-agent` | security | a prompt-injected agent can read the protected logins of every account | accepted: the app user's files and logins stay out of reach; per-account OS users would multiply logins (D9) | 8 |
+| Protected mode: all protected harness logins share `pecore-agent` | security | a prompt-injected agent can read the protected logins of every account | accepted: the app user's files and logins stay out of reach; per-account OS users would multiply logins | 8 |
 | An agent edits the compose file to mount the app user's home or run a privileged container | security | forge login theft, root on rootful Docker | compose file read from the base commit, forbidden keys rejected | 4.9 |
 | One job's agent changes another job's workdir or refs in the same project | integrity | unchecked content delivered | files hash recomputed before `requires` and commit; push of the exact checked SHA | 4.4 |
 | Checks pass on modified ignored files | integrity | a check result that does not hold for the commit | Repository CI runs checks on the commit | 4.4 |
@@ -932,18 +930,6 @@ Each entry: option, status (Rejected or Deferred, with the decision if any), rea
 *   **Polling:** merge detection checks succeeded parent jobs with live children every five minutes.
 *   **Storage growth:** `pecore.db` grows with job history and raw attempt logs. Both stay until the user deletes the job or project.
 *   **One machine, one user:** `PECORE_HOME` is used by one app instance (lock file); no multi-user access.
-
-## Changes from the Concepts Brief
-
-| Decision | Brief said | Design says | Reason |
-|---|---|---|---|
-| D9 | each project picks its OS user: the author's own or a dedicated one | one global mode: normal (agents run as the app user, the default) or protected (all projects, the Assistant and the Project Managers run as `pecore-agent`) | one login per account is already friction; a per-project user would multiply logins |
-| D11 | workdir kept on failure or takeover | a failed or stopped job keeps its workdir until it is archived or deleted; a `succeeded` or `not_delivered` job loses it | the user inspects what agents left; ended jobs need no workdir |
-| D18 | `events.db`; global state includes secrets | `pecore.db`; no secrets anywhere | naming; D27 |
-| D26 | delete removes the remote branch and open PR/MR too | delete is local only; remote branches and PRs/MRs stay | remote cleanup depends on the forge and cannot be undone |
-| D25 | delete only when stopped | delete in any final state, if no live children | a finished job need not be stopped first; children need their parent's branch |
-| D23 | work stops when the app is closed | closing the window keeps the app and its jobs running in the tray; only Quit stops them | closing a window by mistake must not stop several running jobs |
-| D27 | exception: credentials no tool stores go to `safeStorage` | no exception, no `safeStorage` | the only use was a Jira token, and Jira has tools that keep their own login |
 
 ## Detailed Implementation
 
@@ -1064,7 +1050,7 @@ Recorded ACP traffic for tests lives in `packages/agents/fixtures/<connector>/<c
 | `POST /prerequisites/check` | checks the prerequisites for the features in use and points each result to its setting |
 | `GET /queue`, `POST /queue/:id` | waiting items and the user's choice; the body carries `{choice, note, input, hash}`, where `hash` is the sha256 of the item's `subject` the GUI showed; the engine refuses the choice (409) if the item changed, was resolved or was cancelled since |
 | `GET /definitions?dir`, `GET/PUT /definitions/*path`, `POST /definitions/validate`, `POST /definitions/instantiate` | templates and instances by resource path (`templates/...`, `projects/<id>/...`). `GET` returns the current revision hash. `PUT` checks `baseSha256` (null for a new resource) and returns 409 if the revision changed. `validate` returns `errors` and `warnings`; for a knowledge file both carry line and column. Listing a knowledge directory returns each file's internal links as `value.links` |
-| `POST /projects/:id/knowledge`, `POST /projects/:id/knowledge/rename`, `DELETE /projects/:id/knowledge/:name` | knowledge files: upload up to 50 `.md` files at once (their links may point to each other; a link to a file that is in neither the project nor the upload, or with a path, is removed and its text kept, and the response lists the removed links; an existing name is 409), rename one and update the links that point to it, delete one; each is one commit |
+| `POST /projects/:id/knowledge`, `POST /projects/:id/knowledge/rename`, `DELETE /projects/:id/knowledge/:name` | knowledge files: upload up to 50 `.md` files at once (their links may point to each other; a link to a file that is in neither the project nor the upload, or with a path, is removed and its text kept, and the response lists the removed links; an existing name is 409), rename one and update the links that point to it, delete one; each is one save |
 | `DELETE /projects/:id` | project delete (4.8) |
 | `POST /protected-mode` | `{on: true}` creates `pecore-agent` if missing and switches every project to it; `{on: false}` switches back; `{on: false, removeUser: true}` also removes the user (admin prompt) |
 | `POST /accounts/:id/recheck` | re-runs the identity check of a forge or service account, or of every login of a model account, and releases runs waiting with `auth` on them |
@@ -1109,7 +1095,7 @@ The Assistant fills in choices when the user delegates them, validates the input
 2.  Nothing to create for the OS user: in normal mode the project runs as the app user; in protected mode `pecore-agent` already exists.
 3.  Create the project directory, `project.json`, `pecore.db`; set ownership and permissions (section 8).
 4.  With `repo: null`: create `repo.git` with one empty initial commit on `baseBranch`; no `createRepo`, no clone. If the remote exists: clone into `repo.git`. Otherwise create the empty repo and run the `createRepo` node once under `project-setup`. With `repo: null` or `createRepo`, a `folder` that is a repository is cloned into `repo.git` instead of the empty repo, so its code is the project's start and, with `createRepo`, the new remote's content. Then the folder: a missing or empty one gets a clone of `repo.git` on `baseBranch`, with the remote as its `origin` or, with `repo: null`, no `origin`; an existing repository without `origin` gets the remote as `origin`, and is otherwise left as it is. With `repo: null` the folder is `origin` of `repo.git`. <PE/CORE> never deletes the folder, also when creation is cancelled. Repository setup runs as part of creation.
-5.  Configure `repo.git` (Fixed choices), run the home check, commit the definitions to `PECORE_HOME`.
+5.  Configure `repo.git` (Fixed choices) and run the home check.
 6.  In protected mode, give `pecore-agent` access to the new project (group and ACLs, Fixed choices). No login is needed: logins belong to the user, not to the project.
 
 ### Auto-setup
@@ -1118,11 +1104,11 @@ Harness and forge checks run in parallel outside the configuration lock. Each pr
 
 At startup the engine also reads the app user's authenticated `gh` and `glab` identities and checks configured AWS CLI profiles for CodeCommit access. It adds missing accounts by service, host and user, or by host and AWS profile for CodeCommit. An AWS profile must have a region, a working STS identity and permission to list CodeCommit repositories to be discovered. The listing check uses at most one result. All three tools use the app user's existing sessions. Auto-setup never adds plain Git accounts.
 
-`src/home/autosetup.ts`, run by `Engine.start` after the home and the connectors are loaded, and again when a harness login finishes. It only adds what is missing: it never edits or removes an account, profile, tier entry or setting the user has. Each run that changes something is one `PECORE_HOME` commit `auto-setup: <what>` and one notification, for example "Set up Claude Code and Codex: 8 profiles".
+`src/home/autosetup.ts`, run by `Engine.start` after the home and the connectors are loaded, and again when a harness login finishes. It only adds what is missing: it never edits or removes an account, profile, tier entry or setting the user has. Each run that changes something adds one notification, for example "Set up Claude Code and Codex: 8 profiles".
 
 1.  Harnesses: for each built-in connector, in the order claude-code, codex, opencode, pi, the harness is found in the supported version range and the user is logged in by the connector's `loginCheck`.
 2.  Accounts: each such harness with no model account on its connector gets `{ id: <connector name>, kind: "model", connector, login: "subscription" }`, with its provider.
-3.  Profiles: models and efforts are read from each harness at every start, never written in <PE/CORE>: `listOptions` (models, efforts, the current default model). A model check supplies its model list from the same field: a command check from the command's matching lines (OpenCode), a session check from the ACP session (Pi). The session's current model is the default when the list contains it, otherwise the first model. Each account gets the profiles `<connector>-frontier`, `-strong`, `-standard` and `-cheap`. The only fixed part is a ranking rule on model names that holds across versions: a name with `opus`, `pro`, `max` or `ultra` ranks as frontier, `sonnet` as middle, `haiku`, `mini`, `flash`, `lite` or `nano` as cheap. Frontier takes the best ranked model, strong and standard the harness's default model, cheap the cheapest ranked model; a tier with no ranked model takes the default model. Efforts come from the harness's list: frontier and strong the highest, standard the middle one, cheap the lowest; a harness that offers no effort leaves it unset. At every start, a profile that auto-setup created and the user has not changed since is updated to what the harness offers now; `PECORE_HOME/auto-setup.json` records the values auto-setup last wrote, so a profile the user changed is never touched.
+3.  Profiles: models and efforts are read from each harness at every start, never written in <PE/CORE>: `listOptions` (models, efforts, the current default model). A model check supplies its model list from the same field: a command check from the command's matching lines (OpenCode), a session check from the ACP session (Pi). The session's current model is the default when the list contains it, otherwise the first model. Each account gets the profiles `<connector>-frontier`, `-strong`, `-standard` and `-cheap`. The only fixed part is a ranking rule on model names that holds across versions: a name with `opus`, `pro`, `max` or `ultra` ranks as frontier, `sonnet` as middle, `haiku`, `mini`, `flash`, `lite` or `nano` as cheap. Frontier takes the best ranked model, strong and standard the harness's default model, cheap the cheapest ranked model; a tier with no ranked model takes the default model. Efforts come from the harness's list: frontier and strong the highest, standard the middle one, cheap the lowest; a harness that offers no effort leaves it unset. At every start, a profile that auto-setup created and the user has not changed since is updated to what the harness offers now; the database records the values auto-setup last wrote, so a profile the user changed is never touched.
 4.  Tiers: each tier gets new profiles appended after the existing ones, in connector order.
 5.  Agent cards: the app creates both cards before harness discovery and fills missing models from the first Standard profile when available. It can fill an unset model at a later login. Existing model selections are preserved.
 
@@ -1134,7 +1120,7 @@ When no harness is ready, both cards still appear and the GUI shows the connecti
 
 ### Tests
 
-Run typecheck, lint and engine tests for every code change. Defer GUI tests until the redesign is stable. `pnpm dev` runs the app with live reload and needs no prior build.
+Run typecheck, lint and engine tests for every code change. Full-app GUI tests are removed: they are slow and check an outdated interface, so the interface is checked by hand. The app keeps `--user-data-dir` when given. `pnpm dev` runs the app with live reload and needs no prior build.
 
 V8 measures statements, branches, functions and lines under `packages/*/src` with an 80% threshold for each. Test files, the renderer design system and the component gallery are excluded.
 
@@ -1226,9 +1212,9 @@ Everything that knows ACP or a harness lives here (section 5). It imports only `
 |---|---|
 | `src/main.ts` | Opens the home and its databases, recovers interrupted jobs, starts the API and checks harness logins. Handles shutdown. |
 | **home/** | |
-| `src/home/layout.ts` | paths of section 2; on first run creates `PECORE_HOME` and `run/` (0700) and copies the shipped `templates/` into it; on every later start, copies shipped template files the home does not have, never overwriting a file (a shipped file the user deleted comes back); a file the app no longer ships is removed only while it is identical to a version the app shipped; a home from before the rename has its `library/` renamed to `templates/`; when the app version changed or a pinned adapter is missing, copies the bundled adapters to `adapters/` (Fixed choices: Adapters) |
+| `src/home/layout.ts` | paths of section 2; on first run creates `PECORE_HOME` and `run/` (0700); when the app version changed or a pinned adapter is missing, copies the bundled adapters to `adapters/` (Fixed choices: Adapters) |
 | `src/home/autosetup.ts` | Auto-setup: accounts, profiles, tiers and Assistant profile from the installed and logged-in harnesses (Detailed Implementation, "Auto-setup") |
-| `src/home/git-commit.ts` | commits every definition change to `PECORE_HOME` (or to the project's own repo if it was moved) with the message `<kind> <name>: <created\|edited\|deleted>` |
+| `src/home/legacy.ts` | moves an old `~/.pecore-harness` into `PECORE_HOME/harness/<user>/` and deletes an old `~/.pecore-chats` (section 6); closes the home to other users |
 | `src/home/lock.ts` | one engine per `PECORE_HOME`; a lock whose pid is not running is taken over |
 | `src/home/prerequisites.ts` | first-run and start checks: git, sudo, setfacl (Linux), Compose v2; when an account needs them: gh 2.40 or later, glab; for each harness login, `checkPrerequisites` as its OS user (5.1), after adding the traverse ACLs of 5.7 |
 | **projects/** | |
@@ -1401,7 +1387,7 @@ Stored in the repository under `packages/app/resources/` and bundled with the ap
 
 ### Build order
 
-This section records the original build sequence and its validation gates. The first release includes all six phases (D1).
+This section records the original build sequence and its validation gates. The first release includes all six phases.
 
 Phases 1-6 target Linux first. The macOS parts (`osuser/` with `dscl` and `sysadminctl`, `chmod +a` ACLs, the `osascript` admin prompt, Keychain logins, dmg signing and notarization) follow in a macOS pass after phase 6, before the first release. Phase 0 still runs the Keychain spike on macOS, because its result can change how harness logins are stored.
 
@@ -1412,7 +1398,7 @@ Phases 1-6 target Linux first. The macOS parts (`osuser/` with `dscl` and `sysad
 | 2. Engine core | `graph/`, `scheduler/`, `runners/process.ts`, `placeholders.ts`, `command.ts`, `probe.ts`, `human.ts`, `workdir/`, `jobs/create.ts`, `controls.ts`, `delete.ts`, `effects.ts`, `main.ts` (without API), `observability/logs.ts`, `projects/create.ts` for `repo: null` only; test fake forge | done: `rules.test`, `files-hash.test`, `fs-as.test`, `git-as.test` pass; command-only recipes run end to end on a local-only project, with the app user as project user (`test/e2e/local-commands.test.ts`). Job controls and delete live in `graph/executor.ts`; the fake forge moves to phase 4, its first user |
 | 3. Agents | `packages/agents` with the Claude Code connector only, `adapters.json`, `build-adapters.mjs`; engine `accounts/` (harness logins only), `runners/agent.ts`, `scheduler/tiers.ts`, `cooldown.ts`, the `checkLogin` step of `main.ts`; test fake agent | done: `connectors.test`, `session.test` and `agent.test` pass; a `local-only` job on a `repo: null` project runs end to end to its commit with Claude Code as the only provider, with the app user as project user, in normal mode, with the user's existing Claude Code login (`test/e2e/claude-local.test.ts` with `PECORE_REAL=1`: 4 minutes with Sonnet, 2026-11-18) |
 | 4. Isolation and delivery | `osuser/`, the rest of `projects/`, `home/prerequisites.ts`, `services/`, `runners/forge-env.ts`, `jobs/stacked.ts`, `merge-watch.ts`, delivery and source templates | done: `crash.test`, `stacked.test`, `engine-node.test` pass with the fake forge; `e2e/forges` passes against real GitHub and GitLab sandbox repositories with `gh` and `glab` (`test/e2e/forges.test.ts` with `PECORE_E2E_GITHUB_REPO`/`_USER` and `PECORE_E2E_GITLAB_REPO`/`_USER`: repo creation on an empty repository, one PR or MR per job, one push and one request after a kill during push, 2026-11-19) |
-| 5. API, GUI, CLI | `api/`, `observability/why.ts`, `packages/app`, `packages/cli` (requires approved `ui-design.md`) | done: `why.test` passes; every action of G16 works from the GUI, chat and AI assistance excepted (phase 6): verified by the GUI tests until 2026-11-22, when they were removed (decision in `decisions.md`); harness logins for the user and for the protected user, and protected mode on and off, verified by hand on Linux (2026-11-19) |
+| 5. API, GUI, CLI | `api/`, `observability/why.ts`, `packages/app`, `packages/cli` (requires approved `ui-design.md`) | done: `why.test` passes; every action of G16 works from the GUI, chat and AI assistance excepted (phase 6), checked by hand; harness logins for the user and for the protected user, and protected mode on and off, verified by hand on Linux (2026-11-19) |
 | 6. Project Manager, sharing and more connectors | `chat/`, `sources/`, `share/`, `api/routes/chats.ts`; Codex and opencode connectors with their readers and fixtures | CUJ 1-7 run by hand; `e2e/providers` and `e2e/languages` pass; in the packaged app in protected mode, a chat resumed after an app restart calls an MCP tool with the new token (Phase 6 decision 4) |
 
 Entry gates: a phase does not start until these open findings of the second full review are resolved in this document. Each one is closed by a design change or by a recorded decision to accept it.
