@@ -9,7 +9,7 @@ import { ErrorText, ui } from "./ui";
 import { useOpenLoginUrl } from "./useOpenLoginUrl";
 import s from "./HarnessLogin.module.css";
 
-export type LoginProgress = { lines: string[]; url: string | null; done: boolean };
+export type LoginProgress = { lines: string[]; url: string | null; done: boolean; readsCode: boolean };
 type ProgressEntry = LoginProgress & { tick: number };
 type Picker = { name: string; connector: string; loginId?: string; providers: string[] };
 
@@ -45,6 +45,7 @@ export function useHarnessLogin(initialLoginId?: string | null, onStarted?: (log
         lines: [...(old?.done ? [] : old?.lines ?? []), message.text].slice(-200),
         url: earlier?.startsWith("https://") ? earlier : message.url ?? earlier,
         done: message.done,
+        readsCode: message.readsCode,
         tick: event,
       } };
     });
@@ -54,7 +55,7 @@ export function useHarnessLogin(initialLoginId?: string | null, onStarted?: (log
     const clearing: string | null = id ?? loginId;
     if (clearing) {
       const clear: number = ++tick.current;
-      setProgress((previous) => ({ ...previous, [clearing]: { lines: [], url: null, done: false, tick: clear } }));
+      setProgress((previous) => ({ ...previous, [clearing]: { lines: [], url: null, done: false, readsCode: previous[clearing]?.readsCode ?? false, tick: clear } }));
     }
     try {
       const body = { ...(id ? { loginId: id } : {}), ...(provider ? { provider } : {}) };
@@ -63,7 +64,7 @@ export function useHarnessLogin(initialLoginId?: string | null, onStarted?: (log
       setLoginId(result.loginId);
       setProgress((previous) => {
         const existing: ProgressEntry | undefined = previous[result.loginId];
-        return { ...previous, [result.loginId]: existing && existing.tick > started ? existing : { lines: [], url: null, done: false, tick: response } };
+        return { ...previous, [result.loginId]: existing && existing.tick > started ? existing : { lines: [], url: null, done: false, readsCode: existing?.readsCode ?? false, tick: response } };
       });
       onStarted?.(result.loginId);
     } catch (error) {
@@ -134,7 +135,7 @@ export function HarnessLogin({ flow, state, running = false, compact = false, di
       {compact
         ? <span role="status" className={ui.muted}>{current?.lines.at(-1) ?? (active ? "Starting login…" : "")}</span>
         : !!current?.lines.length && <pre className={s.log} aria-label="Login progress">{current.lines.join("\n")}</pre>}
-      {active && <form className={ui.row} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      {active && current?.readsCode === true && <form className={ui.row} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <PasswordField label="Login code" disabled={!connected || flow.sending} value={code} onValueChange={setCode} />
         <Button type="submit" size="sm" disabled={!connected || flow.sending || !code.trim()}>Send code</Button>
       </form>}

@@ -47,12 +47,12 @@ it("opens the login page once and never a URL that is not https", async () => {
   await userEvent.setup().click(login);
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "claude-code" }, body: {} }));
 
-  emit({ type: "login.progress", loginId: "claude-code:local", text: "Open the page", url: "http://claude.example.test/login", done: false });
+  emit({ type: "login.progress", loginId: "claude-code:local", text: "Open the page", url: "http://claude.example.test/login", done: false, readsCode: true });
   expect(open).not.toHaveBeenCalled();
 
-  emit({ type: "login.progress", loginId: "claude-code:local", text: "Open the page", url: "https://claude.example.test/login?state=two", done: false });
+  emit({ type: "login.progress", loginId: "claude-code:local", text: "Open the page", url: "https://claude.example.test/login?state=two", done: false, readsCode: true });
   await waitFor(() => expect(open).toHaveBeenCalledWith("https://claude.example.test/login?state=two", "_blank", "noreferrer"));
-  emit({ type: "login.progress", loginId: "claude-code:local", text: "Waiting for the code", url: "https://claude.example.test/login?state=two", done: false });
+  emit({ type: "login.progress", loginId: "claude-code:local", text: "Waiting for the code", url: "https://claude.example.test/login?state=two", done: false, readsCode: true });
   expect(open).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("link", { name: "Open login URL" })).toBeTruthy();
 });
@@ -70,7 +70,7 @@ it("keeps progress that arrives before the start response", async () => {
   render(<SetupBanner />);
   await user.click(await screen.findByRole("button", { name: "Log in to Claude Code" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "claude-code" }, body: {} }));
-  emit({ type: "login.progress", loginId: "claude-code:early", text: "Open the early page", url: "https://claude.example.test/early", done: false });
+  emit({ type: "login.progress", loginId: "claude-code:early", text: "Open the early page", url: "https://claude.example.test/early", done: false, readsCode: true });
   act(() => resolveStart({ loginId: "claude-code:early" }));
   expect(await screen.findByRole("link", { name: "Open login URL" })).toBeTruthy();
   await waitFor(() => expect(open).toHaveBeenCalledWith("https://claude.example.test/early", "_blank", "noreferrer"));
@@ -89,7 +89,7 @@ it("keeps a login that finishes before the start response", async () => {
   render(<SetupBanner />);
   await user.click(await screen.findByRole("button", { name: "Log in to Claude Code" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "claude-code" }, body: {} }));
-  emit({ type: "login.progress", loginId: "claude-code:early-done", text: "login ended (exit 0); state: logged_in", url: null, done: true });
+  emit({ type: "login.progress", loginId: "claude-code:early-done", text: "login ended (exit 0); state: logged_in", url: null, done: true, readsCode: true });
   act(() => resolveStart({ loginId: "claude-code:early-done" }));
   await waitFor(() => expect(screen.getAllByRole("status").at(-1)!.textContent).toBe("login ended (exit 0); state: logged_in"));
   expect(screen.queryByLabelText("Login code")).toBeNull();
@@ -107,7 +107,7 @@ it("starts a new attempt when an older entry for the connector is done", async (
   render(<SetupBanner />);
   const pi: HTMLButtonElement = await screen.findByRole("button", { name: "Log in to Pi" });
 
-  emit({ type: "login.progress", loginId: "pi:local", text: "old attempt finished", url: null, done: true });
+  emit({ type: "login.progress", loginId: "pi:local", text: "old attempt finished", url: null, done: true, readsCode: true });
   await user.click(pi);
   await waitFor(() => expect(resolveStart).toBeDefined());
   act(() => resolveStart({ loginId: "pi:local" }));
@@ -128,14 +128,30 @@ it("sends the login code and keeps the output after a failed login", async () =>
   render(<SetupBanner />);
   await user.click(await screen.findByRole("button", { name: "Log in to Pi" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "pi" }, body: {} }));
-  emit({ type: "login.progress", loginId: "pi:local", text: "Open the page", url: "https://pi.example.test/login", done: false });
+  emit({ type: "login.progress", loginId: "pi:local", text: "Open the page", url: "https://pi.example.test/login", done: false, readsCode: true });
   await user.type(await screen.findByLabelText("Login code"), "secret");
   await user.click(screen.getByRole("button", { name: "Send code" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("loginCode", { params: { id: "pi:local" }, body: { code: "secret" } }));
-  emit({ type: "login.progress", loginId: "pi:local", text: "login ended (exit 1); state: logged_out", url: null, done: true });
+  emit({ type: "login.progress", loginId: "pi:local", text: "login ended (exit 1); state: logged_out", url: null, done: true, readsCode: true });
   await waitFor(() => expect(screen.getAllByRole("status").at(-1)!.textContent).toBe("login ended (exit 1); state: logged_out"));
   expect(screen.queryByLabelText("Login code")).toBeNull();
   expect(open).toHaveBeenCalledTimes(1);
+});
+
+it("hides the login code field when the connector does not read a code", async () => {
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getSetup") return { workingAccounts: [], harnesses: [{ connector: "codex", installed: true, version: "0.1.0", loggedIn: false, loginCheck: "identity" }] };
+    if (route === "startHarnessLogin") return { loginId: "codex:local" };
+    if (route === "loginProviders") return [];
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const user = userEvent.setup();
+  render(<SetupBanner />);
+  await user.click(await screen.findByRole("button", { name: "Log in to Codex" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "codex" }, body: {} }));
+  emit({ type: "login.progress", loginId: "codex:local", text: "Starting login", url: null, done: false, readsCode: false });
+  expect(screen.queryByLabelText("Login code")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Send code" })).toBeNull();
 });
 
 it("asks which provider to log in to when the tool needs one", async () => {

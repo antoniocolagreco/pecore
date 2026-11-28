@@ -149,7 +149,7 @@ it("replaces a pending provider row with the verified MCP account", async () => 
   }] });
   act(() => {
     for (const listener of [...api.listeners]) {
-      listener({ type: "login.progress", loginId: "tool:atlassian", text: "Connected to Atlassian.", url: null, done: true });
+      listener({ type: "login.progress", loginId: "tool:atlassian", text: "Connected to Atlassian.", url: null, done: true, readsCode: false });
       listener({ type: "configuration.changed", kind: "accounts" });
     }
   });
@@ -210,7 +210,7 @@ it("refreshes Trackers when a Git hosting login completes", async () => {
   loggedIn = true;
   act(() => {
     for (const listener of [...api.listeners]) {
-      listener({ type: "login.progress", loginId: "tool:gh-ada", text: "Login ended", url: null, done: true });
+      listener({ type: "login.progress", loginId: "tool:gh-ada", text: "Login ended", url: null, done: true, readsCode: false });
     }
   });
   await waitFor(() => expect(within(trackers).getByText("Logged in")).toBeTruthy());
@@ -239,7 +239,7 @@ it("refreshes Git hosting when a Trackers login completes", async () => {
   loggedIn = true;
   act(() => {
     for (const listener of [...api.listeners]) {
-      listener({ type: "login.progress", loginId: "tool:gh-ada", text: "Login ended", url: null, done: true });
+      listener({ type: "login.progress", loginId: "tool:gh-ada", text: "Login ended", url: null, done: true, readsCode: false });
     }
   });
   await waitFor(() => expect(within(forge).getByText("Logged in")).toBeTruthy());
@@ -416,11 +416,11 @@ it("shows every supported AI tool without an account and logs in from its row", 
   expect(within(piRow).queryByRole("combobox")).toBeNull();
   const open = vi.spyOn(window, "open").mockReturnValue(null);
   act(() => {
-    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "pi:local", text: "Open the page", url: "https://pi.example.test/login?state=one", done: false });
+    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "pi:local", text: "Open the page", url: "https://pi.example.test/login?state=one", done: false, readsCode: true });
   });
   await waitFor(() => expect(open).toHaveBeenCalledWith("https://pi.example.test/login?state=one", "_blank", "noreferrer"));
   act(() => {
-    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "pi:local", text: "Waiting", url: "https://pi.example.test/login?state=one", done: false });
+    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "pi:local", text: "Waiting", url: "https://pi.example.test/login?state=one", done: false, readsCode: true });
   });
   expect(open).toHaveBeenCalledTimes(1);
   open.mockRestore();
@@ -429,7 +429,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
   logins = [{ id: "pi:local", account: "pi", osUser: "local", connector: "pi", loginCheck: "models", defaultDir: true, state: "logged_in", email: null, plan: null, running: false }];
   act(() => {
     for (const listener of [...api.listeners]) {
-      listener({ type: "login.progress", loginId: "pi:local", text: "Login ended", url: null, done: true });
+      listener({ type: "login.progress", loginId: "pi:local", text: "Login ended", url: null, done: true, readsCode: true });
       listener({ type: "configuration.changed", kind: "accounts" });
     }
   });
@@ -445,17 +445,47 @@ it("shows every supported AI tool without an account and logs in from its row", 
 it("sends the login code from the shared Settings row", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [
-    { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+    { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
   ] });
   const logins: LoginView[] = [
-    { id: "codex:local", account: "codex", osUser: "local", connector: "codex", loginCheck: "identity", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
+    { id: "claude:local", account: "claude", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
   ];
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
     if (route === "listLogins") return logins;
-    if (route === "startHarnessLogin") return { loginId: "codex:local" };
+    if (route === "startHarnessLogin") return { loginId: "claude:local" };
     if (route === "loginProviders") return [];
     if (route === "loginCode") return { ok: true };
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const claude: HTMLElement = (await screen.findByText("Claude Code")).closest("li")!;
+  await user.click(within(claude).getByRole("button", { name: "Log in" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "claude-code" }, body: { loginId: "claude:local" } }));
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "claude:local", text: "Enter the code", url: null, done: false, readsCode: true });
+  });
+  await user.type(within(claude).getByLabelText("Login code"), "secret");
+  await user.click(within(claude).getByRole("button", { name: "Send code" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("loginCode", { params: { id: "claude:local" }, body: { code: "secret" } }));
+});
+
+it("shows the login code field only when the connector reads a code", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+    { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+  ] });
+  const logins: LoginView[] = [
+    { id: "codex:local", account: "codex", osUser: "local", connector: "codex", loginCheck: "identity", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
+    { id: "claude:local", account: "claude", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
+  ];
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"startHarnessLogin">) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins;
+    if (route === "startHarnessLogin") return { loginId: input?.params?.connector === "codex" ? "codex:local" : "claude:local" };
+    if (route === "loginProviders") return [];
     return fallback(route);
   });
   const user = userEvent.setup();
@@ -464,11 +494,20 @@ it("sends the login code from the shared Settings row", async () => {
   await user.click(within(codex).getByRole("button", { name: "Log in" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: "codex:local" } }));
   act(() => {
-    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "codex:local", text: "Enter the code", url: null, done: false });
+    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "codex:local", text: "Open the page", url: null, done: false, readsCode: false });
   });
-  await user.type(within(codex).getByLabelText("Login code"), "secret");
-  await user.click(within(codex).getByRole("button", { name: "Send code" }));
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("loginCode", { params: { id: "codex:local" }, body: { code: "secret" } }));
+  expect(within(codex).queryByLabelText("Login code")).toBeNull();
+  expect(within(codex).queryByRole("button", { name: "Send code" })).toBeNull();
+
+  const claude: HTMLElement = (await screen.findByText("Claude Code")).closest("li")!;
+  await user.click(within(claude).getByRole("button", { name: "Log in" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "claude-code" }, body: { loginId: "claude:local" } }));
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "claude:local", text: "Enter the code", url: null, done: false, readsCode: true });
+  });
+  expect(within(claude).getByLabelText("Login code")).toBeTruthy();
+  expect(within(claude).getByRole("button", { name: "Send code" })).toBeTruthy();
+  expect(within(codex).queryByLabelText("Login code")).toBeNull();
 });
 
 it("starts only one login from a missing AI tool row", async () => {
@@ -572,7 +611,7 @@ it("lists the AI tools in Accounts in protected mode and keeps them out of Prote
   await user.click(within(codex).getByRole("button", { name: "Log in" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: "codex:pecore-agent" } }));
   act(() => {
-    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "codex:pecore-agent", text: "login ended (exit 1); state: logged_out", url: null, done: true });
+    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "codex:pecore-agent", text: "login ended (exit 1); state: logged_out", url: null, done: true, readsCode: false });
   });
   expect(await within(codex).findByLabelText("Login progress")).toBeTruthy();
 });
@@ -880,7 +919,7 @@ it.each([
   await user.click(submit);
   if (login) {
     await waitFor(() => expect(api.call).toHaveBeenCalledWith("startAccountLogin", { params: { id } }));
-    act(() => { for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: `tool:${id}`, text: "Login ended", url: null, done: true }); });
+    act(() => { for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: `tool:${id}`, text: "Login ended", url: null, done: true, readsCode: false }); });
   }
   const editButton: HTMLButtonElement = await screen.findByRole("button", { name: "Edit" });
   if (!login) expect(api.call).not.toHaveBeenCalledWith("startAccountLogin", expect.anything());

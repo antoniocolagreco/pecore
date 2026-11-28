@@ -1,6 +1,7 @@
 import { writeFile, mkdir } from "node:fs/promises";
 import { dirname, relative } from "node:path";
 import type { Readable } from "node:stream";
+import { stripVTControlCharacters } from "node:util";
 import { parseLoginProviders, prepareLogin, prepareLoginProviders } from "@pecore/agents";
 import type { ForgeAccount } from "@pecore/schemas";
 import { appUser, baseEnv, run, spawnAs } from "../runners/process";
@@ -10,7 +11,7 @@ import { checkTrackerBridge } from "./atlassian";
 import type { TrackerBridge } from "./atlassian";
 import type { AgentServices, LoginInfo } from "./agents";
 
-export type LoginProgress = { loginId: string; text: string; url: string | null; done: boolean };
+export type LoginProgress = { loginId: string; text: string; url: string | null; done: boolean; readsCode: boolean };
 
 const toolLogin: Partial<Record<ForgeAccount["tool"], (host: string) => string[]>> = {
   gh: (host) => ["gh", "auth", "login", "--hostname", host, "--web", "--git-protocol", "https"],
@@ -23,7 +24,7 @@ function readLines(input: Readable, onLine: (line: string) => void): void {
   let rest: string = "";
   let timer: NodeJS.Timeout | undefined;
   const flush = (): void => {
-    if (rest) onLine(rest);
+    if (rest) onLine(stripVTControlCharacters(rest));
     rest = "";
   };
   input.setEncoding("utf8");
@@ -31,7 +32,7 @@ function readLines(input: Readable, onLine: (line: string) => void): void {
     clearTimeout(timer);
     const lines: string[] = (rest + chunk).split(/\r?\n/);
     rest = lines.pop()!;
-    for (const line of lines) onLine(line);
+    for (const line of lines) onLine(stripVTControlCharacters(line));
     if (rest) timer = setTimeout(flush, promptWaitMs);
   });
   input.on("end", () => {
@@ -76,7 +77,7 @@ export class LoginRunner {
       if (r.code !== 0) throw new Error(`${argv.join(" ")} failed: ${r.stderr.trim()}`);
     }
     const proc = await spawnAs({ user: l.osUser, argv: plan.command.argv, env, cwd: l.home });
-    this.stream(l.id, proc, new RegExp(plan.urlPattern), done);
+    this.stream(l.id, proc, new RegExp(plan.urlPattern), done, plan.readsCode);
   }
 
   async tool(loginId: string, account: ForgeAccount, done: () => Promise<string>): Promise<void> {
@@ -86,7 +87,7 @@ export class LoginRunner {
     const proc = await spawnAs({ user: appUser, argv, env: { ...(await baseEnv(appUser)), GH_PROMPT_DISABLED: "1" }, cwd: (await baseEnv(appUser)).HOME! });
     proc.stdin.on("error", () => undefined);
     if (account.tool === "gh") proc.stdin.write("\n");
-    this.stream(loginId, proc, /https:\/\/\S+/, (code) => code === 0 ? done() : Promise.resolve("logged_out"));
+    this.stream(loginId, proc, /https:\/\/\S+/, (code) => code === 0 ? done() : Promise.resolve("logged_out"), false);
   }
 
   async trackerBridge(loginId: string, account: string, server: TrackerBridge, done: () => Promise<void>): Promise<void> {
@@ -97,18 +98,18 @@ export class LoginRunner {
         interactive: true,
         onStart: (stop) => {
           this.trackerLogins.set(loginId, stop);
-          this.progress({ loginId, text: `Connecting to ${name}…`, url: null, done: false });
+          this.progress({ loginId, text: `Connecting to ${name}…`, url: null, done: false, readsCode: false });
           started();
         },
-        onAuthorize: (url) => this.progress({ loginId, text: `Complete ${name} sign-in in your browser.`, url, done: false }),
+        onAuthorize: (url) => this.progress({ loginId, text: `Complete ${name} sign-in in your browser.`, url, done: false, readsCode: false }),
       }).then(async () => {
         await done();
         this.trackerLogins.delete(loginId);
-        this.progress({ loginId, text: `Connected to ${name}.`, url: null, done: true });
+        this.progress({ loginId, text: `Connected to ${name}.`, url: null, done: true, readsCode: false });
       }).catch((error: unknown) => {
         failed(error);
         this.trackerLogins.delete(loginId);
-        this.progress({ loginId, text: (error as Error).message, url: null, done: true });
+        this.progress({ loginId, text: (error as Error).message, url: null, done: true, readsCode: false });
       });
     });
   }
@@ -125,19 +126,19 @@ export class LoginRunner {
     this.trackerLogins.clear();
   }
 
-  private stream(loginId: string, proc: Proc, pattern: RegExp, done: (code: number | null) => Promise<string>): void {
+  private stream(loginId: string, proc: Proc, pattern: RegExp, done: (code: number | null) => Promise<string>, readsCode: boolean): void {
     this.active.set(loginId, proc);
     let url: string | null = null;
     const onLine = (line: string) => {
       url ??= pattern.exec(line)?.[0] ?? null;
-      this.progress({ loginId, text: line, url, done: false });
+      this.progress({ loginId, text: line, url, done: false, readsCode });
     };
     readLines(proc.stdout, onLine);
     readLines(proc.stderr, onLine);
     void proc.exited.then(async (exit) => {
       this.active.delete(loginId);
       const state = await done(exit.code).catch((e: unknown) => `check failed: ${(e as Error).message}`);
-      this.progress({ loginId, text: `login ended (exit ${exit.code ?? exit.signal}); state: ${state}`, url, done: true });
+      this.progress({ loginId, text: `login ended (exit ${exit.code ?? exit.signal}); state: ${state}`, url, done: true, readsCode });
     });
   }
 }
