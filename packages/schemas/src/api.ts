@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Accounts, CommitAuthor, ServiceAccount } from "./accounts";
+import { LoginCheckKind } from "./connector";
 import { Artifact, ArtifactType } from "./artifacts";
 import { Profiles } from "./profiles";
 import { ChatAgent, NodeAgentCatalog, ProjectManagerAgent } from "./agent";
@@ -119,11 +120,8 @@ export type ProtectedModeBody = z.infer<typeof ProtectedModeBody>;
 
 export const LoginProvider = z.string().regex(/^[A-Za-z0-9._-]+$/);
 
-export const StartLoginBody = z.object({ account: z.string().min(1), osUser: z.string().min(1), provider: LoginProvider.optional() }).strict();
-export type StartLoginBody = z.infer<typeof StartLoginBody>;
-
-export const StartSetupLoginBody = z.object({ provider: LoginProvider.optional() }).strict();
-export type StartSetupLoginBody = z.infer<typeof StartSetupLoginBody>;
+export const StartHarnessLoginBody = z.object({ loginId: z.string().min(1).optional(), provider: LoginProvider.optional() }).strict();
+export type StartHarnessLoginBody = z.infer<typeof StartHarnessLoginBody>;
 
 export const LoginCodeBody = z.object({ code: z.string().min(1) }).strict();
 export type LoginCodeBody = z.infer<typeof LoginCodeBody>;
@@ -529,6 +527,7 @@ export const LoginView = z.object({
   osUser: z.string(),
   connector: z.string(),
   defaultDir: z.boolean(),
+  loginCheck: LoginCheckKind,
   state: z.enum(["logged_in", "logged_out", "unknown", "unchecked"]),
   email: z.string().nullable(),
   plan: z.string().nullable(),
@@ -559,6 +558,7 @@ const SetupHarness = z.object({
   installed: z.boolean(),
   version: z.string().nullable(),
   loggedIn: z.boolean(),
+  loginCheck: LoginCheckKind,
 });
 export const SetupView = z.object({ harnesses: z.array(SetupHarness), workingAccounts: z.array(z.string()) });
 export type SetupView = z.infer<typeof SetupView>;
@@ -697,7 +697,7 @@ export const routes = {
   putTiers: tiersFile.put,
   setProtectedMode: { method: "POST", path: "/protected-mode", body: ProtectedModeBody, response: Ok },
   listLogins: { method: "GET", path: "/logins", response: z.array(LoginView) },
-  startLogin: { method: "POST", path: "/logins", body: StartLoginBody, response: z.object({ loginId: z.string() }) },
+  startHarnessLogin: { method: "POST", path: "/connectors/:connector/login", params: z.object({ connector: z.string().min(1) }), body: StartHarnessLoginBody, response: z.object({ loginId: z.string() }) },
   loginCode: { method: "POST", path: "/logins/:id/code", params: IdParams, body: LoginCodeBody, response: Ok },
   recheckLogin: { method: "POST", path: "/logins/:id/recheck", params: IdParams, response: LoginView },
   recheckAccount: { method: "POST", path: "/accounts/:id/recheck", params: IdParams, response: z.object({ state: AccountState }) },
@@ -709,8 +709,7 @@ export const routes = {
   getSetup: { method: "GET", path: "/setup", response: SetupView },
   getAccountDiscovery: { method: "GET", path: "/accounts/discovery", response: z.array(AccountDiscovery) },
   discoverAccounts: { method: "POST", path: "/accounts/discovery", response: Ok },
-  startSetupLogin: { method: "POST", path: "/setup/:connector/login", params: z.object({ connector: BuiltInHarness }), body: StartSetupLoginBody, response: z.object({ loginId: z.string() }) },
-  loginProviders: { method: "GET", path: "/connectors/:connector/login-providers", params: z.object({ connector: z.string().min(1) }), response: z.array(z.string()) },
+  loginProviders: { method: "GET", path: "/connectors/:connector/login-providers", params: z.object({ connector: z.string().min(1) }), query: z.object({ loginId: z.string().min(1).optional() }), response: z.array(z.string()) },
   getLog: { method: "GET", path: "/logs/:id", params: IdParams, query: LogQuery, response: z.union([z.object({ view: z.literal("raw"), lines: z.array(z.unknown()) }), z.object({ view: z.literal("events"), events: z.array(LogEvent) })]) },
 } as const satisfies Record<string, RouteDef>;
 

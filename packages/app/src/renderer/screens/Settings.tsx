@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { appName, atlassianAccount, BuiltInHarness, codeCommitProfile, ForgeAccount, ForgeDiscovery, ForgeKind, forgeHost, forgeServices, harnessColor, harnessLogo, harnesses, linearAccount, modelOnlyHarness, nextForgeAccountId, Settings as SettingsSchema } from "@pecore/schemas";
+import { appName, atlassianAccount, BuiltInHarness, codeCommitProfile, ForgeAccount, ForgeDiscovery, ForgeKind, forgeHost, forgeServices, harnessColor, harnessLogo, harnesses, linearAccount, nextForgeAccountId, Settings as SettingsSchema } from "@pecore/schemas";
 import type { AiLogo as AiLogoName, ServiceAccount } from "@pecore/schemas";
-import type { Account, BuiltInHarness as BuiltInHarnessId, HarnessInfo, LiveMessage, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
+import type { Account, HarnessInfo, LiveMessage, LoginView, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useAutoSave, useData } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
@@ -12,7 +12,7 @@ import { useOpenLoginUrl } from "../components/useOpenLoginUrl";
 import { useViewState } from "../components/useViewState";
 import { AiLogo } from "../components/AiLogo";
 import { harnessName } from "../components/AgentFields";
-import { useLoginProviders } from "../components/LoginProviders";
+import { HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
 import { Button } from "../ds/button";
 import { Switch } from "../ds/choice";
 import { Alert, Badge, Card } from "../ds/feedback";
@@ -133,6 +133,26 @@ function DiscoveringProviders({ providers }: { providers: { id: string; name: st
   </ul>;
 }
 
+function ModelLoginRow({ login, name, color, detail, state, checking, locked, onStarted }: { login: LoginView; name: string; color: string; detail: string; state: string; checking: boolean; locked: boolean; onStarted(): void }) {
+  const flow = useHarnessLogin(login.id, onStarted);
+  const canLogin: boolean = !login.defaultDir && login.state !== "logged_in";
+  return <AccountRow name={name} color={color} logo={harnessLogo(login.connector)} detail={detail} state={state} checking={checking} actions={
+    canLogin && <Button size="sm" variant="primary" disabled={locked || login.running || flow.busy || flow.active}
+      onClick={() => flow.begin(login.connector, name, login.id)}>Log in</Button>
+  }>
+    <HarnessLogin flow={flow} state={login.state} running={login.running} disabled={locked} />
+  </AccountRow>;
+}
+
+function MissingHarnessRow({ harness, detail, state, checking, locked, canLogin }: { harness: HarnessInfo; detail: string; state: string; checking: boolean; locked: boolean; canLogin: boolean }) {
+  const flow = useHarnessLogin();
+  return <AccountRow name={harness.name} color={harnessColor(harness.id)} logo={harnessLogo(harness.id)} detail={detail} state={state} checking={checking} actions={
+    canLogin && <Button size="sm" variant="primary" disabled={locked || flow.busy || flow.active} onClick={() => flow.begin(harness.id, harness.name)}>Log in</Button>
+  }>
+    <HarnessLogin flow={flow} state={state} disabled={locked} />
+  </AccountRow>;
+}
+
 function LoginControls({ title, actions, children, accounts, protectedMode = false, kind = "model", hideMissing = false, pendingLogin, onLoginStarted, onEdit, extra, rowOverrides, refresh, onStateChange, onLoginComplete, checkIds, autoCheckKinds = ["forge", "service"], pendingTracker, onPendingDismiss }: {
   title?: string; actions?: ReactNode; children?: ReactNode;
   accounts: Account[]; protectedMode?: boolean; kind?: "model" | "tool"; hideMissing?: boolean;
@@ -148,7 +168,6 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
       || (message.type === "configuration.changed" && message.kind === "accounts")
       || message.type === "accounts.discovery_changed"));
   const [progress, setProgress] = useState<Record<string, Progress>>({});
-  const [setupRuns, setSetupRuns] = useState<Record<string, string>>({});
   const [toolRuns, setToolRuns] = useState<Record<string, string>>({});
   const [toolStates, setToolStates] = useState<Record<string, string>>({});
   const [checking, setChecking] = useState<Set<string>>(new Set());
@@ -176,25 +195,13 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
       } };
     });
   }, []);
-  const providers = useLoginProviders();
-  const start = useAction(async (account: Account, osUser?: string, loginId?: string, provider?: string) => {
-    if (account.kind === "model" && osUser && loginId) {
-      setProgress((old) => ({ ...old, [loginId]: { lines: [], url: null, done: false } }));
-      try { await call("startLogin", { body: provider ? { account: account.id, osUser, provider } : { account: account.id, osUser } }); }
-      catch (error) { setProgress((old) => ({ ...old, [loginId]: { lines: [], url: null, done: true } })); throw error; }
-    } else {
-      const loginId: string = `tool:${account.id}`;
-      checkedRuns.current.delete(loginId);
-      setProgress((old) => ({ ...old, [loginId]: { lines: [], url: null, done: false } }));
-      const result = await call("startAccountLogin", { params: { id: account.id } });
-      setToolRuns((old) => ({ ...old, [account.id]: result.loginId }));
-    }
+  const start = useAction(async (account: Account) => {
+    const loginId: string = `tool:${account.id}`;
+    checkedRuns.current.delete(loginId);
+    setProgress((old) => ({ ...old, [loginId]: { lines: [], url: null, done: false } }));
+    const result = await call("startAccountLogin", { params: { id: account.id } });
+    setToolRuns((old) => ({ ...old, [account.id]: result.loginId }));
     logins.reload();
-  });
-  const startSetup = useAction(async (connector: BuiltInHarnessId, provider?: string) => {
-    const result = await call("startSetupLogin", { params: { connector }, body: provider ? { provider } : {} });
-    setSetupRuns((old) => ({ ...old, [connector]: result.loginId }));
-    setProgress((old) => old[result.loginId] ? old : { ...old, [result.loginId]: { lines: [], url: null, done: false } });
   });
   useEffect(() => {
     if (!pendingLogin || !connected) return;
@@ -237,7 +244,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
       void recheck.run(id, isModel);
     }
   }, [connected, logins.data, visible.map(({ id }) => id).join(",")]);
-  const locked: boolean = !connected || start.busy || startSetup.busy || providers.begin.busy;
+  const locked: boolean = !connected || start.busy;
   const targets: [id: string, isModel: boolean][] = kind === "model"
     ? modelLogins.filter((login) => !loginRunning(login.id, login.running)).map((login) => [login.id, true])
     : [
@@ -251,7 +258,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
   const checkButton: ReactNode = <Button size="sm" icon={<RefreshIcon />} loading={checkPanel.busy}
     disabled={locked || checkPanel.busy || (!available.length && !refresh)} onClick={() => void checkPanel.run()}>Check</Button>;
   const rows: ReactNode = <>
-    <ErrorText error={start.error ?? startSetup.error ?? providers.begin.error ?? recheck.error ?? logins.error ?? setup.error} />
+    <ErrorText error={start.error ?? recheck.error ?? logins.error ?? setup.error} />
     {!!(visible.length || extra?.length || shownMissing.length || pendingTracker) && <ul className={s.rows}>
       {pendingTracker && (() => {
         const pendingProgress: Progress | undefined = progress[pendingTracker.loginId];
@@ -270,9 +277,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
           if (!items.length && !logins.loading && hideMissing) return null;
           if (!items.length) return <AccountRow key={account.id} name={name} color={color} logo={harnessLogo(harness.id)} detail={logins.loading ? "Loading…" : "No login found."} state="unknown" checking={logins.loading} actions={null} />;
           return items.map((login) => {
-            const current: Progress | undefined = progress[login.id];
-            const running: boolean = loginRunning(login.id, login.running);
-            const state: string = modelOnlyHarness(login.connector) && login.state === "unknown" ? "no_models" : login.state;
+            const state: string = login.loginCheck === "models" && login.state === "unknown" ? "no_models" : login.state;
             const detail: string = [
               login.email ? login.email + (login.plan ? " · " + login.plan : "")
                 : state === "no_models" ? `Open ${name} and set up a model provider, then check again.`
@@ -280,13 +285,8 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
                 : "",
               protectedMode ? "Runs as pecore-agent" : "",
             ].filter(Boolean).join(" · ");
-            return <AccountRow key={login.id} name={name} color={color} logo={harnessLogo(harness.id)} detail={detail} state={state} checking={checking.has(login.id)} actions={
-              !login.defaultDir && login.state !== "logged_in" && <Button size="sm" variant="primary" disabled={locked || running}
-                onClick={() => void providers.begin.run(login.id, name, login.connector, (provider) => void start.run(account, login.osUser, login.id, provider))}>Log in</Button>
-            }>
-              {providers.view(login.id, locked || running)}
-              {(running || (current && !(current.done && state === "logged_in"))) && <LoginOutput id={login.id} progress={current} running={running} openUrl />}
-            </AccountRow>;
+            return <ModelLoginRow key={login.id} login={login} name={name} color={color} detail={detail} state={state} checking={checking.has(login.id)} locked={locked}
+              onStarted={() => logins.reload()} />;
           });
         }
         const id: string | undefined = toolRuns[account.id];
@@ -313,24 +313,16 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
         const loading: boolean = setup.loading || !setup.data;
         const installed: boolean = state?.installed ?? false;
         const loggedIn: boolean = state?.loggedIn ?? false;
-        const label: string = loading ? "unchecked" : !installed ? "not_installed" : modelOnlyHarness(harness.id) ? "no_models" : "logged_out";
+        const models: boolean = state?.loginCheck === "models";
+        const label: string = loading ? "unchecked" : !installed ? "not_installed" : models ? "no_models" : "logged_out";
         const detail: string = [
           loading ? "Loading…" : !installed ? `Install ${harness.name}, then check again.`
-            : modelOnlyHarness(harness.id) ? `Log in or set up a model provider in ${harness.name}, then check again.`
+            : models ? `Log in or set up a model provider in ${harness.name}, then check again.`
             : `Log in with ${harness.name}, then check again.`,
           protectedMode && installed ? "Runs as pecore-agent" : "",
         ].filter(Boolean).join(" · ");
-        const id: string | undefined = setupRuns[harness.id];
-        const current: Progress | undefined = id ? progress[id] : undefined;
-        const running: boolean = !!id && !current?.done;
-        return <AccountRow key={`harness:${harness.id}`} name={harness.name} color={harnessColor(harness.id)} logo={harnessLogo(harness.id)}
-          detail={detail} state={label} checking={loading} actions={
-            !loading && installed && !loggedIn && <Button size="sm" variant="primary" disabled={locked || running}
-              onClick={() => void providers.begin.run(`harness:${harness.id}`, harness.name, harness.id, (provider) => void startSetup.run(harness.id as BuiltInHarnessId, provider))}>Log in</Button>
-          }>
-          {providers.view(`harness:${harness.id}`, locked || running)}
-          {id && <LoginOutput id={id} progress={current} running={running} openUrl />}
-        </AccountRow>;
+        return <MissingHarnessRow key={`harness:${harness.id}`} harness={harness} detail={detail} state={label} checking={loading}
+          locked={locked} canLogin={!loading && installed && !loggedIn} />;
       })}
       {extra?.map((row) => <AccountRow key={row.key} name={row.name} detail={row.detail} state={row.state} checking={row.checking ?? false} actions={row.actions}>
         {row.children}

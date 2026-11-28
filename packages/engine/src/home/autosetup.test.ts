@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "@pecore/schemas";
@@ -156,10 +156,10 @@ describe("auto-setup", () => {
     expect(await app.call("listNotifications")).toContainEqual(expect.objectContaining({ kind: "auto-setup", body: "Set up Claude Code, Codex, and OpenCode: 12 profiles added" }));
     expect(await app.call("getSetup")).toEqual({
       harnesses: [
-        { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: true },
-        { connector: "codex", installed: true, version: "0.170.0", loggedIn: true },
-        { connector: "opencode", installed: true, version: "2.4.0", loggedIn: true },
-        { connector: "pi", installed: false, version: null, loggedIn: false },
+        { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: true, loginCheck: "identity" },
+        { connector: "codex", installed: true, version: "0.170.0", loggedIn: true, loginCheck: "identity" },
+        { connector: "opencode", installed: true, version: "2.4.0", loggedIn: true, loginCheck: "models" },
+        { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
       ],
       workingAccounts: ["claude-code", "codex", "opencode"],
     });
@@ -264,18 +264,18 @@ describe("auto-setup", () => {
     expect((await app.call("getAgents")).value.agents).toMatchObject([{ name: "Assistant", color: "#FFFFFF", model: null }, { name: "Default Agent", color: "#68389A", model: null }]);
     expect(await app.call("getSetup")).toEqual({
       harnesses: [
-        { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: false },
-        { connector: "codex", installed: true, version: "0.100.0", loggedIn: false },
-        { connector: "opencode", installed: false, version: null, loggedIn: false },
-        { connector: "pi", installed: false, version: null, loggedIn: false },
+        { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: false, loginCheck: "identity" },
+        { connector: "codex", installed: true, version: "0.100.0", loggedIn: false, loginCheck: "identity" },
+        { connector: "opencode", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+        { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
       ],
       workingAccounts: [],
     });
-    await expect(app.call("startSetupLogin", { params: { connector: "opencode" }, body: {} })).rejects.toMatchObject({ status: 404 });
+    await expect(app.call("startHarnessLogin", { params: { connector: "opencode" }, body: {} })).rejects.toMatchObject({ status: 404 });
 
     const messages: LiveMessage[] = [];
     app.engine.on("live", (m: LiveMessage) => messages.push(m));
-    const { loginId } = await app.call("startSetupLogin", { params: { connector: "claude-code" }, body: {} });
+    const { loginId } = await app.call("startHarnessLogin", { params: { connector: "claude-code" }, body: {} });
     expect(loginId).toMatch(/^claude-code:/);
     await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === loginId && m.done));
     expect(messages).toContainEqual(expect.objectContaining({ type: "login.progress", loginId, url: "https://login.example.test/device" }));
@@ -285,14 +285,51 @@ describe("auto-setup", () => {
     expect(s.notices).toEqual([{ kind: "auto-setup", title: "<PE/CORE> setup", body: "Set up Claude Code: 4 profiles added" }]);
     expect(await app.call("getSetup")).toEqual({
       harnesses: [
-        { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: true },
-        { connector: "codex", installed: true, version: "0.100.0", loggedIn: false },
-        { connector: "opencode", installed: false, version: null, loggedIn: false },
-        { connector: "pi", installed: false, version: null, loggedIn: false },
+        { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: true, loginCheck: "identity" },
+        { connector: "codex", installed: true, version: "0.100.0", loggedIn: false, loginCheck: "identity" },
+        { connector: "opencode", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+        { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
       ],
       workingAccounts: ["claude-code"],
     });
     await app.close();
+  });
+
+  it("starts the login named by loginId when a harness has more than one account", async () => {
+    const s = await setup();
+    await s.harnesses.set("codex", codex);
+    await setTestConfiguration(s.home, "accounts", { accounts: [
+      { id: "work1", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+      { id: "work2", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+    ] });
+    const app = await s.start();
+    try {
+      const selected = (await app.engine.loginViews()).find((login) => login.account === "work2")!;
+      expect(await app.call("loginProviders", { params: { connector: "codex" }, query: { loginId: selected.id } })).toEqual([]);
+      await expect(app.call("loginProviders", { params: { connector: "codex" }, query: { loginId: "missing" } })).rejects.toMatchObject({ status: 404 });
+      const { loginId } = await app.call("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: selected.id } });
+      expect(loginId).toBe(selected.id);
+      await expect(app.call("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: "missing" } })).rejects.toMatchObject({ status: 404 });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("reads providers from the login selected by loginId", async () => {
+    const s = await setup();
+    await s.harnesses.set("pi", pi);
+    await setTestConfiguration(s.home, "accounts", { accounts: [
+      { id: "work1", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+      { id: "work2", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+    ] });
+    const app = await s.start();
+    try {
+      const selected = (await app.engine.loginViews()).find((login) => login.account === "work2")!;
+      expect(await app.call("loginProviders", { params: { connector: "pi" }, query: { loginId: selected.id } })).toEqual(["openai-codex", "anthropic", "selected-login"]);
+      expect(await app.call("loginProviders", { params: { connector: "pi" }, query: {} })).toEqual(["openai-codex", "anthropic"]);
+    } finally {
+      await app.close();
+    }
   });
 
   it("lists the providers a harness logs in to and logs in to the chosen one", async () => {
@@ -301,20 +338,20 @@ describe("auto-setup", () => {
     await s.harnesses.set("pi", pi);
     const app = await s.start();
     try {
-      expect(await app.call("loginProviders", { params: { connector: "pi" } })).toEqual(["openai-codex", "anthropic"]);
-      expect(await app.call("loginProviders", { params: { connector: "claude-code" } })).toEqual([]);
-      await expect(app.call("startSetupLogin", { params: { connector: "pi" }, body: {} })).rejects.toMatchObject({ status: 409 });
-      await expect(app.call("startSetupLogin", { params: { connector: "pi" }, body: { provider: "x; touch y" } })).rejects.toMatchObject({ status: 400 });
+      expect(await app.call("loginProviders", { params: { connector: "pi" }, query: {} })).toEqual(["openai-codex", "anthropic"]);
+      expect(await app.call("loginProviders", { params: { connector: "claude-code" }, query: {} })).toEqual([]);
+      await expect(app.call("startHarnessLogin", { params: { connector: "pi" }, body: {} })).rejects.toMatchObject({ status: 409 });
+      await expect(app.call("startHarnessLogin", { params: { connector: "pi" }, body: { provider: "x; touch y" } })).rejects.toMatchObject({ status: 400 });
 
       const messages: LiveMessage[] = [];
       app.engine.on("live", (m: LiveMessage) => messages.push(m));
-      const { loginId } = await app.call("startSetupLogin", { params: { connector: "pi" }, body: { provider: "anthropic" } });
+      const { loginId } = await app.call("startHarnessLogin", { params: { connector: "pi" }, body: { provider: "anthropic" } });
       await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === loginId && m.done));
       expect(messages).toContainEqual(expect.objectContaining({ type: "login.progress", loginId, url: "https://login.example.test/device?provider=anthropic&env=anthropic" }));
       expect(messages).toContainEqual(expect.objectContaining({ loginId, done: true, text: "login ended (exit 0); state: logged_in" }));
 
       messages.length = 0;
-      const key = await app.call("startSetupLogin", { params: { connector: "pi" }, body: { provider: "opencode-go" } });
+      const key = await app.call("startHarnessLogin", { params: { connector: "pi" }, body: { provider: "opencode-go" } });
       await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === key.loginId && m.text === "Enter OpenCode API key: "));
       await app.call("loginCode", { params: { id: key.loginId }, body: { code: "sk-test" } });
       await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === key.loginId && m.done));
@@ -367,7 +404,7 @@ describe("auto-setup", () => {
     await app.close();
   });
 
-  it("reports a model-only login as unchecked until its models are read", async () => {
+  it("reports a model-only login as unchecked until its connector check reads the models", async () => {
     const s = await setup();
     await s.harnesses.set("pi", pi);
     await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" }] });
@@ -375,8 +412,9 @@ describe("auto-setup", () => {
     try {
       const agents = (app.engine as unknown as { agents: AgentServices }).agents;
       const login = (await agents.logins())[0]!;
-      await agents.check(login);
       expect(await app.engine.loginViews()).toEqual([expect.objectContaining({ id: login.id, state: "unchecked" })]);
+      await agents.check(login);
+      expect(await app.engine.loginViews()).toEqual([expect.objectContaining({ id: login.id, state: "logged_in" })]);
       expect(await app.engine.recheckLogin(login.id)).toMatchObject({ state: "logged_in", email: null });
     } finally {
       await app.close();
@@ -418,6 +456,24 @@ describe("auto-setup", () => {
     const refreshed = { models: ["opencode/big-pickle"], efforts: ["low", "high"] };
     expect(await app.call("refreshAccountOptions", { params: { id: "opencode" } })).toEqual(refreshed);
     expect(await app.call("accountOptions", { params: { id: "opencode" }, query: {} })).toEqual(refreshed);
+    await app.close();
+  });
+
+  it("does not rerun the model command to read a chosen model's efforts", async () => {
+    const s = await setup();
+    const log = join(await tempDir(), "models.log");
+    await s.harnesses.set("opencode", { ...opencode, modelsLog: log });
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start(false, false);
+    const calls = async (): Promise<number> => (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean).length;
+    await app.call("refreshAccountOptions", { params: { id: "opencode" } });
+    const before: number = await calls();
+    expect(before).toBeGreaterThan(0);
+    expect(await app.call("accountOptions", { params: { id: "opencode" }, query: { model: "openrouter/qwen/qwen3-max" } })).toEqual({
+      models: ["openrouter/qwen/qwen3-max", "opencode/big-pickle", "openrouter/deepseek/deepseek-v4-flash"],
+      efforts: ["low", "medium", "high"],
+    });
+    expect(await calls()).toBe(before);
     await app.close();
   });
 

@@ -19,6 +19,7 @@
   },
   "loginUrlPattern": "https://\\S+",
   "loginReadsCode": true,
+  "loginCheck": { "kind": "models", "source": "session" },
   "loginProviders": {
     "command": {
       "linux": ["script", "-qefc", "exec \"$PI_ACP_PI_COMMAND\" auth login \"?\"", "/dev/null"],

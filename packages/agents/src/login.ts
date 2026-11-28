@@ -32,12 +32,12 @@ export function parseLoginProviders(output: string, pattern: string): string[] {
   return list ? [...new Set(list.split(",").map((provider) => provider.trim()).filter(Boolean))] : [];
 }
 
-export type LoginState = { state: "logged_in"; email: string; plan?: string } | { state: "logged_out" } | { state: "unknown" };
+export type LoginState = { state: "logged_in"; email: string; plan?: string; models?: string[] } | { state: "logged_out" } | { state: "unknown" };
 
 type ConfigOption = { id: string; category?: string; currentValue?: unknown; options?: { value: string }[] };
 type SessionOptions = { sessionId?: string; configOptions?: ConfigOption[]; models?: { availableModels?: unknown; currentModelId?: unknown } };
 type LoginProbeParams = { connector: ResolvedConnector; login: Login; spawn: Spawn };
-type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean };
+export type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean };
 
 export async function probeSession(p: LoginProbeParams & { model?: string }): Promise<SessionProbe> {
   const cwd = join(p.login.configDir, "probe");
@@ -104,7 +104,56 @@ async function checkLoggedOut(p: LoginProbeParams, command: string[], loggedOutT
   }
 }
 
+export function modelsFromSession(probe: SessionProbe): string[] {
+  const configured: string[] = probe.options.filter((option) => option.category === "model").flatMap((option) => (option.options ?? []).map((value) => value.value));
+  const listed: string[] = configured.length ? configured : probe.models;
+  return probe.defaultModel && !listed.includes(probe.defaultModel) ? [probe.defaultModel, ...listed] : listed;
+}
+
+export async function listLoginModels(p: LoginProbeParams): Promise<string[] | null> {
+  const check = p.connector.loginCheck;
+  if (check.kind !== "models" || check.source !== "command" || !check.command || !check.pattern) return null;
+  const command = forPlatform(check.command, p.connector.platform);
+  if (!command) return null;
+  const { env } = connectorProcess(p.connector, p.login);
+  const proc = await p.spawn({
+    argv: command.map((arg) => fill(arg, p.connector, { home: p.login.home })),
+    env,
+    cwd: p.login.home,
+  });
+  let stdout = "";
+  proc.stdout.on("data", (chunk: Buffer | string) => (stdout += chunk));
+  proc.stderr.on("data", () => undefined);
+  proc.stdin.on("error", () => undefined);
+  proc.stdin.end();
+  const timeout: AbortController = new AbortController();
+  try {
+    const exit = await Promise.race([proc.exited, delay(requestTimeoutMs, null, { signal: timeout.signal })]);
+    if (exit === null) await proc.stop();
+    if (exit?.code !== 0) return null;
+    const pattern: RegExp = new RegExp(check.pattern);
+    return [...new Set(stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && pattern.test(line)))];
+  } finally {
+    timeout.abort();
+  }
+}
+
+async function checkModels(p: LoginProbeParams): Promise<LoginState> {
+  const check = p.connector.loginCheck;
+  if (check.kind !== "models") return { state: "unknown" };
+  if (check.source === "command") {
+    const models: string[] | null = await listLoginModels(p).catch(() => null);
+    return models?.length ? { state: "logged_in", email: "", models } : { state: "unknown" };
+  }
+  const probe: SessionProbe | null = await probeSession(p).catch(() => null);
+  if (probe?.state.state === "logged_out") return probe.state;
+  const models: string[] = probe ? modelsFromSession(probe) : [];
+  if (!models.length) return { state: "unknown" };
+  return probe?.state.state === "logged_in" ? { ...probe.state, models } : { state: "logged_in", email: "", models };
+}
+
 export async function checkLogin(p: LoginProbeParams): Promise<LoginState> {
+  if (p.connector.loginCheck.kind === "models") return checkModels(p);
   const { identityCommand, identityLoggedOutText } = p.connector;
   if (!identityCommand || !identityLoggedOutText) return (await probeSession(p)).state;
   const state: LoginState = await probeSession(p).then((probe) => probe.state, () => ({ state: "unknown" }));

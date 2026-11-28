@@ -7,7 +7,7 @@ import { join, relative } from "node:path";
 import { removeAs } from "./workdir/fs-as";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
-import { appName, assistantAgentId, BuiltInHarness, defaultAgentId, defaultJobLimit, ForgeDiscovery, freeProjectManager, modelOnlyHarness, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts } from "@pecore/schemas";
+import { appName, assistantAgentId, BuiltInHarness, defaultAgentId, defaultJobLimit, ForgeDiscovery, freeProjectManager, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts } from "@pecore/schemas";
 import { listOptions, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
 import type { Account, AccountOptions, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, Tiers, WhyView } from "@pecore/schemas";
@@ -37,7 +37,7 @@ import { resumeOrders } from "./jobs/plan";
 import type { CreateJob } from "./jobs/create";
 import { homePaths, initHome } from "./home/layout";
 import { closeHome, moveLegacyFolders } from "./home/legacy";
-import { ensureBuiltInAgents, findHarness, openCodeModels, registerHarnessAccount, saveHarnessProfiles } from "./home/autosetup";
+import { ensureBuiltInAgents, findHarness, registerHarnessAccount, saveHarnessProfiles } from "./home/autosetup";
 import { takeLock } from "./home/lock";
 import { beginProject, cancelCreation, finishProject, prepareRepo, readCreation, repoCreated, setupJobId } from "./projects/create";
 import type { CreateOptions } from "./projects/create";
@@ -91,7 +91,6 @@ export class Engine extends EventEmitter {
   private wakeCiWatch: () => void = () => undefined;
   private globalFilesPending: Promise<unknown> = Promise.resolve();
   private shuttingDown: boolean = false;
-  private readonly modelReady = new Map<string, boolean>();
   private readonly options = new Map<string, Promise<AccountOptions | null>>();
   private startupReads: Promise<void> = Promise.resolve();
   private runtimeDetection: Promise<void> = Promise.resolve();
@@ -99,7 +98,7 @@ export class Engine extends EventEmitter {
   private modelSetupDone: Promise<void> = Promise.resolve();
   private readonly discovering = new Set<AccountDiscovery>();
   private readonly discoveries = new Map<AccountDiscovery, Promise<unknown>>();
-  private setupHarnesses: SetupView["harnesses"] = BuiltInHarness.options.map((connector) => ({ connector, installed: false, version: null, loggedIn: false }));
+  private setupHarnesses: SetupView["harnesses"] = BuiltInHarness.options.map((connector) => ({ connector, installed: false, version: null, loggedIn: false, loginCheck: "identity" }));
   globalPause = false;
   private readonly loginRunner = new LoginRunner((p) => this.live({ type: "login.progress", ...p }));
   private readonly pausedByGlobal = new Set<string>();
@@ -380,7 +379,7 @@ export class Engine extends EventEmitter {
     const working: LoginView[] = logins.filter((login) => {
       const harness: SetupView["harnesses"][number] | undefined = this.setupHarnesses.find((item) => item.connector === login.connector);
       if (!harness) return login.state === "logged_in";
-      if (modelOnlyHarness(harness.connector)) return harness.loggedIn;
+      if (login.loginCheck === "models") return login.state === "logged_in" && harness.loggedIn;
       const range: string | undefined = this.agents?.connector(login.connector)?.harness.versionRange;
       return login.state === "logged_in" && harness.version !== null && range !== undefined && satisfies(harness.version, range);
     });
@@ -431,17 +430,15 @@ export class Engine extends EventEmitter {
 
   private loginView(l: LoginInfo): LoginView {
     const s = l.state;
-    const modelOnlyUnknown: boolean = s.state === "unknown" && modelOnlyHarness(l.connector);
-    const ready: boolean | undefined = modelOnlyUnknown ? this.modelReady.get(l.id) : undefined;
-    const state: LoginView["state"] = !modelOnlyUnknown ? s.state : ready === undefined ? "unchecked" : ready ? "logged_in" : "unknown";
     return {
       id: l.id,
       account: l.account,
       osUser: l.osUser,
       connector: l.connector,
       defaultDir: l.defaultDir,
-      state,
-      email: s.state === "logged_in" ? s.email : null,
+      loginCheck: this.agents?.connector(l.connector)?.loginCheck.kind ?? "identity",
+      state: s.state,
+      email: s.state === "logged_in" && s.email ? s.email : null,
       plan: s.state === "logged_in" ? (s.plan ?? null) : null,
       running: this.loginRunner.isActive(l.id),
     };
@@ -463,52 +460,36 @@ export class Engine extends EventEmitter {
 
   private async checkLoginInfo(l: LoginInfo): Promise<LoginState> {
     const state = await this.agents!.check(l);
-    await this.checkModelLogin(l, state);
     if (state.state !== "logged_out") await this.releaseAuth(l.account, l.osUser);
     return state;
   }
 
-  private async checkModelLogin(l: LoginInfo, state: LoginState): Promise<void> {
-    if (!modelOnlyHarness(l.connector)) {
-      this.modelReady.delete(l.id);
-      return;
-    }
-    if (state.state !== "unknown") {
-      this.modelReady.delete(l.id);
-      return;
-    }
-    const connector = await this.agents!.resolve(l.connector);
-    if (l.connector === "opencode") {
-      this.modelReady.set(l.id, (await openCodeModels(connector, l).catch(() => null)) !== null);
-      return;
-    }
-    await this.agents!.ensureProbeDir(l);
-    const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), allowUnknownIdentity: true }).catch(() => null);
-    this.modelReady.set(l.id, options !== null && options.models.length > 0);
-  }
-
   private async checkAllLogins(): Promise<void> {
     await this.agents!.checkAll();
-    for (const l of await this.agents!.logins()) await this.checkModelLogin(l, l.state.state === "unchecked" ? { state: "unknown" } : l.state);
   }
 
-  async startLogin(account: string, osUser: string, provider?: string): Promise<string> {
-    const l = (await this.agents?.logins())?.find((x) => x.account === account && x.osUser === osUser);
-    if (!l) throw new NotFoundError(`no login for account ${account} and user ${osUser}`);
-    await this.loginRunner.harness(this.agents!, l, () => this.finishHarnessLogin(l), provider);
-    return l.id;
-  }
-
-  async startSetupLogin(connector: BuiltInHarness, provider?: string): Promise<string> {
-    if (!this.agents || !this.setupHarnesses.some((harness) => harness.connector === connector && harness.installed)) throw new NotFoundError(`${connector} is not installed`);
-    const login: LoginInfo = await this.agents.setupLogin(connector);
+  async startHarnessLogin(connector: string, provider?: string, loginId?: string): Promise<string> {
+    if (!this.agents) throw new NotFoundError(`connector ${connector} not found`);
+    const logins: LoginInfo[] = await this.agents.logins();
+    const existing: LoginInfo | undefined = loginId
+      ? logins.find((login) => login.id === loginId && login.connector === connector)
+      : logins.find((login) => login.connector === connector);
+    if (loginId && !existing) throw new NotFoundError(`login ${loginId} not found for connector ${connector}`);
+    if (!existing && !this.setupHarnesses.some((harness) => harness.connector === connector && harness.installed)) {
+      throw new NotFoundError(`${connector} is not installed`);
+    }
+    const login: LoginInfo = existing ?? await this.agents.setupLogin(connector);
     await this.loginRunner.harness(this.agents, login, () => this.finishHarnessLogin(login), provider);
     return login.id;
   }
 
-  async loginProviders(connector: string): Promise<string[]> {
+  async loginProviders(connector: string, loginId?: string): Promise<string[]> {
     if (!this.agents) throw new NotFoundError(`connector ${connector} not found`);
-    return this.loginRunner.providers(this.agents, await this.agents.setupLogin(connector));
+    const selected: LoginInfo | undefined = loginId
+      ? (await this.agents.logins()).find((login) => login.id === loginId && login.connector === connector)
+      : undefined;
+    if (loginId && !selected) throw new NotFoundError(`login ${loginId} not found for connector ${connector}`);
+    return this.loginRunner.providers(this.agents, selected ?? await this.agents.setupLogin(connector));
   }
 
   private async finishHarnessLogin(login: LoginInfo): Promise<string> {
@@ -651,7 +632,7 @@ export class Engine extends EventEmitter {
     const account: AccountOptions | null = await this.keptOptions(id, () => this.readAccountOptions(id));
     if (!account || model === null) return account;
     return this.keptOptions(id + "\n" + model, async () => {
-      const efforts: string[] | null = await this.readModelEfforts(id, model);
+      const efforts: string[] | null = await this.readModelEfforts(id, model, account.models);
       return efforts && { models: account.models, efforts };
     });
   }
@@ -671,17 +652,16 @@ export class Engine extends EventEmitter {
       const connector = await this.agents!.resolve(l.connector);
       await this.agents!.ensureProbeDir(l);
       const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), allowUnknownIdentity: true }).catch(() => null);
-      const cli = l.connector === "opencode" ? await openCodeModels(connector, l).catch(() => null) : null;
-      if (options || cli) return { models: cli?.models ?? options?.models ?? [], efforts: options?.efforts ?? [] };
+      if (options) return { models: options.models, efforts: options.efforts };
     }
     return null;
   }
 
-  private async readModelEfforts(id: string, model: string): Promise<string[] | null> {
+  private async readModelEfforts(id: string, model: string, models: string[]): Promise<string[] | null> {
     for (const l of ((await this.agents?.logins()) ?? []).filter((x) => x.account === id)) {
       const connector = await this.agents!.resolve(l.connector);
       await this.agents!.ensureProbeDir(l);
-      const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), model, allowUnknownIdentity: true }).catch(() => null);
+      const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), model, models, allowUnknownIdentity: true }).catch(() => null);
       if (options) return options.efforts;
     }
     return null;

@@ -274,10 +274,10 @@ beforeEach(() => {
     if (route === "getAccountDiscovery") return [];
     if (route === "discoverAccounts") return { ok: true };
     if (route === "getSetup") return { workingAccounts: [], harnesses: [
-      { connector: "claude-code", installed: false, version: null, loggedIn: false },
-      { connector: "codex", installed: false, version: null, loggedIn: false },
-      { connector: "opencode", installed: false, version: null, loggedIn: false },
-      { connector: "pi", installed: false, version: null, loggedIn: false },
+      { connector: "claude-code", installed: false, version: null, loggedIn: false, loginCheck: "identity" },
+      { connector: "codex", installed: false, version: null, loggedIn: false, loginCheck: "identity" },
+      { connector: "opencode", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+      { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
     ] };
     if (route === "listLogins") return [];
     if (route === "getStatus") return { homeFindings: [], globalPause: false, notifications: 0, interrupted: 0, version: "test" };
@@ -363,14 +363,14 @@ it("shows every supported AI tool without an account and logs in from its row", 
   let logins: LoginView[] = [];
   api.call.mockImplementation(async (route: string, input?: { params?: { connector?: string } }) => {
     if (route === "getSetup") return { workingAccounts: [], harnesses: [
-      { connector: "claude-code", installed: false, version: null, loggedIn: false },
-      { connector: "codex", installed: true, version: "0.1.0", loggedIn: false },
-      { connector: "opencode", installed: true, version: "1.0.0", loggedIn: true },
-      { connector: "pi", installed: true, version: "1.5.2", loggedIn: false },
+      { connector: "claude-code", installed: false, version: null, loggedIn: false, loginCheck: "identity" },
+      { connector: "codex", installed: true, version: "0.1.0", loggedIn: false, loginCheck: "identity" },
+      { connector: "opencode", installed: true, version: "1.0.0", loggedIn: true, loginCheck: "models" },
+      { connector: "pi", installed: true, version: "1.5.2", loggedIn: false, loginCheck: "models" },
     ] };
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
     if (route === "listLogins") return logins;
-    if (route === "startSetupLogin") return { loginId: "pi:local" };
+    if (route === "startHarnessLogin") return { loginId: "pi:local" };
     if (route === "recheckLogin") return logins.find(({ id }) => id === "pi:local")!;
     if (route === "loginProviders") return input?.params?.connector === "pi" ? ["openai-codex", "anthropic"] : [];
     return fallback(route);
@@ -398,16 +398,16 @@ it("shows every supported AI tool without an account and logs in from its row", 
 
   const codexRow: HTMLElement = screen.getByText("Codex").closest("li")!;
   await user.click(within(codexRow).getByRole("button", { name: "Log in" }));
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startSetupLogin", { params: { connector: "codex" }, body: {} }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "codex" }, body: {} }));
   expect(within(codexRow).queryByRole("combobox")).toBeNull();
 
   const piRow: HTMLElement = screen.getByText("Pi").closest("li")!;
   await user.click(within(piRow).getByRole("button", { name: "Log in" }));
   await user.click(await within(piRow).findByRole("combobox", { name: "Pi provider" }));
   await user.click(await screen.findByRole("option", { name: "anthropic" }));
-  expect(api.call).not.toHaveBeenCalledWith("startSetupLogin", expect.objectContaining({ params: { connector: "pi" } }));
+  expect(api.call).not.toHaveBeenCalledWith("startHarnessLogin", expect.objectContaining({ params: { connector: "pi" } }));
   await user.click(within(piRow).getAllByRole("button", { name: "Log in" }).at(-1)!);
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startSetupLogin", { params: { connector: "pi" }, body: { provider: "anthropic" } }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "pi" }, body: { provider: "anthropic" } }));
   expect(within(piRow).queryByRole("combobox")).toBeNull();
   const open = vi.spyOn(window, "open").mockReturnValue(null);
   act(() => {
@@ -421,7 +421,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
   open.mockRestore();
 
   accounts = Accounts.parse({ accounts: [{ id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" }] });
-  logins = [{ id: "pi:local", account: "pi", osUser: "local", connector: "pi", defaultDir: true, state: "logged_in", email: null, plan: null, running: false }];
+  logins = [{ id: "pi:local", account: "pi", osUser: "local", connector: "pi", loginCheck: "models", defaultDir: true, state: "logged_in", email: null, plan: null, running: false }];
   act(() => {
     for (const listener of [...api.listeners]) {
       listener({ type: "login.progress", loginId: "pi:local", text: "Login ended", url: null, done: true });
@@ -437,6 +437,89 @@ it("shows every supported AI tool without an account and logs in from its row", 
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("recheckLogin", { params: { id: "pi:local" } }));
 });
 
+it("sends the login code from the shared Settings row", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+  ] });
+  const logins: LoginView[] = [
+    { id: "codex:local", account: "codex", osUser: "local", connector: "codex", loginCheck: "identity", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
+  ];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins;
+    if (route === "startHarnessLogin") return { loginId: "codex:local" };
+    if (route === "loginProviders") return [];
+    if (route === "loginCode") return { ok: true };
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const codex: HTMLElement = (await screen.findByText("Codex")).closest("li")!;
+  await user.click(within(codex).getByRole("button", { name: "Log in" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: "codex:local" } }));
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "codex:local", text: "Enter the code", url: null, done: false });
+  });
+  await user.type(within(codex).getByLabelText("Login code"), "secret");
+  await user.click(within(codex).getByRole("button", { name: "Send code" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("loginCode", { params: { id: "codex:local" }, body: { code: "secret" } }));
+});
+
+it("starts only one login from a missing AI tool row", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  let resolveStart: ((value: { loginId: string }) => void) | undefined;
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getSetup") return { workingAccounts: [], harnesses: [
+      { connector: "claude-code", installed: false, version: null, loggedIn: false, loginCheck: "identity" },
+      { connector: "codex", installed: true, version: "0.1.0", loggedIn: false, loginCheck: "identity" },
+      { connector: "opencode", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+      { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+    ] };
+    if (route === "loginProviders") return [];
+    if (route === "startHarnessLogin") return new Promise((resolve) => { resolveStart = resolve; });
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("header")!;
+  await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
+  const codex: HTMLElement = (await screen.findByText("Codex")).closest("li")!;
+  const button: HTMLButtonElement = within(codex).getByRole("button", { name: "Log in" });
+  await user.click(button);
+  await waitFor(() => expect(resolveStart).toBeDefined());
+  act(() => resolveStart!({ loginId: "codex:local" }));
+  await waitFor(() => expect(button.disabled).toBe(true));
+  await user.click(button);
+  expect(api.call.mock.calls.filter(([route]) => route === "startHarnessLogin")).toHaveLength(1);
+});
+
+it("lets the user retry after the login fails to start", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+  ] });
+  const logins: LoginView[] = [
+    { id: "codex:local", account: "codex", osUser: "local", connector: "codex", loginCheck: "identity", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
+  ];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins;
+    if (route === "startHarnessLogin") throw new Error("The login could not start.");
+    if (route === "loginProviders") return [];
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const codex: HTMLElement = (await screen.findByText("Codex")).closest("li")!;
+  const button: HTMLButtonElement = within(codex).getByRole("button", { name: "Log in" });
+  await user.click(button);
+  await screen.findByText("The login could not start.");
+  expect(button.disabled).toBe(false);
+  expect(within(codex).queryByLabelText("Login code")).toBeNull();
+  expect(within(codex).queryByLabelText("Login progress")).toBeNull();
+});
+
 it("lists the AI tools in Accounts in protected mode and keeps them out of Protected mode", async () => {
   const fallback = api.call.getMockImplementation()!;
   const settings: SettingsValue = SettingsSchema.parse({ protectedMode: true });
@@ -445,14 +528,14 @@ it("lists the AI tools in Accounts in protected mode and keeps them out of Prote
     { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
   ] });
   const logins: LoginView[] = [
-    { id: "claude:pecore-agent", account: "claude", osUser: "pecore-agent", connector: "claude-code", defaultDir: false, state: "logged_in", email: "ada@example.test", plan: "Pro", running: false },
-    { id: "codex:pecore-agent", account: "codex", osUser: "pecore-agent", connector: "codex", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
+    { id: "claude:pecore-agent", account: "claude", osUser: "pecore-agent", connector: "claude-code", loginCheck: "identity", defaultDir: false, state: "logged_in", email: "ada@example.test", plan: "Pro", running: false },
+    { id: "codex:pecore-agent", account: "codex", osUser: "pecore-agent", connector: "codex", loginCheck: "identity", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
   ];
   api.call.mockImplementation(async (route: string) => {
     if (route === "getSettings") return { value: settings, sha256: "settings-v1" };
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
     if (route === "listLogins") return logins;
-    if (route === "startLogin") return { loginId: "codex:pecore-agent" };
+    if (route === "startHarnessLogin") return { loginId: "codex:pecore-agent" };
     if (route === "recheckLogin") return logins.find(({ id }) => id === "codex:pecore-agent")!;
     if (route === "loginProviders") return [];
     return fallback(route);
@@ -482,7 +565,7 @@ it("lists the AI tools in Accounts in protected mode and keeps them out of Prote
 
   api.call.mockClear();
   await user.click(within(codex).getByRole("button", { name: "Log in" }));
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startLogin", { body: { account: "codex", osUser: "pecore-agent" } }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: "codex:pecore-agent" } }));
   act(() => {
     for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "codex:pecore-agent", text: "login ended (exit 1); state: logged_out", url: null, done: true });
   });
@@ -496,8 +579,8 @@ it("keeps the AI tools in Accounts when protected mode changes", async () => {
     { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
   ] });
   const logins = (): LoginView[] => [protectedMode
-    ? { id: "claude:pecore-agent", account: "claude", osUser: "pecore-agent", connector: "claude-code", defaultDir: false, state: "logged_in", email: "ada@example.test", plan: "Pro", running: false }
-    : { id: "claude:local", account: "claude", osUser: "local", connector: "claude-code", defaultDir: true, state: "logged_in", email: "ada@example.test", plan: "Pro", running: false }];
+    ? { id: "claude:pecore-agent", account: "claude", osUser: "pecore-agent", connector: "claude-code", loginCheck: "identity", defaultDir: false, state: "logged_in", email: "ada@example.test", plan: "Pro", running: false }
+    : { id: "claude:local", account: "claude", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: true, state: "logged_in", email: "ada@example.test", plan: "Pro", running: false }];
   api.call.mockImplementation(async (route: string, input?: RouteInput<"setProtectedMode">) => {
     if (route === "getSettings") return { value: SettingsSchema.parse({ protectedMode }), sha256: `settings-${protectedMode}` };
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
@@ -532,10 +615,10 @@ it("keeps AI tool colours fixed and puts the state badge last", async () => {
   const fallback = api.call.getMockImplementation()!;
   api.call.mockImplementation(async (route: string) => {
     if (route === "getSetup") return { workingAccounts: [], harnesses: [
-      { connector: "claude-code", installed: false, version: null, loggedIn: false },
-      { connector: "codex", installed: true, version: "0.1.0", loggedIn: false },
-      { connector: "opencode", installed: false, version: null, loggedIn: false },
-      { connector: "pi", installed: false, version: null, loggedIn: false },
+      { connector: "claude-code", installed: false, version: null, loggedIn: false, loginCheck: "identity" },
+      { connector: "codex", installed: true, version: "0.1.0", loggedIn: false, loginCheck: "identity" },
+      { connector: "opencode", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+      { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
     ] };
     return fallback(route);
   });
@@ -569,7 +652,7 @@ it.each([
   let checked = false;
   let release: () => void = () => undefined;
   const gate = new Promise<void>((resolve) => { release = resolve; });
-  const view = (state: LoginView["state"]): LoginView => ({ id: "pi:local", account: "pi", osUser: "local", connector: "pi", defaultDir: true, state, email: null, plan: null, running: false });
+  const view = (state: LoginView["state"]): LoginView => ({ id: "pi:local", account: "pi", osUser: "local", connector: "pi", loginCheck: "models", defaultDir: true, state, email: null, plan: null, running: false });
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
     if (route === "listLogins") return [view(checked ? final as LoginView["state"] : "unchecked")];
@@ -598,9 +681,9 @@ it("checks only the accounts in the selected panel and keeps Check out of accoun
     { id: "atlassian", kind: "service", service: "Atlassian", tool: "atlassian", user: "Atlassian account" },
   ] });
   const logins: LoginView[] = [
-    { id: "claude:local", account: "claude", osUser: "local", connector: "claude-code", defaultDir: true, state: "logged_in", email: null, plan: null, running: false },
-    { id: "codex:local", account: "codex", osUser: "local", connector: "codex", defaultDir: true, state: "logged_in", email: null, plan: null, running: false },
-    { id: "codex:pecore-agent", account: "codex", osUser: "pecore-agent", connector: "codex", defaultDir: false, state: "logged_in", email: null, plan: null, running: false },
+    { id: "claude:local", account: "claude", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: true, state: "logged_in", email: null, plan: null, running: false },
+    { id: "codex:local", account: "codex", osUser: "local", connector: "codex", loginCheck: "identity", defaultDir: true, state: "logged_in", email: null, plan: null, running: false },
+    { id: "codex:pecore-agent", account: "codex", osUser: "pecore-agent", connector: "codex", loginCheck: "identity", defaultDir: false, state: "logged_in", email: null, plan: null, running: false },
   ];
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
