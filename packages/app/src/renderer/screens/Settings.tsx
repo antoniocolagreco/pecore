@@ -281,7 +281,7 @@ function LoginControls({ title, actions, children, accounts, protectedMode = fal
                 onClick={() => void providers.begin.run(login.id, name, login.connector, (provider) => void start.run(account, login.osUser, login.id, provider))}>Log in</Button>
             }>
               {providers.view(login.id, locked || running)}
-              {(current || running) && <LoginOutput id={login.id} progress={current} running={running} openUrl />}
+              {(running || (current && !(current.done && state === "logged_in"))) && <LoginOutput id={login.id} progress={current} running={running} openUrl />}
             </AccountRow>;
           });
         }

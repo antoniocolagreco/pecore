@@ -671,3 +671,9 @@
 - Decision: the login output in the app also shows text that stays without a line break for 200 ms, such as "Enter OpenCode API key: ".
 - Why: Pi's login for an API-key provider (for example `opencode-go`) asks for the key on a line that does not end, so the app showed nothing and the user did not know Pi was waiting for the key.
 - Replaces: login output shown only line by line.
+
+## 2026-11-28: The login output closes after a successful login
+
+- Decision: in Settings > Accounts > AI tools, the login output of a row closes when the login ends and the row is Logged in; after a failed login it stays. Its last line gives the state the row shows, so OpenCode and Pi report logged_in when they list models.
+- Why: after Pi logged in, the row said Logged in while the output stayed open and ended with "state: unknown".
+- Replaces: the login output kept open after every login, with the raw login check state.

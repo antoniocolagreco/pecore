@@ -418,7 +418,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
       listener({ type: "configuration.changed", kind: "accounts" });
     }
   });
-  await screen.findByText("Logged in");
+  expect(within((await screen.findByText("Logged in")).closest("li")!).queryByLabelText("Login progress")).toBeNull();
   const header: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("header")!;
   const check: HTMLButtonElement = within(header).getByRole("button", { name: "Check" });
   await waitFor(() => expect(check.disabled).toBe(false));
@@ -471,6 +471,10 @@ it("lists the AI tools in Accounts in protected mode and keeps them out of Prote
   api.call.mockClear();
   await user.click(within(codex).getByRole("button", { name: "Log in" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("startLogin", { body: { account: "codex", osUser: "pecore-agent" } }));
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "codex:pecore-agent", text: "login ended (exit 1); state: logged_out", url: null, done: true });
+  });
+  expect(await within(codex).findByLabelText("Login progress")).toBeTruthy();
 });
 
 it("keeps the AI tools in Accounts when protected mode changes", async () => {

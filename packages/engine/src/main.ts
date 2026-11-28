@@ -513,7 +513,7 @@ export class Engine extends EventEmitter {
 
   private async finishHarnessLogin(login: LoginInfo): Promise<string> {
     try {
-      return (await this.checkLoginInfo(login)).state;
+      return this.loginView({ ...login, state: await this.checkLoginInfo(login) }).state;
     } finally {
       await this.modelSetupDone;
       const provider = BuiltInHarness.safeParse(login.connector);

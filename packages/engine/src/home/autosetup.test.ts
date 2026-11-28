@@ -311,6 +311,7 @@ describe("auto-setup", () => {
       const { loginId } = await app.call("startSetupLogin", { params: { connector: "pi" }, body: { provider: "anthropic" } });
       await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === loginId && m.done));
       expect(messages).toContainEqual(expect.objectContaining({ type: "login.progress", loginId, url: "https://login.example.test/device?provider=anthropic&env=anthropic" }));
+      expect(messages).toContainEqual(expect.objectContaining({ loginId, done: true, text: "login ended (exit 0); state: logged_in" }));
 
       messages.length = 0;
       const key = await app.call("startSetupLogin", { params: { connector: "pi" }, body: { provider: "opencode-go" } });
