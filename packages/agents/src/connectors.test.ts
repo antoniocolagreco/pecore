@@ -116,11 +116,11 @@ describe("codex and opencode connectors: recorded traffic through their readers"
     expect(errorMessage("stopReason max_tokens")).toBe("stopReason max_tokens");
   });
 
-  it("opencode login connects OpenCode's own service with the device flow, so it needs no terminal", () => {
+  it("opencode login connects OpenCode's own service with the device flow and a private server, so it needs no terminal and no shared port", () => {
     const file = fileURLToPath(new URL("../../app/resources/connectors/opencode.json", import.meta.url));
     const { connector } = parseConnector(JSON.parse(readFileSync(file, "utf8")));
     const plan = prepareLogin({ connector: resolved(connector!), login });
-    expect(plan.command.argv).toEqual([process.execPath, "auth", "login", "opencode", "--method", "device"]);
+    expect(plan.command.argv).toEqual([process.execPath, "auth", "login", "opencode", "--method", "device", "--standalone"]);
     expect(plan.urlPattern).toBe("https://\\S+");
     expect(plan.readsCode).toBe(false);
   });

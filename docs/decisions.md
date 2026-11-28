@@ -653,3 +653,9 @@
 - Decision: OpenCode's Log in runs `opencode auth login opencode --method device`. The app opens OpenCode's login page, where the code is already filled in. Other providers (OpenAI, OpenRouter, ...) are set up inside OpenCode.
 - Why: `opencode auth login` first asks the provider through an arrow-key menu, so without a terminal it failed with "Pass an integration ID or name when running without an interactive terminal".
 - Replaces: `opencode auth login` without a provider.
+
+## 2026-11-28: OpenCode commands run with their own private server
+
+- Decision: OpenCode's login and model check run with `--standalone`, so each command starts a private server instead of OpenCode's background service. Agent sessions (`opencode acp`) are unchanged: they do not use that service.
+- Why: OpenCode's background service uses the same port for every user of the computer. In protected mode the app runs OpenCode as `pecore-agent` while the user's own OpenCode holds that port, so login failed with "Managed service port 49374 ... is already in use" and the row stayed on No models.
+- Replaces: login and model check through OpenCode's background service.
