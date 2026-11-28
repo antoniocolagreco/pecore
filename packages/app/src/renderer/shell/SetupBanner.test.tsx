@@ -35,7 +35,7 @@ const emit = (message: LiveMessage): void => act(() => {
 
 it("opens the login page once and never a URL that is not https", async () => {
   api.call.mockImplementation(async (route: string) => {
-    if (route === "getSetup") return { modelAccountWorks: false, harnesses: [{ connector: "claude-code", installed: true, version: "2.0.0", loggedIn: false }] };
+    if (route === "getSetup") return { workingAccounts: [], harnesses: [{ connector: "claude-code", installed: true, version: "2.0.0", loggedIn: false }] };
     if (route === "startSetupLogin") return { loginId: "claude-code:local" };
     if (route === "loginProviders") return [];
     throw new Error(`Unexpected route ${route}`);
@@ -57,7 +57,7 @@ it("opens the login page once and never a URL that is not https", async () => {
 
 it("asks which provider to log in to when the tool needs one", async () => {
   api.call.mockImplementation(async (route: string) => {
-    if (route === "getSetup") return { modelAccountWorks: false, harnesses: [{ connector: "pi", installed: true, version: "1.5.2", loggedIn: false }] };
+    if (route === "getSetup") return { workingAccounts: [], harnesses: [{ connector: "pi", installed: true, version: "1.5.2", loggedIn: false }] };
     if (route === "loginProviders") return ["openai-codex", "anthropic"];
     if (route === "startSetupLogin") return { loginId: "pi:local" };
     throw new Error(`Unexpected route ${route}`);

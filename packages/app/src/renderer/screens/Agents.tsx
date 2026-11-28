@@ -72,7 +72,7 @@ export function AgentCatalogEditor() {
     {catalog.loading && <Spinner />}
   </Page>;
   return <AgentEditor key={agent.id} initial={agent} title={id ? agent.name : "New agent"} baseSha256={catalog.data.sha256}
-    catalog={catalog.data.value} accounts={modelAccounts} providersAvailable={setup.data?.modelAccountWorks ?? false} configurationError={configurationError ?? setup.error} creating={!id} disabled={!connected} />;
+    catalog={catalog.data.value} accounts={modelAccounts} workingAccounts={setup.data?.workingAccounts ?? []} configurationError={configurationError ?? setup.error} creating={!id} disabled={!connected} />;
 }
 
 function CatalogNavigation({ dirty, completed }: { dirty: boolean; completed: boolean }) {
@@ -100,13 +100,13 @@ export function ProjectManagerSettings({ project }: { project: string }) {
   </>;
 }
 
-function AgentEditor({ initial, baseSha256, catalog, title, accounts, providersAvailable = false, cardOptions, configurationError, project, creating, disabled, onSaved }: {
+function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAccounts = [], cardOptions, configurationError, project, creating, disabled, onSaved }: {
   initial: AgentDefinition;
   baseSha256: string;
   catalog?: NodeAgentCatalog;
   title: string;
   accounts: Account[];
-  providersAvailable?: boolean;
+  workingAccounts?: string[];
   cardOptions?: Option[];
   configurationError?: Error | null;
   project?: string;
@@ -187,8 +187,8 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, providersA
             onValueChange={(color) => changeAgent((entry) => entry.kind === "pm" ? { ...entry, color } : entry)} />}
         </div>}
         {agent.kind === "agent" && <>
-          <ModelPicker accounts={accounts} choice={agent.model} available={providersAvailable} disabled={!editable} onChoice={(model) => changeAgent((entry) => entry.kind === "agent" ? { ...entry, model } : entry)} />
-          {!providersAvailable && <p className={s.hint}>Connect an AI provider in <Link to="/settings?section=accounts">Accounts</Link>.</p>}
+          <ModelPicker accounts={accounts} working={workingAccounts} choice={agent.model} disabled={!editable} onChoice={(model) => changeAgent((entry) => entry.kind === "agent" ? { ...entry, model } : entry)} />
+          {!workingAccounts.length && <p className={s.hint}>Connect an AI provider in <Link to="/settings?section=accounts">Accounts</Link>.</p>}
           <div className={s.pair}>
             <Select label="Auto compaction" description="After 5 minutes without messages." disabled={!editable} value={String(agent.compaction.auto)}
               options={sizeOptions(compactionSizes.slice(0, -1))} onValueChange={(value) => {

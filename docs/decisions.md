@@ -677,3 +677,9 @@
 - Decision: in Settings > Accounts > AI tools, the login output of a row closes when the login ends and the row is Logged in; after a failed login it stays. Its last line gives the state the row shows, so OpenCode and Pi report logged_in when they list models.
 - Why: after Pi logged in, the row said Logged in while the output stayed open and ended with "state: unknown".
 - Replaces: the login output kept open after every login, with the raw login check state.
+
+## 2026-11-28: Agent cards offer only logged-in providers
+
+- Decision: in an agent card, Provider lists only the model accounts that work, by the same check as the setup banner. `GET /setup` returns them as `workingAccounts`, which replaces `modelAccountWorks`. A saved provider that is not logged in stays visible as "<tool> · Not logged in" and cannot be chosen.
+- Why: the author's request: a provider that is not logged in should not be listed or selectable in the agent cards.
+- Replaces: every model account listed in Provider, logged in or not.

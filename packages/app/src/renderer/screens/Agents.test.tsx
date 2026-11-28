@@ -17,7 +17,7 @@ it("can create an unconfigured card while the provider controls show Unavailable
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAgents") return { value: { agents: [] }, sha256: "agents-v1" };
     if (route === "getAccounts") return { value: { accounts: [] } };
-    if (route === "getSetup") return { modelAccountWorks: false };
+    if (route === "getSetup") return { workingAccounts: [] };
     if (route === "putAgents") return { sha256: "agents-v2" };
     throw new Error(`Unexpected route ${route}`);
   });
@@ -38,6 +38,33 @@ it("can create an unconfigured card while the provider controls show Unavailable
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("putAgents", {
     body: { value: { agents: [expect.objectContaining({ name: "Reviewer", model: null })] }, baseSha256: "agents-v1" },
   }));
+});
+
+it("offers only the providers that are logged in and keeps the saved one visible but not selectable", async () => {
+  api.call.mockReset();
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAgents") return { value: { agents: [
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "pi", model: "opencode-go/kimi-k3", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+    ] }, sha256: "agents-v1" };
+    if (route === "getAccounts") return { value: { accounts: [
+      { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+      { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+      { id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+    ] } };
+    if (route === "getSetup") return { workingAccounts: ["claude-code"] };
+    if (route === "getAgentContext") return { content: "", sha256: "context-v1" };
+    if (route === "accountOptions") return { models: ["opencode-go/kimi-k3"], efforts: [] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/agents/edit/:id", element: <AgentCatalogEditor /> }], { initialEntries: ["/agents/edit/reviewer"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const provider: HTMLElement = await screen.findByRole("combobox", { name: "Provider" });
+  await waitFor(() => expect(provider.textContent).toContain("Pi · Not logged in"));
+  await user.click(provider);
+  expect(await screen.findByRole("option", { name: "Claude Code" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "Codex" })).toBeNull();
+  expect(screen.getByRole("option", { name: "Pi · Not logged in" }).getAttribute("aria-disabled")).toBe("true");
 });
 
 it("selects a card for the current project's PM and saves its ID", async () => {

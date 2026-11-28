@@ -38,7 +38,8 @@ export function harnessName(account: Account, all: Account[]): string {
 
 type ModelChoice = { account: string; model: string; effort: string | null };
 
-export function ModelPicker({ accounts, choice, onChoice, available, disabled }: { accounts: Account[]; choice: ModelChoice | null; onChoice(choice: ModelChoice | null): void; available: boolean; disabled: boolean }) {
+export function ModelPicker({ accounts, working, choice, onChoice, disabled }: { accounts: Account[]; working: string[]; choice: ModelChoice | null; onChoice(choice: ModelChoice | null): void; disabled: boolean }) {
+  const available: boolean = working.length > 0;
   const account: string = available ? choice?.account ?? "" : "";
   const model: string = available ? choice?.model ?? "" : "";
   const options = useData(() => account ? call("accountOptions", { params: { id: account }, query: {} }) : Promise.resolve(null), [account]);
@@ -58,7 +59,9 @@ export function ModelPicker({ accounts, choice, onChoice, available, disabled }:
       onValueChange={(next) => {
         if (next && next !== account) onChoice({ account: next, model: "", effort: null });
       }}
-      options={accounts.map((item) => ({ value: item.id, label: harnessName(item, accounts) }))} />
+      options={accounts.filter((item) => working.includes(item.id) || item.id === account).map((item) => working.includes(item.id)
+        ? { value: item.id, label: harnessName(item, accounts) }
+        : { value: item.id, label: `${harnessName(item, accounts)} · Not logged in`, disabled: true })} />
     <div className={s.withButton}>
       {loading
         ? <TextField label="Model" leading={<Spinner />} value="" placeholder={`Reading models from ${current ? harnessName(current, accounts) : account}…`} readOnly />

@@ -161,7 +161,7 @@ describe("auto-setup", () => {
         { connector: "opencode", installed: true, version: "2.4.0", loggedIn: true },
         { connector: "pi", installed: false, version: null, loggedIn: false },
       ],
-      modelAccountWorks: true,
+      workingAccounts: ["claude-code", "codex", "opencode"],
     });
     await app.close();
   });
@@ -269,7 +269,7 @@ describe("auto-setup", () => {
         { connector: "opencode", installed: false, version: null, loggedIn: false },
         { connector: "pi", installed: false, version: null, loggedIn: false },
       ],
-      modelAccountWorks: false,
+      workingAccounts: [],
     });
     await expect(app.call("startSetupLogin", { params: { connector: "opencode" }, body: {} })).rejects.toMatchObject({ status: 404 });
 
@@ -290,7 +290,7 @@ describe("auto-setup", () => {
         { connector: "opencode", installed: false, version: null, loggedIn: false },
         { connector: "pi", installed: false, version: null, loggedIn: false },
       ],
-      modelAccountWorks: true,
+      workingAccounts: ["claude-code"],
     });
     await app.close();
   });

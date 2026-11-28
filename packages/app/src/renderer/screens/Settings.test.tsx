@@ -273,7 +273,7 @@ beforeEach(() => {
     if (route === "getAccounts") return { value: Accounts.parse({}), sha256: "accounts-v1" };
     if (route === "getAccountDiscovery") return [];
     if (route === "discoverAccounts") return { ok: true };
-    if (route === "getSetup") return { modelAccountWorks: false, harnesses: [
+    if (route === "getSetup") return { workingAccounts: [], harnesses: [
       { connector: "claude-code", installed: false, version: null, loggedIn: false },
       { connector: "codex", installed: false, version: null, loggedIn: false },
       { connector: "opencode", installed: false, version: null, loggedIn: false },
@@ -352,7 +352,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
   let accounts: Accounts = Accounts.parse({ accounts: [] });
   let logins: LoginView[] = [];
   api.call.mockImplementation(async (route: string, input?: { params?: { connector?: string } }) => {
-    if (route === "getSetup") return { modelAccountWorks: false, harnesses: [
+    if (route === "getSetup") return { workingAccounts: [], harnesses: [
       { connector: "claude-code", installed: false, version: null, loggedIn: false },
       { connector: "codex", installed: true, version: "0.1.0", loggedIn: false },
       { connector: "opencode", installed: true, version: "1.0.0", loggedIn: true },
@@ -519,7 +519,7 @@ it("keeps the AI tools in Accounts when protected mode changes", async () => {
 it("keeps AI tool colours fixed and puts the state badge last", async () => {
   const fallback = api.call.getMockImplementation()!;
   api.call.mockImplementation(async (route: string) => {
-    if (route === "getSetup") return { modelAccountWorks: false, harnesses: [
+    if (route === "getSetup") return { workingAccounts: [], harnesses: [
       { connector: "claude-code", installed: false, version: null, loggedIn: false },
       { connector: "codex", installed: true, version: "0.1.0", loggedIn: false },
       { connector: "opencode", installed: false, version: null, loggedIn: false },

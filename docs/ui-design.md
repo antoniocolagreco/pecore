@@ -367,6 +367,7 @@ Cancel on Inputs discards the inputs; Cancel during Create undoes the tasks done
 
 *   Vertical cards in a responsive grid. The title reserves two lines and truncates longer names. Each card shows the harness badge, provider, model, effort and both context thresholds. Default Agent starts with the Agent badge colour. Assistant and new custom cards start white. Each card has its own colour setting in the editor.
 *   You can create a card before connecting a provider. When no provider is available, Provider shows Unavailable and Provider, Model and Effort are disabled.
+*   Provider lists only the AI tools that are logged in and work (the same check as the setup banner). A card whose saved provider is not logged in still shows it, as "<tool> · Not logged in", but it cannot be chosen again.
 *   Delete agent is in the editor and uses the same style as Delete project.
 *   Custom context in the agent and project manager editors shows ten lines and scrolls when the text is longer. Each agent's Markdown context saves in the global database.
 
