@@ -10,6 +10,7 @@ export type FakeHarness = {
   models: Record<string, string[]>;
   variants?: boolean;
   cliModels?: string[];
+  modelsLog?: string;
 };
 
 const harness = String.raw`#!/usr/bin/env node
@@ -21,6 +22,7 @@ const c = JSON.parse(fs.readFileSync(configFile, "utf8"));
 const args = process.argv.slice(2);
 if (args[0] === "--version") { process.stdout.write(c.version + "\n"); process.exit(0); }
 if (args[0] === "models") {
+  if (c.modelsLog) fs.appendFileSync(c.modelsLog, "models\n");
   if (!args.includes("--standalone")) { process.stderr.write("Managed service port 49374 on 127.0.0.1 is already in use by another process.\n"); process.exit(1); }
   if (!c.cliModels) { process.stderr.write("not configured\n"); process.exit(1); }
   process.stdout.write(["Loading models", ...c.cliModels].join("\n") + "\n");

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call } from "../api/client";
 import { useAction } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
@@ -10,6 +10,7 @@ import { useOpenLoginUrl } from "./useOpenLoginUrl";
 import s from "./HarnessLogin.module.css";
 
 export type LoginProgress = { lines: string[]; url: string | null; done: boolean };
+type ProgressEntry = LoginProgress & { tick: number };
 type Picker = { name: string; connector: string; loginId?: string; providers: string[] };
 
 export type HarnessLoginFlow = {
@@ -28,37 +29,40 @@ export type HarnessLoginFlow = {
 
 export function useHarnessLogin(initialLoginId?: string | null, onStarted?: (loginId: string) => void): HarnessLoginFlow {
   const [loginId, setLoginId] = useState<string | null>(initialLoginId ?? null);
-  const [progress, setProgress] = useState<Record<string, LoginProgress>>({});
+  const [progress, setProgress] = useState<Record<string, ProgressEntry>>({});
   const [picker, setPicker] = useState<Picker | null>(null);
+  const tick = useRef(0);
   useEffect(() => {
     if (initialLoginId) setLoginId(initialLoginId);
   }, [initialLoginId]);
   useLive((message): void => {
     if (message.type !== "login.progress") return;
     setProgress((previous) => {
-      const old: LoginProgress | undefined = previous[message.loginId];
+      const old: ProgressEntry | undefined = previous[message.loginId];
       const earlier: string | null = old?.done ? null : old?.url ?? null;
       return { ...previous, [message.loginId]: {
         lines: [...(old?.done ? [] : old?.lines ?? []), message.text].slice(-200),
         url: earlier?.startsWith("https://") ? earlier : message.url ?? earlier,
         done: message.done,
+        tick: ++tick.current,
       } };
     });
   }, []);
   const start = useAction(async (connector: string, provider?: string, id?: string) => {
+    const started: number = tick.current;
     const clearing: string | null = id ?? loginId;
-    if (clearing) setProgress((previous) => ({ ...previous, [clearing]: { lines: [], url: null, done: false } }));
+    if (clearing) setProgress((previous) => ({ ...previous, [clearing]: { lines: [], url: null, done: false, tick: ++tick.current } }));
     try {
       const body = { ...(id ? { loginId: id } : {}), ...(provider ? { provider } : {}) };
       const result = await call("startHarnessLogin", { params: { connector }, body });
       setLoginId(result.loginId);
       setProgress((previous) => {
-        const existing: LoginProgress | undefined = previous[result.loginId];
-        return { ...previous, [result.loginId]: existing && !existing.done ? existing : { lines: [], url: null, done: false } };
+        const existing: ProgressEntry | undefined = previous[result.loginId];
+        return { ...previous, [result.loginId]: existing && existing.tick > started ? existing : { lines: [], url: null, done: false, tick: ++tick.current } };
       });
       onStarted?.(result.loginId);
     } catch (error) {
-      if (clearing) setProgress((previous) => previous[clearing] ? { ...previous, [clearing]: { ...previous[clearing]!, done: true } } : previous);
+      if (clearing) setProgress((previous) => previous[clearing] ? { ...previous, [clearing]: { ...previous[clearing]!, done: true, tick: ++tick.current } } : previous);
       throw error;
     }
   });
@@ -71,7 +75,7 @@ export function useHarnessLogin(initialLoginId?: string | null, onStarted?: (log
   const send = useAction(async (id: string, code: string) => {
     await call("loginCode", { params: { id }, body: { code: code.trim() } });
   });
-  const current: LoginProgress | undefined = loginId ? progress[loginId] : undefined;
+  const current: ProgressEntry | undefined = loginId ? progress[loginId] : undefined;
   return {
     loginId,
     progress: current,

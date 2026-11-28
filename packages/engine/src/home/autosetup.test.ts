@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "@pecore/schemas";
@@ -305,6 +305,8 @@ describe("auto-setup", () => {
     const app = await s.start();
     try {
       const selected = (await app.engine.loginViews()).find((login) => login.account === "work2")!;
+      expect(await app.call("loginProviders", { params: { connector: "codex" }, query: { loginId: selected.id } })).toEqual([]);
+      await expect(app.call("loginProviders", { params: { connector: "codex" }, query: { loginId: "missing" } })).rejects.toMatchObject({ status: 404 });
       const { loginId } = await app.call("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: selected.id } });
       expect(loginId).toBe(selected.id);
       await expect(app.call("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: "missing" } })).rejects.toMatchObject({ status: 404 });
@@ -437,6 +439,24 @@ describe("auto-setup", () => {
     const refreshed = { models: ["opencode/big-pickle"], efforts: ["low", "high"] };
     expect(await app.call("refreshAccountOptions", { params: { id: "opencode" } })).toEqual(refreshed);
     expect(await app.call("accountOptions", { params: { id: "opencode" }, query: {} })).toEqual(refreshed);
+    await app.close();
+  });
+
+  it("does not rerun the model command to read a chosen model's efforts", async () => {
+    const s = await setup();
+    const log = join(await tempDir(), "models.log");
+    await s.harnesses.set("opencode", { ...opencode, modelsLog: log });
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start(false, false);
+    const calls = async (): Promise<number> => (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean).length;
+    await app.call("refreshAccountOptions", { params: { id: "opencode" } });
+    const before: number = await calls();
+    expect(before).toBeGreaterThan(0);
+    expect(await app.call("accountOptions", { params: { id: "opencode" }, query: { model: "openrouter/qwen/qwen3-max" } })).toEqual({
+      models: ["openrouter/qwen/qwen3-max", "opencode/big-pickle", "openrouter/deepseek/deepseek-v4-flash"],
+      efforts: ["low", "medium", "high"],
+    });
+    expect(await calls()).toBe(before);
     await app.close();
   });
 

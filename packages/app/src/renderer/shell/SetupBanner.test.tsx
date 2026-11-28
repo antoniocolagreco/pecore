@@ -75,36 +75,42 @@ it("keeps progress that arrives before the start response", async () => {
   expect(screen.getAllByRole("status").at(-1)!.textContent).toBe("Open the early page");
 });
 
+it("keeps a login that finishes before the start response", async () => {
+  let resolveStart!: (value: { loginId: string }) => void;
+  api.call.mockImplementation((route: string) => {
+    if (route === "getSetup") return Promise.resolve({ workingAccounts: [], harnesses: [{ connector: "claude-code", installed: true, version: "2.0.0", loggedIn: false, loginCheck: "identity" }] });
+    if (route === "loginProviders") return Promise.resolve([]);
+    if (route === "startHarnessLogin") return new Promise((resolve) => { resolveStart = resolve; });
+    return Promise.reject(new Error(`Unexpected route ${route}`));
+  });
+  const user = userEvent.setup();
+  render(<SetupBanner />);
+  await user.click(await screen.findByRole("button", { name: "Log in to Claude Code" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "claude-code" }, body: {} }));
+  emit({ type: "login.progress", loginId: "claude-code:early-done", text: "login ended (exit 0); state: logged_in", url: null, done: true });
+  act(() => resolveStart({ loginId: "claude-code:early-done" }));
+  await waitFor(() => expect(screen.getAllByRole("status").at(-1)!.textContent).toBe("login ended (exit 0); state: logged_in"));
+  expect(screen.queryByLabelText("Login code")).toBeNull();
+});
+
 it("starts a new attempt when an older entry for the connector is done", async () => {
-  let starts = 0;
-  api.call.mockImplementation(async (route: string, input?: { params?: { connector?: string } }) => {
-    if (route === "getSetup") return { workingAccounts: [], harnesses: [
-      { connector: "claude-code", installed: true, version: "2.0.0", loggedIn: false, loginCheck: "identity" },
-      { connector: "pi", installed: true, version: "1.5.2", loggedIn: false, loginCheck: "models" },
-    ] };
-    if (route === "loginProviders") return [];
-    if (route === "startHarnessLogin") {
-      starts++;
-      return { loginId: `${input?.params?.connector}:local` };
-    }
-    throw new Error(`Unexpected route ${route}`);
+  let resolveStart!: (value: { loginId: string }) => void;
+  api.call.mockImplementation((route: string) => {
+    if (route === "getSetup") return Promise.resolve({ workingAccounts: [], harnesses: [{ connector: "pi", installed: true, version: "1.5.2", loggedIn: false, loginCheck: "models" }] });
+    if (route === "loginProviders") return Promise.resolve([]);
+    if (route === "startHarnessLogin") return new Promise((resolve) => { resolveStart = resolve; });
+    return Promise.reject(new Error(`Unexpected route ${route}`));
   });
   const user = userEvent.setup();
   render(<SetupBanner />);
   const pi: HTMLButtonElement = await screen.findByRole("button", { name: "Log in to Pi" });
-  const claude: HTMLButtonElement = await screen.findByRole("button", { name: "Log in to Claude Code" });
 
+  emit({ type: "login.progress", loginId: "pi:local", text: "old attempt finished", url: null, done: true });
   await user.click(pi);
-  await waitFor(() => expect(starts).toBe(1));
-  emit({ type: "login.progress", loginId: "pi:local", text: "pi failed", url: null, done: true });
-
-  await user.click(claude);
-  await waitFor(() => expect(starts).toBe(2));
-  emit({ type: "login.progress", loginId: "claude-code:local", text: "claude failed", url: null, done: true });
-
-  await user.click(pi);
-  await waitFor(() => expect(starts).toBe(3));
+  await waitFor(() => expect(resolveStart).toBeDefined());
+  act(() => resolveStart({ loginId: "pi:local" }));
   await waitFor(() => expect(pi.disabled).toBe(true));
+  expect(screen.getAllByRole("status").at(-1)!.textContent).toBe("Starting login…");
 });
 
 it("sends the login code and keeps the output after a failed login", async () => {
