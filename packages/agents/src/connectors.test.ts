@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { parseConnector } from "./connectors";
 import { fixturesDir, login, readFixture, replaySpawn, resolved } from "../test/helpers";
 import { classify, errorMessage } from "./errors";
-import { prepareLogin } from "./login";
+import { loginConfigFiles, prepareLogin } from "./login";
 import { claudeCodeReader } from "./readers/claude-code";
 import { startSession } from "./session";
 import type { AgentEvent, TurnResult } from "./types";
@@ -114,6 +114,21 @@ describe("codex and opencode connectors: recorded traffic through their readers"
     expect(errorMessage(JSON.stringify(error))).toBe(error.message);
     expect(errorMessage(JSON.stringify({ code: -32603, message: "Internal error", data: { message: "You've hit your usage limit." } }))).toBe("You've hit your usage limit.");
     expect(errorMessage("stopReason max_tokens")).toBe("stopReason max_tokens");
+  });
+
+  it("codex writes its config only for a managed login; only the protected one drops the project root markers", () => {
+    const file = fileURLToPath(new URL("../../app/resources/connectors/codex.json", import.meta.url));
+    const { connector } = parseConnector(JSON.parse(readFileSync(file, "utf8")));
+    const configDir = "/home/agent/.pecore/harness/pecore-agent/codex-main";
+    const managed = { ...login, configDir, defaultDir: false };
+    const credentials = 'cli_auth_credentials_store = "file"\n';
+    const protectedCredentials = `${credentials}project_root_markers = []\n`;
+    const codex = { ...resolved(connector!), adapters: { "@agentclientprotocol/codex-acp": { version: "1.0.0", entry: "index.js" } } };
+    expect(loginConfigFiles({ connector: connector!, login: managed })).toEqual([{ path: join(configDir, "config.toml"), content: credentials }]);
+    expect(loginConfigFiles({ connector: connector!, login: managed, protected: true })).toEqual([{ path: join(configDir, "config.toml"), content: protectedCredentials }]);
+    expect(prepareLogin({ connector: codex, login: managed }).files).toEqual([{ path: join(configDir, "config.toml"), content: credentials }]);
+    expect(prepareLogin({ connector: codex, login: managed, protected: true }).files).toEqual([{ path: join(configDir, "config.toml"), content: protectedCredentials }]);
+    expect(loginConfigFiles({ connector: connector!, login })).toEqual([]);
   });
 
   it("opencode login connects OpenCode's own service with the device flow and a private server, so it needs no terminal and no shared port", () => {

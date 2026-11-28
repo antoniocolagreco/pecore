@@ -1,14 +1,12 @@
-import { writeFile, mkdir } from "node:fs/promises";
-import { dirname, relative } from "node:path";
 import type { Readable } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 import { parseLoginProviders, prepareLogin, prepareLoginProviders } from "@pecore/agents";
 import type { ForgeAccount } from "@pecore/schemas";
 import { appUser, baseEnv, run, spawnAs } from "../runners/process";
 import type { Proc } from "../runners/process";
-import { writeFileAs } from "../workdir/fs-as";
 import { checkTrackerBridge } from "./atlassian";
 import type { TrackerBridge } from "./atlassian";
+import { protectedUser } from "./agents";
 import type { AgentServices, LoginInfo } from "./agents";
 
 export type LoginProgress = { loginId: string; text: string; url: string | null; done: boolean; readsCode: boolean };
@@ -62,15 +60,10 @@ export class LoginRunner {
 
   async harness(agents: AgentServices, l: LoginInfo, done: () => Promise<string>, provider?: string): Promise<void> {
     const connector = await agents.resolve(l.connector);
-    const plan = prepareLogin({ connector, login: l, provider });
+    const plan = prepareLogin({ connector, login: l, provider, protected: l.osUser === protectedUser });
     await this.active.get(l.id)?.stop();
     if (l.osUser !== appUser) await agents.ensureProbeDir(l);
-    for (const f of plan.files) {
-      if (l.osUser === appUser) {
-        await mkdir(dirname(f.path), { recursive: true });
-        await writeFile(f.path, f.content);
-      } else await writeFileAs(l.osUser, l.configDir, relative(l.configDir, f.path), f.content);
-    }
+    await agents.writeLoginFiles(l, plan.files);
     const env = { ...(await baseEnv(l.osUser)), ...plan.command.env };
     for (const argv of plan.before) {
       const r = await run({ user: l.osUser, argv, env, cwd: l.home, timeoutMs: 60_000 });

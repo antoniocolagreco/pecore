@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
-import { mkdir, readdir, readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { access, constants } from "node:fs/promises";
-import { delimiter, join, relative } from "node:path";
+import { basename, delimiter, dirname, join, relative } from "node:path";
 import { privateDirectory } from "../osuser/acl";
-import { mkdirAs } from "../workdir/fs-as";
+import { FsAsError, mkdirAs, readFileAs, writeFileAs } from "../workdir/fs-as";
 import { promisify } from "node:util";
-import { checkLogin, parseConnector } from "@pecore/agents";
+import { checkLogin, loginConfigFiles, parseConnector } from "@pecore/agents";
 import type { Login, LoginState, ResolvedConnector, Spawn } from "@pecore/agents";
 import type { Accounts, Connector, ModelAccount, Settings } from "@pecore/schemas";
 import { appUser, baseEnv, spawnAs } from "../runners/process";
@@ -48,6 +49,33 @@ export function spawnFor(user: string, extraEnv: Record<string, string> = {}): S
     const env = { ...(await baseEnv(user)), ...config, ...extraEnv, ...p.env };
     return spawnAs({ user, argv: p.argv, env, cwd: p.cwd });
   };
+}
+
+async function writeFileAtomic(path: string, content: string): Promise<void> {
+  const dir: string = dirname(path);
+  await mkdir(dir, { recursive: true });
+  const current: string | null = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (current === content) return;
+  const tmp: string = join(dir, `.${basename(path)}.${randomUUID()}.tmp`);
+  try {
+    await writeFile(tmp, content, { mode: 0o600 });
+    await rename(tmp, path);
+  } catch (error) {
+    await rm(tmp, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function writeFileAsAtomic(user: string, root: string, rel: string, content: string): Promise<void> {
+  const current: string | null = await readFileAs(user, root, rel).catch((error: unknown) => {
+    if (error instanceof FsAsError && error.reason === "missing") return null;
+    throw error;
+  });
+  if (current === content) return;
+  await writeFileAs(user, root, rel, content, 0o600);
 }
 
 export class AgentServices {
@@ -143,6 +171,16 @@ export class AgentServices {
     await privateDirectory(base, l.osUser, this.home);
     if (l.osUser === appUser) await mkdir(join(l.configDir, "probe"), { recursive: true, mode: 0o700 });
     else await mkdirAs(l.osUser, base, relative(base, join(l.configDir, "probe")));
+    if (l.osUser !== protectedUser) return;
+    const connector: Connector | undefined = this.connector(l.connector);
+    if (connector) await this.writeLoginFiles(l, loginConfigFiles({ connector, login: l, protected: true }));
+  }
+
+  async writeLoginFiles(l: LoginInfo, files: { path: string; content: string }[]): Promise<void> {
+    for (const f of files) {
+      if (l.osUser === appUser) await writeFileAtomic(f.path, f.content);
+      else await writeFileAsAtomic(l.osUser, l.configDir, relative(l.configDir, f.path), f.content);
+    }
   }
 
   account(id: string): ModelAccount | undefined {
