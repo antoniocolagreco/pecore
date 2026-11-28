@@ -315,6 +315,23 @@ describe("auto-setup", () => {
     }
   });
 
+  it("reads providers from the login selected by loginId", async () => {
+    const s = await setup();
+    await s.harnesses.set("pi", pi);
+    await setTestConfiguration(s.home, "accounts", { accounts: [
+      { id: "work1", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+      { id: "work2", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+    ] });
+    const app = await s.start();
+    try {
+      const selected = (await app.engine.loginViews()).find((login) => login.account === "work2")!;
+      expect(await app.call("loginProviders", { params: { connector: "pi" }, query: { loginId: selected.id } })).toEqual(["openai-codex", "anthropic", "selected-login"]);
+      expect(await app.call("loginProviders", { params: { connector: "pi" }, query: {} })).toEqual(["openai-codex", "anthropic"]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("lists the providers a harness logs in to and logs in to the chosen one", async () => {
     const s = await setup();
     await s.harnesses.set("claude-code", { ...claude, email: null });

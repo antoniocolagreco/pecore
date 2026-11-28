@@ -37,6 +37,7 @@ export function useHarnessLogin(initialLoginId?: string | null, onStarted?: (log
   }, [initialLoginId]);
   useLive((message): void => {
     if (message.type !== "login.progress") return;
+    const event: number = ++tick.current;
     setProgress((previous) => {
       const old: ProgressEntry | undefined = previous[message.loginId];
       const earlier: string | null = old?.done ? null : old?.url ?? null;
@@ -44,25 +45,32 @@ export function useHarnessLogin(initialLoginId?: string | null, onStarted?: (log
         lines: [...(old?.done ? [] : old?.lines ?? []), message.text].slice(-200),
         url: earlier?.startsWith("https://") ? earlier : message.url ?? earlier,
         done: message.done,
-        tick: ++tick.current,
+        tick: event,
       } };
     });
   }, []);
   const start = useAction(async (connector: string, provider?: string, id?: string) => {
     const started: number = tick.current;
     const clearing: string | null = id ?? loginId;
-    if (clearing) setProgress((previous) => ({ ...previous, [clearing]: { lines: [], url: null, done: false, tick: ++tick.current } }));
+    if (clearing) {
+      const clear: number = ++tick.current;
+      setProgress((previous) => ({ ...previous, [clearing]: { lines: [], url: null, done: false, tick: clear } }));
+    }
     try {
       const body = { ...(id ? { loginId: id } : {}), ...(provider ? { provider } : {}) };
       const result = await call("startHarnessLogin", { params: { connector }, body });
+      const response: number = ++tick.current;
       setLoginId(result.loginId);
       setProgress((previous) => {
         const existing: ProgressEntry | undefined = previous[result.loginId];
-        return { ...previous, [result.loginId]: existing && existing.tick > started ? existing : { lines: [], url: null, done: false, tick: ++tick.current } };
+        return { ...previous, [result.loginId]: existing && existing.tick > started ? existing : { lines: [], url: null, done: false, tick: response } };
       });
       onStarted?.(result.loginId);
     } catch (error) {
-      if (clearing) setProgress((previous) => previous[clearing] ? { ...previous, [clearing]: { ...previous[clearing]!, done: true, tick: ++tick.current } } : previous);
+      if (clearing) {
+        const failed: number = ++tick.current;
+        setProgress((previous) => previous[clearing] ? { ...previous, [clearing]: { ...previous[clearing]!, done: true, tick: failed } } : previous);
+      }
       throw error;
     }
   });

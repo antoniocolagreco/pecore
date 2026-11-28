@@ -29,7 +29,11 @@ if (args[0] === "models") {
   process.exit(0);
 }
 if (args[0] === "login" && args[1] === "status") { process.stdout.write(c.email ? "Logged in\n" : "Not logged in\n"); process.exit(c.email ? 0 : 1); }
-if (args[0] === "auth" && args[2] === "?") { process.stdout.write('Unknown provider "?".\nProviders: openai-codex, anthropic, openai-codex\n'); process.exit(1); }
+if (args[0] === "auth" && args[2] === "?") {
+  const selected = process.env.PI_LOGIN_TEST_DIR ? ", selected-login" : "";
+  process.stdout.write('Unknown provider "?".\nProviders: openai-codex, anthropic, openai-codex' + selected + '\n');
+  process.exit(1);
+}
 if (args[0] === "auth" && args[2] === "opencode-go") {
   process.stdout.write("Enter OpenCode API key: ");
   readline.createInterface({ input: process.stdin }).once("line", (key) => { process.stdout.write("\nSaved API key of " + key.length + " characters\n"); process.exit(0); });
@@ -98,6 +102,7 @@ export async function fakeHarnesses(root: string): Promise<{ connectorsDir: stri
     name: "pi", title: "pi", kind: "native",
     harness: { program: join(bin, "pi"), versionArgs: ["--version"], versionRange: ">=0.81.0" },
     command: ["{harnessPath}", "acp"], reader: "pi", ...login,
+    configDirEnv: "PI_LOGIN_TEST_DIR",
     loginCommand: ["{harnessPath}", "auth", "login", "{provider}"], loginReadsCode: true,
     loginProviders: { command: ["{harnessPath}", "auth", "login", "?"], pattern: "Providers: (.+)" },
     loginCheck: { kind: "models", source: "session" },
