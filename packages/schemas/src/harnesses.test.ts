@@ -13,9 +13,9 @@ describe("AI tool colours", () => {
     expect(harnesses.find(({ id }) => id === "codex")?.color).toBe("#EEF1F2");
     expect(harnesses.find(({ id }) => id === "opencode")?.color).toBe("#EEF1F2");
     expect(harnesses.find(({ id }) => id === "pi")).toMatchObject({ name: "Pi", color: "#EEF1F2" });
-    expect(harnesses.find(({ id }) => id === "antigravity")?.color).toBe("#3DA955");
+    expect(harnesses.find(({ id }) => id === "antigravity")?.color).toBe("#FFFFFF");
     expect(harnesses.find(({ id }) => id === "deepseek")?.color).toBe("#4D6BFE");
-    expect(harnesses.find(({ id }) => id === "grok")?.color).toBe("#0F1419");
+    expect(harnesses.find(({ id }) => id === "grok")?.color).toBe("#000000");
     expect(harnesses.find(({ id }) => id === "copilot")?.color).toBe("#EEF1F2");
   });
 

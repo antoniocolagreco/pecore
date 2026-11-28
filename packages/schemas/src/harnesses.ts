@@ -9,10 +9,10 @@ export const harnesses: readonly HarnessInfo[] = [
   { id: "codex", name: "Codex", color: "#EEF1F2", supported: true },
   { id: "opencode", name: "OpenCode", color: "#EEF1F2", supported: true },
   { id: "pi", name: "Pi", color: "#EEF1F2", supported: true },
-  { id: "antigravity", name: "Antigravity CLI", color: "#3DA955", supported: false },
+  { id: "antigravity", name: "Antigravity CLI", color: "#FFFFFF", supported: false },
   { id: "copilot", name: "GitHub Copilot CLI", color: "#EEF1F2", supported: false },
   { id: "deepseek", name: "DeepSeek", color: "#4D6BFE", supported: false },
-  { id: "grok", name: "Grok", color: "#0F1419", supported: false },
+  { id: "grok", name: "Grok", color: "#000000", supported: false },
 ];
 
 export function harnessColor(id: string): string {
