@@ -107,6 +107,19 @@ a.entry:is(:hover, :focus-visible) .card {
   transform: rotate(12deg);
 }
 
+.emblem [data-ai-logo] {
+  width: calc(var(--icon-size) * 1.6);
+  height: calc(var(--icon-size) * 1.6);
+  transform: rotate(12deg);
+}
+
+.withLogo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .model {
   max-width: 100%;
   padding: 4px 10px;

@@ -42,7 +42,9 @@ it("opens the login page once and never a URL that is not https", async () => {
   });
   const open = vi.spyOn(window, "open").mockReturnValue(null);
   render(<SetupBanner />);
-  await userEvent.setup().click(await screen.findByRole("button", { name: "Log in to Claude Code" }));
+  const login = await screen.findByRole("button", { name: "Log in to Claude Code" });
+  expect(login.querySelector('[data-ai-logo="claude"]')).toBeTruthy();
+  await userEvent.setup().click(login);
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("startSetupLogin", { params: { connector: "claude-code" }, body: {} }));
 
   emit({ type: "login.progress", loginId: "claude-code:local", text: "Open the page", url: "http://claude.example.test/login", done: false });
@@ -64,7 +66,9 @@ it("asks which provider to log in to when the tool needs one", async () => {
   });
   const user = userEvent.setup();
   render(<SetupBanner />);
-  await user.click(await screen.findByRole("button", { name: "Log in to Pi" }));
+  const login = await screen.findByRole("button", { name: "Log in to Pi" });
+  expect(login.querySelector('[data-ai-logo="pi"]')).toBeTruthy();
+  await user.click(login);
   await user.click(await screen.findByRole("combobox", { name: "Pi provider" }));
   await user.click(await screen.findByRole("option", { name: "openai-codex" }));
   expect(api.call).not.toHaveBeenCalledWith("startSetupLogin", expect.anything());

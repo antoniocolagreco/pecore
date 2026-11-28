@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayName, isLatestModel, modelName } from "./display-name";
+import { displayName, harnessLogo, isLatestModel, modelLogo, modelName, providerLogo } from "./display-name";
 
 describe("displayName", () => {
   it("formats a model, dropping the provider path", () => {
@@ -37,5 +37,43 @@ describe("displayName", () => {
     expect(displayName("high")).toBe("High");
     expect(displayName("xhigh")).toBe("XHigh");
     expect(displayName("")).toBe("");
+  });
+});
+
+describe("AI logos", () => {
+  it("maps each AI tool", () => {
+    expect(["claude-code", "codex", "opencode", "pi", "antigravity", "copilot", "deepseek", "grok"].map(harnessLogo))
+      .toEqual(["claude", "codex", "opencode", "pi", "antigravity", "githubcopilot", "deepseek", "grok"]);
+    expect(harnessLogo("unknown")).toBeNull();
+  });
+
+  it.each([
+    ["claude-opus-4-8", "claude"],
+    ["opus", "claude"],
+    ["sonnet", "claude"],
+    ["haiku", "claude"],
+    ["fable", "claude"],
+    ["gpt-6.2-sol", "openai"],
+    ["openai/gpt-oss-120b", "openai"],
+    ["o3-mini", "openai"],
+    ["deepseek-v4.1-flash", "deepseek"],
+    ["qwen3-max", "qwen"],
+    ["kimi-k3", "kimi"],
+    ["glm-5.3", "zhipu"],
+    ["minimax-m2", "minimax"],
+    ["gemini-3-pro", "gemini"],
+    ["grok-4", "grok"],
+    ["mistral-large", "mistral"],
+  ])("maps the model family of %s to %s", (model, logo) => {
+    expect(modelLogo(model)).toBe(logo);
+  });
+
+  it("maps provider companies and falls back for unknown models", () => {
+    expect(["anthropic", "OpenAI", "openrouter", "moonshotai", "deepseek", "qwen", "kimi", "zai", "minimax", "google", "xai", "mistralai"].map(providerLogo))
+      .toEqual(["anthropic", "openai", "openrouter", "moonshot", "deepseek", "qwen", "kimi", "zhipu", "minimax", "gemini", "grok", "mistral"]);
+    expect(providerLogo("unknown")).toBeNull();
+    expect(modelLogo("default", "pi")).toBe("pi");
+    expect(modelLogo("opencode/big-pickle", "opencode")).toBe("opencode");
+    expect(modelLogo("default")).toBeNull();
   });
 });

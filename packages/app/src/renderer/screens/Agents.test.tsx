@@ -61,10 +61,13 @@ it("offers only the providers that are logged in and keeps the saved one visible
   const user = userEvent.setup();
   const provider: HTMLElement = await screen.findByRole("combobox", { name: "Provider" });
   await waitFor(() => expect(provider.textContent).toContain("Pi · Not logged in"));
+  expect(provider.querySelector('[data-ai-logo="pi"]')).toBeTruthy();
   await user.click(provider);
-  expect(await screen.findByRole("option", { name: "Claude Code" })).toBeTruthy();
+  expect((await screen.findByRole("option", { name: "Claude Code" })).querySelector('[data-ai-logo="claude"]')).toBeTruthy();
   expect(screen.queryByRole("option", { name: "Codex" })).toBeNull();
-  expect(screen.getByRole("option", { name: "Pi · Not logged in" }).getAttribute("aria-disabled")).toBe("true");
+  const notLoggedIn = screen.getByRole("option", { name: "Pi · Not logged in" });
+  expect(notLoggedIn.getAttribute("aria-disabled")).toBe("true");
+  expect(notLoggedIn.querySelector('[data-ai-logo="pi"]')).toBeTruthy();
 });
 
 it("lists models with readable names, latest versions first and no duplicates", async () => {
@@ -84,9 +87,35 @@ it("lists models with readable names, latest versions first and no duplicates", 
   const user = userEvent.setup();
   const model: HTMLElement = await screen.findByRole("combobox", { name: "Model" });
   await waitFor(() => expect((model as HTMLInputElement).value).toBe("Opus (latest)"));
+  expect(model.parentElement?.querySelector('[data-ai-logo="claude"]')).toBeTruthy();
   await user.click(model);
   await user.keyboard("{ArrowDown}");
-  expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Default", "Opus (latest)", "Claude Haiku 4.5", "Claude Opus 4.8"]);
+  const options: HTMLElement[] = await screen.findAllByRole("option");
+  expect(options.map((option) => option.textContent)).toEqual(["Default", "Opus (latest)", "Claude Haiku 4.5", "Claude Opus 4.8"]);
+  for (const option of options) expect(option.querySelector('[data-ai-logo="claude"]')).toBeTruthy();
+});
+
+it("shows the AI tool logo for a model with no known family", async () => {
+  api.call.mockReset();
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAgents") return { value: { agents: [
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "opencode", model: "opencode/big-pickle", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+    ] }, sha256: "agents-v1" };
+    if (route === "getAccounts") return { value: { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] } };
+    if (route === "getSetup") return { workingAccounts: ["opencode"] };
+    if (route === "getAgentContext") return { content: "", sha256: "context-v1" };
+    if (route === "accountOptions") return { models: ["opencode/big-pickle"], efforts: [] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/agents/edit/:id", element: <AgentCatalogEditor /> }], { initialEntries: ["/agents/edit/reviewer"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const model: HTMLElement = await screen.findByRole("combobox", { name: "Model" });
+  await waitFor(() => expect((model as HTMLInputElement).value).toBe("Big Pickle"));
+  expect(model.parentElement?.querySelector('[data-ai-logo="opencode"]')).toBeTruthy();
+  await user.click(model);
+  await user.keyboard("{ArrowDown}");
+  expect((await screen.findByRole("option", { name: "Big Pickle" })).querySelector('[data-ai-logo="opencode"]')).toBeTruthy();
 });
 
 it("selects a card for the current project's PM and saves its ID", async () => {

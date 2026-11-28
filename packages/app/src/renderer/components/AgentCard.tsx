@@ -1,9 +1,10 @@
-import { agentKindColor, builtInAgentNames, defaultAgentId, displayName, harnesses, modelName } from "@pecore/schemas";
+import { agentKindColor, builtInAgentNames, defaultAgentId, displayName, harnessLogo, harnesses, modelLogo, modelName, providerLogo } from "@pecore/schemas";
 import type { ModelAccount, NodeAgent } from "@pecore/schemas";
 import type { CSSProperties } from "react";
 import { Link } from "react-router";
 import { Card } from "../ds/feedback";
 import { LockIcon, SparkIcon } from "../ds/icons";
+import { AiLogo } from "./AiLogo";
 import s from "./AgentCard.module.css";
 
 export function AgentCard({ agent, account, to }: {
@@ -15,6 +16,9 @@ export function AgentCard({ agent, account, to }: {
   const model: string | undefined = agent.model?.model;
   const provider: string | undefined = model?.includes("/") ? model.split("/")[0] : account?.provider;
   const modelLabel: string = model ? [modelName(model), agent.model?.effort ? displayName(agent.model.effort) : ""].filter(Boolean).join(" ") : "No model";
+  const toolLogo = harnessLogo(account?.connector ?? "");
+  const pictureLogo = modelLogo(model ?? "", toolLogo);
+  const companyLogo = providerLogo(provider ?? "") ?? toolLogo;
   const color: string = agent.id === defaultAgentId && agent.color === agentKindColor ? "var(--agent-kind-color)" : agent.color;
   const style: CSSProperties = { "--agent-color": color } as CSSProperties;
   const protectedAgent: boolean = builtInAgentNames.has(agent.id);
@@ -25,12 +29,12 @@ export function AgentCard({ agent, account, to }: {
       {protectedAgent && <span className={s.lock} role="img" aria-label={protectionLabel} title={protectionLabel}><LockIcon size="md" /></span>}
     </header>
     <div className={s.art}>
-      <div className={s.emblem} aria-hidden="true"><SparkIcon size="md" /></div>
+      <div className={s.emblem} aria-hidden="true">{pictureLogo ? <AiLogo logo={pictureLogo} size="md" /> : <SparkIcon size="md" />}</div>
       <strong className={s.model} title={model}>{modelLabel}</strong>
     </div>
     <dl className={s.settings}>
-      <dt>Harness</dt><dd>{harness}</dd>
-      <dt>Provider</dt><dd>{provider ? displayName(provider) : "Not set"}</dd>
+      <dt>Harness</dt><dd className={s.withLogo}><AiLogo logo={toolLogo} size="sm" />{harness}</dd>
+      <dt>Provider</dt><dd className={s.withLogo}><AiLogo logo={companyLogo} size="sm" />{provider ? displayName(provider) : "Not set"}</dd>
     </dl>
     <dl className={s.context}>
       <div><dt>Idle compaction</dt><dd>{agent.compaction.auto / 1024}K tokens</dd></div>

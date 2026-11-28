@@ -38,3 +38,65 @@ export function modelName(model: string): string {
   if (model === "default") return "Default";
   return isLatestModel(model) ? `${displayName(model)} (latest)` : displayName(model);
 }
+
+export type AiLogo =
+  | "claude" | "codex" | "opencode" | "pi" | "antigravity" | "githubcopilot" | "grok" | "deepseek"
+  | "openai" | "anthropic" | "openrouter" | "moonshot" | "qwen" | "kimi" | "zhipu" | "minimax" | "gemini" | "mistral";
+
+const harnessLogos: Readonly<Record<string, AiLogo>> = {
+  "claude-code": "claude",
+  codex: "codex",
+  opencode: "opencode",
+  pi: "pi",
+  antigravity: "antigravity",
+  copilot: "githubcopilot",
+  deepseek: "deepseek",
+  grok: "grok",
+};
+
+const providerLogos: Readonly<Record<string, AiLogo>> = {
+  anthropic: "anthropic",
+  openai: "openai",
+  openrouter: "openrouter",
+  moonshot: "moonshot",
+  moonshotai: "moonshot",
+  google: "gemini",
+  gemini: "gemini",
+  xai: "grok",
+  grok: "grok",
+  zai: "zhipu",
+  zhipu: "zhipu",
+  deepseek: "deepseek",
+  qwen: "qwen",
+  kimi: "kimi",
+  minimax: "minimax",
+  mistral: "mistral",
+  mistralai: "mistral",
+};
+
+const modelFamilies: readonly [RegExp, AiLogo][] = [
+  [/(?:^|[^a-z])(?:claude|opus|sonnet|haiku|fable)/i, "claude"],
+  [/(?:^|[^a-z])(?:gpt|o[1-9](?=$|[^a-z0-9]))/i, "openai"],
+  [/(?:^|[^a-z])deepseek/i, "deepseek"],
+  [/(?:^|[^a-z])qwen/i, "qwen"],
+  [/(?:^|[^a-z])kimi/i, "kimi"],
+  [/(?:^|[^a-z])glm/i, "zhipu"],
+  [/(?:^|[^a-z])minimax/i, "minimax"],
+  [/(?:^|[^a-z])gemini/i, "gemini"],
+  [/(?:^|[^a-z])grok/i, "grok"],
+  [/(?:^|[^a-z])mistral/i, "mistral"],
+];
+
+export function harnessLogo(connector: string): AiLogo | null {
+  return harnessLogos[connector] ?? null;
+}
+
+export function providerLogo(provider: string): AiLogo | null {
+  return providerLogos[provider.toLowerCase().replace(/[^a-z0-9]/g, "")] ?? modelLogo(provider);
+}
+
+export function modelLogo(model: string, fallback: AiLogo | null = null): AiLogo | null {
+  if (model.trim() === "" || model === "default") return fallback;
+  for (const [pattern, logo] of modelFamilies) if (pattern.test(model)) return logo;
+  return fallback;
+}
