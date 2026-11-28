@@ -28,6 +28,11 @@ if (args[0] === "models") {
 }
 if (args[0] === "login" && args[1] === "status") { process.stdout.write(c.email ? "Logged in\n" : "Not logged in\n"); process.exit(c.email ? 0 : 1); }
 if (args[0] === "auth" && args[2] === "?") { process.stdout.write('Unknown provider "?".\nProviders: openai-codex, anthropic, openai-codex\n'); process.exit(1); }
+if (args[0] === "auth" && args[2] === "opencode-go") {
+  process.stdout.write("Enter OpenCode API key: ");
+  readline.createInterface({ input: process.stdin }).once("line", (key) => { process.stdout.write("\nSaved API key of " + key.length + " characters\n"); process.exit(0); });
+  return;
+}
 if (args[0] === "auth") {
   process.stdout.write(args[2] ? "Open https://login.example.test/device?provider=" + args[2] + "&env=" + process.env.PECORE_LOGIN_PROVIDER + "\n" : "Open https://login.example.test/device\n");
   fs.writeFileSync(configFile, JSON.stringify({ ...c, email: c.loginEmail }));

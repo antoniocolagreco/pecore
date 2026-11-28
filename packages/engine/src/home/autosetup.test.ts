@@ -311,6 +311,13 @@ describe("auto-setup", () => {
       const { loginId } = await app.call("startSetupLogin", { params: { connector: "pi" }, body: { provider: "anthropic" } });
       await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === loginId && m.done));
       expect(messages).toContainEqual(expect.objectContaining({ type: "login.progress", loginId, url: "https://login.example.test/device?provider=anthropic&env=anthropic" }));
+
+      messages.length = 0;
+      const key = await app.call("startSetupLogin", { params: { connector: "pi" }, body: { provider: "opencode-go" } });
+      await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === key.loginId && m.text === "Enter OpenCode API key: "));
+      await app.call("loginCode", { params: { id: key.loginId }, body: { code: "sk-test" } });
+      await until(() => messages.some((m) => m.type === "login.progress" && m.loginId === key.loginId && m.done));
+      expect(messages).toContainEqual(expect.objectContaining({ loginId: key.loginId, text: "Saved API key of 7 characters" }));
     } finally {
       await app.close();
     }

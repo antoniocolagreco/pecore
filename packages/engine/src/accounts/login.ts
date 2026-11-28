@@ -1,6 +1,6 @@
 import { writeFile, mkdir } from "node:fs/promises";
 import { dirname, relative } from "node:path";
-import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
 import { parseLoginProviders, prepareLogin, prepareLoginProviders } from "@pecore/agents";
 import type { ForgeAccount } from "@pecore/schemas";
 import { appUser, baseEnv, run, spawnAs } from "../runners/process";
@@ -16,6 +16,29 @@ const toolLogin: Partial<Record<ForgeAccount["tool"], (host: string) => string[]
   gh: (host) => ["gh", "auth", "login", "--hostname", host, "--web", "--git-protocol", "https"],
   glab: (host) => ["glab", "auth", "login", "--hostname", host, "--device"],
 };
+
+const promptWaitMs = 200;
+
+function readLines(input: Readable, onLine: (line: string) => void): void {
+  let rest: string = "";
+  let timer: NodeJS.Timeout | undefined;
+  const flush = (): void => {
+    if (rest) onLine(rest);
+    rest = "";
+  };
+  input.setEncoding("utf8");
+  input.on("data", (chunk: string) => {
+    clearTimeout(timer);
+    const lines: string[] = (rest + chunk).split(/\r?\n/);
+    rest = lines.pop()!;
+    for (const line of lines) onLine(line);
+    if (rest) timer = setTimeout(flush, promptWaitMs);
+  });
+  input.on("end", () => {
+    clearTimeout(timer);
+    flush();
+  });
+}
 
 export class LoginRunner {
   private readonly active = new Map<string, Proc>();
@@ -108,8 +131,8 @@ export class LoginRunner {
       url ??= pattern.exec(line)?.[0] ?? null;
       this.progress({ loginId, text: line, url, done: false });
     };
-    createInterface({ input: proc.stdout }).on("line", onLine);
-    createInterface({ input: proc.stderr }).on("line", onLine);
+    readLines(proc.stdout, onLine);
+    readLines(proc.stderr, onLine);
     void proc.exited.then(async (exit) => {
       this.active.delete(loginId);
       const state = await done(exit.code).catch((e: unknown) => `check failed: ${(e as Error).message}`);

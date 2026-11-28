@@ -665,3 +665,9 @@
 - Decision: Log in for Pi, in Settings and the setup banner, first shows the list of Pi's providers, read from Pi itself (`pi auth login "?"` prints it). The user picks one and the app runs `pi auth login <provider>` in a pseudo-terminal; the login page opens in the browser, and an API key or a redirect URL goes in the Login code field. The provider reaches the command through an environment variable, never as shell text. Connector files describe this with the new `loginProviders` field.
 - Why: Log in started Pi's full-screen interface, which the app cannot show, so the row showed nothing and the code field was useless. Pi has no provider of its own to default to.
 - Replaces: `pi-acp --terminal-login`, which started Pi's interactive interface.
+
+## 2026-11-28: Login prompts show even without a line break
+
+- Decision: the login output in the app also shows text that stays without a line break for 200 ms, such as "Enter OpenCode API key: ".
+- Why: Pi's login for an API-key provider (for example `opencode-go`) asks for the key on a line that does not end, so the app showed nothing and the user did not know Pi was waiting for the key.
+- Replaces: login output shown only line by line.
