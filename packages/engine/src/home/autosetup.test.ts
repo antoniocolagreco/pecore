@@ -404,6 +404,28 @@ describe("auto-setup", () => {
     await app.close();
   });
 
+  it("returns the names the harness gives its model options", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", {
+      ...claude,
+      defaultModel: "opus",
+      models: { opus: ["low", "medium"], sonnet: ["low"] },
+      modelNames: { opus: "Opus 5.5" },
+    });
+    const app = await s.start();
+    expect(await app.call("accountOptions", { params: { id: "claude-code" }, query: {} })).toEqual({
+      models: ["opus", "sonnet"],
+      efforts: ["low", "medium"],
+      names: { opus: "Opus 5.5" },
+    });
+    expect(await app.call("accountOptions", { params: { id: "claude-code" }, query: { model: "sonnet" } })).toEqual({
+      models: ["opus", "sonnet"],
+      efforts: ["low"],
+      names: { opus: "Opus 5.5" },
+    });
+    await app.close();
+  });
+
   it("reports a model-only login as unchecked until its connector check reads the models", async () => {
     const s = await setup();
     await s.harnesses.set("pi", pi);

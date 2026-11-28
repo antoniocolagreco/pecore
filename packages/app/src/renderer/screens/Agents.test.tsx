@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
-import { AgentCatalogEditor, ProjectManagerSettings } from "./Agents";
+import { AgentCatalogEditor, Agents, ProjectManagerSettings } from "./Agents";
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
 
@@ -79,20 +79,63 @@ it("lists models with readable names, latest versions first and no duplicates", 
     if (route === "getAccounts") return { value: { accounts: [{ id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }] } };
     if (route === "getSetup") return { workingAccounts: ["claude-code"] };
     if (route === "getAgentContext") return { content: "", sha256: "context-v1" };
-    if (route === "accountOptions") return { models: ["default", "claude-haiku-4-5", "opus", "claude-haiku-4-5-20251001", "claude-opus-4-8"], efforts: [] };
+    if (route === "accountOptions") return {
+      models: ["default", "claude-haiku-4-5", "opus", "claude-haiku-4-5-20251001", "claude-opus-4-8"],
+      efforts: [],
+      names: { default: "Default (recommended)", opus: "Opus 5.5", "claude-opus-4-8": "Opus 4.8" },
+    };
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([{ path: "/agents/edit/:id", element: <AgentCatalogEditor /> }], { initialEntries: ["/agents/edit/reviewer"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   const model: HTMLElement = await screen.findByRole("combobox", { name: "Model" });
-  await waitFor(() => expect((model as HTMLInputElement).value).toBe("Opus (latest)"));
+  await waitFor(() => expect((model as HTMLInputElement).value).toBe("Opus 5.5"));
   expect(model.parentElement?.querySelector('[data-ai-logo="claude"]')).toBeTruthy();
   await user.click(model);
   await user.keyboard("{ArrowDown}");
   const options: HTMLElement[] = await screen.findAllByRole("option");
-  expect(options.map((option) => option.textContent)).toEqual(["Default", "Opus (latest)", "Claude Haiku 4.5", "Claude Opus 4.8"]);
+  expect(options.map((option) => option.textContent)).toEqual(["Default", "Opus 5.5", "Claude Haiku 4.5", "Claude Opus 4.8"]);
   for (const option of options) expect(option.querySelector('[data-ai-logo="claude"]')).toBeTruthy();
+});
+
+it("falls back to the latest label for a model alias without a harness name", async () => {
+  api.call.mockReset();
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAgents") return { value: { agents: [
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "claude-code", model: "sonnet", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+    ] }, sha256: "agents-v1" };
+    if (route === "getAccounts") return { value: { accounts: [{ id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }] } };
+    if (route === "getSetup") return { workingAccounts: ["claude-code"] };
+    if (route === "getAgentContext") return { content: "", sha256: "context-v1" };
+    if (route === "accountOptions") return { models: ["sonnet"], efforts: [] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/agents/edit/:id", element: <AgentCatalogEditor /> }], { initialEntries: ["/agents/edit/reviewer"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const model: HTMLElement = await screen.findByRole("combobox", { name: "Model" });
+  await waitFor(() => expect((model as HTMLInputElement).value).toBe("Sonnet (latest)"));
+  await user.click(model);
+  await user.keyboard("{ArrowDown}");
+  expect(await screen.findByRole("option", { name: "Sonnet (latest)" })).toBeTruthy();
+});
+
+it("shows the harness model name on an agent card and falls back when none is known", async () => {
+  api.call.mockReset();
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAgents") return { value: { agents: [
+      { id: "opus", kind: "agent", name: "Opus", color: "#DC2626", model: { account: "claude-code", model: "opus", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+      { id: "sonnet", kind: "agent", name: "Sonnet", color: "#DC2626", model: { account: "claude-code", model: "sonnet", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+    ] } };
+    if (route === "getAccounts") return { value: { accounts: [{ id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }] } };
+    if (route === "accountOptions") return { models: ["opus", "sonnet"], efforts: [], names: { opus: "Opus 5.5" } };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/agents", element: <Agents /> }], { initialEntries: ["/agents"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  await waitFor(() => expect(screen.getByText("Opus 5.5")).toBeTruthy());
+  expect(screen.getByText("Sonnet (latest)")).toBeTruthy();
 });
 
 it("shows the AI tool logo for a model with no known family", async () => {

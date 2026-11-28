@@ -34,9 +34,10 @@ export function isLatestModel(model: string): boolean {
   return !/[\d/]/.test(model);
 }
 
-export function modelName(model: string): string {
+export function modelName(model: string, latestName?: string): string {
   if (model === "default") return "Default";
-  return isLatestModel(model) ? `${displayName(model)} (latest)` : displayName(model);
+  if (!isLatestModel(model)) return displayName(model);
+  return latestName || `${displayName(model)} (latest)`;
 }
 
 export type AiLogo =

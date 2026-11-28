@@ -7,9 +7,10 @@ import { LockIcon, SparkIcon } from "../ds/icons";
 import { AiLogo } from "./AiLogo";
 import s from "./AgentCard.module.css";
 
-export function AgentCard({ agent, account, to }: {
+export function AgentCard({ agent, account, names, to }: {
   agent: NodeAgent;
   account?: ModelAccount;
+  names?: Record<string, string>;
   to?: string;
 }) {
   const harness: string = harnesses.find(({ id }) => id === account?.connector)?.name ?? (account ? displayName(account.connector) : "Not set");
@@ -36,7 +37,7 @@ export function AgentCard({ agent, account, to }: {
       <dl className={s.settings}>
         <dt>Harness</dt><dd className={s.withLogo}><AiLogo logo={toolLogo} size="sm" />{harness}</dd>
         <dt>Provider</dt><dd className={s.withLogo}><AiLogo logo={companyLogo} size="sm" />{provider ? displayName(provider) : "Not set"}</dd>
-        <dt>Model</dt><dd title={model}>{model ? modelName(model) : "Not set"}</dd>
+        <dt>Model</dt><dd title={model}>{model ? modelName(model, names?.[model]) : "Not set"}</dd>
         <dt>Effort</dt><dd>{agent.model ? agent.model.effort ? displayName(agent.model.effort) : "Default" : "Not set"}</dd>
       </dl>
       <dl className={s.context}>

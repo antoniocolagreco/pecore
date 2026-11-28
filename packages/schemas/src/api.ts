@@ -537,7 +537,7 @@ export type LoginView = z.infer<typeof LoginView>;
 
 export const AccountState = z.enum(["logged_in", "logged_out", "unknown"]);
 
-export const AccountOptions = z.object({ models: z.array(z.string()), efforts: z.array(z.string()) });
+export const AccountOptions = z.object({ models: z.array(z.string()), efforts: z.array(z.string()), names: z.record(z.string(), z.string()).optional() });
 export type AccountOptions = z.infer<typeof AccountOptions>;
 
 export const PrerequisiteView = z.object({ tool: z.string(), ok: z.boolean(), version: z.string().nullable(), problem: z.string().nullable(), setting: z.string().nullable() });

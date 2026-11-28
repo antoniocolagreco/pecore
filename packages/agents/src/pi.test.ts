@@ -44,6 +44,7 @@ describe("pi connector", () => {
       models: ["fake/model", "fake/max"],
       efforts: ["low", "high", "max"],
       defaultModel: "fake/model",
+      names: { "fake/model": "Model", "fake/max": "Max" },
     });
   });
 

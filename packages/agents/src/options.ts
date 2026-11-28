@@ -2,7 +2,7 @@ import { modelVariant } from "./connectors";
 import { listLoginModels, modelsFromSession, probeSession } from "./login";
 import type { Login, ResolvedConnector, Spawn } from "./types";
 
-type Options = { models: string[]; efforts: string[]; defaultModel: string | null };
+type Options = { models: string[]; efforts: string[]; defaultModel: string | null; names?: Record<string, string> };
 
 export async function listOptions(p: { connector: ResolvedConnector; login: Login; spawn: Spawn; model?: string; models?: string[]; allowUnknownIdentity?: boolean; normalizeModelVariants?: boolean }): Promise<Options | null> {
   const check = p.connector.loginCheck;
@@ -21,6 +21,13 @@ export async function listOptions(p: { connector: ResolvedConnector; login: Logi
   const defaultModel = probe?.defaultModel ?? null;
   const modelAvailable: boolean = probe?.modelAvailable ?? false;
   const values = (category: string): string[] => options.filter((o) => o.category === category).flatMap((o) => (o.options ?? []).map((v) => v.value));
+  const names: Record<string, string> = {};
+  for (const option of options.filter((o) => o.category === "model")) {
+    for (const value of option.options ?? []) {
+      if (typeof value.name === "string" && value.name && value.name !== value.value) names[value.value] = value.name;
+    }
+  }
+  const named: { names?: Record<string, string> } = Object.keys(names).length ? { names } : {};
   const models: string[] = command
     ? p.models ?? await listLoginModels(p).then((listed) => listed ?? []).catch(() => [])
     : check.kind === "models" ? probe ? modelsFromSession(probe) : [] : values("model");
@@ -30,7 +37,7 @@ export async function listOptions(p: { connector: ResolvedConnector; login: Logi
   const defaultId: string | null = defaultModel && (!models.length || models.includes(defaultModel)) ? defaultModel : models[0] ?? legacyModels[0] ?? null;
   const offered: string[] = command || check.kind === "models" ? models : models.length || p.connector.reader !== "codex" ? models : legacyModels;
   if (p.connector.reader !== "codex" || !p.normalizeModelVariants) {
-    return p.model !== undefined && !modelAvailable ? null : { models: offered, efforts, defaultModel: defaultId };
+    return p.model !== undefined && !modelAvailable ? null : { models: offered, efforts, defaultModel: defaultId, ...named };
   }
   const defaultModelId: string | null = defaultId === null ? null : (modelVariant(defaultId)?.model ?? defaultId);
   if (!efforts.length) {
@@ -40,5 +47,5 @@ export async function listOptions(p: { connector: ResolvedConnector; login: Logi
     }
   }
   if (p.model !== undefined && !modelAvailable && !efforts.length) return null;
-  return { models: [...new Set(offered.map((id) => modelVariant(id)?.model ?? id))], efforts, defaultModel: defaultModelId };
+  return { models: [...new Set(offered.map((id) => modelVariant(id)?.model ?? id))], efforts, defaultModel: defaultModelId, ...named };
 }

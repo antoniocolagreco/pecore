@@ -32,11 +32,21 @@ function useAgentCatalog() {
   return { catalog, modelAccounts, configurationError: accounts.error };
 }
 
+function useModelNames(accountIds: string[]): Record<string, Record<string, string>> {
+  const key: string = accountIds.join("\n");
+  const options = useData(() => Promise.all(accountIds.map(async (id) => {
+    const value = await call("accountOptions", { params: { id }, query: {} });
+    return [id, value?.names ?? {}] as const;
+  })), [key]);
+  return Object.fromEntries(options.data ?? []);
+}
+
 export function Agents() {
   const navigate = useNavigate();
   const { catalog, modelAccounts, configurationError } = useAgentCatalog();
   const connected: boolean = useConnected();
   const agents: NodeAgent[] = catalog.data?.value.agents ?? [];
+  const names = useModelNames([...new Set(agents.flatMap((agent) => agent.model ? [agent.model.account] : []))]);
   const newAgent = <Button variant="primary" icon={<PlusIcon />} disabled={!connected || !catalog.data}
     onClick={() => void navigate("/agents/edit")}>New agent</Button>;
 
@@ -49,10 +59,13 @@ export function Agents() {
       agents.length === 0
         ? <Card padded><EmptyState icon={<SparkIcon size="md" />} title="No agents yet" action={newAgent} /></Card>
         : <ul className={s.list} aria-label="Agents">
-          {agents.map((agent) => <li key={agent.id}>
-            <AgentCard agent={agent} account={modelAccounts.find(({ id }) => id === agent.model?.account)}
-              to={connected ? `/agents/edit/${encodeURIComponent(agent.id)}` : undefined} />
-          </li>)}
+          {agents.map((agent) => {
+            const account = modelAccounts.find(({ id }) => id === agent.model?.account);
+            return <li key={agent.id}>
+              <AgentCard agent={agent} account={account} names={names[account?.id ?? ""]}
+                to={connected ? `/agents/edit/${encodeURIComponent(agent.id)}` : undefined} />
+            </li>;
+          })}
         </ul>
     )}
   </Page>;

@@ -18,8 +18,11 @@ describe("displayName", () => {
 
   it("names a model that follows the latest version, the default model and a pinned version", () => {
     expect(modelName("opus")).toBe("Opus (latest)");
-    expect(modelName("default")).toBe("Default");
+    expect(modelName("opus", "Opus 5.5")).toBe("Opus 5.5");
+    expect(modelName("sonnet", "")).toBe("Sonnet (latest)");
+    expect(modelName("default", "Default (recommended)")).toBe("Default");
     expect(modelName("claude-opus-4-8")).toBe("Claude Opus 4.8");
+    expect(modelName("claude-opus-4-8", "Opus 4.8")).toBe("Claude Opus 4.8");
     expect(modelName("opencode/big-pickle")).toBe("Big Pickle");
     expect(isLatestModel("sonnet")).toBe(true);
     expect(isLatestModel("claude-sonnet-5")).toBe(false);

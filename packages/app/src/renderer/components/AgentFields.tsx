@@ -54,9 +54,10 @@ export function ModelPicker({ accounts, working, choice, onChoice, disabled }: {
   const current: ModelAccount | undefined = accounts.find((entry) => entry.id === account);
   const fallback = current ? harnessLogo(current.connector) : null;
   const listed: string[] = [...new Set([...(options.data?.models ?? []), ...(model ? [model] : [])])];
+  const names: Record<string, string> = options.data?.names ?? {};
   const labels: Set<string> = new Set();
   const models: { value: string; label: string; icon: ReactNode }[] = [...listed.filter(isLatestModel), ...listed.filter((item) => !isLatestModel(item))]
-    .map((value) => ({ value, label: modelName(value), icon: <AiLogo logo={modelLogo(value, fallback)} /> }))
+    .map((value) => ({ value, label: modelName(value, names[value]), icon: <AiLogo logo={modelLogo(value, fallback)} /> }))
     .filter(({ value, label }) => (value === model || !labels.has(label)) && labels.add(label));
   const efforts: string[] = [...new Set([...(offered.data?.efforts ?? []).filter((effort) => effort !== "default"), ...(choice?.effort ? [choice.effort] : [])])];
   const loading: boolean = !!account && (options.loading || refresh.busy);

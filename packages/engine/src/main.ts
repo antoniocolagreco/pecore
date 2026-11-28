@@ -633,7 +633,7 @@ export class Engine extends EventEmitter {
     if (!account || model === null) return account;
     return this.keptOptions(id + "\n" + model, async () => {
       const efforts: string[] | null = await this.readModelEfforts(id, model, account.models);
-      return efforts && { models: account.models, efforts };
+      return efforts && { ...account, efforts };
     });
   }
 
@@ -652,7 +652,7 @@ export class Engine extends EventEmitter {
       const connector = await this.agents!.resolve(l.connector);
       await this.agents!.ensureProbeDir(l);
       const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), allowUnknownIdentity: true }).catch(() => null);
-      if (options) return { models: options.models, efforts: options.efforts };
+      if (options) return { models: options.models, efforts: options.efforts, ...(options.names ? { names: options.names } : {}) };
     }
     return null;
   }

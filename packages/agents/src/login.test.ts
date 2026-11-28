@@ -25,7 +25,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       return;
     }
     const models = (process.env.FAKE_MODELS ?? "").split(",").filter(Boolean);
-    send({ id: message.id, result: { sessionId: "s1", configOptions: [{ id: "model", category: "model", currentValue: models[0], options: models.map((value) => ({ value, name: value })) }] } });
+    const names = JSON.parse(process.env.FAKE_MODEL_NAMES ?? "{}");
+    send({ id: message.id, result: { sessionId: "s1", configOptions: [{ id: "model", category: "model", currentValue: models[0], options: models.map((value) => ({ value, name: names[value] ?? value })) }] } });
   } else {
     send({ id: message.id, error: { code: -32601, message: "not supported" } });
   }
@@ -110,6 +111,21 @@ describe("connector login checks", () => {
     const connector = resolved({ command: probe.command, loginCheck: { kind: "models", source: "session", command: null, pattern: null } });
     const spawn = processSpawn({ FAKE_MODELS: "fake/one,fake/two" });
     expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "logged_in", email: "", models: ["fake/one", "fake/two"] });
+  });
+
+  it("models from the session: reads the names the harness gives for model aliases", async () => {
+    const probe = setup();
+    const connector = resolved({ command: probe.command, loginCheck: { kind: "models", source: "session", command: null, pattern: null } });
+    const spawn = processSpawn({
+      FAKE_MODELS: "opus,sonnet,claude-opus-4-8",
+      FAKE_MODEL_NAMES: JSON.stringify({ opus: "Opus 5.5", sonnet: "Sonnet 5.5", "claude-opus-4-8": "Opus 4.8" }),
+    });
+    expect(await listOptions({ connector, login: probe, spawn, allowUnknownIdentity: true })).toEqual({
+      models: ["opus", "sonnet", "claude-opus-4-8"],
+      efforts: [],
+      defaultModel: "opus",
+      names: { opus: "Opus 5.5", sonnet: "Sonnet 5.5", "claude-opus-4-8": "Opus 4.8" },
+    });
   });
 
   it("models from the session: an empty model list is unknown", async () => {

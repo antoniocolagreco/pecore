@@ -34,7 +34,7 @@ export function parseLoginProviders(output: string, pattern: string): string[] {
 
 export type LoginState = { state: "logged_in"; email: string; plan?: string; models?: string[] } | { state: "logged_out" } | { state: "unknown" };
 
-type ConfigOption = { id: string; category?: string; currentValue?: unknown; options?: { value: string }[] };
+type ConfigOption = { id: string; category?: string; currentValue?: unknown; options?: { value: string; name?: string }[] };
 type SessionOptions = { sessionId?: string; configOptions?: ConfigOption[]; models?: { availableModels?: unknown; currentModelId?: unknown } };
 type LoginProbeParams = { connector: ResolvedConnector; login: Login; spawn: Spawn };
 export type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean };

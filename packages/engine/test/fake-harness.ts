@@ -8,6 +8,7 @@ export type FakeHarness = {
   loginEmail?: string;
   defaultModel: string;
   models: Record<string, string[]>;
+  modelNames?: Record<string, string>;
   variants?: boolean;
   cliModels?: string[];
   modelsLog?: string;
@@ -46,7 +47,7 @@ if (args[0] === "auth") {
 }
 if (args[0] !== "acp") process.exit(2);
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
-const select = (id, category, currentValue, values) => ({ id, name: id, category, type: "select", currentValue, options: values.map((value) => ({ value, name: value })) });
+const select = (id, category, currentValue, values) => ({ id, name: id, category, type: "select", currentValue, options: values.map((value) => ({ value, name: (category === "model" && c.modelNames && c.modelNames[value]) || value })) });
 const configOptions = (model) => [
   select("model", "model", model, Object.keys(c.models)),
   ...(c.models[model].length ? [select("effort", "thought_level", c.models[model][0], c.models[model])] : []),
