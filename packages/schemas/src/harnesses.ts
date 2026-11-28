@@ -15,10 +15,6 @@ export const harnesses: readonly HarnessInfo[] = [
   { id: "grok", name: "Grok", color: "#0F1419", supported: false },
 ];
 
-export function modelOnlyHarness(id: string): boolean {
-  return id === "opencode" || id === "pi";
-}
-
 export function harnessColor(id: string): string {
   return harnesses.find((harness) => harness.id === id)?.color ?? "#64748B";
 }

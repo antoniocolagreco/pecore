@@ -1,18 +1,15 @@
 import { constants } from "node:fs";
-import { access, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { access } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { harnessVersion, listOptions, satisfies } from "@pecore/agents";
 import type { ResolvedConnector, Spawn } from "@pecore/agents";
-import { Compaction, ModelAccount, TierName, agentKindColor, builtInAgentNames, defaultAgentColor, defaultAgentId, modelOnlyHarness } from "@pecore/schemas";
+import { Compaction, ModelAccount, TierName, agentKindColor, builtInAgentNames, defaultAgentColor, defaultAgentId } from "@pecore/schemas";
 import type { AgentDefinition, BuiltInHarness, NodeAgent, Profile, Profiles, SetupView, Tiers } from "@pecore/schemas";
 import { spawnFor } from "../accounts/agents";
 import type { AgentServices, LoginInfo } from "../accounts/agents";
 import { validateGlobal } from "../definitions/load";
 import type { DefinitionError, Global } from "../definitions/load";
 import type { Configuration } from "../store/configuration";
-import { appUser, baseEnv, run } from "../runners/process";
-import type { RunResult } from "../runners/process";
 
 type Harness = SetupView["harnesses"][number];
 type Options = NonNullable<Awaited<ReturnType<typeof listOptions>>>;
@@ -20,40 +17,6 @@ type ProfileOffer = Record<TierName, { model: string; effort: string | null | un
 type EffortProbe = Pick<Parameters<typeof listOptions>[0], "connector" | "login" | "spawn" | "allowUnknownIdentity">;
 type Finding = { harness: Harness; title: string; provider: string; offer: ProfileOffer | null };
 type Changes = { message: string; changed: (keyof Global)[] };
-
-async function readOptional(file: string): Promise<string | null> {
-  return readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
-}
-
-function configModel(text: string): string | null {
-  const json: string = text.replace(/"(?:[^"\\]|\\[\s\S])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (token) => token.startsWith('"') ? token : " ")
-    .replace(/"(?:[^"\\]|\\[\s\S])*"|,(?=\s*[\]}])/g, (token) => token === "," ? "" : token);
-  try {
-    const value: { model?: unknown } | null = JSON.parse(json.replace(/^\uFEFF/, ""));
-    return typeof value?.model === "string" ? value.model : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function openCodeModels(connector: ResolvedConnector, login: LoginInfo): Promise<Options | null> {
-  const env: Record<string, string> = await baseEnv(login.osUser);
-  const configHome: string = login.osUser === appUser ? (process.env.XDG_CONFIG_HOME || join(login.home, ".config")) : join(login.home, ".config");
-  if (login.osUser === appUser && process.env.XDG_CONFIG_HOME) env.XDG_CONFIG_HOME = configHome;
-  const result: RunResult = await run({ user: login.osUser, argv: [connector.harnessPath, "models", "--standalone"], env, cwd: "/", timeoutMs: 10_000 });
-  if (result.code !== 0 || result.timedOut) return null;
-  const models: string[] = result.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => /^[\w.-]+\/\S+$/.test(line));
-  if (models.length === 0) return null;
-  for (const name of ["opencode.jsonc", "opencode.json"]) {
-    const text: string | null = await readOptional(join(configHome, "opencode", name)).catch(() => null);
-    const model: string | null = text === null ? null : configModel(text);
-    if (model && models.includes(model)) return { models, efforts: [], defaultModel: model };
-  }
-  return { models, efforts: [], defaultModel: models[0]! };
-}
 
 function modelRank(model: string): number {
   const words: string[] = (model.split("/").at(-1) ?? "").toLowerCase().split(/[^a-z0-9]+/);
@@ -99,11 +62,12 @@ async function profileOffer(options: Options, base: Options | null, probe: Effor
 }
 
 export async function findHarness(agents: AgentServices, name: BuiltInHarness): Promise<Finding> {
-  const harness: Harness = { connector: name, installed: false, version: null, loggedIn: false };
+  const harness: Harness = { connector: name, installed: false, version: null, loggedIn: false, loginCheck: "identity" };
   const finding: Finding = { harness, title: name, provider: name === "claude-code" ? "anthropic" : name === "codex" ? "openai" : name, offer: null };
   const connector: ResolvedConnector | null = await agents.resolve(name).catch(() => null);
   if (!connector) return finding;
   finding.title = connector.title;
+  harness.loginCheck = connector.loginCheck.kind;
   harness.installed = await access(connector.harnessPath, constants.X_OK).then(() => true, () => false);
   if (!harness.installed) return finding;
   const login: LoginInfo | null = await agents.setupLogin(name).catch(() => null);
@@ -111,26 +75,13 @@ export async function findHarness(agents: AgentServices, name: BuiltInHarness): 
   const spawn: Spawn = spawnFor(login.osUser);
   harness.version = await harnessVersion(connector, spawn);
   if (harness.version === null || !satisfies(harness.version, connector.harness.versionRange)) return finding;
-  if (name === "opencode") {
-    const options: Options | null = await openCodeModels(connector, login).catch(() => null);
-    harness.loggedIn = options !== null;
-    if (options) {
-      const ready: boolean = await agents.ensureProbeDir(login).then(() => true, () => false);
-      const probe: EffortProbe | null = ready ? { connector, login, spawn, allowUnknownIdentity: true } : null;
-      const base: Options | null = probe ? await listOptions(probe).catch(() => null) : null;
-      finding.offer = await profileOffer(options, base, probe);
-    }
-  } else {
-    const state: LoginInfo["state"] | null = await agents.check(login).catch(() => null);
-    const modelsOnly: boolean = modelOnlyHarness(name);
-    const options: Options | null = state?.state === "logged_in"
-      ? await listOptions({ connector, login, spawn, normalizeModelVariants: true }).catch(() => null)
-      : state?.state === "unknown" && modelsOnly
-        ? await listOptions({ connector, login, spawn, allowUnknownIdentity: true, normalizeModelVariants: true }).catch(() => null)
-        : null;
-    harness.loggedIn = state?.state === "logged_in" || (modelsOnly && options !== null);
-    if (options) finding.offer = await profileOffer(options, options, { connector, login, spawn });
-  }
+  const state: LoginInfo["state"] | null = await agents.check(login).catch(() => null);
+  const modelsOnly: boolean = connector.loginCheck.kind === "models";
+  const options: Options | null = state?.state === "logged_in" || (state?.state === "unknown" && modelsOnly)
+    ? await listOptions({ connector, login, spawn, allowUnknownIdentity: modelsOnly, normalizeModelVariants: true }).catch(() => null)
+    : null;
+  harness.loggedIn = state?.state === "logged_in" || (modelsOnly && (options?.models.length ?? 0) > 0);
+  if (options) finding.offer = await profileOffer(options, options, { connector, login, spawn, ...(modelsOnly ? { allowUnknownIdentity: true } : {}) });
   return finding;
 }
 

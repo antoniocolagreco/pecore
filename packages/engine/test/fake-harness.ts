@@ -77,17 +77,20 @@ export async function fakeHarnesses(root: string): Promise<{ connectorsDir: stri
     name: "claude-code", title: "Claude Code", kind: "native",
     harness: { program: join(bin, "claude"), versionArgs: ["--version"], versionRange: ">=2.1.327" },
     command: ["{harnessPath}", "acp"], reader: "claude-code", ...login,
+    loginCheck: { kind: "identity" },
   }));
   await writeFile(join(connectorsDir, "codex.json"), JSON.stringify({
     name: "codex", title: "Codex", kind: "native",
     harness: { program: join(bin, "codex"), versionArgs: ["--version"], versionRange: ">=0.169.0" },
     command: ["{harnessPath}", "acp"], reader: "codex", ...login,
     identityCommand: ["{harnessPath}", "login", "status"], identityLoggedOutText: "Not logged in",
+    loginCheck: { kind: "identity" },
   }));
   await writeFile(join(connectorsDir, "opencode.json"), JSON.stringify({
     name: "opencode", title: "OpenCode", kind: "native",
     harness: { program: join(bin, "opencode"), versionArgs: ["--version"], versionRange: ">=2.3.0" },
     command: ["{harnessPath}", "acp"], reader: "opencode", ...login,
+    loginCheck: { kind: "models", source: "command", command: ["{harnessPath}", "models", "--standalone"], pattern: "^[\\w.-]+/\\S+$" },
   }));
   await writeFile(join(connectorsDir, "pi.json"), JSON.stringify({
     name: "pi", title: "pi", kind: "native",
@@ -95,6 +98,7 @@ export async function fakeHarnesses(root: string): Promise<{ connectorsDir: stri
     command: ["{harnessPath}", "acp"], reader: "pi", ...login,
     loginCommand: ["{harnessPath}", "auth", "login", "{provider}"], loginReadsCode: true,
     loginProviders: { command: ["{harnessPath}", "auth", "login", "?"], pattern: "Providers: (.+)" },
+    loginCheck: { kind: "models", source: "session" },
   }));
   const set = async (name: BuiltInHarness, value: FakeHarness | null): Promise<void> => {
     const file = join(bin, programs[name]);

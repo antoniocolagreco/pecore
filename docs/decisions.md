@@ -678,6 +678,12 @@
 - Why: after Pi logged in, the row said Logged in while the output stayed open and ended with "state: unknown".
 - Replaces: the login output kept open after every login, with the raw login check state.
 
+## 2026-11-28: One login system for every AI tool
+
+- Decision: Settings > Accounts > AI tools and the setup banner render one login component, and every harness login starts through `POST /connectors/:connector/login`. The engine uses the connector's existing login or creates the account when the harness has none. The connector file's `loginCheck` says how a login is checked: `identity` uses the account the harness reports, `models` is logged in when a model list is not empty, read from a command with a pattern (OpenCode) or from the ACP session (Pi). The same field supplies the model list. The engine no longer checks connector names to decide login state or read models, and `modelOnlyHarness` and `openCodeModels` are removed. Claude Code, Codex, OpenCode and Pi use the new field.
+- Why: both places had their own copy of the same login flow, so every fix had to be made twice; adding a harness should need only its connector file.
+- Replaces: `POST /logins` and `POST /setup/:connector/login`, the duplicated Settings row and setup banner login flow, and the OpenCode and Pi special cases in the engine. See issue #91.
+
 ## 2026-11-28: Agent cards offer only logged-in providers
 
 - Decision: in an agent card, Provider lists only the model accounts that work, by the same check as the setup banner. `GET /setup` returns them as `workingAccounts`, which replaces `modelAccountWorks`. A saved provider that is not logged in stays visible as "<tool> · Not logged in" and cannot be chosen.

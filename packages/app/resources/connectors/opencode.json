@@ -10,5 +10,11 @@
   "errors": [{ "pattern": "Free usage limit reached", "in": "error", "kind": "quota" }],
   "loginCommand": ["{harnessPath}", "auth", "login", "opencode", "--method", "device", "--standalone"],
   "loginUrlPattern": "https://\\S+",
-  "loginReadsCode": false
+  "loginReadsCode": false,
+  "loginCheck": {
+    "kind": "models",
+    "source": "command",
+    "command": ["{harnessPath}", "models", "--standalone"],
+    "pattern": "^[\\w.-]+/\\S+$"
+  }
 }
