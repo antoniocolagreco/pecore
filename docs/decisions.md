@@ -689,3 +689,9 @@
 - Decision: the agent card's picture shows the model and effort in readable form ("Opus 5.5 High", "Deepseek v4.1 Flash"); below it the card lists Harness and Provider, then Idle compaction and Maximum context. `displayName` in `schemas/src/display-name.ts` formats models, companies, harnesses and efforts: it drops the provider path of a model, joins split version numbers, capitalizes each word and uses a dictionary (OpenAI, OpenCode, OpenRouter, GPT, xAI, GitHub, XHigh).
 - Why: the author found the card unclear: it showed raw ids such as `opencode-go/deepseek-v4.1-flash` and repeated model and effort as separate fields.
 - Replaces: the harness badge in the picture and the Provider, Model and Effort rows with raw values; the label Auto compaction on the card.
+
+## 2026-11-28: Official names in displayName
+
+- Decision: `displayName` uses the official spelling of a company or model family when one exists (DeepSeek, GLM, MiniMax, MiMo, Moonshot AI, NVIDIA, Hugging Face, Z.ai, TypeSafe, AWS, OSS, AI), in addition to OpenAI, OpenCode, OpenRouter, GPT, xAI, GitHub and XHigh.
+- Why: the author's request: show official names when available.
+- Replaces: "Deepseek v4.1 Flash" and the other names formatted only by capitalizing each word.

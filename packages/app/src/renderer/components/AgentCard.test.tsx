@@ -8,7 +8,7 @@ it("shows the readable model and effort in the picture, then harness, provider a
   render(<AgentCard
     agent={{ id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "pi", model: "opencode-go/deepseek-v4.1-flash", effort: "high" }, compaction: { auto: 131_072, max: 262_144 } }}
     account={{ id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription", email: null, maxParallel: 2 }} />);
-  expect(screen.getByText("Deepseek v4.1 Flash High")).toBeTruthy();
+  expect(screen.getByText("DeepSeek v4.1 Flash High")).toBeTruthy();
   const values: string[] = [...document.querySelectorAll("dt")].map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
   expect(values).toEqual(["Harness: Pi", "Provider: OpenCode Go", "Idle compaction: 128K tokens", "Maximum context: 256K tokens"]);
 });

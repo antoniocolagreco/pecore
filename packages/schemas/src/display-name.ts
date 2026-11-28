@@ -1,11 +1,23 @@
 const nameWords: ReadonlyMap<string, string> = new Map<string, string>([
+  ["ai", "AI"],
+  ["aws", "AWS"],
+  ["deepseek", "DeepSeek"],
   ["github", "GitHub"],
+  ["glm", "GLM"],
   ["gpt", "GPT"],
+  ["huggingface", "Hugging Face"],
+  ["mimo", "MiMo"],
+  ["minimax", "MiniMax"],
+  ["moonshotai", "Moonshot AI"],
+  ["nvidia", "NVIDIA"],
   ["openai", "OpenAI"],
   ["opencode", "OpenCode"],
   ["openrouter", "OpenRouter"],
+  ["oss", "OSS"],
+  ["typesafe", "TypeSafe"],
   ["xai", "xAI"],
   ["xhigh", "XHigh"],
+  ["zai", "Z.ai"],
 ]);
 
 export function displayName(name: string): string {
