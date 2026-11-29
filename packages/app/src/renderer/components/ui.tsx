@@ -9,7 +9,7 @@ export { s as ui };
 export function Page({ title, actions, width, fillHeight, scrollTo, scrollReady, children }: { title: string; actions?: ReactNode; width?: number; fillHeight?: boolean; scrollTo?: string | null; scrollReady?: boolean; children: ReactNode }) {
   const { page, content } = usePageScroll("page", scrollTo, scrollReady);
   return (
-    <div ref={page} className={s.page} data-fill-height={fillHeight || undefined}>
+    <div ref={page} className={s.page} data-page="" data-fill-height={fillHeight || undefined}>
       <div ref={content} className={s.pageInner} style={width ? { maxWidth: width } : undefined}>
         <header className={s.pageHeader}>
           <h1 className={s.title}>{title}</h1>

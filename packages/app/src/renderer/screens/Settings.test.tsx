@@ -1,3 +1,5 @@
+import { useState } from "react";
+import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Accounts, Settings as SettingsSchema } from "@pecore/schemas";
@@ -8,10 +10,16 @@ import { ui } from "../components/ui";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import buttonCss from "../ds/button.module.css";
 import cardCss from "../ds/feedback.module.css";
+import { SidebarSlot } from "../shell/sidebar";
 import { Settings } from "./Settings";
 import css from "./Settings.module.css";
 
 const api = vi.hoisted(() => ({ call: vi.fn(), listeners: new Set<(message: LiveMessage) => void>() }));
+
+function SidebarHost({ children }: { children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  return <div ref={setSlot}><SidebarSlot.Provider value={slot}>{children}</SidebarSlot.Provider></div>;
+}
 
 vi.mock("../api/client", () => ({ call: api.call }));
 vi.mock("../api/live", async () => {
@@ -424,7 +432,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 it("turns an account off and on from its row and skips its login check", async () => {
   const fallback = api.call.getMockImplementation()!;
@@ -516,6 +527,61 @@ it("restores the Settings filter and scroll without jumping to the original sect
   await screen.findByRole("heading", { name: "Appearance" });
   expect(within(screen.getByRole("heading", { name: "AI tools" }).closest("section")!).getByRole("button", { name: "Hide unavailable" }).getAttribute("aria-pressed")).toBe("true");
   expect(viewport().scrollTop).toBe(760);
+});
+
+it("jumps to a section from the sidebar by scrolling the page and not the document", async () => {
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+  const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+    document.documentElement.scrollTop = this.getBoundingClientRect().top;
+  });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const top: number = this.id === "appearance" ? 900 : 0;
+    return { x: 0, y: top, width: 800, height: 600, top, right: 800, bottom: top + 600, left: 0 } as DOMRect;
+  });
+  render(<MemoryRouter><SidebarHost><Settings /></SidebarHost></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  await screen.findByRole("heading", { name: "Appearance" });
+  const viewport = screen.getByRole("heading", { name: "Settings", level: 1 }).closest<HTMLElement>(`.${ui.page}`)!;
+
+  await userEvent.setup().click(screen.getByRole("button", { name: "Appearance" }));
+
+  expect(document.documentElement.scrollTop).toBe(0);
+  expect(document.body.scrollTop).toBe(0);
+  expect(viewport.scrollTop).toBe(900);
+  expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
+it("opens a failed diagnostic's setting by scrolling the page and not the document", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "checkPrerequisites") return [{ tool: "sudo", ok: false, version: null, problem: "sudo is not installed.", setting: "protectedMode" }];
+    return fallback(route);
+  });
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+  const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+    document.documentElement.scrollTop = this.getBoundingClientRect().top;
+  });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const top: number = this.id === "protectedMode" ? 1200 : 0;
+    return { x: 0, y: top, width: 800, height: 600, top, right: 800, bottom: top + 600, left: 0 } as DOMRect;
+  });
+  const router = createMemoryRouter([
+    { path: "/settings", element: <Settings /> },
+  ], { initialEntries: ["/settings?section=prerequisites"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await screen.findByRole("heading", { name: "Diagnostics" });
+
+  await user.click(screen.getByRole("button", { name: "Recheck prerequisites" }));
+  await user.click(await screen.findByRole("link", { name: "Open setting" }));
+
+  const viewport = screen.getByRole("heading", { name: "Settings", level: 1 }).closest<HTMLElement>(`.${ui.page}`)!;
+  expect(router.state.location.search).toBe("?section=protectedMode");
+  expect(document.documentElement.scrollTop).toBe(0);
+  expect(document.body.scrollTop).toBe(0);
+  expect(viewport.scrollTop).toBe(1200);
+  expect(scrollIntoView).not.toHaveBeenCalled();
 });
 
 it.each([

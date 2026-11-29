@@ -9,6 +9,7 @@ import { useAction, useAutoSave, useData } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
 import { ErrorText, Page, ui } from "../components/ui";
 import { useOpenLoginUrl } from "../components/useOpenLoginUrl";
+import { scrollToSection } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
 import { AiLogo } from "../components/AiLogo";
 import { harnessName } from "../components/AgentFields";
@@ -560,7 +561,7 @@ export function Settings() {
 
   const go = (id: string): void => {
     setActive(id);
-    document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" });
+    scrollToSection(id, "smooth");
   };
 
   return <Page title="Settings" width={820} scrollTo={sectionId} scrollReady={!settings.loading && !accounts.loading}>

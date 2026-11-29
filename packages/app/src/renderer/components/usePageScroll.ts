@@ -4,6 +4,18 @@ import { useViewHistory } from "./ViewHistoryProvider";
 
 export const restorePageScroll = { restorePageScroll: true };
 
+function scrollSectionIntoView(viewport: HTMLElement, section: HTMLElement, behavior: ScrollBehavior = "auto"): void {
+  const margin: number = Number.parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
+  const top: number = viewport.scrollTop + section.getBoundingClientRect().top - viewport.getBoundingClientRect().top - margin;
+  viewport.scrollTo({ top, behavior });
+}
+
+export function scrollToSection(id: string, behavior: ScrollBehavior = "auto"): void {
+  const section = document.getElementById(id);
+  const viewport = section?.closest<HTMLElement>("[data-page]");
+  if (section && viewport) scrollSectionIntoView(viewport, section, behavior);
+}
+
 export function usePageScroll<T extends HTMLElement = HTMLDivElement>(scope = "page", anchor?: string | null, anchorReady = true) {
   const page = useRef<T>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -39,7 +51,7 @@ export function usePageScroll<T extends HTMLElement = HTMLDivElement>(scope = "p
       if (!target && anchor) {
         if (!anchorReady) return;
         const section = document.getElementById(anchor);
-        if (section && viewport.contains(section)) section.scrollIntoView?.({ block: "start" });
+        if (section && viewport.contains(section)) scrollSectionIntoView(viewport, section);
         finish();
         return;
       }
