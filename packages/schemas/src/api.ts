@@ -156,6 +156,7 @@ export const LiveMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("node_test.updated"), testId: z.string() }),
   z.object({ type: z.literal("configuration.changed"), kind: z.enum(["settings", "agents", "accounts", "profiles", "tiers"]) }),
   z.object({ type: z.literal("accounts.discovery_changed") }),
+  z.object({ type: z.literal("accounts.states_changed") }),
   z.object({ type: z.literal("log.line"), attemptId: z.string(), event: LogEvent }),
   z.object({ type: z.literal("login.progress"), loginId: z.string(), text: z.string(), url: z.string().nullable(), done: z.boolean(), readsCode: z.boolean() }),
   z.object({ type: z.literal("chat.changed"), project: ProjectId.nullable() }),
@@ -537,6 +538,11 @@ export const LoginView = z.object({
 export type LoginView = z.infer<typeof LoginView>;
 
 export const AccountState = z.enum(["logged_in", "logged_out", "unknown"]);
+export type AccountState = z.infer<typeof AccountState>;
+export const AccountCheckState = z.union([AccountState, z.literal("checking")]);
+export type AccountCheckState = z.infer<typeof AccountCheckState>;
+export const AccountCheckStates = z.record(z.string(), AccountCheckState);
+export type AccountCheckStates = z.infer<typeof AccountCheckStates>;
 
 export const AccountOptions = z.object({ models: z.array(z.string()), efforts: z.array(z.string()), names: z.record(z.string(), z.string()).optional() });
 export type AccountOptions = z.infer<typeof AccountOptions>;
@@ -702,6 +708,7 @@ export const routes = {
   loginCode: { method: "POST", path: "/logins/:id/code", params: IdParams, body: LoginCodeBody, response: Ok },
   recheckLogin: { method: "POST", path: "/logins/:id/recheck", params: IdParams, response: LoginView },
   recheckAccount: { method: "POST", path: "/accounts/:id/recheck", params: IdParams, response: z.object({ state: AccountState }) },
+  getAccountStates: { method: "GET", path: "/accounts/states", response: AccountCheckStates },
   startAccountLogin: { method: "POST", path: "/accounts/:id/login", params: IdParams, response: z.object({ loginId: z.string() }) },
   startTrackerLogin: { method: "POST", path: "/trackers/:server/login", params: z.object({ server: z.enum(["atlassian", "linear"]) }), response: z.object({ loginId: z.string() }) },
   accountOptions: { method: "GET", path: "/accounts/:id/options", params: IdParams, query: z.object({ model: z.string().min(1).optional() }), response: AccountOptions.nullable() },

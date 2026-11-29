@@ -151,6 +151,7 @@ it("puts the state next to the name, Edit before the switch and the switch last 
   ] });
   api.call.mockImplementation(async (route: string, input?: RouteInput<"recheckAccount">) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { "gh-ada": "logged_in", atlassian: "logged_out" };
     if (route === "getActiveJira") return null;
     if (route === "recheckAccount") return { state: input?.params?.id === "atlassian" ? "logged_out" : "logged_in" };
     return fallback(route);
@@ -212,14 +213,14 @@ it("lists Git hosting and MCP tracker accounts once, with the MCP badge before t
   ] });
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { "gh-ada": "logged_in", "glab-lin": "logged_in", atlassian: "logged_in", linear: "logged_in" };
     if (route === "getActiveJira") return null;
-    if (route === "recheckAccount") return { state: "logged_in" };
     return fallback(route);
   });
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   await within(trackers).findByText("GitHub");
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("discoverAccounts"));
+  expect(api.call).not.toHaveBeenCalledWith("discoverAccounts");
   expect(within(trackers).getByText("GitLab")).toBeTruthy();
   expect(within(trackers).getByText("ada")).toBeTruthy();
   expect(within(trackers).getByText("lin")).toBeTruthy();
@@ -267,8 +268,10 @@ it("persists Show unavailable in Trackers across visits", async () => {
 it("replaces a pending provider row with the verified MCP account", async () => {
   const fallback = api.call.getMockImplementation()!;
   let accounts: Accounts = Accounts.parse({ accounts: [] });
+  let states: RouteResult<"getAccountStates"> = {};
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: String(accounts.accounts.length + 1) };
+    if (route === "getAccountStates") return states;
     if (route === "getActiveJira") return null;
     if (route === "startTrackerLogin") return { loginId: "tool:atlassian" };
     if (route === "recheckAccount") return { state: "logged_in" };
@@ -286,10 +289,12 @@ it("replaces a pending provider row with the verified MCP account", async () => 
   accounts = Accounts.parse({ accounts: [{
     id: "atlassian", kind: "service", service: "Atlassian", tool: "atlassian", user: "alice", site: "team.atlassian.net",
   }] });
+  states = { atlassian: "logged_in" };
   act(() => {
     for (const listener of [...api.listeners]) {
       listener({ type: "login.progress", loginId: "tool:atlassian", text: "Connected to Atlassian.", url: null, done: true, readsCode: false });
       listener({ type: "configuration.changed", kind: "accounts" });
+      listener({ type: "accounts.states_changed" });
     }
   });
   await waitFor(() => expect(screen.queryByText("Signing in…")).toBeNull());
@@ -304,6 +309,7 @@ it("offers Connect MCP on the CLI Jira row and shows no MCP badge until MCP is a
   }] });
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { atlassian: "logged_out" };
     if (route === "getActiveJira") return {
       site: "first.atlassian.net", account: { id: "jira-login", kind: "service", service: "Jira", tool: "acli", user: "alice@example.test" },
     };
@@ -333,6 +339,7 @@ it("keeps a disabled Jira account visible with its switch while the CLI login is
   }] });
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { atlassian: "logged_out" };
     if (route === "getActiveJira") return {
       site: "first.atlassian.net", account: { id: "jira-login", kind: "service", service: "Jira", tool: "acli", user: "alice@example.test" },
     };
@@ -361,6 +368,7 @@ it("refreshes Trackers when a Git hosting login completes", async () => {
   let loggedIn: boolean = false;
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { "gh-ada": loggedIn ? "logged_in" : "logged_out" };
     if (route === "getActiveJira") return null;
     if (route === "recheckAccount") return { state: loggedIn ? "logged_in" : "logged_out" };
     if (route === "startAccountLogin") return { loginId: "tool:gh-ada" };
@@ -390,6 +398,7 @@ it("refreshes Git hosting when a Trackers login completes", async () => {
   let loggedIn: boolean = false;
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { "gh-ada": loggedIn ? "logged_in" : "logged_out" };
     if (route === "getActiveJira") return null;
     if (route === "recheckAccount") return { state: loggedIn ? "logged_in" : "logged_out" };
     if (route === "startAccountLogin") return { loginId: "tool:gh-ada" };
@@ -443,6 +452,7 @@ beforeEach(() => {
     if (route === "getSettings") return { value: SettingsSchema.parse({}), sha256: "settings-v1" };
     if (route === "getAccounts") return { value: Accounts.parse({}), sha256: "accounts-v1" };
     if (route === "getAccountDiscovery") return [];
+    if (route === "getAccountStates") return {};
     if (route === "discoverAccounts") return { ok: true };
     if (route === "getSetup") return { workingAccounts: [], harnesses: [
       { connector: "claude-code", installed: false, version: null, loggedIn: false, loginCheck: "identity" },
@@ -463,6 +473,196 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("opens Settings without checking accounts or starting discovery", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+    { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
+    { id: "atlassian", kind: "service", service: "Atlassian", tool: "atlassian", user: "ada@example.test", site: "team.atlassian.net" },
+  ] });
+  const logins: LoginView[] = [
+    { id: "claude:local", account: "claude", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: true, state: "logged_out", email: null, plan: null, running: false },
+  ];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { "gh-ada": "checking", atlassian: "logged_in" };
+    if (route === "listLogins") return logins;
+    return fallback(route);
+  });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
+  const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
+  await within(within(forge).getByText("GitHub").closest("li")!).findByText("Checking…");
+  await within(trackers).findByRole("img", { name: "Logged in" });
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("getAccountStates"));
+  expect(api.call.mock.calls.filter(([route]) => ["discoverAccounts", "recheckAccount", "recheckLogin"].includes(route))).toEqual([]);
+});
+
+it("shows Checking without Log in in AI tools until the startup check is stored", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+  ] });
+  let state: LoginView["state"] = "unchecked";
+  const login = (): LoginView => ({
+    id: "claude-code:local", account: "claude-code", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: false, state, email: null, plan: null, running: false,
+  });
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return [login()];
+    return fallback(route);
+  });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
+  const row: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
+  expect(within(row).getByText("Checking…")).toBeTruthy();
+  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
+
+  state = "logged_out";
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "configuration.changed", kind: "accounts" });
+  });
+  expect(await within(row).findByText("Logged out")).toBeTruthy();
+  expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy();
+});
+
+it("shows Checking without Log in in AI tools while Check runs", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+  ] });
+  const logins: LoginView[] = [
+    { id: "claude-code:local", account: "claude-code", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
+  ];
+  let finish: ((login: LoginView) => void) | undefined;
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins;
+    if (route === "recheckLogin") return new Promise<LoginView>((resolve) => { finish = resolve; });
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
+  const row: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
+  const check: HTMLButtonElement = within(aiTools).getByRole("button", { name: "Check" });
+  await waitFor(() => expect(check.disabled).toBe(false));
+  expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy();
+
+  await user.click(check);
+  await waitFor(() => expect(within(row).getByText("Checking…")).toBeTruthy());
+  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
+
+  act(() => finish!(logins[0]!));
+  await waitFor(() => expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy());
+});
+
+it("shows Checking without Log in in Git hosting while the account is checked", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
+  ] });
+  let states: RouteResult<"getAccountStates"> = { "gh-ada": "checking" };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return states;
+    return fallback(route);
+  });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
+  const row: HTMLElement = (await within(forge).findByText("GitHub")).closest("li")!;
+  expect(await within(row).findByText("Checking…")).toBeTruthy();
+  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
+
+  states = { "gh-ada": "logged_out" };
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "accounts.states_changed" });
+  });
+  expect(await within(row).findByText("Logged out")).toBeTruthy();
+  expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy();
+});
+
+it("shows Checking without Log in in Git hosting while Check runs", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
+  ] });
+  let finish: ((result: { state: "logged_out" }) => void) | undefined;
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { "gh-ada": "logged_out" };
+    if (route === "recheckAccount") return new Promise<{ state: "logged_out" }>((resolve) => { finish = resolve; });
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
+  const row: HTMLElement = (await within(forge).findByText("GitHub")).closest("li")!;
+  const check: HTMLButtonElement = within(forge).getByRole("button", { name: "Check" });
+  await waitFor(() => expect(check.disabled).toBe(false));
+  expect(await within(row).findByRole("button", { name: "Log in" })).toBeTruthy();
+
+  await user.click(check);
+  await waitFor(() => expect(within(row).getByText("Checking…")).toBeTruthy());
+  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
+
+  act(() => finish!({ state: "logged_out" }));
+  await waitFor(() => expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy());
+});
+
+it("shows Checking without Log in in Trackers while the account is checked", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "atlassian", kind: "service", service: "Atlassian", tool: "atlassian", user: "ada@example.test", site: "team.atlassian.net" },
+  ] });
+  let states: RouteResult<"getAccountStates"> = { atlassian: "checking" };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return states;
+    return fallback(route);
+  });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
+  const row: HTMLElement = (await within(trackers).findByText("Jira")).closest("li")!;
+  expect(await within(row).findByText("Checking…")).toBeTruthy();
+  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
+
+  states = { atlassian: "logged_out" };
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "accounts.states_changed" });
+  });
+  expect(await within(row).findByText("Logged out")).toBeTruthy();
+  expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy();
+});
+
+it("shows Checking without Log in in Trackers while Check runs", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "atlassian", kind: "service", service: "Atlassian", tool: "atlassian", user: "ada@example.test", site: "team.atlassian.net" },
+  ] });
+  let finish: ((result: { state: "logged_out" }) => void) | undefined;
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { atlassian: "logged_out" };
+    if (route === "recheckAccount") return new Promise<{ state: "logged_out" }>((resolve) => { finish = resolve; });
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
+  const row: HTMLElement = (await within(trackers).findByText("Jira")).closest("li")!;
+  const check: HTMLButtonElement = within(trackers).getByRole("button", { name: "Check" });
+  await waitFor(() => expect(check.disabled).toBe(false));
+  expect(await within(row).findByRole("button", { name: "Log in" })).toBeTruthy();
+
+  await user.click(check);
+  await waitFor(() => expect(within(row).getByText("Checking…")).toBeTruthy());
+  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
+
+  act(() => finish!({ state: "logged_out" }));
+  await waitFor(() => expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy());
+});
+
 it("centers the page at the shared width", () => {
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   expect(screen.getByRole("heading", { name: "Settings", level: 1 }).closest<HTMLElement>(`.${ui.pageInner}`)!.style.maxWidth).toBe(`${pageWidth}px`);
@@ -470,7 +670,7 @@ it("centers the page at the shared width", () => {
 
 it("turns an account off and on from its row and skips its login check", async () => {
   const fallback = api.call.getMockImplementation()!;
-  const accounts: Accounts = Accounts.parse({ accounts: [
+  let accounts: Accounts = Accounts.parse({ accounts: [
     { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription", enabled: true },
     { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "Ada", email: "ada@example.test" }, enabled: true },
     { id: "atlassian", kind: "service", service: "Atlassian", tool: "atlassian", user: "ada@example.test", site: "team.atlassian.net", enabled: true },
@@ -478,12 +678,17 @@ it("turns an account off and on from its row and skips its login check", async (
   const logins: LoginView[] = [
     { id: "claude-code:local", account: "claude-code", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
   ];
-  api.call.mockImplementation(async (route: string) => {
+  let states: RouteResult<"getAccountStates"> = {};
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"putAccounts">) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
-    if (route === "listLogins") return logins;
+    if (route === "getAccountStates") return states;
+    if (route === "listLogins") return [...logins];
     if (route === "recheckAccount") return { state: "logged_out" };
     if (route === "recheckLogin") return logins[0];
-    if (route === "putAccounts") return { sha256: "accounts-v2" };
+    if (route === "putAccounts" && input?.body) {
+      accounts = Accounts.parse(input.body.value);
+      return { sha256: "accounts-v2" };
+    }
     return fallback(route);
   });
   const user = userEvent.setup();
@@ -522,11 +727,27 @@ it("turns an account off and on from its row and skips its login check", async (
   api.call.mockClear();
   await waitFor(() => expect(within(aiRow).getByRole("switch", { name: "Enable Claude Code" }).matches(":disabled")).toBe(false));
   await user.click(within(aiRow).getByRole("switch", { name: "Enable Claude Code" }));
-  expect(await within(aiRow).findByText("Logged out")).toBeTruthy();
-  expect(within(aiRow).getByRole("button", { name: "Log in" })).toBeTruthy();
+  expect(await within(aiRow).findByText("Checking…")).toBeTruthy();
+  expect(within(aiRow).queryByRole("button", { name: "Log in" })).toBeNull();
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("putAccounts", {
     body: { value: { accounts: expect.arrayContaining([expect.objectContaining({ id: "claude-code", enabled: true })]) }, baseSha256: "accounts-v2" },
   }));
+
+  states = { "claude-code": "checking" };
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "accounts.states_changed" });
+  });
+  expect(await within(aiRow).findByText("Checking…")).toBeTruthy();
+
+  states = { "claude-code": "logged_out" };
+  act(() => {
+    for (const listener of [...api.listeners]) {
+      listener({ type: "accounts.states_changed" });
+      listener({ type: "configuration.changed", kind: "accounts" });
+    }
+  });
+  expect(await within(aiRow).findByText("Logged out")).toBeTruthy();
+  expect(within(aiRow).getByRole("button", { name: "Log in" })).toBeTruthy();
 });
 
 it("shows the AI tool logo and fixed colour on a pending AI tool row", async () => {
@@ -1003,29 +1224,26 @@ it("keeps AI tool colours fixed and puts the state next to the name", async () =
 it.each([
   { final: "logged_in", badge: "Logged in", dot: true },
   { final: "unknown", badge: "No models", dot: false },
-])("waits for the model check before showing $badge", async ({ final, badge, dot }) => {
+])("shows $badge once the startup model check is stored", async ({ final, badge, dot }) => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [{ id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" }] });
   let checked = false;
-  let release: () => void = () => undefined;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
   const view = (state: LoginView["state"]): LoginView => ({ id: "pi:local", account: "pi", osUser: "local", connector: "pi", loginCheck: "models", defaultDir: true, state, email: null, plan: null, running: false });
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
     if (route === "listLogins") return [view(checked ? final as LoginView["state"] : "unchecked")];
-    if (route === "recheckLogin") {
-      await gate;
-      checked = true;
-      return view(final as LoginView["state"]);
-    }
     return fallback(route);
   });
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const pi: HTMLElement = (await screen.findByText("Pi")).closest("li")!;
   expect(within(pi).getByText("Checking…")).toBeTruthy();
   expect(within(pi).queryByText("No models")).toBeNull();
-  act(() => release());
+  checked = true;
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "configuration.changed", kind: "accounts" });
+  });
   await waitFor(() => dot ? expect(within(pi).getByRole("img", { name: "Logged in" })).toBeTruthy() : expect(within(pi).getByText(badge)).toBeTruthy());
+  expect(api.call).not.toHaveBeenCalledWith("recheckLogin", expect.anything());
 });
 
 it("checks only the accounts in the selected panel and keeps Check out of account rows", async () => {
@@ -1086,6 +1304,83 @@ it("checks only the accounts in the selected panel and keeps Check out of accoun
     ["recheckAccount", { params: { id: "atlassian" } }],
   ]);
   expect(api.call.mock.calls.some(([route]) => route === "discoverAccounts")).toBe(true);
+});
+
+it("leaves accounts that are still being checked out of the Check targets", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
+    { id: "glab-lin", kind: "forge", forge: "gitlab", tool: "glab", host: "gitlab.com", user: "lin", author: { name: "", email: "" } },
+  ] });
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { "gh-ada": "checking", "glab-lin": "logged_out" };
+    if (route === "recheckAccount") return { state: "logged_in" };
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
+  await within(forge).findByText("Checking…");
+  api.call.mockClear();
+  await user.click(within(forge).getByRole("button", { name: "Check" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("recheckAccount", { params: { id: "glab-lin" } }));
+  expect(api.call).not.toHaveBeenCalledWith("recheckAccount", { params: { id: "gh-ada" } });
+});
+
+it("shows a new CodeCommit account as not checked until its check starts", async () => {
+  let accounts: Accounts = { accounts: [] };
+  let hash: string = "account-v1";
+  let states: RouteResult<"getAccountStates"> = {};
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"putAccounts"> | RouteInput<"getForgeAccountDefaults">) => {
+    if (route === "getSettings") return { value: SettingsSchema.parse({}), sha256: "settings-v1" };
+    if (route === "getAccounts") return { value: accounts, sha256: hash };
+    if (route === "getAccountDiscovery") return [];
+    if (route === "getAccountStates") return states;
+    if (route === "getActiveJira") return null;
+    if (route === "discoverAccounts") return { ok: true };
+    if (route === "getStatus") return { homeFindings: [], globalPause: false, notifications: 0, interrupted: 0, version: "test" };
+    if (route === "getForgeAccountDefaults") return {
+      author: { name: "", email: "" },
+      codeCommit: input?.query?.awsProfile === "default" ? { host: "git-codecommit.eu-west-1.amazonaws.com", user: "ada" } : null,
+    };
+    if (route === "listLogins") return [];
+    if (route === "putAccounts" && input?.body) {
+      accounts = Accounts.parse(input.body.value);
+      hash += "-next";
+      return { sha256: hash };
+    }
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
+  const add: HTMLButtonElement = within(forge).getByRole("button", { name: "Add account" });
+  await waitFor(() => expect(add.disabled).toBe(false));
+  await user.click(add);
+  const dialog = within(await screen.findByRole("dialog", { name: "Add a Git hosting account" }));
+  dialog.getByRole("combobox", { name: "Service" }).focus();
+  await user.keyboard("{ArrowDown}");
+  await user.click(await screen.findByRole("option", { name: "AWS CodeCommit" }));
+  const submit: HTMLButtonElement = dialog.getByRole("button", { name: "Add account" });
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  await user.click(submit);
+  const row: HTMLElement = (await within(forge).findByText("AWS CodeCommit")).closest("li")!;
+  expect(await within(row).findByText("Not checked")).toBeTruthy();
+  expect(within(row).queryByText("Checking…")).toBeNull();
+  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
+
+  states = { "aws-default": "checking" };
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "accounts.states_changed" });
+  });
+  expect(await within(row).findByText("Checking…")).toBeTruthy();
+
+  states = { "aws-default": "logged_in" };
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "accounts.states_changed" });
+  });
+  expect(await within(row).findByRole("img", { name: "Logged in" })).toBeTruthy();
 });
 
 it("shows checking only in the pending provider rows and keeps other settings usable", async () => {
@@ -1197,6 +1492,7 @@ it.each([
     if (route === "getSettings") return { value: SettingsSchema.parse({}), sha256: "settings-v1" };
     if (route === "getAccounts") return { value: accounts, sha256: hash };
     if (route === "getAccountDiscovery") return [];
+    if (route === "getAccountStates") return {};
     if (route === "discoverAccounts") return { ok: true };
     if (route === "getStatus") return { homeFindings: [], globalPause: false, notifications: 0, interrupted: 0, version: "test" };
     if (route === "getForgeAccountDefaults") return {

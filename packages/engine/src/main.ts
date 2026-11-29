@@ -10,13 +10,14 @@ import { globalFileHandlers } from "./api/routes/settings";
 import { appName, assistantAgentId, BuiltInHarness, defaultAgentId, defaultJobLimit, ForgeDiscovery, freeProjectManager, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
 import { listOptions, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
-import type { Account, AccountOptions, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, Tiers, WhyView } from "@pecore/schemas";
+import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, Tiers, WhyView } from "@pecore/schemas";
 import type { AccountDiscovery } from "@pecore/schemas";
 import { HttpError } from "./api/server";
 import type { CompleteProjectImportBody, ExportProjectBody, ExportProjectResult, ImportProjectBody, ImportProjectPreview, ImportProjectResult } from "@pecore/schemas";
 import { AgentServices, protectedUser, spawnFor } from "./accounts/agents";
 import type { AgentPaths, LoginInfo } from "./accounts/agents";
 import { atlassianSite, checkTrackerBridge, hasTrackerTokens, setMcpHome, TrackerMcpAuthError, TrackerMcpUnavailableError, trackerIdentity } from "./accounts/atlassian";
+import { activeJiraAccount } from "./accounts/jira";
 import { LoginRunner } from "./accounts/login";
 import type { TrackerBridge } from "./accounts/tracker-mcp";
 import { trackerTimeoutMs } from "./accounts/tracker-mcp";
@@ -98,6 +99,10 @@ export class Engine extends EventEmitter {
   private modelSetupDone: Promise<void> = Promise.resolve();
   private readonly discovering = new Set<AccountDiscovery>();
   private readonly discoveries = new Map<AccountDiscovery, Promise<unknown>>();
+  private readonly checkStates = new Map<string, AccountCheckState>();
+  private readonly accountChecks = new Map<string, Promise<AccountState>>();
+  private jiraAccount: Awaited<ReturnType<typeof activeJiraAccount>> = null;
+  private jiraRead: Promise<void> | null = null;
   private setupHarnesses: SetupView["harnesses"] = BuiltInHarness.options.map((connector) => ({ connector, installed: false, version: null, loggedIn: false, loginCheck: "identity" }));
   globalPause = false;
   private readonly loginRunner = new LoginRunner((p) => this.live({ type: "login.progress", ...p }));
@@ -165,7 +170,9 @@ export class Engine extends EventEmitter {
       ? this.setupForges().catch((error: unknown) => console.error("forge setup:", error)) : Promise.resolve();
     const trackerSetup: Promise<void> = this.opts.discoverTrackers
       ? this.setupTrackers().catch((error: unknown) => console.error("tracker setup:", error)) : Promise.resolve();
-    this.setupDone = Promise.all([this.modelSetupDone, forgeSetup, trackerSetup]).then(() => undefined);
+    if (this.opts.discoverTrackers) void this.refreshActiveJira().catch((error: unknown) => console.error("Jira CLI read:", error));
+    const toolSetup: Promise<void> = Promise.all([forgeSetup, trackerSetup]).then(() => undefined);
+    this.setupDone = Promise.all([this.modelSetupDone, toolSetup]).then(() => undefined);
     if (this.opts.detectRuntime && this.settings.servicesRuntime === null) {
       this.runtimeDetection = this.detectServicesRuntime(this.opts.detectRuntime).catch((error: unknown) => console.error("services runtime detection:", error));
     }
@@ -197,13 +204,16 @@ export class Engine extends EventEmitter {
     });
     this.stopNodeWaitWatch = nodeWaitWatch.stop;
     this.wakeNodeWaitWatch = nodeWaitWatch.wake;
-    if (this.agents && this.opts.checkLogins !== false) {
-      this.startupReads = this.modelSetupDone.then(() => this.checkAllLogins()).then(() => {
+    if (this.opts.checkLogins !== false) {
+      const loginChecks: Promise<void> = this.agents ? this.modelSetupDone.then(() => this.checkAllLogins()) : Promise.resolve();
+      const accountChecks: Promise<void> = toolSetup.then(() => this.checkToolAccounts());
+      this.startupReads = Promise.all([loginChecks, accountChecks]).then(() => {
+        if (!this.agents) return;
         this.configurationChanged("accounts");
         this.emit("logins");
       }).catch((error: unknown) => console.error("login check:", error))
         .then(async () => {
-          if (this.shuttingDown) return;
+          if (this.shuttingDown || !this.agents) return;
           const reads: Promise<unknown>[] = this.accounts.accounts.filter(({ kind }) => kind === "model").map(({ id }) => this.accountOptions(id));
           const chats: (ChatAgent | undefined)[] = [this.chatAgent(), ...Array.from(this.projects.keys(), (id) => this.chatAgent(id))];
           for (const { model } of [...this.agentCatalog().agents, ...chats.filter((agent) => agent !== undefined)]) {
@@ -270,7 +280,7 @@ export class Engine extends EventEmitter {
 
   async discoverAccounts(): Promise<void> {
     if (this.shuttingDown) return;
-    await Promise.all([this.setupForges(false), this.setupTrackers(false)]);
+    await Promise.all([this.setupForges(false), this.setupTrackers(false), this.refreshActiveJira()]);
   }
 
   private async discoverAccount<T>(provider: AccountDiscovery, work: () => Promise<T>): Promise<T | undefined> {
@@ -344,6 +354,7 @@ export class Engine extends EventEmitter {
         this.configuration.write({ accounts: { accounts: [...accounts.accounts, ...added] } });
         this.accounts = withForgeHosts(this.configuration.accounts());
         this.configurationChanged("accounts");
+        for (const account of added) void this.recheckAccount(account.id).catch((error: unknown) => console.error(`account ${account.id}:`, error));
         return added.length;
       });
     })));
@@ -358,15 +369,20 @@ export class Engine extends EventEmitter {
       if (this.shuttingDown) return 0;
       if (!await hasTrackerTokens(server)) return 0;
       if (existing && !accountEnabled(existing)) return 0;
+      if (existing) {
+        await this.recheckAccount(existing.id);
+        return 0;
+      }
       try {
-        const id: string = existing?.id ?? this.trackerAccountId(server);
+        const id: string = this.trackerAccountId(server);
         const options = { timeoutMs: trackerTimeoutMs };
         const site: string | null = server === "atlassian" ? await atlassianSite(id, options) : null;
         if (server === "atlassian" && !site) return 0;
         await checkTrackerBridge(id, server, options);
         const user: string | null = await trackerIdentity(id, server, options).catch(() => null);
         await this.saveService(id, server, site, user);
-        return existing ? 0 : 1;
+        this.setAccountState(id, "logged_in");
+        return 1;
       } catch (error) {
         if (error instanceof TrackerMcpAuthError || error instanceof TrackerMcpUnavailableError) return 0;
         throw error;
@@ -374,6 +390,21 @@ export class Engine extends EventEmitter {
     })));
     const added: number = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
     if (notify && added) this.notify({ kind: "auto-setup", title: `${appName} setup`, body: `Added ${added} tracker ${added === 1 ? "account" : "accounts"}.` });
+  }
+
+  private refreshActiveJira(): Promise<void> {
+    if (this.jiraRead) return this.jiraRead;
+    const read: Promise<void> = activeJiraAccount().then((account) => {
+      this.jiraAccount = account;
+    }).finally(() => {
+      if (this.jiraRead === read) this.jiraRead = null;
+    });
+    this.jiraRead = read;
+    return read;
+  }
+
+  activeJira(): Awaited<ReturnType<typeof activeJiraAccount>> {
+    return this.jiraAccount;
   }
 
   private async detectServicesRuntime(detect: () => Promise<Settings["servicesRuntime"]>): Promise<void> {
@@ -440,6 +471,16 @@ export class Engine extends EventEmitter {
       return harness.success ? [harness.data] : [];
     });
     if (connectors.length) void this.setupModels(connectors).catch((error: unknown) => console.error("model setup:", error));
+    const due: Account[] = value.accounts.accounts.filter((account) => {
+      if (!accountEnabled(account)) return false;
+      const prior = previous.accounts.find((entry) => entry.id === account.id);
+      return !!prior && !accountEnabled(prior);
+    });
+    const added: ForgeAccount[] = value.accounts.accounts.filter((account): account is ForgeAccount =>
+      account.kind === "forge" && accountEnabled(account) && !previous.accounts.some((entry) => entry.id === account.id));
+    for (const account of [...due, ...added]) void this.recheckAccount(account.id).then(() => {
+      if (account.kind === "model") this.configurationChanged("accounts");
+    }).catch((error: unknown) => console.error(`account ${account.id}:`, error));
     for (const { ctx } of this.projects.values()) ctx.settings = this.settings;
     this.kick();
     return [];
@@ -451,6 +492,7 @@ export class Engine extends EventEmitter {
     this.accounts = withForgeHosts(value.accounts);
     this.profiles = value.profiles;
     this.tiers = value.tiers;
+    for (const id of this.checkStates.keys()) if (!value.accounts.accounts.some((account) => account.id === id)) this.checkStates.delete(id);
   }
 
   private loginView(l: LoginInfo): LoginView {
@@ -556,24 +598,64 @@ export class Engine extends EventEmitter {
     return a;
   }
 
-  async recheckAccount(id: string): Promise<"logged_in" | "logged_out" | "unknown"> {
+  accountStates(): AccountCheckStates {
+    return Object.fromEntries(this.checkStates);
+  }
+
+  private setAccountState(id: string, state: AccountCheckState): void {
+    if (this.checkStates.get(id) === state) return;
+    this.checkStates.set(id, state);
+    this.live({ type: "accounts.states_changed" });
+  }
+
+  private async checkToolAccounts(): Promise<void> {
+    const accounts: Account[] = this.accounts.accounts.filter((account) => account.kind !== "model" && accountEnabled(account) && !this.checkStates.has(account.id));
+    const results: PromiseSettledResult<AccountState>[] = await Promise.allSettled(accounts.map(({ id }) => this.recheckAccount(id)));
+    for (const result of results) if (result.status === "rejected") console.error("account check:", result.reason);
+  }
+
+  async recheckAccount(id: string): Promise<AccountState> {
     const a = this.account(id);
     if (!accountEnabled(a)) return "unknown";
+    const running: Promise<AccountState> | undefined = this.accountChecks.get(id);
+    if (running) return running;
+    const check: Promise<AccountState> = (async () => {
+      this.setAccountState(id, "checking");
+      if (a.kind === "model" && this.agents && await this.agents.markState(id, "unchecked")) this.configurationChanged("accounts");
+      try {
+        const state: AccountState = await this.checkAccount(a);
+        this.setAccountState(id, state);
+        return state;
+      } catch (error) {
+        this.setAccountState(id, "unknown");
+        if (a.kind === "model" && this.agents && await this.agents.markState(id, "unknown")) this.configurationChanged("accounts");
+        throw error;
+      }
+    })();
+    this.accountChecks.set(id, check);
+    try {
+      return await check;
+    } finally {
+      if (this.accountChecks.get(id) === check) this.accountChecks.delete(id);
+    }
+  }
+
+  private async checkAccount(a: Account): Promise<AccountState> {
     if (a.kind === "forge") {
       const ok = await identityOk(a);
-      if (ok) await this.releaseAuth(id, null);
+      if (ok) await this.releaseAuth(a.id, null);
       return ok ? "logged_in" : "logged_out";
     }
     if (a.kind === "service") {
-      if ((a.tool !== "atlassian" && a.tool !== "linear") || this.loginRunner.isActive(`tool:${id}`)) return "unknown";
+      if ((a.tool !== "atlassian" && a.tool !== "linear") || this.loginRunner.isActive(`tool:${a.id}`)) return "unknown";
       try {
         const options = { timeoutMs: trackerTimeoutMs };
-        const site: string | null = a.tool === "atlassian" ? await atlassianSite(id, options) : null;
+        const site: string | null = a.tool === "atlassian" ? await atlassianSite(a.id, options) : null;
         if (a.tool === "atlassian" && !site) return "logged_out";
-        if (a.tool !== "atlassian") await checkTrackerBridge(id, a.tool, options);
-        const user: string | null = await trackerIdentity(id, a.tool, options).catch(() => null);
-        await this.saveService(id, a.tool, site, user);
-        await this.releaseAuth(id, null);
+        if (a.tool !== "atlassian") await checkTrackerBridge(a.id, a.tool, options);
+        const user: string | null = await trackerIdentity(a.id, a.tool, options).catch(() => null);
+        await this.saveService(a.id, a.tool, site, user);
+        await this.releaseAuth(a.id, null);
         return "logged_in";
       } catch (error) {
         if (error instanceof TrackerMcpAuthError) return "logged_out";
@@ -582,7 +664,7 @@ export class Engine extends EventEmitter {
       }
     }
     const states = [];
-    for (const l of ((await this.agents?.logins()) ?? []).filter((x) => x.account === id)) states.push((await this.checkLoginInfo(l)).state);
+    for (const l of ((await this.agents?.logins()) ?? []).filter((x) => x.account === a.id)) states.push((await this.checkLoginInfo(l)).state);
     return states.includes("logged_out") ? "logged_out" : states.length > 0 && states.every((s) => s === "logged_in") ? "logged_in" : "unknown";
   }
 
@@ -622,10 +704,18 @@ export class Engine extends EventEmitter {
   }
 
   private async finishTrackerLogin(id: string, server: TrackerBridge): Promise<void> {
-    const site: string | null = server === "atlassian" ? await atlassianSite(id) : null;
-    if (server === "atlassian" && !site) throw new Error("The Atlassian account cannot access a Jira site.");
-    const user: string | null = await trackerIdentity(id, server).catch(() => null);
-    await this.saveService(id, server, site, user);
+    try {
+      const site: string | null = server === "atlassian" ? await atlassianSite(id) : null;
+      if (server === "atlassian" && !site) throw new Error("The Atlassian account cannot access a Jira site.");
+      const user: string | null = await trackerIdentity(id, server).catch(() => null);
+      await this.saveService(id, server, site, user);
+      this.setAccountState(id, "logged_in");
+    } catch (error) {
+      if (this.accounts.accounts.some((account) => account.id === id)) {
+        this.setAccountState(id, error instanceof TrackerMcpUnavailableError ? "unknown" : "logged_out");
+      }
+      throw error;
+    }
     await this.releaseAuth(id, null);
   }
 
