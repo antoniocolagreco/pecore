@@ -26,6 +26,13 @@
   user-select: none;
 }
 
+.value {
+  color: var(--text);
+  font-size: var(--text-size);
+  line-height: var(--line-height);
+  overflow-wrap: anywhere;
+}
+
 .field[data-disabled] .label,
 .label[data-disabled] {
   color: var(--text-3);

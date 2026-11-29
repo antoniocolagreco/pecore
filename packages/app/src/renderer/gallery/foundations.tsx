@@ -5,9 +5,13 @@ import { AgentCard } from "../components/AgentCard";
 import { BoundaryCard, NodeCard } from "../components/NodeCard";
 import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
 import { Button } from "../ds/button";
-import { Badge, Card, Section as FormSection } from "../ds/feedback";
+import { Checkbox, Switch } from "../ds/choice";
+import { Badge, Card, FieldGroup, Section as FormSection } from "../ds/feedback";
+import { ReadOnlyField, TextField } from "../ds/field";
 import * as icons from "../ds/icons";
 import { PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";
+import { Select } from "../ds/select";
+import { NumberField } from "../ds/values";
 import g from "./gallery.module.css";
 
 export function slug(title: string): string {
@@ -51,7 +55,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
   {
     title: "Components",
     items: [
-      <>Build screens only from <code>ds/</code> (this page) and the page shell <code>Page</code>, <code>PageContent</code>, <code>PageActions</code> and <code>ErrorText</code> from <code>components/</code>. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
+      <>Build screens only from <code>ds/</code> (this page) and the page shell <code>Page</code>, <code>PageContent</code>, <code>PageActions</code> and <code>ErrorText</code> from <code>components/</code>. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, a group of related fields is <code>FieldGroup</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
       <>No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: the 24 agent colours, each with its agent name, and a custom colour from the system picker.</>,
       <>Before writing a new component, look here. If one is close, extend it in <code>ds/</code> instead of copying it into a screen.</>,
       <>A new or changed component is added to this page in the same commit.</>,
@@ -347,8 +351,10 @@ const sampleAccount: ModelAccount = {
 };
 
 export function Surfaces() {
+  const [polling, setPolling] = useState(true);
+  const [output, setOutput] = useState("spec");
   return (
-    <Section title="Cards and panels" note="Surfaces are --surface with a --separator outline; never draw a new frame with its own border and shadow.">
+    <Section title="Cards and panels" note="Surfaces are --surface with a --separator outline. A FieldGroup adds a thin inner frame for related fields. Never draw a new frame with its own border and shadow in a screen.">
       <div className={g.wide}>
         <Example caption="Page header (Page)">
           <div className={g.pageHeader}>
@@ -383,6 +389,40 @@ export function Surfaces() {
           <h3>Repository</h3>
           <span className={g.muted}>A settings group on a page.</span>
         </Card>
+      </Example>
+      <Example caption="Field group">
+        <FieldGroup title="Run" description="How the node runs.">
+          <TextField label="Node timeout" defaultValue="120" suffix="sec" />
+          <Switch label="Can edit files" detail="Allow this node to edit the job's files." defaultChecked />
+        </FieldGroup>
+      </Example>
+      <Example caption="Field group with a wait box header">
+        <FieldGroup title="Wait and check again" description="Re-run check automatically when the command exits with a pending status."
+          leading={<Checkbox ariaLabel="Wait and check again" checked={polling} onCheckedChange={setPolling} />}
+          badge={polling && <Badge tone="accent">Polling enabled</Badge>}
+          actions={<Button size="sm" variant="ghost">Collapse</Button>} flush>
+          <div className={g.panelBody}>
+            <div className={g.fieldRow}>
+              <NumberField label="Check interval" defaultValue={30} unit="sec" fullWidth description="Minimum 30 seconds." />
+              <NumberField label="Wait timeout" defaultValue={1800} unit="sec" fullWidth description="From first check." />
+            </div>
+            <NumberField label="Pending exit code" defaultValue={75} min={1} max={255} fullWidth placeholder="e.g. 75"
+              description="The command returns this exit code to schedule another check." />
+          </div>
+        </FieldGroup>
+      </Example>
+      <Example caption="Field group with result rows">
+        <FieldGroup title="Results" description="How this node can end. Each result is a path you connect in the recipe.">
+          <div className={g.fieldRow}>
+            <TextField label="Result" defaultValue="success" />
+            <Select label="Hands on" value={output} onValueChange={(value) => setOutput(value ?? "")}
+              options={[{ value: "", label: "Nothing" }, { value: "spec", label: "Spec" }, { value: "feedback", label: "Feedback" }]} />
+          </div>
+          <div className={g.fieldRow}>
+            <ReadOnlyField label="Result">approved</ReadOnlyField>
+            <Switch label="Allow a note" defaultChecked />
+          </div>
+        </FieldGroup>
       </Example>
       <div className={g.wide}>
         <Example caption="Form panel">

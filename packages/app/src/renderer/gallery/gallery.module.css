@@ -59,6 +59,19 @@
   gap: 8px;
 }
 
+.fieldRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  align-items: end;
+  gap: var(--gap);
+}
+
+.panelBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding: 16px;
+}
 
 .inline {
   display: inline-flex;

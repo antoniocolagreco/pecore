@@ -95,6 +95,14 @@ export function TextField({ label, labelAction, description, error, disabled, cl
   );
 }
 
+export function ReadOnlyField({ label, labelAction, description, error, disabled, className, children }: FieldProps & { children: ReactNode }) {
+  return (
+    <FieldFrame label={label} labelAction={labelAction} description={description} error={error} disabled={disabled} className={className}>
+      <span className={s.value}>{children}</span>
+    </FieldFrame>
+  );
+}
+
 export function TextArea({ label, labelAction, description, error, disabled, className, maxLength, mono, rows, ...input }: TextProps & { maxLength?: number; rows?: number }) {
   const [value, setValue] = useText(input);
   const counter = maxLength === undefined ? undefined : (

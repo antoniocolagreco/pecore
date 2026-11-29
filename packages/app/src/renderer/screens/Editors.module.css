@@ -1,18 +1,10 @@
 .fields {
   border: 0;
   margin: 0;
-  padding: 12px 0 0;
+  padding: 0;
   display: grid;
   gap: var(--gap);
   min-width: 0;
-}
-
-.fieldHeading {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: var(--text-size);
-  font-weight: 500;
 }
 
 .sidecar {
@@ -20,17 +12,74 @@
   margin-top: var(--gap);
 }
 
-.outputs {
-  display: grid;
-  gap: var(--gap);
-  margin-top: 8px;
+.waitPanel {
+  overflow: hidden;
+  height: var(--collapsible-panel-height);
+  transition: height 180ms var(--ease-out);
 }
 
-.outputRow {
+.waitPanel[data-starting-style],
+.waitPanel[data-ending-style] {
+  height: 0;
+}
+
+.waitBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding: 16px;
+}
+
+.waitFields,
+.resultRow,
+.resultRule {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   gap: var(--gap);
   align-items: start;
+}
+
+.waitFields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.resultRows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.resultBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.resultRow {
+  align-items: end;
+}
+
+.noteField {
+  align-self: end;
+}
+
+.range {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: var(--text-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .waitFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waitPanel {
+    transition: none;
+  }
 }
 
 .prompt {

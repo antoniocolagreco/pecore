@@ -65,19 +65,32 @@ export function EmptyState({ icon, title, children, action }: { icon?: ReactNode
   );
 }
 
-export function Card({ title, description, actions, footer, padded, className, children, ref, bodyRef }: { title?: ReactNode; description?: ReactNode; actions?: ReactNode; footer?: ReactNode; padded?: boolean; className?: string; children: ReactNode; ref?: Ref<HTMLElement>; bodyRef?: Ref<HTMLDivElement> }) {
+export function Card({
+  title, description, actions, footer, leading, badge, headingLevel = 3, padded, className, bodyClassName, children, ref, bodyRef,
+}: {
+  title?: ReactNode; description?: ReactNode; actions?: ReactNode; footer?: ReactNode; leading?: ReactNode; badge?: ReactNode;
+  headingLevel?: 2 | 3 | 4; padded?: boolean; className?: string; bodyClassName?: string;
+  children: ReactNode; ref?: Ref<HTMLElement>; bodyRef?: Ref<HTMLDivElement>;
+}) {
+  const Heading = `h${headingLevel}` as "h2" | "h3" | "h4";
+  const bodyClass: string = [padded === false ? "" : s.cardBody, bodyClassName ?? ""].filter(Boolean).join(" ");
   return (
-    <section ref={ref} className={[s.card, padded && !title && !footer ? s.cardPadded : "", className ?? ""].join(" ")}>
+    <section ref={ref} className={[s.card, padded && !title && !footer ? s.cardPadded : "", className ?? ""].join(" ")}
+      aria-label={typeof title === "string" ? title : undefined}>
       {title !== undefined && (
         <header className={s.cardHeader}>
+          {leading}
           <div className={s.cardHeading}>
-            <h3 className={s.cardTitle}>{title}</h3>
+            <div className={s.cardTitleRow}>
+              <Heading className={s.cardTitle}>{title}</Heading>
+              {badge}
+            </div>
             {description && <p className={s.cardDescription}>{description}</p>}
           </div>
           {actions}
         </header>
       )}
-      {title !== undefined || footer ? <div ref={bodyRef} className={padded === false ? undefined : s.cardBody}>{children}</div> : children}
+      {title !== undefined || footer ? <div ref={bodyRef} className={bodyClass || undefined}>{children}</div> : children}
       {footer && <footer className={s.cardFooter}>{footer}</footer>}
     </section>
   );
@@ -118,6 +131,17 @@ export function Section({ id, title, description, actions, plain, tone, children
       </header>
       {plain ? children : <Card padded>{children}</Card>}
     </section>
+  );
+}
+
+export function FieldGroup({ title, description, leading, badge, actions, flush, className, children }: {
+  title: ReactNode; description?: ReactNode; leading?: ReactNode; badge?: ReactNode; actions?: ReactNode; flush?: boolean; className?: string; children: ReactNode;
+}) {
+  return (
+    <Card title={title} description={description} leading={leading} badge={badge} actions={actions} headingLevel={4}
+      className={[s.group, className ?? ""].join(" ")} bodyClassName={flush ? s.groupBodyFlush : s.groupBody}>
+      {children}
+    </Card>
   );
 }
 

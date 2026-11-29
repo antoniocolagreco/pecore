@@ -10,7 +10,7 @@ import { Button, IconButton } from "../ds/button";
 import { Checkbox, Chip, Chips, RadioGroup, Switch } from "../ds/choice";
 import { Details, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
 import { Alert, Badge, Card, Count, EmptyState, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
-import { FieldLabel, PasswordField, SearchField, TextArea, TextField } from "../ds/field";
+import { FieldLabel, PasswordField, ReadOnlyField, SearchField, TextArea, TextField } from "../ds/field";
 import { ArrowUpIcon, BellIcon, ChatIcon, FolderIcon, InboxIcon, LinkIcon, MonitorIcon, MoonIcon, MoreIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, StopIcon, SunIcon, TrashIcon } from "../ds/icons";
 import { Dialog, Menu, useToasts } from "../ds/overlay";
 import { Combobox, MultiCombobox, Select } from "../ds/select";
@@ -168,6 +168,9 @@ export function Showcase() {
         </Example>
         <Example caption="Disabled">
           <TextField label="Home folder" defaultValue="~/.pecore" disabled />
+        </Example>
+        <Example caption="Read-only value">
+          <ReadOnlyField label="Kind" description="Chosen when the node was created.">Command</ReadOnlyField>
         </Example>
         <Example caption="Prefix and icon">
           <TextField label="Website" prefix="https://" placeholder="example.com" type="url" />
