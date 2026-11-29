@@ -50,7 +50,7 @@ const reviewed = {
   description: "write, human review, commit",
   start: "write",
   successOutcomes: ["commit:success"],
-  nodes: { write: { use: "write-hello" }, human: { use: "human-review" }, commit: { use: "git-commit" } },
+  nodes: { write: { use: "write-hello" }, human: { use: "human-code-review" }, commit: { use: "git-commit" } },
   edges: [
     { from: "write", on: "done", to: "human" },
     { from: "human", on: "approved", to: "commit" },

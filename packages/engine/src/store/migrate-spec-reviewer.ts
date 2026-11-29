@@ -3,6 +3,7 @@ import type Database from "better-sqlite3";
 import { nodeSidecars } from "../definitions/load";
 import { currentSpecReviewer, previousSpecWriter } from "../definitions/spec-reviewer";
 import { Catalog } from "./catalog";
+import { nextStepId, renameRecipeStep } from "./rename-recipe-step";
 
 function remove(catalog: Catalog, node: Node): void {
   catalog.delete("nodes", previousSpecWriter);
@@ -31,37 +32,6 @@ function install(catalog: Catalog, templates: Catalog): boolean {
   return true;
 }
 
-function nextStepId(db: Database.Database, recipe: string): string {
-  let step: string = currentSpecReviewer;
-  const used = db.prepare<[string, string], string>("SELECT 1 FROM catalog_recipe_steps WHERE recipe = ? AND step = ?").pluck();
-  for (let index: number = 2; used.get(recipe, step); index++) step = `${currentSpecReviewer}-${index}`;
-  return step;
-}
-
-function renameStep(db: Database.Database, recipe: string, step: string, replacement: string, legacyCi: boolean): void {
-  const update = (table: string, column: string, key: string = "recipe"): void => {
-    db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${key} = ? AND ${column} = ?`).run(replacement, recipe, step);
-  };
-  update("catalog_recipe_steps", "step");
-  update("catalog_step_params", "step");
-  update("catalog_step_lists", "step");
-  update("catalog_recipe_edges", "source");
-  update("catalog_recipe_edges", "target");
-  update("catalog_recipe_layout", "step");
-  update("catalog_recipes", "start", "name");
-  update("catalog_recipes", "on_base_changed", "name");
-  if (legacyCi) update("catalog_recipes", "ci_after", "name");
-  db.prepare("UPDATE catalog_step_lists SET value = ? WHERE recipe = ? AND value = ? AND field IN ('reads', 'requires', 'providerNot')").run(replacement, recipe, step);
-  const list = db.prepare<[string], { position: number; value: string }>(
-    "SELECT position, value FROM catalog_recipe_lists WHERE recipe = ? AND field = 'successOutcomes'",
-  ).all(recipe);
-  const set = db.prepare("UPDATE catalog_recipe_lists SET value = ? WHERE recipe = ? AND field = 'successOutcomes' AND position = ?");
-  for (const { position, value } of list) {
-    if (!value.startsWith(step + ":")) continue;
-    set.run(replacement + value.slice(step.length), recipe, position);
-  }
-}
-
 export function migrateSpecReviewer(db: Database.Database, sql: string, project: boolean, inherited?: Database.Database): void {
   const hasNodes: boolean = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'catalog_nodes'").get() !== undefined;
   const hasRecipeSteps: boolean = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'catalog_recipe_steps'").get() !== undefined;
@@ -82,7 +52,7 @@ export function migrateSpecReviewer(db: Database.Database, sql: string, project:
     db.pragma("defer_foreign_keys = ON");
     const legacyCi: boolean = db.prepare("SELECT 1 FROM pragma_table_info('catalog_recipes') WHERE name = 'ci_after'").get() !== undefined;
     const recipes = db.prepare<[string], { recipe: string }>("SELECT DISTINCT recipe FROM catalog_recipe_steps WHERE step = ?").all(previousSpecWriter);
-    for (const { recipe } of recipes) renameStep(db, recipe, previousSpecWriter, nextStepId(db, recipe), legacyCi);
+    for (const { recipe } of recipes) renameRecipeStep(db, recipe, previousSpecWriter, nextStepId(db, recipe, currentSpecReviewer), legacyCi);
     db.prepare("UPDATE catalog_recipe_steps SET node = ? WHERE node = ?").run(currentSpecReviewer, previousSpecWriter);
   }
   db.exec(sql);

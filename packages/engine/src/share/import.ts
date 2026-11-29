@@ -8,12 +8,13 @@ import { pipeline } from "node:stream/promises";
 import { createZstdDecompress } from "node:zlib";
 import { Unpack } from "tar";
 import { accountEnabled, accountLabel, appName, hasCommandAccount, ImportProjectBody, projectIdCandidate } from "@pecore/schemas";
-import type { Accounts, ImportProjectPreview, ImportProjectResult, Node, Project } from "@pecore/schemas";
+import type { Accounts, ImportProjectPreview, ImportProjectResult, Node, Project, Recipe } from "@pecore/schemas";
 import { loadProject, nodeSidecars } from "../definitions/load";
 import { legacyForgeOperations, migrateForgeRecipe } from "../definitions/forge-operations";
 import { importCatalog, saveLegacyJobDefinitions } from "../definitions/catalog";
 import { outcomeRenames, renameNodeOutcomes, renameOutcomeMentions, renameRecipeOutcomes } from "../definitions/outcomes";
 import type { OutcomeLookup } from "../definitions/outcomes";
+import { currentHumanCodeReview, migrateHumanReviewSteps, previousHumanReview } from "../definitions/human-code-review";
 import { currentSpecReviewer, migrateSpecWriterSteps, previousSpecWriter } from "../definitions/spec-reviewer";
 import { homePaths } from "../home/layout";
 import { forgeAccountOf, repoHost, writeCreation } from "../projects/create";
@@ -186,25 +187,25 @@ async function matchCatalogOutcomes(loaded: LoadedProject, catalog: Catalog): Pr
   return lookup;
 }
 
-function migrateSpecWriterRecipes(loaded: LoadedProject): void {
-  const previous: Node | undefined = loaded.nodes.get(previousSpecWriter);
-  const renames: Map<string, string> = previous
-    ? outcomeRenames(previousSpecWriter, previous.outcomes, previous.kind === "human" ? previous.interface : null) : new Map();
+function migrateRenamedNodeRecipes(loaded: LoadedProject, previous: string, migrate: (recipe: Recipe) => boolean): void {
+  const node: Node | undefined = loaded.nodes.get(previous);
+  const renames: Map<string, string> = node
+    ? outcomeRenames(previous, node.outcomes, node.kind === "human" ? node.interface : null) : new Map();
   for (const recipe of loaded.recipes.values()) {
     if (renames.size) {
       renameRecipeOutcomes(recipe, (step, outcome) =>
-        recipe.nodes[step]?.use === previousSpecWriter ? renames.get(outcome) ?? outcome : outcome);
+        recipe.nodes[step]?.use === previous ? renames.get(outcome) ?? outcome : outcome);
     }
-    migrateSpecWriterSteps(recipe);
+    migrate(recipe);
   }
 }
 
-async function replaceSpecWriter(loaded: LoadedProject, catalog: Catalog): Promise<void> {
-  const previous: Node | undefined = loaded.nodes.get(previousSpecWriter);
-  if (!previous) return;
-  const replacement: Node | null = catalog.node(currentSpecReviewer);
-  loaded.nodes.delete(previousSpecWriter);
-  if (replacement) loaded.nodes.set(currentSpecReviewer, replacement);
+async function replaceRenamedNode(loaded: LoadedProject, catalog: Catalog, previous: string, current: string): Promise<void> {
+  const old: Node | undefined = loaded.nodes.get(previous);
+  if (!old) return;
+  const replacement: Node | null = catalog.node(current);
+  loaded.nodes.delete(previous);
+  if (replacement) loaded.nodes.set(current, replacement);
   const contents: Record<string, string> = {};
   for (const node of loaded.nodes.values()) {
     for (const [, file] of nodeSidecars(node)) {
@@ -293,7 +294,8 @@ export async function beginImport(home: string, input: ImportProjectBody, option
   return withProjectArchive(home, body.path, async (original, manifest) => {
     if (digest !== undefined && await sourceDigest(original) !== digest) throw new ShareConflict("The shared project changed. Review it again before importing.");
     const loaded: LoadedProject = await loadImport(original);
-    migrateSpecWriterRecipes(loaded);
+    migrateRenamedNodeRecipes(loaded, previousSpecWriter, migrateSpecWriterSteps);
+    migrateRenamedNodeRecipes(loaded, previousHumanReview, migrateHumanReviewSteps);
     const project: Project = loaded.project;
     const id: string = body.id ?? manifest.projectId;
     const dest: string = join(homePaths(home).projects, id);
@@ -351,7 +353,8 @@ export async function beginImport(home: string, input: ImportProjectBody, option
     } finally {
       db.close();
     }
-    await replaceSpecWriter(loaded, options.catalog);
+    await replaceRenamedNode(loaded, options.catalog, previousSpecWriter, currentSpecReviewer);
+    await replaceRenamedNode(loaded, options.catalog, previousHumanReview, currentHumanCodeReview);
     await writeCreation(original, 3);
     checkId(dest, id, options.knownProject);
     for (const name of legacyForgeOperations.keys()) loaded.nodes.delete(name);

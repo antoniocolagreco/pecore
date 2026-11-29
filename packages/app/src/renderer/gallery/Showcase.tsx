@@ -314,7 +314,7 @@ type DemoJob = { id: string; title: string; project: string; state: "running" | 
 
 const demoJobs: DemoJob[] = [
   { id: "1", title: "Fix login redirect loop", project: "shop", state: "running", node: "write", age: "4m" },
-  { id: "2", title: "Add dark mode to settings", project: "pippo", state: "waiting", node: "human-review", age: "12m" },
+  { id: "2", title: "Add dark mode to settings", project: "pippo", state: "waiting", node: "human-code-review", age: "12m" },
   { id: "3", title: "Upgrade to React 19", project: "blog", state: "failed", node: "test", age: "1h" },
   { id: "4", title: "Rust check for clippy warnings", project: "space-game", state: "succeeded", node: "commit", age: "3h" },
 ];

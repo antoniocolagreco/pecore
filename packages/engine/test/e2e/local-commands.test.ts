@@ -59,7 +59,7 @@ const recipes: Record<string, object> = {
     description: "write, check, review, commit",
     start: "write",
     successOutcomes: ["commit:success"],
-    nodes: { write: { use: "touch-file" }, check: { use: "has-file" }, human: { use: "human-review" }, commit: { use: "git-commit", requires: ["check", "human"] } },
+    nodes: { write: { use: "touch-file" }, check: { use: "has-file" }, human: { use: "human-code-review" }, commit: { use: "git-commit", requires: ["check", "human"] } },
     edges: [
       { from: "write", on: "done", to: "check" },
       { from: "check", on: "passed", to: "human" },

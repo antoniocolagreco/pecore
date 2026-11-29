@@ -97,7 +97,7 @@ function reviewedDefinitions(dir: string): RawEntry[] {
   try {
     return [
       { name: "project.json", body: JSON.stringify(db.definition.read()) },
-      ...files(templates, ["nodes/write-hello.json", "nodes/human-review.json", "nodes/git-commit.json", "recipes/reviewed.json"]),
+      ...files(templates, ["nodes/write-hello.json", "nodes/human-code-review.json", "nodes/git-commit.json", "recipes/reviewed.json"]),
     ];
   } finally {
     db.close();
@@ -288,7 +288,7 @@ describe("project import (share/, CUJ 7)", () => {
     await b.close();
   }, 120000);
 
-  it("imports a legacy review recipe against the renamed shared review node", async () => {
+  it("imports a legacy Human Review archive as the shipped Human Code Review", async () => {
     const receiver = await secondHome(shippedTemplates);
     try {
       const archive: string = rawArchive(join(await tempDir(), "legacy-review.tar.zst"), [
@@ -299,12 +299,28 @@ describe("project import (share/, CUJ 7)", () => {
           outcomes: ["approve", "changes", "reject"], outputs: { changes: "code_review" },
         }) },
         { name: "recipes/legacy-review.json", body: JSON.stringify({
-          name: "legacy-review", description: "Review the change", start: "review", nodes: { review: { use: "human-review" } },
-          ends: [{ from: "review", on: "approve", result: "succeeded" }, { from: "review", on: "changes", result: "failed" },
-            { from: "review", on: "reject", result: "not_delivered" }],
+          name: "legacy-review", description: "Review the change", start: "human-review", nodes: { "human-review": { use: "human-review" } },
+          ends: [{ from: "human-review", on: "approve", result: "succeeded" }, { from: "human-review", on: "changes", result: "failed" },
+            { from: "human-review", on: "reject", result: "not_delivered" }],
         }) },
       ]);
       await expect(receiver.call("importProject", { body: { path: archive } })).resolves.toMatchObject({ state: "imported", id: "demo" });
+      const { catalog } = receiver.engine;
+      expect(catalog.node("human-review")).toBeNull();
+      expect(catalog.node("human-code-review")).toMatchObject({
+        name: "human-code-review", interface: "code-review",
+        description: "The user reviews the diff, with risky hunks first, and approves, asks for changes or rejects",
+        outcomes: ["approved", "changes_requested", "rejected"], outputs: { changes_requested: "code_review" },
+      });
+      const recipe: Recipe = receiver.engine.project("demo").ctx.defs.recipes.get("legacy-review")!;
+      expect(recipe).toMatchObject({
+        start: "human-code-review",
+        nodes: { "human-code-review": { use: "human-code-review" } },
+        ends: [{ from: "human-code-review", on: "approved", result: "succeeded" },
+          { from: "human-code-review", on: "changes_requested", result: "failed" },
+          { from: "human-code-review", on: "rejected", result: "not_delivered" }],
+      });
+      expect(recipe.nodes["human-review"]).toBeUndefined();
       const { id } = await receiver.call("createJob", { body: { project: "demo", title: "Review", request: "x" } });
       const human: Item = await until(() => items(receiver.engine, "demo", "human-node").find((item) => item.state === "open"));
       await receiver.engine.project("demo").executor.answer(human.id, "approved", null, human.subject_hash);

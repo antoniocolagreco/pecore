@@ -10,7 +10,7 @@ import s from "./DefinitionIcon.module.css";
 export type DefinitionType = "node" | "recipe";
 type IconLibrary = ReadonlyMap<string, string>;
 export const defaultDefinitionIcon: Record<DefinitionType, string> = { node: "node-default", recipe: "recipe-default" };
-const previousDefinitionIcons: Readonly<Record<string, string>> = { "node-spec-writer": "node-spec-reviewer" };
+const previousDefinitionIcons: Readonly<Record<string, string>> = { "node-spec-writer": "node-spec-reviewer", "node-human-review": "node-human-code-review" };
 
 export function definitionIconName(icons: IconLibrary | undefined, type: DefinitionType, name: string): string {
   const legacyName: string = `${type}-${name}`;

@@ -48,7 +48,7 @@ describe("definition routes", () => {
     expect(nodes.some(({ path }) => path === "templates/nodes/create-repo.json")).toBe(false);
     await expect(call("getDefinition", { params: { path: "templates/nodes/create-repo.json" } })).rejects.toMatchObject({ status: 404 });
     await expect(call("instantiate", { body: { kind: "node", name: "create-repo", project: "demo" } })).rejects.toMatchObject({ status: 404 });
-    expect(nodes.find((n) => n.path === "templates/nodes/human-review.json")).toMatchObject({ value: { kind: "human", interface: "code-review" }, errors: [] });
+    expect(nodes.find((n) => n.path === "templates/nodes/human-code-review.json")).toMatchObject({ value: { kind: "human", interface: "code-review" }, errors: [] });
     expect(nodes.some((n) => n.path === "templates/nodes/git-commit.json")).toBe(true);
     expect(nodes.some((n) => n.path === "templates/nodes/git-commit.sh")).toBe(false);
     expect((await call("listDefinitions", { query: { dir: "projects/demo/recipes" } })).map((r) => r.path)).toEqual(["templates/recipes/reviewed.json"]);
@@ -171,6 +171,37 @@ describe("definition routes", () => {
     }
   });
 
+  it("lists Human Code Review and Human Report Review in the palette and the shipped recipes that use them", async () => {
+    const { call, close } = await apiProject();
+    try {
+      const nodes: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/nodes" } });
+      const codeReviewer: DefinitionEntry | undefined = nodes.find(({ path }) => path === "templates/nodes/human-code-review.json");
+      expect(Node.parse(codeReviewer?.value)).toMatchObject({
+        name: "human-code-review",
+        description: "The user reviews the diff, with risky hunks first, and approves, asks for changes or rejects",
+        interface: "code-review",
+        outcomes: ["approved", "changes_requested", "rejected"],
+        outputs: { changes_requested: "code_review" },
+      });
+      const reportReviewer: DefinitionEntry | undefined = nodes.find(({ path }) => path === "templates/nodes/human-report-review.json");
+      expect(Node.parse(reportReviewer?.value)).toMatchObject({
+        name: "human-report-review",
+        description: "The user reviews a report and approves, asks for changes or rejects",
+        interface: "report-review",
+        outcomes: ["approved", "changes_requested", "rejected"],
+        outputs: { changes_requested: "feedback" },
+      });
+      expect(nodes.some(({ path }) => path === "templates/nodes/human-review.json")).toBe(false);
+      const recipes: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/recipes" } });
+      for (const name of ["feature-to-pr", "feature-to-local-commit", "bugfix-to-pr"]) {
+        const recipe: DefinitionEntry | undefined = recipes.find(({ path }) => path === `templates/recipes/${name}.json`);
+        expect(Recipe.parse(recipe?.value).nodes.human).toMatchObject({ use: "human-code-review" });
+      }
+    } finally {
+      await close();
+    }
+  });
+
   it("blocks deletion when a project has a local recipe that uses the node", async () => {
     const { engine, call, close } = await apiProject();
     try {
@@ -197,6 +228,8 @@ describe("definition routes", () => {
     try {
       const bundled: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/icons" } });
       expect(bundled.map(({ path }) => path)).toContain("templates/icons/node-spec-reviewer.svg");
+      expect(bundled.map(({ path }) => path)).toContain("templates/icons/node-human-code-review.svg");
+      expect(bundled.map(({ path }) => path)).toContain("templates/icons/node-human-report-review.svg");
       expect(bundled.flatMap(({ errors }) => errors)).toEqual([]);
       const path: string = "templates/icons/compass.svg";
       const content: string = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m4 4 16 8-16 8 4-8z"/></svg>';

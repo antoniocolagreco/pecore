@@ -1,0 +1,9 @@
+{
+  "name": "human-report-review",
+  "tags": ["review"],
+  "description": "The user reviews a report and approves, asks for changes or rejects",
+  "kind": "human",
+  "interface": "report-review",
+  "outcomes": ["approved", "changes_requested", "rejected"],
+  "outputs": { "changes_requested": "feedback" }
+}

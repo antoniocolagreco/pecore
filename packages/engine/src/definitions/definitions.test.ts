@@ -253,9 +253,9 @@ describe("phase 1 gate: shipped templates", () => {
   });
 
   it.each([
-    ["bugfix-to-pr", "835a0261be2c88d3d087ed830512229d7493919f2afc147c125e442896c57ba6"],
-    ["feature-to-local-commit", "7e27bf09721ddaf3befa945666540f3c8adb650bede303a8b1681c15bcaf84a9"],
-    ["feature-to-pr", "9ca42b0a42e3dfe98acc8aa9b2a8f0e9dc64265d733db7ee39f106f0e0b64d67"],
+    ["bugfix-to-pr", "34f396cdd33497b288fb86527e37bcf244850bc5405a06dda2effd315e4bf6e9"],
+    ["feature-to-local-commit", "47e9fede7c34d1e54c50cf1aeea8af60f8cb018c411ba829edf1d9626ab93aaf"],
+    ["feature-to-pr", "c189e23977aedc5ce6f63c5b2b1471a8747e9e9e481bcb5ace401599bbe64ad5"],
   ])("preserves every route of %s when outcomes are identified by their position", async (name, before) => {
     const { nodes } = await loadTemplates(shippedTemplates);
     const recipe: Recipe = JSON.parse(await readFile(join(shippedTemplates, "recipes", name + ".json"), "utf8"));
@@ -286,8 +286,9 @@ describe("phase 1 gate: shipped templates", () => {
       ["builder", ["tests_disputed"]],
       ["code-reviewer", ["approved", "changes_requested"]],
       ["git-rebase", ["rebase_conflict"]],
+      ["human-code-review", ["approved", "changes_requested", "rejected"]],
       ["human-decision", ["yes", "no"]],
-      ["human-review", ["approved", "changes_requested", "rejected"]],
+      ["human-report-review", ["approved", "changes_requested", "rejected"]],
       ["spec-reviewer", ["rejected"]],
     ]);
   });
