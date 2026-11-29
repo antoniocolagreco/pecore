@@ -200,6 +200,7 @@ The prototype shows the Notifications list and detail pane and the node inspecto
 *   Header: title, project, branch, state label, "why is it waiting" line (IC8), controls (IC3). Notice when the base changed (IC9).
 *   Tabs:
     *   Graph: the recipe graph at the positions saved in the recipe's `layout`, with node run states. Each node is the Templates node card; its state, step name and round sit under it. Back edges are curved arrows with the round count on the target node. The running node pulses. Nodes with no run yet are Pending.
+    *   A node between periodic checks shows "Waiting · next check 14:32". The job list, the waiting reason and the selected node show the same time.
     *   History: node runs in order (`node_runs`, `attempts`): recipe node id, attempt, outcome, duration, failure reason; for example "test · round 1 · failure · 0m 42s".
 *   The selected node shows its latest run and a list of earlier runs. The detail panel shows duration, attempts, tokens, cost, artifacts loaded from the project database (IC7), and the attempt log.
 *   Log shows the attempt's messages from the project database. The default view displays text, tool calls and results, with live updates while the attempt runs. "Raw" shows the stored messages as JSON lines. Only the open log receives live updates. Logs stay until the job or project is deleted. Imported history that omitted logs shows "Log unavailable".
@@ -340,6 +341,7 @@ Cancel on Inputs discards the inputs; Cancel during Create undoes the tasks done
 *   A command shows Required inputs and Optional inputs as chip groups of the eight artifact contracts. Selecting a type in one group removes it from the other. The help says the recipe selects each source and the script reads a JSON object on stdin, for example `jq '.spec'`. Agents get labelled inputs inline in their prompts. Human review loads them from the project database.
 *   The editor has two tabs: Edit, the default, holds the node fields and its prompt or script in one card; Test holds the test panel. Switching tabs keeps unsaved changes. The selected tab is restored on Back and Forward. Node Context uses the Knowledge Markdown editor. The app manages the prompt name. Scripts use the code editor. Both save in the template catalog.
 *   Agent templates use Default Agent and expose Agent session. Job is the default. Node gives the agent a session for repeated runs of the same step within the job. New starts a fresh session on each run. Both editors explain all three options in the info popover. Can edit files controls whether a node may change the job's files.
+*   Agents and Commands offer Wait and check again, with an interval and a wait timeout in seconds. The minimum is 600 seconds for Agents and 30 seconds for Commands. The Agent field says each check costs tokens. A Command can map an exit code to Pending. The recipe editor offers Timeout as a connection.
 *   Creating and editing show the same fields. Description and Icon have no info popover. A Command node's Script is written in the same shell editor as a custom Repository node's script, as in a terminal (`npx --no-install eslint .`); a one-line command is already a valid shell script. Commands receive no Git hosting or tracker credentials from the app.
 *   Validation errors next to the field. Save is disabled while the draft is invalid. The draft lives in memory until saved or discarded; leaving the page with an unsaved draft asks first.
 *   In protected mode, a Repository node that needs review shows To approve. Approve opens the saved script and checks. Saving a node as the user authorizes the saved version. In normal mode the editor has no approval control.
@@ -353,6 +355,7 @@ Cancel on Inputs discards the inputs; Cancel during Create undoes the tasks done
 *   The panel lists the node's inputs with their artifact types. A Command shows its required and optional inputs; Agent and Human nodes offer all artifact types. Each input accepts only a value of its type and a JSON type shows its error under the field. A Command's required inputs block Run until filled.
 *   Run and Stop sit together. Run is disabled while a test runs or waits, when an input is invalid, or when the prompt or script is empty. Reset test folder sits in the panel header and needs no confirmation: it stops the test, restores the sample project and drops the shown result. When the sample's TypeScript tools could not be installed, each result shows a warning with the reason, and Reset shows the same reason until an install succeeds.
 *   The panel shows the outcome, the failure reason and message, the output artifacts, the file changes with their diff, and the attempt log. A waiting Human node shows its inputs, its question and one button per outcome, plus a note field when that outcome takes a note. A waiting Agent shows its question and a free-text answer. Agent nodes with tracker access fail with a message instead of running without their tracker tools. An Agent test whose model the account does not offer fails with the account named and says to log in in Settings > Accounts or choose a model the account offers.
+*   A periodic check returns Pending in the Test panel after one run.
 *   Repository nodes keep the Test tab but show no Run button. It says they change real remotes and are not tested here.
 
 ### Templates
@@ -459,7 +462,7 @@ Every page follows these rules; an exception is written in that page's section.
 |---|---|---|
 | Working | `running` | `status-running`, with pulse |
 | Needs you | `waiting` with reason `human`, `confirmation`, `round_limit` or `auth`; `queued` with reason `parent_failed` | `status-warning` |
-| Waiting | `waiting` for any other reason (`concurrency`, `quota`, `rate_limit`, `services`, `network`, `disk`); reason and, when known, time shown ("Quota until 15:40") | `status-warning` |
+| Waiting | `waiting` for any other reason (`concurrency`, `quota`, `rate_limit`, `services`, `network`, `disk`, `node_wait`); reason and, when known, time shown ("Quota until 15:40") | `status-warning` |
 | Queued | `queued` with reason `parent_job`, `concurrency` or `disk` | `status-warning` |
 | Paused | `paused`; "Paused (app quit)" or "Paused by you" | `status-inactive` |
 | Success | `succeeded` | `status-success` |

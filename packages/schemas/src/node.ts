@@ -70,6 +70,17 @@ const Runnable = {
 
 const Timeout = z.number().int().positive();
 
+export const minimumWaitIntervalSec = { command: 30, agent: 600 } as const;
+
+function waitSetting(kind: keyof typeof minimumWaitIntervalSec) {
+  const minimum: number = minimumWaitIntervalSec[kind];
+  const minimumMessage: string = `The minimum check interval is ${minimum} seconds.`;
+  return z.strictObject({
+    intervalSec: z.number().int(`Use whole seconds. ${minimumMessage}`).min(minimum, minimumMessage),
+    timeoutSec: Timeout,
+  }).optional();
+}
+
 export const CommandNode = z
   .object({
     ...Base,
@@ -77,6 +88,7 @@ export const CommandNode = z
     timeoutSec: Timeout,
     changesFiles: z.boolean(),
     kind: z.literal("command"),
+    wait: waitSetting("command"),
     inputs: z.array(ArtifactType).default([]),
     optionalInputs: z.array(ArtifactType).default([]),
     script: z.string().trim().min(1, "Enter a command script."),
@@ -108,6 +120,7 @@ export const AgentNode = z
     timeoutSec: Timeout,
     changesFiles: z.boolean(),
     kind: z.literal("agent"),
+    wait: waitSetting("agent"),
     prompt: z.string().regex(/^[A-Za-z0-9._-]+\.md$/),
     agent: z
       .object({
@@ -198,19 +211,25 @@ type Issue = { path: (string | number)[]; message: string };
 
 function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
   const issues: Issue[] = [];
+  const wait = "wait" in node ? node.wait : undefined;
   if (node.kind === "repository" && !node.script && !isForgeOperation(node.name)) {
     issues.push({ path: ["script"], message: "Enter a repository script." });
   }
   for (const [i, o] of node.failOutcomes.entries()) {
-    if (!node.outcomes.includes(o)) issues.push({ path: ["failOutcomes", i], message: `${o} is not in outcomes` });
+    if (wait && o === "pending") issues.push({ path: ["failOutcomes", i], message: "Pending schedules another check." });
+    else if (!node.outcomes.includes(o) && !(wait && o === "timeout")) issues.push({ path: ["failOutcomes", i], message: `${o} is not in outcomes` });
+  }
+  for (const [i, outcome] of node.outcomes.entries()) {
+    if (wait && outcome === "timeout") issues.push({ path: ["outcomes", i], message: "Timeout is set by the engine at the deadline." });
   }
   if (new Set(node.outcomes).size !== node.outcomes.length) issues.push({ path: ["outcomes"], message: "duplicate outcome" });
   for (const outcome of Object.keys(node.outputs)) {
-    if (!node.outcomes.includes(outcome)) issues.push({ path: ["outputs", outcome], message: `${outcome} is not in outcomes` });
+    if (wait && (outcome === "pending" || outcome === "timeout")) issues.push({ path: ["outputs", outcome], message: "Wait outcomes do not produce artifacts." });
+    else if (!node.outcomes.includes(outcome)) issues.push({ path: ["outputs", outcome], message: `${outcome} is not in outcomes` });
   }
   if (node.kind !== "agent" && node.kind !== "human") {
     for (const [i, r] of node.outcomeRules.entries()) {
-      if (!node.outcomes.includes(r.outcome)) issues.push({ path: ["outcomeRules", i, "outcome"], message: `${r.outcome} is not in outcomes` });
+      if (!node.outcomes.includes(r.outcome) && !(wait && r.outcome === "pending")) issues.push({ path: ["outcomeRules", i, "outcome"], message: `${r.outcome} is not in outcomes` });
     }
     for (const outcome of Object.keys(node.outputRules)) {
       if (node.outputs[outcome] === undefined) issues.push({ path: ["outputRules", outcome], message: `${outcome} has no output` });
@@ -275,6 +294,11 @@ export type Node = z.infer<typeof Node>;
 export type NodeInput = z.input<typeof NodeDefinition>;
 export type CommandNode = z.infer<typeof CommandNode>;
 export type AgentNode = z.infer<typeof AgentNode>;
+
+export function recipeNodeOutcomes(outcomes: readonly string[], wait: boolean): string[] {
+  if (!wait) return [...outcomes];
+  return [...outcomes.filter((outcome) => outcome !== "pending" && outcome !== "timeout"), "timeout"];
+}
 
 export function isHumanNode(node: Node): node is HumanNode {
   return node.kind === "human";

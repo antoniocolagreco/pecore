@@ -28,6 +28,7 @@ export type CommandRun<Output extends string = ArtifactType> = {
   inlineScript?: string;
   remote?: boolean;
   repeatCheck?: boolean;
+  waitDeadline?: number | undefined;
   extraEnv?: Record<string, string>;
   onStart?: (pgid: number, user: string) => void;
   stopping?: () => boolean;
@@ -169,7 +170,9 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
     if (remote) c.effect?.requested(hash);
     let r: RunResult;
     try {
-      r = await run({ user, argv, cwd, env, input, timeoutMs, onStart: (pgid) => c.onStart?.(pgid, user) });
+      const limit: number = c.waitDeadline === undefined ? timeoutMs : Math.min(timeoutMs, c.waitDeadline - Date.now());
+      if (limit <= 0) return { kind: "failed", reason: "TIMEOUT", log };
+      r = await run({ user, argv, cwd, env, input, timeoutMs: limit, onStart: (pgid) => c.onStart?.(pgid, user) });
     } catch (e) {
       if (remote) c.effect?.done(false, { error: redact(String(e)) });
       if (e instanceof SpawnError && e.code === "not_found") return { kind: "failed", reason: "COMMAND_NOT_FOUND", log: log + `${argv[0]}: not found\n` };

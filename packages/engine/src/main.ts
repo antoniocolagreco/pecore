@@ -89,6 +89,8 @@ export class Engine extends EventEmitter {
   private stopMergeWatch: () => void = () => undefined;
   private stopCiWatch: () => void = () => undefined;
   private wakeCiWatch: () => void = () => undefined;
+  private stopNodeWaitWatch: () => void = () => undefined;
+  private wakeNodeWaitWatch: () => void = () => undefined;
   private globalFilesPending: Promise<unknown> = Promise.resolve();
   private shuttingDown: boolean = false;
   private readonly options = new Map<string, Promise<AccountOptions | null>>();
@@ -196,6 +198,15 @@ export class Engine extends EventEmitter {
     });
     this.stopCiWatch = ciWatch.stop;
     this.wakeCiWatch = ciWatch.wake;
+    const nodeWaitWatch = startWatch(() => {
+      if (this.globalPause) return null;
+      const next: number[] = [...this.projects.values()].flatMap(({ executor }) => executor.nextNodeCheck() ?? []);
+      return next.length ? Math.min(2 ** 31 - 1, Math.min(...next) - Date.now()) : null;
+    }, async () => {
+      await Promise.all([...this.projects.values()].map(({ executor }) => executor.checkNodeWaits()));
+    });
+    this.stopNodeWaitWatch = nodeWaitWatch.stop;
+    this.wakeNodeWaitWatch = nodeWaitWatch.wake;
     if (this.agents && this.opts.checkLogins !== false) {
       this.startupReads = this.modelSetupDone.then(() => this.checkAllLogins()).then(() => this.emit("logins")).catch((error: unknown) => console.error("login check:", error))
         .then(async () => {
@@ -776,6 +787,7 @@ export class Engine extends EventEmitter {
         if (e.type.startsWith("job.") && e.jobId !== null) this.live({ type: "job.updated", projectId: id, jobId: e.jobId });
         if (e.type === "queue.added" || e.type === "queue.resolved") this.live({ type: "queue.updated", projectId: id, itemId: e.payload.itemId });
       }
+      if (events.some((e) => e.type === "job.state_changed" && e.payload.state === "waiting")) this.wakeNodeWaitWatch();
     };
     this.projects.set(id, { ctx, executor: new JobExecutor(ctx) });
   }
@@ -828,6 +840,7 @@ export class Engine extends EventEmitter {
       if (p && job?.state === "paused" && job.waiting_reason === "user") await p.executor.play(jobId);
     }
     this.pausedByGlobal.clear();
+    this.wakeNodeWaitWatch();
     this.kick();
   }
 
@@ -1097,6 +1110,7 @@ export class Engine extends EventEmitter {
     this.shuttingDown = true;
     this.stopMergeWatch();
     this.stopCiWatch();
+    this.stopNodeWaitWatch();
     await this.nodeTests.close();
     const chats: Promise<void> = this.stopAgentChats();
     await chats;

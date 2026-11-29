@@ -1,11 +1,12 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { JobView, RouteInput } from "@pecore/schemas";
+import type { JobView, NodeRunView, RouteInput } from "@pecore/schemas";
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { Factory } from "./Factory";
 import { Jobs } from "./Jobs";
+import { time } from "../components/ui";
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
 
@@ -46,6 +47,29 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+it("shows a waiting node and its next check in the job list", async () => {
+  const job: JobView = {
+    id: "preview", title: "Wait for preview", projectId: "demo", recipe: "preview", state: "waiting", waitingReason: "node_wait",
+    failureReason: null, parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/preview",
+    archived: false, mergedAt: null, createdAt: 1, updatedAt: 3000,
+  };
+  const resetAt: number = new Date(2026, 10, 29, 14, 32).getTime();
+  const run: NodeRunView = {
+    id: "preview/probe#0", node: "probe", round: 0, state: "waiting", outcome: null, waitingReason: "node_wait",
+    resetAt, queueItemId: null, auth: null, failureReason: null, startedAt: 1, endedAt: null,
+  };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "listJobs") return [job];
+    if (route === "listProjects") return [];
+    if (route === "getJob") return { job, nodeRuns: [run] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  render(<MemoryRouter><Jobs /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const row: HTMLElement = await screen.findByRole("row", { name: /Wait for preview/ });
+  expect(within(row).getByText("Waiting")).toBeTruthy();
+  expect(await within(row).findByText(`next check ${time(resetAt)}`)).toBeTruthy();
+});
 
 it("collapses stacked jobs, searches titles and shows a failed job's reason", async () => {
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup();

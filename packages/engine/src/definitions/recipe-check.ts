@@ -1,5 +1,5 @@
 import { Ajv } from "ajv";
-import { automaticOutputs, recipeStart, templateTitle } from "@pecore/schemas";
+import { automaticOutputs, recipeNodeOutcomes, recipeStart, templateTitle } from "@pecore/schemas";
 import type { ArtifactType, Node, Recipe } from "@pecore/schemas";
 import { paramsWithDefaults } from "../runners/placeholders";
 
@@ -39,7 +39,7 @@ export function recipeParameterIssues(recipe: Recipe, nodes: Map<string, Node>):
 
 export function nodeOutcomes(recipe: Recipe, id: string, node: Node): string[] {
   const r = recipe.nodes[id];
-  const out = [...node.outcomes];
+  const out: string[] = recipeNodeOutcomes(node.outcomes, "wait" in node && node.wait !== undefined);
   if (r && r.requires.length > 0) out.push("stale");
   if (recipe.ci?.after === id) out.push("ci_passed", "ci_failed", "ci_exhausted", "ci_timeout");
   return out;
@@ -47,6 +47,7 @@ export function nodeOutcomes(recipe: Recipe, id: string, node: Node): string[] {
 
 export function producedOn(recipe: Recipe, id: string, node: Node, outcome: string): ArtifactType[] {
   if (outcome === "stale") return [];
+  if (outcome === "timeout" && "wait" in node && node.wait) return [];
   if (recipe.ci?.after === id && outcome.startsWith("ci_")) return [...new Set([...producedOn(recipe, id, node, recipe.ci.on), "log" as const])];
   const declared: ArtifactType | undefined = node.outputs[outcome];
   return [...new Set([...(declared ? [declared] : []), ...automaticOutputs(node)])];

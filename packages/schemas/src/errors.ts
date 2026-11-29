@@ -26,6 +26,7 @@ export const WaitingReason = z.enum([
   "auth",
   "confirmation",
   "disk",
+  "node_wait",
 ]);
 export type WaitingReason = z.infer<typeof WaitingReason>;
 

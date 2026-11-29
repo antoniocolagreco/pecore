@@ -2,8 +2,9 @@ import { EventEmitter } from "node:events";
 import { cp, mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiClient } from "@pecore/schemas";
+import { apiClient, Node, Recipe } from "@pecore/schemas";
 import type { EngineMessage, MainMessage } from "@pecore/schemas";
+import { createProjectWithRecipes } from "../test/project";
 import { shippedTemplates, tempDir } from "../test/tmp";
 import { until } from "../test/forge-project";
 import { host } from "./host";
@@ -57,6 +58,30 @@ describe("engine host over parentPort", () => {
     send({ type: "shutdown" });
     await until(() => sent.some((m) => m.type === "shutdown.done"));
     await expect(stat(join(home, "run", "api.json"))).rejects.toThrow();
+  });
+
+  it("does not count a job waiting between periodic checks as active", async () => {
+    const { port, sent, send } = fakePort();
+    const started = await host(port, { home: join(await tempDir(), "home"), resources: await resources(), version: "1" });
+    const engine = started!.engine;
+    engine.catalog.saveNode(Node.parse({
+      name: "wait-check", description: "Check readiness", kind: "command",
+      script: "exit 3", changesFiles: false, timeoutSec: 5,
+      outcomes: ["success"], wait: { intervalSec: 30, timeoutSec: 300 },
+      outcomeRules: [{ exitCode: 3, outcome: "pending" }, { exitCode: 0, outcome: "success" }],
+    }));
+    engine.catalog.saveRecipe(Recipe.parse({
+      name: "wait", description: "Wait for readiness", start: "check",
+      nodes: { check: { use: "wait-check" } },
+      ends: [{ from: "check", on: "success", result: "succeeded" }, { from: "check", on: "timeout", result: "failed" }],
+    }));
+    await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, ["wait"]);
+    const id: string = await engine.createJob("demo", { title: "Wait for readiness", request: "Wait" });
+    await until(() => engine.findJob(id).job.waiting_reason === "node_wait");
+    send({ type: "active?" });
+    expect(sent.filter((m) => m.type === "active")).toEqual([{ type: "active", jobs: 0 }]);
+    send({ type: "shutdown" });
+    await until(() => sent.some((m) => m.type === "shutdown.done"));
   });
 
   it("routes the admin prompt through the main process and reports its failure", async () => {

@@ -98,6 +98,7 @@ export const EventBody = z.discriminatedUnion("type", [
   ev("job.archived", z.object({})),
   ev("job.unarchived", z.object({})),
   ev("node_run.created", z.object({ nodeRunId: z.string(), node: z.string(), round: z.number().int().nonnegative(), viaEdge: z.number().int().nonnegative().nullable().default(null) })),
+  ev("node_run.wait_started", z.object({ nodeRunId: z.string(), deadline: z.number().int() })),
   ev(
     "node_run.state_changed",
     z.object({

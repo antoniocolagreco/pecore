@@ -5,7 +5,7 @@ import { apiProject } from "../../test/api-project";
 import type { RouteOutput } from "@pecore/schemas";
 import { setTestConfiguration, testConfiguration } from "../../test/configuration";
 import { loadTemplates, validateGlobal } from "./load";
-import { checkRecipe, hasCommitNode } from "./recipe-check";
+import { checkRecipe, producedOn, hasCommitNode } from "./recipe-check";
 import { outcomeRenames } from "./outcomes";
 
 const check = (name: string, outcomes: string[], extra: object = {}) =>
@@ -72,6 +72,20 @@ describe("recipe check", () => {
   it("accepts a valid recipe and knows it has a commit node", () => {
     expect(checkRecipe(recipe(local), nodes, false)).toEqual([]);
     expect(hasCommitNode(recipe(local), nodes)).toBe(true);
+  });
+
+  it("produces no artifacts for the wait timeout outcome", () => {
+    const wait = check("poll", ["success"], { wait: { intervalSec: 30, timeoutSec: 300 } });
+    const r = recipe({
+      start: "poll",
+      nodes: { poll: { use: "poll" } },
+      ends: [
+        { from: "poll", on: "success", result: "succeeded" },
+        { from: "poll", on: "timeout", result: "failed" },
+      ],
+    });
+    expect(producedOn(r, "poll", wait, "timeout")).toEqual([]);
+    expect(producedOn(r, "poll", wait, "success")).toEqual(["log"]);
   });
 
   it("requires each outcome to continue or reach End", () => {

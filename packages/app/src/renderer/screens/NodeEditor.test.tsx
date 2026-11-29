@@ -445,9 +445,49 @@ it("edits the template's agent session and keeps the changesFiles field", async 
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Job", "Node", "New"]);
   await user.click(await screen.findByRole("option", { name: "Node" }));
   await user.click(screen.getByRole("checkbox", { name: "Can edit files" }));
+  await user.click(screen.getByRole("checkbox", { name: "Wait and check again" }));
+  expect(screen.getByText("Minimum 600 seconds. Each agent check costs tokens.")).toBeTruthy();
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
-  expect(JSON.parse(saved.body.content)).toMatchObject({ agentSession: "node", changesFiles: true });
+  expect(JSON.parse(saved.body.content)).toMatchObject({ agentSession: "node", changesFiles: true, wait: { intervalSec: 600, timeoutSec: 1800 } });
+});
+
+it("edits a Command wait and maps a pending exit code", async () => {
+  const node: Node = Node.parse({
+    name: "poll", description: "Poll a condition", kind: "command", script: "true",
+    changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+  });
+  const path: string = "templates/nodes/poll.json";
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
+    if (route === "listDefinitions") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
+    if (route === "validateDefinition") {
+      const parsed = Node.safeParse(JSON.parse(input?.body.content ?? ""));
+      return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
+    }
+    if (route === "saveDefinition") return { sha256: "node-v2" };
+    if (route === "getNodeTemplateUsage") return [];
+    if (route === "getActiveNodeTest") return null;
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("checkbox", { name: "Wait and check again" }));
+  expect(screen.getByText("Minimum 30 seconds.")).toBeTruthy();
+  expect(screen.queryByText(/Each agent check costs tokens/)).toBeNull();
+  expect((screen.getByRole("textbox", { name: "Outcomes (comma separated)" }) as HTMLInputElement).value).toBe("success");
+  const pending: HTMLElement = screen.getByRole("textbox", { name: "Pending exit code" });
+  await user.clear(pending);
+  await user.type(pending, "3");
+  const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  await user.click(save);
+  const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
+  expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({
+    wait: { intervalSec: 30, timeoutSec: 1800 },
+    outcomeRules: [{ exitCode: 3, outcome: "pending" }, { exitCode: 0, outcome: "success" }],
+  });
 });

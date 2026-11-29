@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { JobDefinitions } from "./job-definitions";
 import type { NodeInput } from "./node";
-import { AgentNode, automaticOutputs, Node, placeholderEnvName, unknownPlaceholders, upgradeLegacyNode } from "./node";
+import { AgentNode, automaticOutputs, Node, placeholderEnvName, recipeNodeOutcomes, unknownPlaceholders, upgradeLegacyNode } from "./node";
 
 const githubPr = {
   name: "github-pr",
@@ -37,6 +37,11 @@ const builder = {
 };
 
 const review = { name: "review", description: "Review the job", kind: "human", interface: "code-review", outcomes: ["approve", "changes", "reject"], outputs: { changes: "feedback" } };
+
+const poll = {
+  name: "poll", description: "Poll a condition", kind: "command", script: "true",
+  changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+};
 
 const issues = (value: unknown) => {
   const r = Node.safeParse(value);
@@ -131,6 +136,18 @@ describe("node schema", () => {
   it("rejects failOutcomes and rule outcomes not in outcomes", () => {
     expect(issues({ ...githubPr, failOutcomes: ["broken"] })).toContain("failOutcomes.0: broken is not in outcomes");
     expect(issues({ ...githubPr, outcomeRules: [{ exitCode: 0, outcome: "merged" }] })).toContain("outcomeRules.0.outcome: merged is not in outcomes");
+  });
+
+  it("reserves pending and timeout for a waiting node", () => {
+    const wait = { intervalSec: 30, timeoutSec: 300 };
+    expect(issues({ ...poll, wait })).toEqual([]);
+    expect(issues({ ...poll, wait, outcomes: ["success", "timeout"] })).toContain("outcomes.1: Timeout is set by the engine at the deadline.");
+    expect(issues({ ...poll, wait, failOutcomes: ["timeout"] })).toEqual([]);
+    expect(issues({ ...poll, wait, failOutcomes: ["pending"] })).toContain("failOutcomes.0: Pending schedules another check.");
+    expect(issues({ ...poll, wait, outputs: { pending: "feedback" } })).toContain("outputs.pending: Wait outcomes do not produce artifacts.");
+    expect(issues({ ...poll, wait, outputs: { timeout: "feedback" } })).toContain("outputs.timeout: Wait outcomes do not produce artifacts.");
+    expect(recipeNodeOutcomes(["success", "pending", "timeout"], true)).toEqual(["success", "timeout"]);
+    expect(recipeNodeOutcomes(["success", "timeout"], false)).toEqual(["success", "timeout"]);
   });
 
   it("pairs each command output with an output rule on the same outcome", () => {

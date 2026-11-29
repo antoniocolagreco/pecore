@@ -9,6 +9,33 @@ import { testConfiguration } from "../../test/configuration";
 import { definitionOperations } from "./routes/definitions";
 
 describe("definition routes", () => {
+  it.each([
+    { label: "Command", kind: "command", minimum: 30, fields: { script: "true", outcomeRules: [{ exitCode: 0, outcome: "success" }] } },
+    { label: "Agent", kind: "agent", minimum: 600, fields: { prompt: "wait-check.md", agent: { tier: "standard" } } },
+  ])("refuses the $label wait interval below $minimum seconds on save", async ({ kind, minimum, fields }) => {
+    const { call, close, engine } = await apiProject();
+    try {
+      const path: string = "templates/nodes/wait-check.json";
+      const node = { ...fields, name: "wait-check", kind, description: "Check for readiness", outcomes: ["success"], changesFiles: false, timeoutSec: 60 };
+      const message: string = `The minimum check interval is ${minimum} seconds.`;
+      const below: string = JSON.stringify({ ...node, wait: { intervalSec: minimum - 1, timeoutSec: 1800 } });
+      expect((await call("validateDefinition", { body: { path, content: below } })).errors).toMatchObject([{ path: "wait.intervalSec", message }]);
+      await expect(call("saveDefinition", { params: { path }, body: { content: below, baseSha256: null } })).rejects.toMatchObject({ status: 400, message: expect.stringContaining(message) });
+      const fractional: string = JSON.stringify({ ...node, wait: { intervalSec: minimum - 0.5, timeoutSec: 1800 } });
+      await expect(call("saveDefinition", { params: { path }, body: { content: fractional, baseSha256: null } })).rejects.toMatchObject({ status: 400, message: expect.stringContaining(message) });
+      expect(engine.catalog.node(node.name)).toBeNull();
+      if (kind === "agent") {
+        await call("saveDefinition", { params: { path: "templates/nodes/wait-check.md" }, body: { content: "Check for readiness.", baseSha256: null } });
+      }
+      const wait = { intervalSec: minimum, timeoutSec: 1800 };
+      await call("saveDefinition", { params: { path }, body: { content: JSON.stringify({ ...node, wait }), baseSha256: null } });
+      const { content } = await call("getDefinition", { params: { path } });
+      expect(Node.parse(JSON.parse(content))).toMatchObject({ wait });
+    } finally {
+      await close();
+    }
+  });
+
   it("lists, reads and saves a project file with its hash; a stale hash is 409, an invalid file is 400", async () => {
     const { engine, call, close } = await apiProject();
     const live: LiveMessage[] = [];

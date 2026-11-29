@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { argvShellScript, Node, Recipe } from "@pecore/schemas";
 import type { CommandNode, OutcomeRule, OutputRule, RepositoryNode } from "@pecore/schemas";
 import type Database from "better-sqlite3";
@@ -61,9 +62,14 @@ type EdgeRow = {
 type CommandAction = "command" | "probe" | "mergedCheck";
 type CommandRules = NonNullable<RepositoryNode["probeRules"]>;
 type CatalogTable = "nodes" | "recipes" | "node_content" | "icons";
+type NodeWait = NonNullable<CommandNode["wait"]>;
 
 export class Catalog {
-  constructor(readonly db: Database.Database) {}
+  private waitsAvailable: boolean;
+
+  constructor(readonly db: Database.Database) {
+    this.waitsAvailable = Boolean(db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'catalog_node_waits'").get());
+  }
 
   names(table: CatalogTable): string[] {
     return this.strings(`SELECT name FROM catalog_${table} ORDER BY name`);
@@ -95,10 +101,13 @@ export class Catalog {
     };
     if (row.kind === "human") return Node.parse({ ...base, ...runnable, interface: row.human_interface });
     const common = { ...base, ...runnable, ...timeout, changesFiles: !!row.changes_files };
+    const wait: NodeWait | undefined = this.waitsAvailable && row.kind !== "repository"
+      ? this.db.prepare<[string], NodeWait>("SELECT interval_sec AS intervalSec, timeout_sec AS timeoutSec FROM catalog_node_waits WHERE node = ?").get(name)
+      : undefined;
     if (row.kind === "agent") {
       const profiles: string[] = list("profiles");
       return Node.parse({
-        ...common, prompt: row.prompt, agentSession: row.agent_session ?? undefined, knowledge: list("knowledge"),
+        ...common, ...(wait ? { wait } : {}), prompt: row.prompt, agentSession: row.agent_session ?? undefined, knowledge: list("knowledge"),
         ...(row.agent_tracker_access ? { tracker: { access: row.agent_tracker_access, account: row.agent_tracker_account } } : {}),
         agent: { tier: row.tier ?? undefined, ...(profiles.length ? { profiles } : {}), providerNot: list("providerNot") },
       });
@@ -123,7 +132,7 @@ export class Catalog {
       probe: probe?.command ?? (probe?.script ? { script: probe.script } : undefined), probeRules: probe?.rules,
       mergedCheck: merged?.command ?? (merged?.script ? { script: merged.script } : undefined), mergedCheckRules: merged?.rules,
     });
-    return Node.parse({ ...common, ...command, ...inputs });
+    return Node.parse({ ...common, ...command, ...inputs, ...(wait ? { wait } : {}) });
   }
 
   private command(node: string, action: CommandAction): { command?: string[]; script?: string; outputRules: Record<string, OutputRule>; rules?: CommandRules } | null {
@@ -150,6 +159,7 @@ export class Catalog {
     const { name } = node;
     this.db.transaction(() => {
       const approved: string | null = this.chatApprovedHash(name);
+      const wait = "wait" in node ? node.wait : undefined;
       this.delete("nodes", name);
       this.db.prepare(`INSERT INTO catalog_nodes
         (name, description, icon, kind, shipped, timeout_sec, changes_files, retry, prompt, tier, agent_session, human_interface, repository_account, repository_script, chat_approved_hash, reads_only, agent_tracker_access, agent_tracker_account)
@@ -163,6 +173,12 @@ export class Catalog {
         approved, "readOnly" in node && node.readOnly ? 1 : null,
         node.kind === "agent" ? node.tracker?.access ?? null : null, node.kind === "agent" ? node.tracker?.account ?? null : null,
       );
+      if (wait) {
+        if (!this.waitsAvailable) {
+          this.db.exec(readFileSync(new URL("./migrations/shared-044-node-wait-settings.sql", import.meta.url), "utf8"));
+        }
+        this.db.prepare("INSERT INTO catalog_node_waits (node, interval_sec, timeout_sec) VALUES (?, ?, ?)").run(name, wait.intervalSec, wait.timeoutSec);
+      }
       this.writeParams("INSERT INTO catalog_node_params (node, name, value) VALUES (?, ?, ?)", [name], node.params);
       this.writeLists("INSERT INTO catalog_node_lists (node, field, position, value) VALUES (?, ?, ?, ?)", [name], {
         tags: node.tags, ...("outcomes" in node ? { outcomes: node.outcomes, failOutcomes: node.failOutcomes, scratchPaths: node.scratchPaths } : {}),
@@ -175,6 +191,7 @@ export class Catalog {
       }
       if ("inputs" in node) this.saveCommandNode(node);
     })();
+    if ("wait" in node && node.wait) this.waitsAvailable = true;
   }
 
   private chatApprovedHash(name: string): string | null {

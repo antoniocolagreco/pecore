@@ -22,7 +22,8 @@ function restoreArtifactColumns(db: Database.Database): void {
     ALTER TABLE jobs DROP COLUMN ticket_id;
     ALTER TABLE artifacts RENAME COLUMN files_hash TO content_state;
     ALTER TABLE node_runs RENAME COLUMN files_hash_before TO content_before;
-    ALTER TABLE node_runs RENAME COLUMN files_hash_after TO content_after`);
+    ALTER TABLE node_runs RENAME COLUMN files_hash_after TO content_after;
+    ALTER TABLE node_runs DROP COLUMN wait_deadline_at`);
 }
 
 function restoreLegacyAnchors(db: Database.Database): void {
@@ -81,7 +82,7 @@ describe("pecore.db", () => {
       nodes: { apply: { use: "open-pr" } }, ends: [{ from: "apply", on: "success", result: "succeeded" }],
     }));
     old.append([{ ...created, payload: { ...created.payload, recipe: legacy } }]);
-    old.db.exec("UPDATE schema_version SET version = 37");
+    old.db.exec("ALTER TABLE node_runs DROP COLUMN wait_deadline_at; UPDATE schema_version SET version = 37");
     old.close();
     const project: ProjectDb = new ProjectDb(path, templates.db);
     try {
@@ -174,7 +175,7 @@ describe("pecore.db", () => {
     old.close();
     const db: ProjectDb = new ProjectDb(path);
     try {
-      expect(db.version()).toBe(42);
+      expect(db.version()).toBe(44);
       expect(db.catalog.recipe(current.name)).toEqual(current);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipes') WHERE name LIKE '%port%'").all()).toEqual([]);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipe_edges') WHERE name LIKE '%port%'").all()).toEqual([]);
@@ -192,15 +193,16 @@ describe("pecore.db", () => {
   it("applies the migrations once, in WAL mode", async () => {
     const path = join(await tempDir(), "pecore.db");
     const db = new ProjectDb(path);
-    expect(db.version()).toBe(42);
+    expect(db.version()).toBe(44);
     expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_nodes') WHERE name IN ('tracker_provider', 'tracker_script', 'tracker_account')").all()).toEqual([]);
     expect(db.db.prepare("SELECT name FROM sqlite_master WHERE name = 'catalog_tracker_arguments'").get()).toBeUndefined();
     expect(() => db.db.exec("INSERT INTO catalog_nodes (name, description, kind, shipped) VALUES ('legacy', 'Old tracker', 'tracker', 0)")).toThrow(/CHECK constraint failed/);
     expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_nodes') WHERE name = 'clean_checkout'").get()).toBeUndefined();
+    expect(db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'catalog_node_waits'").get()).toEqual({ name: "catalog_node_waits" });
     expect(db.db.pragma("journal_mode", { simple: true })).toBe("wal");
     db.close();
     const again = new ProjectDb(path);
-    expect(again.version()).toBe(42);
+    expect(again.version()).toBe(44);
     const tables = again.db.prepare<[], string>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'catalog_%' ORDER BY name").pluck().all();
     expect(tables).toEqual([
       "artifacts", "attempt_logs", "attempts", "events", "human_queue", "jobs", "node_runs",
@@ -507,6 +509,7 @@ describe("pecore.db", () => {
       INSERT INTO events (id, job_id, type, payload, at)
         VALUES ('01MIGRATESCRIPT0000000000', '${job}', 'job.created', '${JSON.stringify({ ...created.payload, recipe, definitions }).replaceAll("'", "''")}', 0),
                ('01MIGRATESCRIPT0000000001', '01JOB2', 'job.definitions_saved', '${JSON.stringify(scripted).replaceAll("'", "''")}', 0);
+      ALTER TABLE node_runs DROP COLUMN wait_deadline_at;
       UPDATE schema_version SET version = 41;`);
     old.close();
     const db: ProjectDb = new ProjectDb(path);
@@ -826,7 +829,7 @@ describe("chats.db", () => {
     old.close();
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(42);
+      expect(db.version()).toBe(44);
       expect(db.db.prepare("SELECT count(*) FROM sqlite_schema WHERE name = 'harness_colors'").pluck().get()).toBe(0);
       expect(new Configuration(db.db).settings()).not.toHaveProperty("harnessColors");
     } finally {
@@ -844,7 +847,7 @@ describe("chats.db", () => {
 
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(42);
+      expect(db.version()).toBe(44);
       expect(new Configuration(db.db).accounts().accounts).toEqual([
         { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription", email: null, maxParallel: 2, enabled: true },
       ]);
@@ -868,7 +871,8 @@ describe("chats.db", () => {
 
   it("applies its migrations and keeps the last notifications", async () => {
     const db = new ChatsDb(join(await tempDir(), "chats.db"));
-    expect(db.version()).toBe(42);
+    expect(db.version()).toBe(44);
+    expect(db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'catalog_node_waits'").get()).toEqual({ name: "catalog_node_waits" });
     for (let i = 0; i < notificationsKept + 3; i++) db.addNotification({ kind: "job", title: `n${i}`, body: "" }, 1000 + i);
     const kept = db.notifications();
     expect(kept).toHaveLength(notificationsKept);
@@ -890,7 +894,7 @@ describe("chats.db", () => {
       UPDATE schema_version SET version = 5`);
     old.close();
     const db = new ChatsDb(file);
-    expect(db.version()).toBe(42);
+    expect(db.version()).toBe(44);
     expect(db.messages(assistantChat)).toEqual([]);
     db.close();
   });

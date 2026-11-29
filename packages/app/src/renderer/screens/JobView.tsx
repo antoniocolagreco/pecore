@@ -46,7 +46,7 @@ function WhyLine({ reason }: { reason: WhyReason }) {
   const connected: boolean = useConnected();
   const navigate: ReturnType<typeof useNavigate> = useNavigate();
   const target: string | null = reasonTarget(reason);
-  const text: string = reason.until === null ? reason.text : `${reason.text} until ${time(reason.until)}`;
+  const text: string = reason.until === null ? reason.text : `${reason.text}${reason.reason === "node_wait" ? "" : " until"} ${time(reason.until)}`;
   return <div>{target ? <Button variant="link" disabled={!connected} onClick={() => void navigate(target)}>{text}</Button> : text}</div>;
 }
 

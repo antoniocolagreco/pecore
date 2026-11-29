@@ -148,6 +148,38 @@ const review = Node.parse({
 });
 
 describe("node tests", () => {
+  it("shows pending from one Command check", async () => {
+    const { call, close } = await setup();
+    try {
+      const node: Node = command({
+        script: "echo checked >> hello.txt; exit 3",
+        outcomeRules: [{ exitCode: 3, outcome: "pending" }],
+        wait: { intervalSec: 30, timeoutSec: 60 },
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      const result: NodeTestView = await finished(call, id);
+      expect(result).toMatchObject({ state: "completed", outcome: "pending" });
+      expect(result.diff?.match(/^\+checked$/gm)).toEqual(["+checked"]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("shows pending from one Agent check", async () => {
+    const { call, close } = await setup(true, { steps: [...init, ...session, prompt, answer({ outcome: "pending" }), usageAnswer] });
+    try {
+      const node: Node = Node.parse({
+        name: "poll", description: "Check readiness", kind: "agent", prompt: "poll.md",
+        outcomes: ["success"], changesFiles: false, timeoutSec: 60, agent: { tier: "standard" },
+        wait: { intervalSec: 600, timeoutSec: 1800 },
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "poll.md": "Check for readiness." } } });
+      expect(await finished(call, id)).toMatchObject({ state: "completed", outcome: "pending" });
+    } finally {
+      await close();
+    }
+  });
+
   it("runs a command, keeps its changes between runs and resets the folder", async () => {
     const { call, close, source } = await setup();
     try {

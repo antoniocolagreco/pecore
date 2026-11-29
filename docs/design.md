@@ -77,7 +77,7 @@ What none of them offers together:
 *   **G9. Stacked jobs.** An order larger than one ticket becomes a set of tickets with dependencies. A child starts from the SHA produced when the parent completes a node marked Unblock child jobs. The recipe's rebase path realigns the child when the parent provides a new SHA or merges.
 *   **G10. No secrets kept by <PE/CORE>.** Each tool keeps its own login: harnesses (`claude`, `codex`, `agy`, ...), forge CLIs (`gh`, `glab`, AWS CLI) and git credential helpers. <PE/CORE> stores only references to those accounts. In protected mode, agents cannot read the app user's home, where forge logins live.
 *   **G11. Rules live in recipes.** Recipes define checks, reviews, model selection and what runs again after a rebase. A recipe can include a human review. The empty recipe is valid.
-*   **G12. Crash safety.** After a crash, or after the app quits during a delivery, no shipped delivery node repeats an action its repeat check reports as done, and every job that existed before is present afterwards: `queued` jobs stay `queued`, the others are `paused` or in a final state. Verified by killing the engine during each delivery node in a test.
+*   **G12. Crash safety.** After a crash or quit, every job that existed before is present afterwards: queued jobs stay queued, jobs between scheduled checks stay waiting, and the others are paused or in a final state. Scheduled checks resume as described in 4.1. A delivery node skips an action its repeat check reports as done. Verified by killing the engine during each delivery node in a test.
 *   **G13. Diagnosis in under a minute.** For any job, the user can see in the GUI or the CLI which node is running, why the job waits, and open the raw harness log, in under one minute.
 *   **G14. Zero configuration.** First launch creates `PECORE_HOME`, finds existing harness logins and sets up accounts, profiles, tiers and the Assistant and Default Agent cards. When no account works, the app shows the next step to connect one.
 *   **G15. Pluggable services runtime.** The container runtime for job services (Postgres, Kafka) is a setting: Podman, Docker, or on macOS Podman machine, Colima or OrbStack. Each needs Compose v2. When the setting is empty, the app looks for a runtime at start, in the background: Docker with Compose and a running daemon (named OrbStack or Colima when the Docker context says so), then Podman. It saves the first one found and tells the user in a notification; it never changes a runtime the user chose.
@@ -307,6 +307,7 @@ Fields common to every node:
 | `changesFiles` | whether a command or agent may modify the workdir (see 4.4) |
 | `scratchPaths` | glob patterns of files the node may create and that are thrown away after it (for example `coverage/**`, `**/*.tmp`); default empty |
 | `timeoutSec` | hard time limit for one Command, Agent or Repository attempt |
+| `wait` | optional `intervalSec` and `timeoutSec` settings for an Agent or Command that checks a condition |
 | `retry` | extra attempts after a process failure (not after a `failure` outcome), default 1 |
 
 Fields by kind:
@@ -339,7 +340,9 @@ Fields by kind:
     *   Both reviews have the outcomes `approved`, `changes_requested` and `rejected`. For a decision, the outcomes are the buttons the user sees.
     *   `outputs`: `feedback` is a written note. Changes requested in Code review can produce one `code_review` with the general note and all inline comments.
 
-**Node tests.** The node editor's Test panel runs one Agent, Command or Human node, saved or not, outside a job. It sends the draft definition and the current prompt or script with the request. The engine validates every input against its artifact type before the run. Agent nodes receive the inputs the user fills, Commands receive the types they declare, and a Human node asks its question in the panel. Agent nodes use Default Agent and no knowledge or attachments. Before an Agent node test starts, the card's model must be one the account offers to the test user, using the same account options as the agent editor. Otherwise the test fails with `AGENT_UNAVAILABLE` and says to log in to the provider for that user in Settings > Accounts or to choose a model the account offers. A failed test shows the harness's message, not the raw error object.
+**Periodic checks.** A waiting Agent returns `{"outcome":"pending"}`. A waiting Command maps an exit code or JSON result to `pending` in `outcomeRules`. The minimum interval is 30 seconds for Commands and 600 seconds for Agents. Each Agent check costs tokens. Connect `timeout` like any recipe outcome. `pending` schedules another check of the same node run. Both wait outcomes carry no artifacts.
+
+**Node tests.** The node editor's Test panel runs one Agent, Command or Human node, saved or not, outside a job. The panel sends the draft definition and the current prompt or script with the request. The engine validates every input against its artifact type before the run. Agent nodes receive the inputs the user fills, Commands receive the types they declare, and a Human node asks its question in the panel. Agent nodes use Default Agent and no knowledge or attachments. Before an Agent node test starts, the card's model must be one the account offers to the test user, using the same account options as the agent editor. Otherwise the test fails with `AGENT_UNAVAILABLE` and says to log in to the provider for that user in Settings > Accounts or to choose a model the account offers. A failed test shows the harness's message, not the raw error object. A node with `wait` runs once and shows `pending` if the check returns it.
 
 One folder, `PECORE_HOME/test/repo/`, is shared by every test. `test/` belongs to the app user; the project user creates `repo/` inside it, like a job worktree, because Git refuses a repository owned by another user. The engine creates it on first use as a Git repository with the sample project shipped in `resources/test-project/sample/`, runs the node in it as the project user, and keeps its changes between runs. The engine's Git commands on that folder run as the project user too, so its metadata never executes as the app user. Switching protected mode stops a running test and resets the folder; a `repo/` owned by the other user is removed and created again by the new one. Reset stops a running test, removes the folder's contents except `node_modules/`, copies the sample again and makes its initial commit, so commits and deleted files are undone. A folder made from an older sample, without the `refs/pecore/sample` ref, is replaced on the next run.
 
@@ -540,14 +543,16 @@ Moving the checkout preserves its working files and Git history. The destination
 | From | To | When |
 |---|---|---|
 | `queued` | `running` | the scheduler starts it |
-| `running` | `waiting` | its next node run waits for a limit or a human |
+| `running` | `waiting` | its node run waits for a slot, a response or a scheduled check |
 | `waiting` | `running` | the wait ends |
-| `running`, `waiting` | `paused` | pause, or app quit |
+| `running`, `waiting` | `paused` | pause; app quit, except a job waiting between periodic checks or for CI |
 | `paused` | `running`, `waiting` | play (back to the state it was in) |
 | `running` | `succeeded`, `not_delivered`, `failed` | the recipe ends (4.2) |
 | `queued`, `running`, `waiting`, `paused` | `stopped` | stop |
 | `failed`, `stopped` | `running` | resume (G17), unless archived; base change (4.2) |
 | `succeeded`, `not_delivered` | `running` | base change (4.2) |
+
+A job waiting between periodic checks or for CI stays `waiting` on app quit, and the others become `paused` with reason `quit`.
 
 Final states are `succeeded`, `not_delivered`, `failed` and `stopped`; a job in a final state can be archived or deleted.
 
@@ -555,14 +560,14 @@ Final states are `succeeded`, `not_delivered`, `failed` and `stopped`; a job in 
 |---|---|
 | `queued` | created, waiting for a parent job (stacked) or for the scheduler |
 | `running` | its node run is running |
-| `waiting` | its next node run waits for a limit or a human; the reason is shown |
+| `waiting` | its node run is on hold and shows the reason |
 | `paused` | the user paused it, globally or per job, or the app quit while it ran |
 | `succeeded` | ended on an outcome listed in the recipe's `successOutcomes` (for example `pr:success`); a base change can move it back to `running` |
 | `not_delivered` | ended on a path such as `spec:rejected` or `human:rejected`. The outcome is shown as the reason. A base change can move the job back to `running`. |
 | `failed` | a node failed beyond its retries, an unrouted failure outcome ended the job (4.2), or the user ended the job when an edge reached its round limit |
 | `stopped` | the user pressed stop |
 
-Pause waits for the running node run to finish, then holds. Play moves a paused job back to `running` or `waiting`. On app start every job that was `running` or `waiting` is `paused` with reason `quit`; `queued` jobs stay `queued`; a pause by the user has reason `user`. A job is archived only from a final state. Archiving removes the workdir, so an archived `failed` or `stopped` job cannot be resumed; a `succeeded` or `not_delivered` job that re-enters `running` on a base change is first unarchived and its worktree recreated from its branch (4.5).
+Pause waits for the running node run to finish, then holds. Play moves a paused job back to `running` or `waiting`. On app start, jobs waiting between periodic checks resume at the stored time. A check already due resumes as soon as the scheduler can run it, or ends with `timeout` if the deadline passed. CI waits keep their own restart rules. Other jobs that were `running` or `waiting` are `paused` with reason `quit`. Queued jobs stay queued and a pause by the user has reason `user`. A job is archived only from a final state. Archiving removes the workdir, so an archived `failed` or `stopped` job cannot be resumed; a `succeeded` or `not_delivered` job that re-enters `running` on a base change is first unarchived and its worktree recreated from its branch (4.5).
 
 #### 4.2 Graph rules
 
@@ -584,11 +589,11 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
                                    └──▶ interrupted        stop, app quit
 ```
 
-Node run waiting reasons: `concurrency`, `quota`, `rate_limit`, `human`, `services`, `round_limit`, `network` (a probe or forge command could not reach the forge), `auth` (a harness or tool login expired or does not match the account; the user is notified and the run continues after a new login), `disk` (free disk below the threshold, Risks & Limits). A `queued` job stores its own waiting reason on the job: `parent_job`, `parent_failed` (4.6), `concurrency`, `disk` (before its workdir is created), or `network` and `auth` (the fetch of its base branch at start failed; retried with the backoff of 4.7). An `auth` wait also records the account id, the OS user of the login (3.4), and whether the login belongs to a harness or to a forge or service tool. Failure reasons: `HARNESS_ERROR`, `TIMEOUT`, `INVALID_OUTPUT`, `READ_ONLY_VIOLATION`, `PROCESS_KILLED`, `COMMAND_NOT_FOUND`.
+Node run waiting reasons: `concurrency`, `quota`, `rate_limit`, `human`, `services`, `round_limit`, `network` (a probe or forge command could not reach the forge), `auth` (a harness or tool login expired or does not match the account; the user is notified and the run continues after a new login), `disk` (free disk below the threshold, Risks & Limits), `node_wait` (a periodic check returned `pending`). A `queued` job stores its own waiting reason on the job: `parent_job`, `parent_failed` (4.6), `concurrency`, `disk` (before its workdir is created), or `network` and `auth` (the fetch of its base branch at start failed; retried with the backoff of 4.7). An `auth` wait also records the account id, the OS user of the login (3.4), and whether the login belongs to a harness or to a forge or service tool. Failure reasons: `HARNESS_ERROR`, `TIMEOUT`, `INVALID_OUTPUT`, `READ_ONLY_VIOLATION`, `PROCESS_KILLED`, `COMMAND_NOT_FOUND`.
 
 Approver, Tests Writer and Write PR have one recipe outcome, `success`, because they have one usable result and no alternate branch. Harness errors and invalid results use the existing attempt, wait and failure rules.
 
-A job waiting for a human, a quota or a login releases its pool units (4.7) and takes them again before its next node run, so waiting jobs never block running ones.
+A job waiting for a human, a quota, a login or a periodic check releases its pool units (4.7) and takes them again when it runs.
 
 #### 4.4 Files hash and evidence
 
@@ -629,6 +634,7 @@ A job waiting for a human, a quota or a login releases its pool units (4.7) and 
 *   Limits are counters held in memory, organised in pools: `jobs` (global), `agents` (global), `account:<id>` (from `maxParallel`). A node run takes one unit from every pool that applies, all at once, or waits with reason `concurrency`.
 *   The job limit is global. There are no per-project job pools or budget waits.
 *   After an app restart the counters start at zero, after the leftover-process sweep of section 1.
+*   The first attempt of a node with `wait` sets its deadline. Every `pending` result schedules the next check after `intervalSec` and frees the execution units. The scheduler wakes at the next check time or the deadline, whichever comes first. At the deadline it completes the node with `timeout` and follows the recipe. The deadline, the next check time and the attempts are stored in the project database.
 *   When a connector reports a quota or rate limit error (section 5), the engine marks the account as cooling down until the reset time the connector reported, or for a backoff of 1, 2, 4, then 8 minutes if no time is known. Agent nodes using that account wait with reason `quota` or `rate_limit`.
 *   Attempts record token usage and cost when the connector reports them (5.3). The app reports usage in each job. It keeps no daily usage table and exposes no aggregate usage route.
 
@@ -978,6 +984,7 @@ Events (`src/events.ts`). Each row of `events` has `id` (ULID), `job_id`, `type`
 | `job.delivery_merged` | delivery URL | `jobs.merged_at` |
 | `job.archived`, `job.unarchived` | | `jobs.archived` |
 | `node_run.created` | node, round, the index of the edge that started it (null for `start` and `onBaseChanged`) | `node_runs` insert |
+| `node_run.wait_started` | deadline of the periodic checks | `node_runs.wait_deadline_at` |
 | `node_run.state_changed` | state, waiting reason, reset time, queue item id for human review or round limits, account id, OS user and login type for authentication | `node_runs` |
 | `node_run.git_recorded` | branch SHA, HEAD, `refs/stash` | `node_runs.git_before` |
 | `node_run.completed` | outcome, files hash after, artifacts | `node_runs` |
@@ -994,7 +1001,8 @@ Tables (`src/store/migrations/`):
 | Table | Columns |
 |---|---|
 | `jobs` | `id` pk, `title`, `recipe` (resolved recipe at job creation), `state`, `waiting_reason`, `failure_reason`, `parent_job_id`, `base_branch`, `base`, `old_base`, `target`, `branch`, `archived`, `merged_at`, `created_at`, `updated_at`; index on `state`, `parent_job_id` |
-| `node_runs` | `id` pk (`<job>/<node>#<round>`), `job_id`, `node`, `round`, `via_edge`, `state`, `outcome`, `waiting_reason`, `reset_at`, `queue_item_id`, `auth_account`, `auth_os_user`, `auth_kind`, `failure_reason`, `files_hash_before`, `files_hash_after`, `git_before` (JSON), `pgid`, `os_user`, `started_at`, `ended_at`; index on `job_id` |
+| `node_runs` | `id` pk (`<job>/<node>#<round>`), `job_id`, `node`, `round`, `via_edge`, `state`, `outcome`, `waiting_reason`, `reset_at`, `wait_deadline_at`, `queue_item_id`, `auth_account`, `auth_os_user`, `auth_kind`, `failure_reason`, `files_hash_before`, `files_hash_after`, `git_before` (JSON), `pgid`, `os_user`, `started_at`, `ended_at`; index on `job_id` |
+| `catalog_node_waits` | `node` pk, `interval_sec`, `timeout_sec` in the project and shared catalogs |
 | `attempts` | `id` pk (ULID), `node_run_id`, `profile`, `connector`, `harness_version`, `connector_version`, `model`, `account`, `os_user`, `agent_id`, `agent_session`, `session_id`, `resumed`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write`, `cost`, `end_reason`, `log_omitted`, `started_at`, `ended_at` |
 | `attempt_logs` | `attempt_id` and `sequence` form the primary key. `direction`, `at` and `payload` describe the message |
 | `human_queue` | `id` pk, `job_id` (nullable), `kind` (`human-node`, `agent-question`, `engine-node`, `source-node`, `connector`, `recipe-change`, `import`, `ticket`, `services`, `round-limit`, `outbound`), `subject` (JSON: a snapshot of everything the user must see to decide, for example the full node definition and script, never re-read from disk at decision time), `subject_hash` (sha256 of `subject`), `state` (`open`, `resolved`, `cancelled`), `choices` (JSON), `choice`, `note`, `created_at`, `resolved_at` |
@@ -1084,7 +1092,7 @@ Over `parentPort`: engine to main `ready {port, token}`, `error {message}` (the 
 
 Window and tray: closing the window hides it; the app, the engine and the jobs keep running. A tray icon (Electron `Tray`) shows the number of running jobs and notifications, and has "Open <PE/CORE>" and "Quit". The app holds a single-instance lock (`app.requestSingleInstanceLock()`): launching it again shows the existing window, so the window can be reopened on a Linux desktop with no tray. The first time the window is hidden, a notification says that jobs keep running and how to quit.
 
-Quit (tray, app menu, Cmd+Q): main asks the engine `active?`. If jobs are `running` or `waiting`, a dialog says how many jobs will be interrupted and that they will be `paused` at the next start; the user confirms or cancels. Then on `before-quit` the main process calls `event.preventDefault()` once, sends `shutdown`, and waits for `shutdown.done` for at most 15 seconds. The engine stops every process group (TERM, then KILL after 5 seconds), runs the leftover sweep of section 1, runs `compose down -v` for its `pecore-*` projects, closes the databases and replies. Then main calls `app.exit()`. At the next start, if jobs were paused by the quit, Factory shows "Play interrupted jobs", which plays all of them.
+Quit (tray, app menu, Cmd+Q): main asks the engine `active?`. A dialog counts interrupted jobs and says they will be `paused` at the next start. Jobs between periodic node checks are kept on their schedule and left out of that count. The user confirms or cancels. Then on `before-quit` the main process calls `event.preventDefault()` once, sends `shutdown`, and waits for `shutdown.done` for at most 15 seconds. The engine stops every process group (TERM, then KILL after 5 seconds), runs the leftover sweep of section 1, runs `compose down -v` for its `pecore-*` projects, closes the databases and replies. Then main calls `app.exit()`. At the next start, if jobs were paused by the quit, Factory shows "Play interrupted jobs", which plays all of them.
 
 ### Project creation
 
@@ -1141,6 +1149,7 @@ V8 measures statements, branches, functions and lines under `packages/*/src` wit
 | `engine: runners/agent.test.ts` | agent node with the fake agent: the order of 5.4, invalid output corrected twice then `INVALID_OUTPUT`, timeout with cancel then stop, `retry` use, quota and auth waits, resume lookup (5.5) | CI |
 | `phase 0: Claude Code through sudo` | done; by hand, with the spike client, the adapter installed with `npm install` into a directory `pecore-agent` can read, and a Node LTS from nodejs.org in the same kind of directory (the real build of phase 3 is not needed); recorded as fixtures: the adapter, that Node and the user's Claude Code run as `pecore-agent` (protected mode) with a new config directory; a session in `bypassPermissions`; a resume in a new process; no claude.ai MCP servers and no repository `.mcp.json` servers in the session; stopping the process group stops the harness | manual, real login |
 | `jobs/crash.test.ts` | kill during each delivery node, restart, no double delivery (G12) | CI with the fake forge |
+| `jobs/node-wait.test.ts` | periodic checks, released slots, timeout routing and automatic restart recovery | CI |
 | `jobs/stacked.test.ts` | three-job chain: parent recommit, parent merge, parent failure (G9) | CI with the fake forge |
 | `e2e/languages.test.ts` | same recipe shape on a TypeScript and a Rust fixture project (G2) | CI |
 | `e2e/forges.test.ts` | delivery to GitHub, GitLab, local only (G3) | manual, sandbox accounts |
