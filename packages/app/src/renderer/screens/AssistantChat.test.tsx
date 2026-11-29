@@ -1,13 +1,27 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ChatDetail, ChatMessageView, DefinitionEntry, JobView, LiveMessage, ProjectView } from "@pecore/schemas";
+import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatPanel } from "./AssistantChat";
 import chatStyles from "./AssistantChat.module.css?raw";
 
 const api = vi.hoisted(() => ({ call: vi.fn(), listeners: new Set<(message: LiveMessage) => void>() }));
+const markdown = vi.hoisted(() => ({ renders: [] as string[] }));
 
+vi.mock("react-markdown", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-markdown")>();
+  const { createElement } = await import("react");
+  type Props = ComponentProps<typeof actual.default>;
+  return {
+    ...actual,
+    default: (props: Props) => {
+      markdown.renders.push(String(props.children ?? ""));
+      return createElement(actual.default, props);
+    },
+  };
+});
 vi.mock("../api/client", () => ({ call: api.call }));
 vi.mock("../api/live", async () => {
   const { useEffect } = await import("react");
@@ -41,6 +55,7 @@ let definitions: Record<string, DefinitionEntry[]>;
 
 beforeEach(() => {
   api.call.mockReset();
+  markdown.renders.length = 0;
   model = true;
   projects = [];
   jobs = [];
@@ -179,6 +194,70 @@ it("shows user messages without a name or timestamp", async () => {
   expect(within(article).queryByText("You")).toBeNull();
 });
 
+const streaming = (text: string, id: string = "reply-message-1"): ChatMessageView => ({
+  id, role: "assistant", text, context: [], createdAt: 2, state: "running", error: null, replyTo: request.id,
+});
+
+const replyBubble = (): HTMLElement | null => screen.getAllByRole("article")[1]!.querySelector("[data-streaming]");
+
+it("renders a streaming reply as blocks and marks each new block for fading", async () => {
+  chat = { ...chat, messages: [request], streamingReply: streaming("First paragraph.\n\nSecond paragraph.", "reply-blocks") };
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText("First paragraph.");
+  const bubble: HTMLElement = replyBubble()!;
+  expect(bubble.getAttribute("data-streaming")).toBe("");
+  expect([...bubble.children].map((child) => child.textContent)).toEqual(["First paragraph.", "Second paragraph."]);
+});
+
+it("does not re-render finished blocks while the reply streams", async () => {
+  const reply: ChatMessageView = streaming("First paragraph.\n\nSecond", "reply-memo");
+  chat = { ...chat, messages: [request], streamingReply: reply };
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText("Second");
+  markdown.renders.length = 0;
+  chat = { ...chat, streamingReply: { ...reply, text: "First paragraph.\n\nSecond paragraph." } };
+  emit({ type: "chat.changed", project: null });
+  expect(await screen.findByText("Second paragraph.")).toBeTruthy();
+  expect(markdown.renders).toEqual(["Second paragraph."]);
+});
+
+it("does not replay the fade when a streaming reply is shown again", async () => {
+  chat = { ...chat, messages: [request], streamingReply: streaming("First paragraph.", "reply-replay") };
+  const view = render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText("First paragraph.");
+  expect(replyBubble()).toBeTruthy();
+  view.unmount();
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText("First paragraph.");
+  expect(replyBubble()).toBeNull();
+});
+
+it("fades a new block that arrives after a streaming reply is shown again", async () => {
+  const reply: ChatMessageView = streaming("First paragraph.", "reply-new-block");
+  chat = { ...chat, messages: [request], streamingReply: reply };
+  const view = render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText("First paragraph.");
+  view.unmount();
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText("First paragraph.");
+  expect(replyBubble()).toBeNull();
+  chat = { ...chat, streamingReply: { ...reply, text: "First paragraph.\n\nSecond paragraph." } };
+  emit({ type: "chat.changed", project: null });
+  expect(await screen.findByText("Second paragraph.")).toBeTruthy();
+  expect(replyBubble()).toBeTruthy();
+});
+
+it("does not fade a finished reply shown after switching chat", async () => {
+  chat = { ...chat, messages: [request, reply] };
+  const view = render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
+  await screen.findByText("Typecheck");
+  expect(replyBubble()).toBeNull();
+  view.unmount();
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText("Typecheck");
+  expect(replyBubble()).toBeNull();
+});
+
 it("labels a Project Manager report with its name and project and tints its bubble", async () => {
   projects = [shop];
   const report: ChatMessageView = {
@@ -293,6 +372,10 @@ it("uses the reply text colours and keeps the user bubble text", () => {
   expect(chatStyles).toMatch(/\.assistant \.bubble :is\(b, strong, h1, h2, h3, h4, h5, h6, code\) \{[^}]*color: var\(--text\);/s);
   expect(chatStyles).toMatch(/\.bubble code \{[^}]*font-family: var\(--mono\);/s);
   expect(chatStyles).toMatch(/\.user \.bubble \{[^}]*color: var\(--text\);/s);
+});
+
+it("fades each new streaming block over 400 ms unless reduced motion is requested", () => {
+  expect(chatStyles).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*\.assistant \.bubble\[data-streaming\] > \* \{\s*transition: opacity 400ms ease-out;\s*@starting-style \{\s*opacity: 0;\s*\}\s*\}\s*\}/s);
 });
 
 it("keeps the user bubble borderless and the Assistant reply full width", () => {
