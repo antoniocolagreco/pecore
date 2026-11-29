@@ -360,7 +360,7 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
   return (
     <form id="project-variables" onSubmit={(event) => { event.preventDefault(); if (dirty && !disabled) void save.run(); }}>
       <Stack>
-      <Section plain title="Project variables" description={<>A recipe can use a variable such as <code>build-dir</code> with <code>{"{project.vars.build-dir}"}</code>.</>}>
+      <Section plain title="Project variables" description={<>Here you declare variables that every node of a recipe can use, such as a folder or a port. Write <code>{"{project.vars.port}"}</code> in a recipe and the job uses this project's <code>port</code>. These are not environment variables (<code>.env</code>).</>}>
         <VariableTable label="Project variables" keyLabel="Name" rows={rows} disabled={disabled} onChange={set} />
       </Section>
       <ErrorText error={save.error ?? file.error} />
