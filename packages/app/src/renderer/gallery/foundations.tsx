@@ -389,7 +389,7 @@ export function Surfaces() {
           <div className={g.row}>
             <BoundaryCard boundary="start" />
             <NodeCard icon={<SparkIcon size="md" />} title="Write the fix" kind="agent" />
-            <NodeCard icon={<icons.PlayIcon size="md" />} title="Run the tests" kind="command" />
+            <NodeCard icon={<icons.PlayIcon size="md" />} title="Run the tests" kind="command" wait={{ intervalSec: 30, timeoutSec: 1800 }} />
             <NodeCard icon={<icons.CheckCircleIcon size="md" />} title="Review the change" kind="human" />
             <BoundaryCard boundary="end" />
           </div>

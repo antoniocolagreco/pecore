@@ -1,10 +1,12 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DefinitionEntry, RecipeInput, RouteInput } from "@pecore/schemas";
+import type { ReactNode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "@xyflow/react";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
+import { TooltipProvider } from "../ds/overlay";
 import { RecipeEditor } from "./RecipeEditor";
 import { recipeEnd, recipeStart } from "./recipeLayout";
 import type { RecipeLink } from "./recipeLayout";
@@ -13,12 +15,14 @@ const api = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("../api/client", () => ({ call: api.call }));
 vi.mock("../api/live", () => ({ useConnected: () => true, onLive: () => () => undefined, useLive: () => undefined }));
 vi.mock("./RecipeGraph", () => ({
-  RecipeGraph: ({ onSelect, onConnect, onReconnect, onDelete }: {
+  RecipeGraph: ({ steps, onSelect, onConnect, onReconnect, onDelete }: {
+    steps: { id: string; label: ReactNode }[];
     onSelect(id: string): void;
     onConnect(connection: Connection): void;
     onReconnect(from: string, outcome: string, to: string): void;
     onDelete(links: RecipeLink[]): void;
   }) => <>
+    <div data-testid="recipe-canvas">{steps.map(({ id, label }) => <div key={id}>{label}</div>)}</div>
     <button type="button" onClick={() => onSelect("review")}>Inspect review</button>
     <button type="button" onClick={() => onConnect({ source: "read", target: recipeEnd, sourceHandle: "right", targetHandle: "left" })}>Connect read to End</button>
     <button type="button" onClick={() => onConnect({ source: "read", target: "review", sourceHandle: "right", targetHandle: null })}>Connect read to review</button>
@@ -242,4 +246,40 @@ it("keeps the outcome when reconnecting Start, steps and End, and saves deletion
   await user.click(save);
   const second: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
   expect(JSON.parse(second.body.content).edges).toEqual([]);
+});
+
+it("shows the wait clock and tooltip on the recipe canvas only for nodes that wait", async () => {
+  const waiting: DefinitionEntry = {
+    path: "templates/nodes/waiting.json", sha256: "waiting", errors: [],
+    value: { name: "waiting", kind: "command", outcomes: ["success"], wait: { intervalSec: 30, timeoutSec: 1800 } },
+  };
+  const plain: DefinitionEntry = {
+    path: "templates/nodes/plain.json", sha256: "plain", errors: [],
+    value: { name: "plain", kind: "command", outcomes: ["success"] },
+  };
+  const recipe: RecipeInput = {
+    name: "waits", description: "Check and retry", start: "waiting",
+    nodes: { waiting: { use: "waiting" }, plain: { use: "plain" } },
+    ends: [{ from: "waiting", on: "success", result: "succeeded" }, { from: "plain", on: "success", result: "succeeded" }],
+  };
+  api.call.mockClear();
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"listDefinitions">) => {
+    if (route === "listDefinitions") return input?.query.dir === "templates/nodes" ? [waiting, plain] : [];
+    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "recipe-v1" };
+    if (route === "getAgents") return { value: { agents: [] } };
+    if (route === "validateDefinition") return { errors: [], warnings: [] };
+    if (route === "saveDefinition") return { sha256: "recipe-v2" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/waits.json"] });
+  render(<TooltipProvider><RouterProvider router={router} /></TooltipProvider>, { wrapper: ViewHistoryProvider });
+
+  const canvas: HTMLElement = await screen.findByTestId("recipe-canvas");
+  const clock: HTMLElement = within(canvas).getByLabelText("Checks every 30 s, up to 30 min");
+  expect(clock.querySelector("svg")).not.toBeNull();
+  expect(within(canvas).getAllByLabelText(/^Checks every/)).toHaveLength(1);
+
+  const user = userEvent.setup();
+  await user.hover(clock);
+  expect(await screen.findByText("Checks every 30 s, up to 30 min", {}, { timeout: 2000 })).toBeTruthy();
 });
