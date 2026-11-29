@@ -42,7 +42,18 @@ export const ForgeAccount = z
   .strict();
 
 export function forgeHost(host: string): string {
-  return host.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^[^@/]*@/, "").split("/")[0]!.toLowerCase();
+  const trimmed: string = host.trim();
+  const scp: RegExpExecArray | null = /^[^@/]+@([^:/]+):/.exec(trimmed);
+  if (scp) return scp[1]!.toLowerCase();
+  return trimmed.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^[^@/]*@/, "").split("/")[0]!.toLowerCase();
+}
+
+export function forgeForHost(host: string): ForgeKind {
+  const normalized: string = forgeHost(host).replace(/:\d+$/, "");
+  if (normalized === "github.com") return "github";
+  if (normalized === "gitlab.com") return "gitlab";
+  if (/^git-codecommit(?:-fips)?\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?$/.test(normalized)) return "codecommit";
+  return "git";
 }
 
 export const ServiceAccount = z

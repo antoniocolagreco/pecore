@@ -3,6 +3,8 @@ import type { ReactNode, Ref } from "react";
 import { Link } from "react-router";
 import type { To } from "react-router";
 import { Alert } from "../ds/feedback";
+import { Inline } from "../ds/layout";
+import { Text } from "../ds/text";
 import { restorePageScroll, usePageScroll } from "./usePageScroll";
 import s from "./ui.module.css";
 
@@ -30,10 +32,10 @@ export function Page({ title, titleExtra, actions, back, width, fillHeight, scro
             <h1 className={s.title}>{title}</h1>
             {titleExtra}
           </div>
-          <div className={s.row}>{actions}</div>
+          <Inline>{actions}</Inline>
         </header>
         {back && <div className={s.back}>
-          {back.disabled ? <span className={s.muted}>{back.label}</span> : <Link to={back.to} state={restorePageScroll}>{back.label}</Link>}
+          {back.disabled ? <Text tone="muted">{back.label}</Text> : <Link to={back.to} state={restorePageScroll}>{back.label}</Link>}
         </div>}
         <div className={s.content}>{children}</div>
       </PageInner>

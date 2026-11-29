@@ -62,6 +62,19 @@ describe("system routes", () => {
     }
   });
 
+  it("creates the plain Git account a private host uses, without a login", async () => {
+    const { call, close } = await apiProject();
+    try {
+      expect(await call("ensureForgeAccount", { body: { host: "git.example.test" } })).toEqual({ account: "git-git-example-test" });
+      expect((await call("getAccounts")).value.accounts).toContainEqual(expect.objectContaining({
+        id: "git-git-example-test", kind: "forge", forge: "git", tool: "git", host: "git.example.test",
+      }));
+      expect(await call("ensureForgeAccount", { body: { host: "git.example.test" } })).toEqual({ account: "git-git-example-test" });
+    } finally {
+      await close();
+    }
+  });
+
   it("recheck of a forge account releases the job waiting with auth; a tool login streams progress", async () => {
     const { forge, engine } = await forgeProject();
     const api = await startApi(engine, { handlers: handlers("t"), validateResponses: true });
