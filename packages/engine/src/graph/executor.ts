@@ -71,6 +71,8 @@ type NodeRunRow = {
   state: string;
   outcome: string | null;
   waiting_reason: string | null;
+  reset_at: number | null;
+  wait_deadline_at: number | null;
   queue_item_id: string | null;
   files_hash_before: string | null;
   files_hash_after: string | null;
@@ -132,6 +134,10 @@ type QueueItem = Omit<Extract<NewEvent, { type: "queue.added" }>["payload"], "it
 type CiCheck = Extract<NewEvent, { type: "job.ci_check" }>["payload"];
 
 const backoffMs = [60_000, 120_000, 240_000, 480_000];
+const waitingNodeChecks = `SELECT j.id, CASE WHEN j.waiting_reason = 'node_wait'
+  THEN min(r.reset_at, r.wait_deadline_at) ELSE r.wait_deadline_at END AS due
+  FROM jobs j JOIN node_runs r ON r.job_id = j.id
+  WHERE j.state = 'waiting' AND r.state = 'waiting' AND r.wait_deadline_at IS NOT NULL`;
 
 function sha256(data: string | Buffer): string {
   return createHash("sha256").update(data).digest("hex");
@@ -553,6 +559,27 @@ export class JobExecutor {
     }
   }
 
+  nextNodeCheck(): number | null {
+    return this.ctx.db.db.prepare<[], { due: number | null }>(`SELECT min(due) AS due FROM (${waitingNodeChecks})`).get()!.due;
+  }
+
+  async checkNodeWaits(): Promise<void> {
+    const due: string[] = this.ctx.db.db.prepare<[number], string>(`SELECT id FROM (${waitingNodeChecks}) WHERE due <= ?`).pluck().all(Date.now());
+    await Promise.all(due.map(async (id) => {
+      await this.exclusive(id, async () => {
+        if (this.closing || this.stopRequested.has(id) || this.ctx.held?.()) return;
+        const job: JobRow = this.job(id);
+        if (job.state !== "waiting") return;
+        const run: NodeRunRow | undefined = this.runs(id).find((r) => r.state === "waiting" && r.wait_deadline_at !== null);
+        const now: number = Date.now();
+        if (run?.wait_deadline_at == null ||
+          (now < run.wait_deadline_at && (job.waiting_reason !== "node_wait" || run.reset_at === null || now < run.reset_at))) return;
+        this.setState(id, "running", null);
+        void this.tick(id);
+      });
+    }));
+  }
+
   async checkCi(): Promise<void> {
     for (const job of this.jobs()) {
       if (job.state !== "waiting" || job.waiting_reason !== "ci") continue;
@@ -745,6 +772,21 @@ export class JobExecutor {
     const recipeNode = recipe.nodes[run.node]!;
     const wd = workdirOf(this.ctx.dir, job.id);
     const runDir = runDirName(run.id);
+    const wait = "wait" in node ? node.wait : undefined;
+    let deadline: number | undefined = run.wait_deadline_at ?? undefined;
+    if (deadline !== undefined && Date.now() >= deadline) {
+      const question = node.kind === "agent" ? this.agentQuestion(job.id, run.id) : null;
+      if (question) {
+        await undoInterrupted(this.ctx.user, wd, job.id, question.subject.git, question.subject.filesHash);
+        if (run.queue_item_id) this.ctx.db.append([{ jobId: job.id, type: "queue.resolved", payload: { itemId: run.queue_item_id, state: "cancelled", choice: null, note: null } }]);
+      }
+      this.complete(job.id, run.id, "timeout", null, null, []);
+      return true;
+    }
+    if (run.waiting_reason === "node_wait" && run.reset_at !== null && Date.now() < run.reset_at) {
+      this.setState(job.id, "waiting", "node_wait");
+      return false;
+    }
     if (run.state === "waiting" && (run.waiting_reason === "human" || run.waiting_reason === "network")) return false;
 
 
@@ -842,9 +884,20 @@ export class JobExecutor {
         const attemptGit: GitRecord = await recordGit(this.ctx.user, wd, job.id);
         const git: GitRecord = resumed?.git ?? attemptGit;
         this.ctx.db.append([{ jobId: job.id, type: "node_run.git_recorded", payload: { nodeRunId: run.id, ...attemptGit } }]);
+        const now: number = Date.now();
+        if (deadline !== undefined && now >= deadline) {
+          this.complete(job.id, run.id, "timeout", before, before, []);
+          return true;
+        }
+        const startingWait: NewEvent[] = [];
+        if (wait && deadline === undefined) {
+          deadline = Math.min(Number.MAX_SAFE_INTEGER, now + wait.timeoutSec * 1000);
+          startingWait.push({ jobId: job.id, type: "node_run.wait_started", payload: { nodeRunId: run.id, deadline } });
+        }
         this.setRun(job.id, run.id, "running", null, { osUser: this.ctx.user });
         const attemptId = ulid();
         this.ctx.db.append([
+          ...startingWait,
           {
             jobId: job.id,
             type: "attempt.started",
@@ -881,12 +934,13 @@ export class JobExecutor {
                 workdir: wd,
                 context,
                 inputs: commandInputs,
+                waitDeadline: deadline,
                 extraEnv: { ...servicesEnv, ...toolEnv, ...(previousCi ? { PECORE_CI_EXPECTED_HEAD: previousCi.commit } : {}) },
                 onStart,
                 stopping: () => this.stopRequested.has(job.id) || this.closing,
                 effect: effectRecorder(this.ctx.db, job.id, run.id, run.node),
               })
-            : await this.agentAttempt(job, run, node, recipeNode, profile!, attemptId, { id: agentId, session: agentSession! }, { wd, context, inputs: agentInputs, onStart, env: servicesEnv, continuation: resumed, sidecars, knowledge: definitions?.knowledgeByStep });
+            : await this.agentAttempt(job, run, node, recipeNode, profile!, attemptId, { id: agentId, session: agentSession! }, { wd, context, inputs: agentInputs, onStart, env: servicesEnv, continuation: resumed, sidecars, knowledge: definitions?.knowledgeByStep, deadline });
         this.running.delete(job.id);
         if (result.log) this.ctx.db.logs.write(attemptId, { dir: "cmd", text: result.log, at: Date.now() });
         if (this.closing) return false;
@@ -901,6 +955,12 @@ export class JobExecutor {
           end("interrupted");
           await this.interrupt(job.id, run.id, git, before);
           return false;
+        }
+        if (deadline !== undefined && Date.now() >= deadline) {
+          end("timeout");
+          await undoInterrupted(this.ctx.user, wd, job.id, git, before);
+          this.complete(job.id, run.id, "timeout", before, before, []);
+          return true;
         }
         if (result.kind === "question") {
           const subject: QuestionSubject = {
@@ -955,13 +1015,32 @@ export class JobExecutor {
           this.fail(job, run.id, result.reason, result.reason === "AGENT_UNAVAILABLE" ? result.log : undefined);
           return false;
         }
-        end(result.outcome);
+        const pending: boolean = wait !== undefined && result.outcome === "pending";
+        if (!pending) end(result.outcome);
         if (result.quotaRejected && profile) this.ctx.agents!.coolDown(profile.account, "quota", result.quotaRejected.resetAt);
         await deleteScratch(this.ctx.user, wd, node.scratchPaths, before);
         const after = await filesHash(this.ctx.user, wd);
         if (!node.changesFiles && after !== before) {
+          if (pending) end(result.outcome);
           await restoreState(this.ctx.user, wd, before);
           this.fail(job, run.id, "READ_ONLY_VIOLATION");
+          return false;
+        }
+        if (wait && pending) {
+          const now: number = Date.now();
+          if (deadline !== undefined && now >= deadline) {
+            end("timeout");
+            this.complete(job.id, run.id, "timeout", before, after, []);
+            return true;
+          }
+          const resetAt: number = Math.min(Number.MAX_SAFE_INTEGER, now + wait.intervalSec * 1000);
+          this.ctx.db.append([
+            ended("pending"),
+            { jobId: job.id, type: "node_run.state_changed", payload: { nodeRunId: run.id, state: "waiting", waitingReason: "node_wait", resetAt } },
+            { jobId: job.id, type: "job.state_changed", payload: { state: "waiting", reason: "node_wait" } },
+          ]);
+          this.ctx.changed(job.id);
+          if (this.pauseRequested.delete(job.id)) this.setState(job.id, "paused", "user");
           return false;
         }
         const artifacts: Artifact[] = node.kind === "command" && node.outputs[result.outcome] !== "log" ? [this.saveArtifact(job.id, runDir, "log", result.log, after, "log")] : [];
@@ -1023,14 +1102,19 @@ export class JobExecutor {
 
   private resumeSession(run: NodeRunRow, agentId: string, session: Exclude<AgentSession, "new">, profile: string, connector: string): string | null {
     const attempts = this.ctx.db.db.prepare<[string, string], {
-      profile: string; connector: string; os_user: string; agent_session: AgentSession | null; session_id: string; state: string; node: string; node_run_id: string;
-    }>(`SELECT a.profile, a.connector, a.os_user, a.agent_session, a.session_id, n.state, n.node, a.node_run_id
+      profile: string; connector: string; os_user: string; agent_session: AgentSession | null; session_id: string; state: string; node: string; node_run_id: string; end_reason: string | null;
+    }>(`SELECT a.profile, a.connector, a.os_user, a.agent_session, a.session_id, n.state, n.node, a.node_run_id, a.end_reason
         FROM attempts a JOIN node_runs n ON a.node_run_id = n.id
         WHERE n.job_id = ? AND a.agent_id = ? AND a.session_id IS NOT NULL
         ORDER BY a.id DESC`).iterate(run.job_id, agentId);
     for (const attempt of attempts) {
       if (attempt.profile !== profile || attempt.connector !== connector || attempt.os_user !== this.ctx.user) return null;
-      if (attempt.node_run_id === run.id || attempt.agent_session !== session || attempt.state !== "completed") continue;
+      if (attempt.agent_session !== session) continue;
+      if (attempt.node_run_id === run.id) {
+        if (run.wait_deadline_at !== null && attempt.end_reason === "pending") return attempt.session_id;
+        continue;
+      }
+      if (attempt.state !== "completed") continue;
       if (session === "job" || attempt.node === run.node) return attempt.session_id;
     }
     return null;
@@ -1087,7 +1171,7 @@ export class JobExecutor {
     profile: AgentProfile,
     attemptId: string,
     agent: { id: string; session: AgentSession },
-    x: { wd: string; context: CommandRun["context"]; inputs: AgentInput[]; onStart: (pgid: number, user: string) => void; env: Record<string, string>; continuation: (QuestionSubject & AgentContinuation) | null; sidecars: CommandRun["sidecars"]; knowledge: JobDefinitions["knowledgeByStep"] },
+    x: { wd: string; context: CommandRun["context"]; inputs: AgentInput[]; onStart: (pgid: number, user: string) => void; env: Record<string, string>; continuation: (QuestionSubject & AgentContinuation) | null; sidecars: CommandRun["sidecars"]; knowledge: JobDefinitions["knowledgeByStep"]; deadline: number | undefined },
   ): Promise<Attempt> {
     const agents = this.ctx.agents!;
     const account = agents.account(profile.account);
@@ -1136,6 +1220,7 @@ export class JobExecutor {
       resumeId,
       continuation: x.continuation ?? undefined,
       timeoutMs: node.timeoutSec * 1000,
+      waitDeadline: x.deadline,
       onStart: (pgid) => x.onStart(pgid, this.ctx.user),
       onSession: (sessionId, resumed) => this.ctx.db.append([{ jobId: job.id, type: "attempt.session_started", payload: { attemptId, sessionId, resumed } }]),
       onRaw: log,
@@ -1335,7 +1420,8 @@ export class JobExecutor {
       jobId: job_id, type: "queue.resolved", payload: { itemId: id, state: "cancelled", choice: null, note: "The recipe-wide limit was removed." },
     })));
     for (const job of this.jobs()) {
-      const open = this.runs(job.id).filter((r) => r.state === "running");
+      const runs: NodeRunRow[] = this.runs(job.id);
+      const open: NodeRunRow[] = runs.filter((r) => r.state === "running");
       for (const r of open) {
         if (r.pgid !== null && r.os_user !== null) await signalGroup(r.os_user, r.pgid, "KILL");
         const git = r.git_before ? (JSON.parse(r.git_before) as GitRecord) : null;
@@ -1349,6 +1435,11 @@ export class JobExecutor {
         }
         const before = r.files_hash_before;
         await this.interrupt(job.id, r.id, git, before).catch(() => this.setRun(job.id, r.id, "interrupted", null));
+      }
+      if ((job.state === "running" || job.state === "waiting") &&
+        runs.some((r) => r.state === "waiting" && r.waiting_reason === "node_wait")) {
+        this.setState(job.id, "waiting", "node_wait");
+        continue;
       }
       if (job.state === "waiting" && (job.waiting_reason === "ci" || job.waiting_reason === "ci_head")) continue;
       if (job.state === "running" || job.state === "waiting") this.setState(job.id, "paused", "quit");

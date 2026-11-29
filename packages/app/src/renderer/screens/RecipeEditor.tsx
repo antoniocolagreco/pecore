@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Connection, XYPosition } from "@xyflow/react";
-import { AgentSession, automaticOutputs, Node, assistantAgentId, builtInAgentNames, defaultAgentId, HumanInterface, humanInterfaces, KnowledgeFileName, Name, Outcome, ProjectId, RecipeEnd, RecipeEndResult } from "@pecore/schemas";
+import { AgentSession, automaticOutputs, Node, assistantAgentId, builtInAgentNames, defaultAgentId, HumanInterface, humanInterfaces, KnowledgeFileName, Name, Outcome, ProjectId, RecipeEnd, RecipeEndResult, recipeNodeOutcomes } from "@pecore/schemas";
 import type { DefinitionEntry, NodeAgent } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
@@ -296,8 +296,9 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   };
   function outcomesFor(id: string): string[] {
     const node = object(nodes[id]);
-    const sourceOutcomes: unknown = object(nodeDefinitions.get(string(node.use))?.value).outcomes;
-    const outcomes: string[] = Array.isArray(sourceOutcomes) ? sourceOutcomes.map(string).filter(Boolean) : [];
+    const definition: Record<string, unknown> = object(nodeDefinitions.get(string(node.use))?.value);
+    const declared: string[] = Array.isArray(definition.outcomes) ? definition.outcomes.map(string).filter(Boolean) : [];
+    const outcomes: string[] = recipeNodeOutcomes(declared, Boolean(definition.wait));
     if (Array.isArray(node.requires) && node.requires.length) outcomes.push("stale");
     if (id === ci.after) {
       const trigger: number = outcomes.indexOf(string(ci.on));

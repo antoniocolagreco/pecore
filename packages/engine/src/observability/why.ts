@@ -69,6 +69,8 @@ function runReason(ctx: ProjectContext, r: WaitingRun): WhyReason {
       return reason({ ...base, account, reason: "auth", text: `Node ${n}: the login of account ${account ?? "?"}${r.auth_os_user ? ` for user ${r.auth_os_user}` : ""} expired or does not match; log in and recheck` });
     case "disk":
       return reason({ ...base, reason: "disk", text: `Node ${n}: free disk is below ${ctx.settings.minFreeDiskGb} GB` });
+    case "node_wait":
+      return reason({ ...base, reason: "node_wait", text: `Node ${n} is waiting. Next check` });
     default:
       return reason({ ...base, reason: r.waiting_reason ?? "unknown", text: `Node ${n} waits (${r.waiting_reason ?? "no reason recorded"})` });
   }

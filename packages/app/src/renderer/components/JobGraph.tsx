@@ -120,7 +120,7 @@ export function JobGraph({ recipe, definitions, runs, selected, onSelect }: {
       if (recipe.successOutcomes.includes(`${id}:${outcome}`)) return "success";
       return recipe.edges.some((edge) => edge.from === id && edge.on === outcome) ? "none" : "inactive";
     };
-    const info = nodeRunState(run ?? { state: "pending", outcome: null, waitingReason: null, failureReason: null }, tone);
+    const info = nodeRunState(run ?? { state: "pending", outcome: null, waitingReason: null, failureReason: null, resetAt: null }, tone);
     return {
       id,
       position: recipe.layout?.[id] ?? positions.get(id)!,

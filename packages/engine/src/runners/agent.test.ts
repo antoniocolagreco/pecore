@@ -3,7 +3,7 @@ import { setTestConfiguration } from "../../test/configuration";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { NodeAgent, Project } from "@pecore/schemas";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createProjectWithRecipes } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { Engine } from "../main";
@@ -99,6 +99,30 @@ const final = (p: Awaited<ReturnType<typeof setup>>["p"], id: string) => () => {
 };
 
 describe("agent nodes with the fake agent (5.4)", () => {
+  it("polls a pending Agent again with its configured Node session", async () => {
+    const { engine, p, id } = await setup([
+      [...init, ...newSession, prompt, output({ outcome: "pending" }), usageAnswer],
+      [...init, ...resumeSession, prompt, output({ outcome: "done" }), usageAnswer],
+    ], agentNode({ agentSession: "node", wait: { intervalSec: 600, timeoutSec: 1800 } }));
+    try {
+      expect(await until(final(p, id))).toMatchObject({ state: "waiting", waiting_reason: "node_wait" });
+      expect(p.ctx.pools.inUse("jobs")).toBe(0);
+      expect(p.ctx.pools.inUse("agents")).toBe(0);
+      expect(p.ctx.pools.inUse("account:fake")).toBe(0);
+      const now: () => number = Date.now.bind(Date);
+      vi.spyOn(Date, "now").mockImplementation(() => now() + 600_000);
+      await p.executor.checkNodeWaits();
+      expect(await until(final(p, id))).toMatchObject({ state: "succeeded" });
+      expect(p.ctx.db.db.prepare("SELECT session_id, resumed, end_reason FROM attempts ORDER BY id").all()).toEqual([
+        { session_id: "S1", resumed: 0, end_reason: "pending" },
+        { session_id: "S1", resumed: 1, end_reason: "done" },
+      ]);
+    } finally {
+      vi.restoreAllMocks();
+      await engine.shutdown();
+    }
+  });
+
   it("stops at an unconfigured agent and runs the same step after Resume", async () => {
     const { engine, p, id } = await setup([[
       ...init, ...newSession, prompt, output({ outcome: "done" }), usageAnswer,

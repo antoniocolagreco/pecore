@@ -28,6 +28,7 @@ const reasonText: Record<string, string> = {
 
 export function reasonLabel(reason: string | null, until?: number | null): string | null {
   if (!reason) return null;
+  if (reason === "node_wait") return until == null ? null : `next check ${time(until)}`;
   const base = reasonText[reason] ?? reason;
   return until ? `${base} until ${time(until)}` : base;
 }
@@ -62,14 +63,14 @@ export function needsYou(job: Pick<JobView, "state" | "waitingReason" | "failure
   return jobState(job).label === "Needs you";
 }
 
-export function nodeRunState(run: Pick<NodeRunView, "state" | "outcome" | "waitingReason" | "failureReason">, outcomeTone: (outcome: string) => Tone): StateInfo {
+export function nodeRunState(run: Pick<NodeRunView, "state" | "outcome" | "waitingReason" | "failureReason" | "resetAt">, outcomeTone: (outcome: string) => Tone): StateInfo {
   switch (run.state) {
     case "pending":
       return { label: "Pending", tone: "inactive", icon: "○", detail: null, pulse: false };
     case "running":
       return { label: "Working", tone: "running", icon: "●", detail: null, pulse: true };
     case "waiting":
-      return { label: needsYouRun.has(run.waitingReason ?? "") ? "Needs you" : "Waiting", tone: "warning", icon: "◷", detail: reasonLabel(run.waitingReason), pulse: false };
+      return { label: needsYouRun.has(run.waitingReason ?? "") ? "Needs you" : "Waiting", tone: "warning", icon: "◷", detail: reasonLabel(run.waitingReason, run.waitingReason === "node_wait" ? run.resetAt : null), pulse: false };
     case "failed":
       return { label: "Failed", tone: "failed", icon: "✕", detail: reasonLabel(run.failureReason), pulse: false };
     case "interrupted":

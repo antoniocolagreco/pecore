@@ -34,7 +34,7 @@ export async function host(port: HostPort, env: HostEnv): Promise<{ engine: Engi
       else p?.reject(new Error(m.error ?? "the admin prompt failed"));
     }
     if (m.type === "active?") {
-      const jobs = engine ? [...engine.projects.values()].reduce((n, { executor }) => n + executor.jobs().filter((j) => j.state === "running" || j.state === "waiting").length, 0) : 0;
+      const jobs = engine ? [...engine.projects.values()].reduce((n, { executor }) => n + executor.jobs().filter((j) => j.state === "running" || (j.state === "waiting" && j.waiting_reason !== "node_wait")).length, 0) : 0;
       port.postMessage({ type: "active", jobs });
     }
     if (m.type === "shutdown" && !stopping) {

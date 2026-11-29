@@ -163,6 +163,9 @@ export class ProjectDb {
         );
         return;
       }
+      case "node_run.wait_started":
+        run("UPDATE node_runs SET wait_deadline_at = @deadline WHERE id = @nodeRunId", e.payload);
+        return;
       case "node_run.git_recorded":
         run("UPDATE node_runs SET git_before = @git WHERE id = @id", {
           id: e.payload.nodeRunId,
@@ -171,7 +174,8 @@ export class ProjectDb {
         return;
       case "node_run.completed":
         run(
-          "UPDATE node_runs SET state = 'completed', outcome = @outcome, files_hash_before = @before, files_hash_after = @after, waiting_reason = NULL, ended_at = @at WHERE id = @id",
+          `UPDATE node_runs SET state = 'completed', outcome = @outcome, files_hash_before = @before, files_hash_after = @after, waiting_reason = NULL,
+             reset_at = CASE WHEN wait_deadline_at IS NOT NULL THEN NULL ELSE reset_at END, ended_at = @at WHERE id = @id`,
           { id: e.payload.nodeRunId, outcome: e.payload.outcome, before: e.payload.filesHashBefore, after: e.payload.filesHashAfter, at },
         );
         return;

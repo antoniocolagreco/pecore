@@ -28,7 +28,10 @@ function clock(at: number): string {
 export function formatWhy(w: WhyView): string {
   const lines = [`${w.jobId}: ${w.state}`];
   if (w.reasons.length === 0) lines.push(w.state === "running" ? "  running, nothing blocks it" : "  nothing blocks it");
-  for (const r of w.reasons) lines.push(`  ${r.text}${r.until ? ` (until ${clock(r.until)})` : ""}`);
+  for (const r of w.reasons) {
+    const time: string = r.until === null ? "" : r.reason === "node_wait" ? ` ${clock(r.until)}` : ` (until ${clock(r.until)})`;
+    lines.push(`  ${r.text}${time}`);
+  }
   return lines.join("\n");
 }
 

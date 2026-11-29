@@ -1,7 +1,7 @@
 import { cloneElement, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "react-router";
-import { accountEnabled, accountLabel, activeJiraAccountLabel, AgentSession, ApiError, ArtifactType, HumanInterface, humanInterfaces, isNodeKindTag, Name, Node, NodeOutputType } from "@pecore/schemas";
+import { accountEnabled, accountLabel, activeJiraAccountLabel, AgentSession, ApiError, ArtifactType, HumanInterface, humanInterfaces, isNodeKindTag, minimumWaitIntervalSec, Name, Node, NodeOutputType } from "@pecore/schemas";
 import type { DefinitionFile, NodeTestView, RouteResult } from "@pecore/schemas";
 import { basicSetup, EditorView, minimalSetup } from "codemirror";
 import { Compartment, EditorState } from "@codemirror/state";
@@ -532,6 +532,13 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   if (selectedAccount && !options.some(({ value }) => value === selectedAccount)) options.push({ value: selectedAccount, label: "Account unavailable" });
   const iface: HumanInterface | undefined = HumanInterface.safeParse(draft?.interface).data;
   const outcomes: string[] = Array.isArray(draft?.outcomes) ? draft.outcomes.map(string).filter(Boolean) : [];
+  const wait: Record<string, unknown> = object(draft?.wait);
+  const waiting: boolean = draft?.wait !== undefined;
+  const editableOutcomes: string[] = waiting ? outcomes.filter((outcome) => outcome !== "pending" && outcome !== "timeout") : outcomes;
+  const minimum: number = minimumWaitIntervalSec[kind === "agent" ? "agent" : "command"];
+  const commandRules: unknown[] = Array.isArray(draft?.outcomeRules) ? draft.outcomeRules : [];
+  const pendingRules: unknown[] = commandRules.filter((rule) => object(rule).outcome === "pending");
+  const pendingExitCode: unknown = object(pendingRules[0]).exitCode;
   const tags: string[] = Array.isArray(draft?.tags) ? draft.tags.map(string) : [];
   const descriptiveTags: string[] = tags.filter((tag) => !isNodeKindTag(tag));
   const definitionPath: string = creation ? creation.path(file.content) : path;
@@ -561,15 +568,15 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
     "description", "tags", "timeoutSec",
     "outcomes", "outputs", "changesFiles",
     ...(remote ? ["account", "script", "inputs", "optionalInputs", "outputRules"] : []),
-    ...(kind === "agent" ? ["prompt", "agentSession", "knowledge"] : []),
-    ...(kind === "command" ? ["script", "inputs", "optionalInputs", "outputRules"] : []),
+    ...(kind === "agent" ? ["prompt", "agentSession", "knowledge", "wait"] : []),
+    ...(kind === "command" ? ["script", "inputs", "optionalInputs", "outputRules", "wait"] : []),
     ...(human ? ["interface"] : []),
   ];
   const updateFields = (fields: Record<string, unknown>): void => file.update(JSON.stringify({
     ...draft, ...(descriptiveTags.length !== tags.length ? { tags: descriptiveTags } : {}), ...fields,
   }, null, 2) + "\n");
   const fieldErrors = (key: string, label?: string): ReactNode => <DefinitionErrors errors={file.errors
-    ?.filter(({ path }) => path.split(".")[0] === key)
+    ?.filter(({ path }) => path === key || path.startsWith(key + "."))
     .map((error) => label ? { ...error, path: label } : error)} />;
   const help = (label: string, text: ReactNode): ReactNode => <FieldHelp title={label}>{text}</FieldHelp>;
   const field = (key: string, label: string, input: ReactElement<{ label?: string; labelAction?: ReactNode }>, text: string): ReactNode => <div>
@@ -674,6 +681,37 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                     onChange={(value) => update("icon", value)} />
                   {kind && !human && field("timeoutSec", "Timeout (seconds)", <NumberField label="Timeout" fullWidth min={1} value={typeof draft.timeoutSec === "number" ? draft.timeoutSec : null} onValueChange={(value) => update("timeoutSec", value ?? undefined)} />,
                     "Set how long one attempt can run before PeCore stops it.")}
+                  {(kind === "agent" || kind === "command") && <>
+                    <Checkbox label="Wait and check again" checked={waiting} onCheckedChange={(checked) => {
+                      updateFields({
+                        wait: checked ? { intervalSec: minimum, timeoutSec: 1800 } : undefined,
+                        ...(!checked && kind === "command" && !outcomes.includes("pending") && pendingRules.length
+                          ? { outcomeRules: commandRules.filter((rule) => object(rule).outcome !== "pending") } : {}),
+                        ...(!checked && !outcomes.includes("timeout") && Array.isArray(draft.failOutcomes)
+                          ? { failOutcomes: draft.failOutcomes.filter((outcome) => outcome !== "timeout") } : {}),
+                      });
+                    }} />
+                    {waiting && <>
+                      <NumberField label="Check interval (seconds)" fullWidth min={minimum}
+                        description={`Minimum ${minimum} seconds.${agent ? " Each agent check costs tokens." : ""}`}
+                        value={typeof wait.intervalSec === "number" ? wait.intervalSec : null}
+                        onValueChange={(value) => update("wait", { ...wait, intervalSec: value ?? undefined })} />
+                      {fieldErrors("wait.intervalSec", "Check interval")}
+                      <NumberField label="Wait timeout (seconds)" fullWidth min={1} description="Measured from the first check. Connect timeout in the recipe."
+                        value={typeof wait.timeoutSec === "number" ? wait.timeoutSec : null}
+                        onValueChange={(value) => update("wait", { ...wait, timeoutSec: value ?? undefined })} />
+                      {fieldErrors("wait.timeoutSec", "Wait timeout")}
+                      {kind === "command" && (pendingRules.length === 0 || (pendingRules.length === 1 && typeof pendingExitCode === "number")) &&
+                        <NumberField label="Pending exit code" fullWidth min={0} max={255} description="The command returns this code to schedule another check."
+                          value={typeof pendingExitCode === "number" ? pendingExitCode : null}
+                          onValueChange={(value) => update("outcomeRules", [
+                            ...(value === null ? [] : [{ exitCode: value, outcome: "pending" }]),
+                            ...commandRules.filter((rule) => rule !== pendingRules[0]),
+                          ])} />}
+                    </>}
+                    {file.errors?.some(({ path }) => path === "wait") &&
+                      <DefinitionErrors errors={file.errors.filter(({ path }) => path === "wait")} />}
+                  </>}
                   {(kind === "command" || remote) && <>
                     <CommandInputs inputs={draft.inputs} optional={draft.optionalInputs} disabled={!file.editable}
                       onChange={(inputs, optionalInputs) => updateFields({ inputs: inputs.length ? inputs : undefined, optionalInputs: optionalInputs.length ? optionalInputs : undefined })} />
@@ -681,7 +719,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                     {fieldErrors("inputs")}{fieldErrors("optionalInputs")}
                   </>}
                   {kind && <>
-                    {field("outcomes", iface === "decision" ? "Choices (comma separated)" : "Outcomes (comma separated)", <TextField label="Outcomes" value={Array.isArray(draft.outcomes) ? draft.outcomes.join(",") : ""} onValueChange={(value) => update("outcomes", value ? value.split(",").map((outcome) => outcome.trim()) : [])} />,
+                    {field("outcomes", iface === "decision" ? "Choices (comma separated)" : "Outcomes (comma separated)", <TextField label="Outcomes" value={editableOutcomes.join(",")} onValueChange={(value) => update("outcomes", value ? value.split(",").map((outcome) => outcome.trim()) : [])} />,
                       iface === "decision" ? "Each choice is a button in Notifications and an outcome you can connect in the recipe. For example, yes can continue to the next node and no can go to End."
                         : human ? "Reviews use approved, changes_requested and rejected. Connect each result to the next node or End."
                           : "Use success and failure for ordinary results. Add a named outcome for a separate path. The command or agent must return one of these names.")}
@@ -689,7 +727,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                       <div className={s.fieldHeading}><span>{human ? "Notes" : "Outputs"}</span>{help(human ? "Notes" : "Outputs", human
                         ? "Choose which answers include feedback. Code review can send comments on individual lines with the feedback."
                         : <>A job is a chain of nodes. Each node does its work and ends with one of its outcomes, for example success or rejected. With each outcome it can hand a result to the nodes that come later, which use it to do their own work.<br /><br />For each outcome, choose what this node hands on, or Nothing. For example, the Spec Writer hands on a Spec when it accepts a request, so the Builder knows what to build, and Feedback with the reason when it rejects it, so you know why.<br /><br />The later nodes receive it only if, in the recipe, they read this node (Reads from).{typesHelp}</>)}</div>
-                      <OutcomeOutputs kind={kind} humanInterface={iface} outcomes={outcomes} outputs={object(draft.outputs)} rules={object(draft.outputRules)} disabled={!file.editable}
+                      <OutcomeOutputs kind={kind} humanInterface={iface} outcomes={waiting ? outcomes.filter((outcome) => outcome !== "pending" && outcome !== "timeout") : outcomes} outputs={object(draft.outputs)} rules={object(draft.outputRules)} disabled={!file.editable}
                         onChange={(outputs, outputRules) => updateFields({
                           outputs: Object.keys(outputs).length ? outputs : undefined,
                           ...(kind === "command" || remote ? { outputRules: Object.keys(outputRules).length ? outputRules : undefined } : {}),
