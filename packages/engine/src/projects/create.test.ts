@@ -17,7 +17,7 @@ const exists = (path: string) => stat(path).then(
 );
 
 describe("project creation with a remote (section Project creation, decision 13)", () => {
-  it("clones an existing remote into repo.git with the PeCore config and origin", async () => {
+  it("clones an existing remote into repo.git with the PE/CORE config and origin", async () => {
     const { forge, engine } = await forgeProject();
     const p = engine.project("shop");
     const repo = join(p.ctx.dir, "repo.git");

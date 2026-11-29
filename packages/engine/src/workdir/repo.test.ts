@@ -12,7 +12,7 @@ async function commitOn(repo: string, branch: string, parent: string, message: s
 }
 
 describe("clone and fetch", () => {
-  it("clones bare with the PeCore config and a remote-tracking refspec", async () => {
+  it("clones bare with the PE/CORE config and a remote-tracking refspec", async () => {
     const origin = join(await tempDir(), "origin.git");
     const base = await createLocalRepo(origin, "main");
     const repo = join(await tempDir(), "p", "repo.git");

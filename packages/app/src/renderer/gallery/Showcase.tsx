@@ -392,7 +392,7 @@ function MoreComponents() {
             <Alert tone="accent" title="Accounts were checked">Claude Code and Codex are working.</Alert>
             <Alert tone="warning" title="Global pause is on" actions={<Button size="sm">Resume all</Button>}>Running jobs hold and queued jobs do not start.</Alert>
             <Alert tone="danger" title="Codex is logged out">Jobs that use it wait until you log in again.</Alert>
-            <Alert tone="success">&lt;PE/CORE&gt; set up Claude Code and Codex: 8 profiles added.</Alert>
+            <Alert tone="success">PE/CORE set up Claude Code and Codex: 8 profiles added.</Alert>
           </div>
         </Example>
       </Section>
@@ -493,7 +493,7 @@ function MoreComponents() {
         open={dialog}
         onOpenChange={setDialog}
         title="New project"
-        description="&lt;PE/CORE&gt; creates the folder and the repository for you."
+        description="PE/CORE creates the folder and the repository for you."
         footer={<><Button onClick={() => setDialog(false)}>Cancel</Button><Button variant="primary" onClick={() => setDialog(false)}>Create</Button></>}
       >
         <TextField label="Name" defaultValue="space-game" autoFocus />

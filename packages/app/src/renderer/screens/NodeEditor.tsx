@@ -680,7 +680,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                   <DefinitionIconField icons={icons.data} type="node" name={string(draft.name)} value={string(draft.icon)} disabled={!file.editable}
                     onChange={(value) => update("icon", value)} />
                   {kind && !human && field("timeoutSec", "Timeout (seconds)", <NumberField label="Timeout" fullWidth min={1} value={typeof draft.timeoutSec === "number" ? draft.timeoutSec : null} onValueChange={(value) => update("timeoutSec", value ?? undefined)} />,
-                    "Set how long one attempt can run before PeCore stops it.")}
+                    "Set how long one attempt can run before PE/CORE stops it.")}
                   {(kind === "agent" || kind === "command") && <>
                     <Checkbox label="Wait and check again" checked={waiting} onCheckedChange={(checked) => {
                       updateFields({
@@ -734,7 +734,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                         })} />
                       {fieldErrors("outputs")}{fieldErrors("outputRules")}
                     </div>
-                    {!human && !remote && flag("changesFiles", "Can edit files", "Allow this node to edit the job's files. PeCore records those edits as a diff for the nodes that read it. If this is off, edits fail the step.")}
+                    {!human && !remote && flag("changesFiles", "Can edit files", "Allow this node to edit the job's files. PE/CORE records those edits as a diff for the nodes that read it. If this is off, edits fail the step.")}
                   </>}
                   {kind === "agent" && <>
                     <AgentSessionField value={AgentSession.safeParse(draft.agentSession).data ?? "job"} disabled={!editable}
