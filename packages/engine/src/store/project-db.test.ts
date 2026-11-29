@@ -73,6 +73,17 @@ function savedSpecWriter(file: string, timeoutSec: number): void {
   old.close();
 }
 
+function savedHumanReview(file: string): void {
+  const old: ChatsDb = new ChatsDb(file);
+  const catalog: Catalog = new Catalog(old.db);
+  catalog.saveNode(Node.parse({
+    name: "human-review", description: "Review the change", kind: "human", interface: "code-review",
+    outcomes: ["approved", "changes_requested", "rejected"], outputs: { changes_requested: "code_review" },
+  }));
+  old.db.prepare("UPDATE schema_version SET version = 46").run();
+  old.close();
+}
+
 describe("pecore.db", () => {
   it("migrates saved account commands, CI routes, waiting jobs and captured definitions once", async () => {
     const path: string = join(await tempDir(), "pecore.db");
@@ -146,7 +157,7 @@ describe("pecore.db", () => {
     const migrated = new ProjectDb(path);
     const updated: Recipe = migrated.catalog.recipe(gate.name)!;
     const check: Node = migrated.catalog.node(updated.nodes["check-ci"]!.use)!;
-    expect(migrated.version()).toBe(46);
+    expect(migrated.version()).toBe(47);
     expect(migrated.catalog.chatNode("publish")).toMatchObject({ approved: true, node: { kind: "command", account: "project.account", probe: ["true"], mergedCheck: ["false"] } });
     expect(migrated.catalog.node("wait-for-ci")).toBeNull();
     const explicitMigrated: Recipe = migrated.catalog.recipe(explicit.name)!;
@@ -420,7 +431,7 @@ describe("pecore.db", () => {
     old.definition.write({ id: "demo", name: "Demo", repo: null, folder: null, createRepo: null, baseBranch: "main", services: null, pm: null, tracker: null });
     old.catalog.saveRecipe(Recipe.parse({
       name: "reviewed", description: "Review", start: "review",
-      nodes: { review: { use: "human-review" } },
+      nodes: { review: { use: "human-code-review" } },
       ends: [{ from: "review", on: "approved", result: "succeeded" }, { from: "review", on: "skipped", result: "succeeded" }],
     }));
     old.append([created]);
@@ -438,7 +449,7 @@ describe("pecore.db", () => {
     try {
       expect(reopened.definition.read()?.id).toBe("demo");
       expect(reopened.catalog.recipe("reviewed")).toMatchObject({
-        nodes: { review: { use: "human-review", reads: [] } },
+        nodes: { review: { use: "human-code-review", reads: [] } },
         ends: [{ from: "review", on: "approved", result: "succeeded" }],
       });
       expect(reopened.catalog.recipe("reviewed")?.nodes.review).not.toHaveProperty("optional");
@@ -485,7 +496,7 @@ describe("pecore.db", () => {
     old.close();
     const db: ProjectDb = new ProjectDb(path);
     try {
-      expect(db.version()).toBe(46);
+      expect(db.version()).toBe(47);
       expect(db.catalog.recipe(current.name)).toEqual(current);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipes') WHERE name LIKE '%port%'").all()).toEqual([]);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipe_edges') WHERE name LIKE '%port%'").all()).toEqual([]);
@@ -503,7 +514,7 @@ describe("pecore.db", () => {
   it("applies the migrations once, in WAL mode", async () => {
     const path = join(await tempDir(), "pecore.db");
     const db = new ProjectDb(path);
-    expect(db.version()).toBe(46);
+    expect(db.version()).toBe(47);
     expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_nodes') WHERE name IN ('tracker_provider', 'tracker_script', 'tracker_account')").all()).toEqual([]);
     expect(db.db.prepare("SELECT name FROM sqlite_master WHERE name = 'catalog_tracker_arguments'").get()).toBeUndefined();
     expect(() => db.db.exec("INSERT INTO catalog_nodes (name, description, kind, shipped) VALUES ('legacy', 'Old tracker', 'tracker', 0)")).toThrow(/CHECK constraint failed/);
@@ -512,7 +523,7 @@ describe("pecore.db", () => {
     expect(db.db.pragma("journal_mode", { simple: true })).toBe("wal");
     db.close();
     const again = new ProjectDb(path);
-    expect(again.version()).toBe(46);
+    expect(again.version()).toBe(47);
     const tables = again.db.prepare<[], string>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'catalog_%' ORDER BY name").pluck().all();
     expect(tables).toEqual([
       "artifacts", "attempt_logs", "attempts", "events", "human_queue", "jobs", "node_runs",
@@ -1188,6 +1199,109 @@ describe("chats.db", () => {
     }
   });
 
+  it("replaces a saved Human Review node with the shipped Human Code Review", async () => {
+    const file: string = join(await tempDir(), "chats.db");
+    savedHumanReview(file);
+    const db: ChatsDb = new ChatsDb(file);
+    const templates: ChatsDb = new ChatsDb(":memory:");
+    const library: Catalog = new Catalog(templates.db);
+    try {
+      await seedTemplates(library, shippedTemplates);
+      const catalog = new Catalog(db.db);
+      await seedTemplates(catalog, shippedTemplates);
+      const shipped: Node = library.node("human-code-review")!;
+      expect(catalog.node("human-review")).toBeNull();
+      expect(catalog.node("human-code-review")).toMatchObject({
+        name: "human-code-review", description: shipped.description,
+        interface: "code-review", outcomes: shipped.outcomes, outputs: shipped.outputs,
+      });
+      expect(catalog.node("human-report-review")).toMatchObject({
+        name: "human-report-review", interface: "report-review",
+        outcomes: ["approved", "changes_requested", "rejected"], outputs: { changes_requested: "feedback" },
+      });
+    } finally {
+      templates.close();
+      db.close();
+    }
+  });
+
+  it("renames saved Human Review step ids and recipes while keeping job history", async () => {
+    const dir: string = join(await tempDir(), "demo");
+    await mkdir(dir, { recursive: true });
+    const path: string = join(dir, "pecore.db");
+    const templates: ChatsDb = new ChatsDb(":memory:");
+    const library: Catalog = new Catalog(templates.db);
+    await seedTemplates(library, shippedTemplates);
+    const review: Node = Node.parse({
+      name: "human-review", description: "Review the change", kind: "human", interface: "code-review",
+      outcomes: ["approved", "changes_requested", "rejected"], outputs: { changes_requested: "code_review" },
+    });
+    const recipe: Recipe = Recipe.parse({
+      name: "local-review", description: "Local review", start: "human-review", onBaseChanged: "human-review",
+      layout: { "human-review": { x: 0, y: 0 }, review: { x: 400, y: 0 } },
+      nodes: {
+        "human-review": { use: "human-review" },
+        review: { use: "human-review", reads: ["human-review"], requires: ["human-review"] },
+      },
+      edges: [{ from: "human-review", on: "approved", to: "review" }],
+      ends: [
+        { from: "human-review", on: "changes_requested", result: "not_delivered" },
+        { from: "human-review", on: "rejected", result: "not_delivered" },
+        { from: "review", on: "approved", result: "succeeded" },
+        { from: "review", on: "changes_requested", result: "not_delivered" },
+        { from: "review", on: "rejected", result: "not_delivered" },
+        { from: "review", on: "stale", result: "failed" },
+      ],
+    });
+    const successRecipe: Recipe = Recipe.parse({
+      name: "local-success", description: "Local success", start: "human-review", successOutcomes: ["human-review:approved"],
+      nodes: { "human-review": { use: "human-review" } }, layout: { "human-review": { x: 0, y: 0 } },
+    });
+    const definitions = await snapshotDefinitions(recipe, new Map([["human-review", review]]), "");
+    const old: ProjectDb = new ProjectDb(path);
+    old.definition.write({ id: "demo", name: "Demo", repo: null, folder: null, createRepo: null, baseBranch: "main", services: null, pm: null, tracker: null });
+    old.catalog.saveNode(review);
+    old.catalog.saveRecipe(recipe);
+    old.catalog.saveRecipe(successRecipe);
+    old.append([{ ...created, payload: { ...created.payload, recipe, definitions } }]);
+    old.db.prepare("UPDATE schema_version SET version = 46").run();
+    old.close();
+    const project: ProjectDb = new ProjectDb(path, templates.db);
+    try {
+      expect(project.catalog.node("human-review")).toBeNull();
+      expect(project.catalog.recipe("local-review")).toMatchObject({
+        start: "human-code-review", onBaseChanged: "human-code-review",
+        nodes: {
+          "human-code-review": { use: "human-code-review" },
+          review: { use: "human-code-review", reads: ["human-code-review"], requires: ["human-code-review"] },
+        },
+        edges: [{ from: "human-code-review", on: "approved", to: "review" }],
+        layout: { "human-code-review": { x: 0, y: 0 }, review: { x: 400, y: 0 } },
+      });
+      expect(project.catalog.recipe("local-review")?.nodes["human-review"]).toBeUndefined();
+      expect(project.catalog.recipe("local-success")).toMatchObject({
+        start: "human-code-review", successOutcomes: ["human-code-review:approved"], nodes: { "human-code-review": { use: "human-code-review" } },
+      });
+      expect(project.catalog.node("human-code-review")).toMatchObject({
+        description: library.node("human-code-review")?.description,
+        interface: "code-review",
+        outcomes: ["approved", "changes_requested", "rejected"],
+        outputs: { changes_requested: "code_review" },
+      });
+      expect(project.events(job).find(({ type }) => type === "job.created")?.payload).toMatchObject({
+        recipe: { nodes: { "human-review": { use: "human-review" } } },
+        definitions: { nodes: { "human-review": { definition: { name: "human-review" } } } },
+      });
+      expect(jobDefinitions(project, job)?.nodes["human-review"]?.definition).toMatchObject({ name: "human-review" });
+      const loaded = await loadProject(dir, shippedTemplates, project.definition.read(), { global: library, project: project.catalog });
+      expect(loaded.errors).toEqual([]);
+      expect(nextStep(loaded.recipes.get("local-review")!, loaded.nodes, [])).toEqual({ kind: "run", nodeId: "human-code-review", round: 0, viaEdge: null });
+    } finally {
+      project.close();
+      templates.close();
+    }
+  });
+
   it("drops the AI tool colours saved by an older database", async () => {
     const file: string = join(await tempDir(), "chats.db");
     const old: Database.Database = new Database(file);
@@ -1199,7 +1313,7 @@ describe("chats.db", () => {
     old.close();
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(46);
+      expect(db.version()).toBe(47);
       expect(db.db.prepare("SELECT count(*) FROM sqlite_schema WHERE name = 'harness_colors'").pluck().get()).toBe(0);
       expect(new Configuration(db.db).settings()).not.toHaveProperty("harnessColors");
     } finally {
@@ -1218,7 +1332,7 @@ describe("chats.db", () => {
 
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(46);
+      expect(db.version()).toBe(47);
       expect(new Configuration(db.db).accounts().accounts).toEqual([
         { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription", email: null, maxParallel: 2, enabled: true },
       ]);
@@ -1242,7 +1356,7 @@ describe("chats.db", () => {
 
   it("applies its migrations and keeps the last notifications", async () => {
     const db = new ChatsDb(join(await tempDir(), "chats.db"));
-    expect(db.version()).toBe(46);
+    expect(db.version()).toBe(47);
     expect(db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'catalog_node_waits'").get()).toEqual({ name: "catalog_node_waits" });
     for (let i = 0; i < notificationsKept + 3; i++) db.addNotification({ kind: "job", title: `n${i}`, body: "" }, 1000 + i);
     const kept = db.notifications();
@@ -1265,7 +1379,7 @@ describe("chats.db", () => {
       UPDATE schema_version SET version = 5`);
     old.close();
     const db = new ChatsDb(file);
-    expect(db.version()).toBe(46);
+    expect(db.version()).toBe(47);
     expect(db.messages(assistantChat)).toEqual([]);
     db.close();
   });

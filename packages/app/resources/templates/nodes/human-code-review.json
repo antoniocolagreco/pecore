@@ -1,5 +1,5 @@
 {
-  "name": "human-review",
+  "name": "human-code-review",
   "tags": ["review"],
   "description": "The user reviews the diff, with risky hunks first, and approves, asks for changes or rejects",
   "kind": "human",

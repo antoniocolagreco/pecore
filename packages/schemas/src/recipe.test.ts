@@ -30,7 +30,7 @@ const feature = {
     test: { use: "vitest", params: { suite: "unit" } },
     review: { use: "code-reviewer", agent: { providerNot: ["code"] } },
     approve: { use: "approver" },
-    human: { use: "human-review" },
+    human: { use: "human-code-review" },
     commit: { use: "git-commit", requires: ["lint", "types", "test", "human"] },
     rebase: { use: "git-rebase" },
     push: { use: "git-push" },

@@ -18,7 +18,7 @@
     "test": { "use": "vitest" },
     "review": { "use": "code-reviewer", "reads": ["spec", "lint", "types", "test"] },
     "approve": { "use": "approver", "reads": ["spec", "review"] },
-    "human": { "use": "human-review", "reads": ["approve"] },
+    "human": { "use": "human-code-review", "reads": ["approve"] },
     "commit": { "use": "git-commit", "requires": ["lint", "types", "test", "human"] }
   },
   "edges": [

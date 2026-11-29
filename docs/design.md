@@ -389,7 +389,7 @@ On upgrade, the app migrates saved definitions, recipes and job snapshots once. 
     "test":    { "use": "vitest", "params": { "suite": "unit" } },
     "review":  { "use": "code-reviewer", "reads": ["spec", "lint", "types", "test"], "agent": { "providerNot": ["code"] } },
     "approve": { "use": "approver", "reads": ["spec", "review"] },
-    "human":   { "use": "human-review", "reads": ["approve"] },
+    "human":   { "use": "human-code-review", "reads": ["approve"] },
     "commit":  { "use": "git-commit", "requires": ["lint", "types", "test", "human"] },
     "rebase":  { "use": "git-rebase" },
     "push":    { "use": "git-push" },
@@ -468,7 +468,7 @@ Each artifact type has one purpose. The recipe connects a Command input only to 
 |---|---|---|
 | `spec` | `feature`, `scenarios[]` with `name`, `given[]`, `when`, `then[]` and optional `examples[]` | Spec Reviewer |
 | `diff` | Git patch | Engine after a node that can edit files |
-| `code_review` | `body` and `comments[]` with `file`, a `line` or `hunk`, and `text` | Code Reviewer and Human Review |
+| `code_review` | `body` and `comments[]` with `file`, a `line` or `hunk`, and `text` | Code Reviewer and Human Code Review |
 | `code_analysis` | `summary` and `hunks[]` with `file`, `hunk`, `level` (risky or safe), and `text` | Approver |
 | `sha` | Commit SHA | Git Commit |
 | `pull_request` | `title`, `body` and optional `url` | Write PR drafts it, GitHub PR and GitLab MR add the URL |
@@ -1377,7 +1377,8 @@ Stored in the repository under `packages/app/resources/` and bundled with the ap
 | `templates/nodes/builder.json` + `.md` | fills the stubs; never edits tests |
 | `templates/nodes/code-reviewer.json` + `.md` | writes `code_review` |
 | `templates/nodes/approver.json` + `.md` | writes `code_analysis` with one item per hunk, level `safe` or `risky` |
-| `templates/nodes/human-review.json` | outcomes `approved`, `changes_requested`, `rejected` |
+| `templates/nodes/human-code-review.json` | code review interface; outcomes `approved`, `changes_requested`, `rejected`, with a code review on `changes_requested` |
+| `templates/nodes/human-report-review.json` | report review interface; outcomes `approved`, `changes_requested`, `rejected`, with feedback on `changes_requested` |
 | `templates/nodes/git-commit.json` | commit; `success` also when there is nothing to commit |
 | `templates/nodes/git-rebase.json` | makes a checkpoint commit, runs `git rebase --onto {job.base} {job.oldBase}`, then restores the checkpoint as uncommitted changes |
 | `templates/nodes/git-push.json` | push of Fixed choices; probe script: `h=$(git --git-dir="$PECORE_PROJECT_REPODIR" ls-remote origin "refs/heads/$PECORE_JOB_BRANCH" \| cut -f1); [ "$h" = "$PECORE_JOB_COMMIT" ] && echo "$h"; exit 0` |

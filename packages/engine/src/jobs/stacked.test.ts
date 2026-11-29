@@ -56,7 +56,7 @@ const recipes: Record<string, object> = {
     start: "write",
     onBaseChanged: "rebase",
     successOutcomes: ["commit:success"],
-    nodes: { write: { use: "write-own" }, human: { use: "human-review" }, commit: { use: "git-commit" }, rebase: { use: "git-rebase" } },
+    nodes: { write: { use: "write-own" }, human: { use: "human-code-review" }, commit: { use: "git-commit" }, rebase: { use: "git-rebase" } },
     edges: [
       { from: "write", on: "done", to: "human" },
       { from: "human", on: "approved", to: "commit" },
