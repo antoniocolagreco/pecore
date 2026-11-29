@@ -54,9 +54,9 @@ export function isNodeKindTag(tag: string): boolean {
 
 const Base = {
   name: DefinitionName,
-  description: z.string().min(1),
+  description: z.string().min(1, "Enter a description."),
   icon: Name.optional(),
-  tags: z.array(z.string().trim().min(1)).default([]).transform((tags) => tags.filter((tag) => !isNodeKindTag(tag))),
+  tags: z.array(z.string().trim().min(1, "Enter a tag or clear the field.")).default([]).transform((tags) => tags.filter((tag) => !isNodeKindTag(tag))),
   params: JsonSchemaObject.default({}),
 };
 
@@ -68,7 +68,7 @@ const Runnable = {
   retry: z.number().int().nonnegative().default(1),
 };
 
-const Timeout = z.number().int().positive();
+const Timeout = z.number("Enter a number of seconds.").int("Use whole seconds.").positive("Enter a number of seconds.");
 
 export const minimumWaitIntervalSec = { command: 30, agent: 600 } as const;
 
@@ -76,7 +76,7 @@ function waitSetting(kind: keyof typeof minimumWaitIntervalSec) {
   const minimum: number = minimumWaitIntervalSec[kind];
   const minimumMessage: string = `The minimum check interval is ${minimum} seconds.`;
   return z.strictObject({
-    intervalSec: z.number().int(`Use whole seconds. ${minimumMessage}`).min(minimum, minimumMessage),
+    intervalSec: z.number("Enter a check interval in seconds.").int(`Use whole seconds. ${minimumMessage}`).min(minimum, minimumMessage),
     timeoutSec: Timeout,
   }).optional();
 }

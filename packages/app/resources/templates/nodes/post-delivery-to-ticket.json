@@ -5,7 +5,7 @@
   "agent": { "tier": "standard" },
   "tracker": { "access": "read-write", "account": "project.account" },
   "changesFiles": false,
-  "timeoutSec": 120,
+  "timeoutSec": 300,
   "retry": 0,
   "prompt": "post-delivery-to-ticket.md",
   "outcomes": ["success", "failure"],

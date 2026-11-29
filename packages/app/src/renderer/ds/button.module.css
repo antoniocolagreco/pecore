@@ -170,3 +170,7 @@
 .link:active:not(:disabled) {
   scale: 1;
 }
+
+.button[data-tone="warning"] {
+  color: var(--warning);
+}

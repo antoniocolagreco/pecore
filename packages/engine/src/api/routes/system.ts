@@ -1,6 +1,5 @@
 import type { PrerequisiteView } from "@pecore/schemas";
 import { CommitAuthor } from "@pecore/schemas";
-import { activeJiraAccount } from "../../accounts/jira";
 import { codeCommitIdentity } from "../../accounts/forges";
 import { readGitAuthor } from "../../workdir/git-as";
 import { checkPrerequisites } from "../../home/prerequisites";
@@ -34,7 +33,7 @@ export function systemHandlers(engine: Engine) {
       return { ok: true };
     },
     listLogins: async () => engine.loginViews(),
-    getActiveJira: () => activeJiraAccount(),
+    getActiveJira: async () => engine.activeJira(),
     getForgeAccountDefaults: async ({ query }) => {
       const [git, codeCommit] = await Promise.all([readGitAuthor(), query.awsProfile ? codeCommitIdentity(query.awsProfile) : null]);
       return { author: CommitAuthor.safeParse(git).data ?? { name: git.name, email: "" }, codeCommit };
@@ -45,8 +44,13 @@ export function systemHandlers(engine: Engine) {
       await conflictOn(async () => engine.sendLoginCode(params.id, body.code));
       return { ok: true };
     },
+    stopLogin: async ({ params }) => {
+      await conflictOn(() => engine.stopLogin(params.id));
+      return { ok: true };
+    },
     recheckLogin: async ({ params }) => engine.recheckLogin(params.id),
     recheckAccount: async ({ params }) => ({ state: await engine.recheckAccount(params.id) }),
+    getAccountStates: async () => engine.accountStates(),
     startAccountLogin: async ({ params }) => ({ loginId: await conflictOn(() => engine.startAccountLogin(params.id)) }),
     accountOptions: async ({ params, query }) => engine.accountOptions(params.id, query.model ?? null),
     refreshAccountOptions: async ({ params }) => engine.accountOptions(params.id, null, true),

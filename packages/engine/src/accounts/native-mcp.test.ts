@@ -3,11 +3,14 @@ import type { Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterAll, afterEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { atlassianAccount } from "@pecore/schemas";
 import { apiProject } from "../../test/api-project";
-import { tempDir } from "../../test/tmp";
+import { setTestConfiguration } from "../../test/configuration";
+import { shippedTemplates, tempDir } from "../../test/tmp";
+import { Engine } from "../main";
 import { checkTrackerBridge, setBrowserOpener, setMcpHome, trackerBridgeTool, trackerIdentity } from "./native-mcp";
+import * as jira from "./jira";
 import * as atlassian from "./atlassian";
 import * as forges from "./forges";
 import { TrackerMcpAuthError, TrackerMcpUnavailableError, trackerServers } from "./tracker-mcp";
@@ -26,6 +29,10 @@ afterEach(async () => {
   server?.closeAllConnections();
   await new Promise<void>((resolve) => server ? server.close(() => resolve()) : resolve());
   server = undefined;
+});
+
+beforeEach(() => {
+  vi.spyOn(jira, "activeJiraAccount").mockResolvedValue(null);
 });
 
 afterAll(async () => { server?.closeAllConnections(); await new Promise<void>((resolve) => server ? server.close(() => resolve()) : resolve()); });
@@ -211,6 +218,51 @@ async function login(mock: { base: string }, home: string): Promise<void> {
     onAuthorize: (url) => { if (url) void fetch(url); },
   });
 }
+
+it("checks an enabled tracker account once at startup and keeps its state", async () => {
+  const mock = await mockMcp();
+  const home = await tempDir();
+  setBrowserOpener(() => undefined);
+  await login(mock, home);
+  await setTestConfiguration(home, "accounts", { accounts: [{ ...atlassianAccount, site: "team.atlassian.net" }] });
+  const site = vi.spyOn(atlassian, "atlassianSite");
+  const identity = vi.spyOn(atlassian, "trackerIdentity");
+  const engine = await Engine.start({ home, templates: shippedTemplates, discoverTrackers: true });
+  try {
+    await engine.setupDone;
+    await expect.poll(() => engine.accountStates()["atlassian"]).toBe("logged_in");
+    expect(site).toHaveBeenCalledTimes(1);
+    expect(identity).toHaveBeenCalledTimes(1);
+    expect(engine.accountStates()).toEqual({ atlassian: "logged_in" });
+  } finally {
+    await engine.shutdown();
+  }
+});
+
+it("stores and announces a tracker login state without Settings mounted", async () => {
+  const mock = await mockMcp();
+  trackerServers.atlassian.url = `${mock.base}/mcp`;
+  const { engine, call, close } = await apiProject();
+  try {
+    let done: () => void = () => undefined;
+    const finished = new Promise<void>((resolve) => { done = resolve; });
+    let changes: number = 0;
+    engine.on("live", (message) => {
+      if (message.type === "login.progress") {
+        if (message.url) void fetch(message.url);
+        if (message.done) done();
+      }
+      if (message.type === "accounts.states_changed") changes++;
+    });
+    await engine.startTrackerLogin("atlassian");
+    await finished;
+    await expect.poll(() => engine.accountStates()["atlassian"]).toBe("logged_in");
+    expect(changes).toBeGreaterThan(0);
+    expect(await call("getAccountStates")).toEqual({ atlassian: "logged_in" });
+  } finally {
+    await close();
+  }
+});
 
 it("logs in through native OAuth, stores secure files and reconnects without a browser", async () => {
   const opened = vi.fn();

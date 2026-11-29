@@ -9,7 +9,10 @@ import type { TrackerBridge } from "./atlassian";
 import { protectedUser } from "./agents";
 import type { AgentServices, LoginInfo } from "./agents";
 
-export type LoginProgress = { loginId: string; text: string; url: string | null; done: boolean; readsCode: boolean };
+export type LoginProgress = { loginId: string; attempt: number; text: string; url: string | null; done: boolean; readsCode: boolean };
+
+type RunningLogin = { proc: Proc; attempt: number };
+type TrackerLogin = { stop: () => Promise<void>; attempt: number };
 
 const toolLogin: Partial<Record<ForgeAccount["tool"], (host: string) => string[]>> = {
   gh: (host) => ["gh", "auth", "login", "--hostname", host, "--web", "--git-protocol", "https"],
@@ -40,13 +43,37 @@ function readLines(input: Readable, onLine: (line: string) => void): void {
 }
 
 export class LoginRunner {
-  private readonly active = new Map<string, Proc>();
-  private readonly trackerLogins = new Map<string, () => Promise<void>>();
+  private readonly active = new Map<string, RunningLogin>();
+  private readonly trackerLogins = new Map<string, TrackerLogin>();
+  private readonly currentAttempts = new Map<string, number>();
+  private nextAttempt: number = 0;
 
   constructor(private readonly progress: (p: LoginProgress) => void) {}
 
   isActive(loginId: string): boolean {
     return this.active.has(loginId) || this.trackerLogins.has(loginId);
+  }
+
+  private begin(loginId: string): number {
+    const attempt: number = ++this.nextAttempt;
+    this.currentAttempts.set(loginId, attempt);
+    return attempt;
+  }
+
+  private current(loginId: string, attempt: number): boolean {
+    return this.currentAttempts.get(loginId) === attempt;
+  }
+
+  private finish(loginId: string, attempt: number): void {
+    if (this.current(loginId, attempt)) this.currentAttempts.delete(loginId);
+  }
+
+  private async stopProcess(loginId: string): Promise<void> {
+    const running: RunningLogin | undefined = this.active.get(loginId);
+    this.currentAttempts.delete(loginId);
+    if (!running) return;
+    this.active.delete(loginId);
+    await running.proc.stop();
   }
 
   async providers(agents: AgentServices, l: LoginInfo): Promise<string[]> {
@@ -61,7 +88,7 @@ export class LoginRunner {
   async harness(agents: AgentServices, l: LoginInfo, done: () => Promise<string>, provider?: string): Promise<void> {
     const connector = await agents.resolve(l.connector);
     const plan = prepareLogin({ connector, login: l, provider, protected: l.osUser === protectedUser });
-    await this.active.get(l.id)?.stop();
+    await this.stopProcess(l.id);
     if (l.osUser !== appUser) await agents.ensureProbeDir(l);
     await agents.writeLoginFiles(l, plan.files);
     const env = { ...(await baseEnv(l.osUser)), ...plan.command.env };
@@ -76,7 +103,7 @@ export class LoginRunner {
   async tool(loginId: string, account: ForgeAccount, done: () => Promise<string>): Promise<void> {
     const argv = toolLogin[account.tool]?.(account.host);
     if (!argv) throw new Error(`no login command for ${account.tool}; log in with it in a terminal, then recheck`);
-    await this.active.get(loginId)?.stop();
+    await this.stopProcess(loginId);
     const proc = await spawnAs({ user: appUser, argv, env: { ...(await baseEnv(appUser)), GH_PROMPT_DISABLED: "1" }, cwd: (await baseEnv(appUser)).HOME! });
     proc.stdin.on("error", () => undefined);
     if (account.tool === "gh") proc.stdin.write("\n");
@@ -86,52 +113,80 @@ export class LoginRunner {
   async trackerBridge(loginId: string, account: string, server: TrackerBridge, done: () => Promise<void>): Promise<void> {
     if (this.isActive(loginId)) return;
     const name: string = server === "atlassian" ? "Atlassian" : "Linear";
+    const attempt: number = this.begin(loginId);
     await new Promise<void>((started, failed) => {
       void checkTrackerBridge(account, server, {
         interactive: true,
         onStart: (stop) => {
-          this.trackerLogins.set(loginId, stop);
-          this.progress({ loginId, text: `Connecting to ${name}…`, url: null, done: false, readsCode: false });
+          this.trackerLogins.set(loginId, { stop, attempt });
+          this.progress({ loginId, attempt, text: `Connecting to ${name}…`, url: null, done: false, readsCode: false });
           started();
         },
-        onAuthorize: (url) => this.progress({ loginId, text: `Complete ${name} sign-in in your browser.`, url, done: false, readsCode: false }),
+        onAuthorize: (url) => {
+          if (!this.current(loginId, attempt)) return;
+          this.progress({ loginId, attempt, text: `Complete ${name} sign-in in your browser.`, url, done: false, readsCode: false });
+        },
       }).then(async () => {
+        if (!this.current(loginId, attempt)) return;
         await done();
+        if (!this.current(loginId, attempt)) return;
         this.trackerLogins.delete(loginId);
-        this.progress({ loginId, text: `Connected to ${name}.`, url: null, done: true, readsCode: false });
+        this.finish(loginId, attempt);
+        this.progress({ loginId, attempt, text: `Connected to ${name}.`, url: null, done: true, readsCode: false });
       }).catch((error: unknown) => {
+        if (!this.current(loginId, attempt)) return;
         failed(error);
         this.trackerLogins.delete(loginId);
-        this.progress({ loginId, text: (error as Error).message, url: null, done: true, readsCode: false });
+        this.finish(loginId, attempt);
+        this.progress({ loginId, attempt, text: (error as Error).message, url: null, done: true, readsCode: false });
       });
     });
   }
 
   sendCode(loginId: string, code: string): void {
-    const proc = this.active.get(loginId);
+    const proc = this.active.get(loginId)?.proc;
     if (!proc) throw new Error(`login ${loginId} is not running`);
     proc.stdin.write(`${code}\n`);
   }
 
+  async stop(loginId: string): Promise<void> {
+    const tracker = this.trackerLogins.get(loginId);
+    if (tracker) {
+      this.trackerLogins.delete(loginId);
+      this.currentAttempts.delete(loginId);
+      await tracker.stop();
+      return;
+    }
+    await this.stopProcess(loginId);
+  }
+
   async stopAll(): Promise<void> {
-    await Promise.all([...this.active.values()].map((p) => p.stop()));
-    await Promise.all([...this.trackerLogins.values()].map((stop) => stop()));
+    const active: RunningLogin[] = [...this.active.values()];
+    const trackers: TrackerLogin[] = [...this.trackerLogins.values()];
+    for (const loginId of this.active.keys()) this.currentAttempts.delete(loginId);
+    this.active.clear();
     this.trackerLogins.clear();
+    await Promise.all(active.map(({ proc }) => proc.stop()));
+    await Promise.all(trackers.map(({ stop }) => stop()));
   }
 
   private stream(loginId: string, proc: Proc, pattern: RegExp, done: (code: number | null) => Promise<string>, readsCode: boolean): void {
-    this.active.set(loginId, proc);
+    const attempt: number = this.begin(loginId);
+    this.active.set(loginId, { proc, attempt });
     let url: string | null = null;
     const onLine = (line: string) => {
       url ??= pattern.exec(line)?.[0] ?? null;
-      this.progress({ loginId, text: line, url, done: false, readsCode });
+      this.progress({ loginId, attempt, text: line, url, done: false, readsCode });
     };
     readLines(proc.stdout, onLine);
     readLines(proc.stderr, onLine);
     void proc.exited.then(async (exit) => {
+      if (this.active.get(loginId)?.attempt !== attempt) return;
       this.active.delete(loginId);
       const state = await done(exit.code).catch((e: unknown) => `check failed: ${(e as Error).message}`);
-      this.progress({ loginId, text: `login ended (exit ${exit.code ?? exit.signal}); state: ${state}`, url, done: true, readsCode });
+      if (!this.current(loginId, attempt)) return;
+      this.finish(loginId, attempt);
+      this.progress({ loginId, attempt, text: `login ended (exit ${exit.code ?? exit.signal}); state: ${state}`, url, done: true, readsCode });
     });
   }
 }

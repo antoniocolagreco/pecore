@@ -59,7 +59,6 @@
   gap: 8px;
 }
 
-
 .inline {
   display: inline-flex;
   align-items: center;
@@ -203,6 +202,20 @@
 .pageTitle {
   font-size: var(--text-size-xl);
   font-weight: 650;
+}
+
+.sidebarFrame {
+  width: 220px;
+  min-height: 260px;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+
+.sidebarFrameCollapsed {
+  width: 56px;
+  min-height: 260px;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
 }
 
 @media (max-width: 640px) {

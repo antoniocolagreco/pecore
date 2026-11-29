@@ -1,9 +1,9 @@
 .command {
   display: grid;
-  gap: 10px;
+  gap: var(--space-inline);
 }
 
-.command :global([cmdk-input]) {
+.input {
   width: 100%;
   height: var(--control-h-lg);
   font-size: var(--text-size-lg);
@@ -15,34 +15,34 @@
   scroll-padding-block: 4px;
 }
 
-.results :global([cmdk-empty]) {
-  padding: 20px;
+.empty {
+  padding: var(--space-field);
   color: var(--text-3);
   text-align: center;
 }
 
-.results :global([cmdk-item]) {
+.item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--gap);
   min-height: var(--row-h);
-  padding: 4px 10px;
-  border-radius: 7px;
+  padding: 4px var(--space-inline);
+  border-radius: var(--radius-sm);
   cursor: default;
   user-select: none;
 }
 
-.results :global([cmdk-item][data-selected="true"]) {
+.item[data-selected="true"] {
   background: var(--accent-fill);
   color: var(--on-accent);
 }
 
-.results :global([cmdk-item][data-selected="true"]) small {
+.item[data-selected="true"] small {
   color: rgb(255 255 255 / 0.75);
 }
 
-.results :global([cmdk-item][aria-disabled="true"]),
-.results small {
+.item[aria-disabled="true"],
+.item small {
   color: var(--text-3);
 }

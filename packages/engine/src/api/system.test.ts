@@ -1,9 +1,13 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { apiClient } from "@pecore/schemas";
 import type { LiveMessage } from "@pecore/schemas";
 import { apiProject } from "../../test/api-project";
+import { setTestConfiguration } from "../../test/configuration";
 import { forgeProject, until } from "../../test/forge-project";
+import { shippedTemplates, tempDir } from "../../test/tmp";
+import { Engine } from "../main";
 import { ChatsDb } from "../store/chats-db";
 import { handlers } from "./handlers";
 import { startApi } from "./server";
@@ -68,9 +72,11 @@ describe("system routes", () => {
     await forge.set({ tokenValid: false });
     await until(() => p.executor.job(id).waiting_reason === "auth");
     expect(await call("recheckAccount", { params: { id: "gh-test" } })).toEqual({ state: "logged_out" });
+    expect(await call("getAccountStates")).toEqual({ "gh-test": "logged_out" });
     expect(p.executor.job(id).waiting_reason).toBe("auth");
     await forge.set({ tokenValid: true });
     expect(await call("recheckAccount", { params: { id: "gh-test" } })).toEqual({ state: "logged_in" });
+    expect(await call("getAccountStates")).toEqual({ "gh-test": "logged_in" });
     await until(() => p.executor.job(id).state === "succeeded");
 
     const messages: LiveMessage[] = [];
@@ -80,5 +86,44 @@ describe("system routes", () => {
     expect((await forge.state()).calls).toContain("auth login --hostname github.com --web --git-protocol https");
     await api.close();
     await engine.shutdown();
+  });
+
+  it("stops a login through the API and emits no completion for it", async () => {
+    const root = await tempDir();
+    const home = join(root, "home");
+    const connectors = join(root, "connectors");
+    const savedHome = process.env.HOME;
+    await mkdir(connectors, { recursive: true });
+    await writeFile(join(connectors, "slow.json"), JSON.stringify({
+      name: "slow",
+      title: "Slow",
+      kind: "native",
+      harness: { program: "/bin/sh", versionArgs: ["--version"], versionRange: ">=0" },
+      command: ["/bin/sh", "-c", "exit 1"],
+      loginCommand: ["/bin/sh", "-c", "printf 'Open https://login.example.test/device\\n'\nexec sleep 60"],
+      loginUrlPattern: "https://\\S+",
+      loginCheck: { kind: "identity" },
+    }));
+    await setTestConfiguration(home, "accounts", { accounts: [{ id: "slow", kind: "model", provider: "slow", connector: "slow", login: "subscription" }] });
+    process.env.HOME = home;
+    const engine = await Engine.start({ home, templates: shippedTemplates, agents: { connectorsDir: connectors, adaptersDir: join(root, "adapters"), adapters: {} }, checkLogins: false });
+    const api = await startApi(engine, { handlers: handlers("t"), validateResponses: true });
+    const call = apiClient({ port: api.port, token: api.token });
+    try {
+      const messages: LiveMessage[] = [];
+      engine.on("live", (message: LiveMessage) => messages.push(message));
+      const { loginId } = await call("startHarnessLogin", { params: { connector: "slow" }, body: {} });
+      await until(() => messages.some((message) => message.type === "login.progress" && message.loginId === loginId && message.url));
+      const runner = (engine as unknown as { loginRunner: { isActive(id: string): boolean } }).loginRunner;
+      expect(runner.isActive(loginId)).toBe(true);
+      expect(await call("stopLogin", { params: { id: loginId } })).toEqual({ ok: true });
+      expect(runner.isActive(loginId)).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(messages.some((message) => message.type === "login.progress" && message.loginId === loginId && message.done)).toBe(false);
+    } finally {
+      await api.close();
+      await engine.shutdown();
+      process.env.HOME = savedHome;
+    }
   });
 });

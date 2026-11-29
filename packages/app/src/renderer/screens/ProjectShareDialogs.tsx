@@ -5,10 +5,11 @@ import { call } from "../api/client";
 import { useAction } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { ExportFindings, ImportSelectionFields, ProjectSecurityReview, useImportSelection } from "../components/ProjectShare";
-import { ErrorText, ui } from "../components/ui";
+import { ErrorText } from "../components/ui";
 import { Button } from "../ds/button";
 import { Checkbox } from "../ds/choice";
 import { Alert } from "../ds/feedback";
+import { Inline } from "../ds/layout";
 import { Dialog } from "../ds/overlay";
 
 type ReviewedSource = { path: string; preview: ImportProjectPreview };
@@ -49,11 +50,11 @@ export function ProjectImportDialog({ onClose, onImported }: { onClose(): void; 
         <Button disabled={busy} onClick={onClose}>Cancel</Button>
         <Button variant="primary" disabled={disabled || !fields.valid} loading={complete.busy} onClick={() => void complete.run()}>Import</Button>
       </>}>
-      <div className={ui.row}>
+      <Inline>
         <Button disabled={disabled} onClick={() => void review.run("archive")}>Choose archive…</Button>
         <Button disabled={disabled} onClick={() => void review.run("folder")}>Choose folder…</Button>
         {source && <Button disabled={disabled} onClick={() => void review.run("again")}>Review again</Button>}
-      </div>
+      </Inline>
       {review.busy && <Alert tone="accent">Reviewing shared project…</Alert>}
       <ErrorText error={review.error ?? complete.error} />
       {source && <>

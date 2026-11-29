@@ -1,6 +1,8 @@
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
-import type { ReactNode } from "react";
+import { cloneElement } from "react";
+import type { ComponentProps, CSSProperties, ReactElement, ReactNode, Ref } from "react";
 import s from "./data.module.css";
+import type { IconSize } from "./icons";
 import { Tooltip } from "./overlay";
 
 export function Tabs({
@@ -107,8 +109,85 @@ export function ListItem({ active, mono, trailing, disabled, tooltip, onClick, c
   return <li>{tooltip ? <Tooltip content={tooltip} side="right">{button}</Tooltip> : button}</li>;
 }
 
-export function ListLabel({ children }: { children: ReactNode }) {
+export function ItemList({ label, children }: { label?: string; children: ReactNode }) {
+  return <ul className={s.items} aria-label={label}>{children}</ul>;
+}
+
+export function Item({ leading, title, badges, detail, actions, muted, children }: {
+  leading?: ReactNode; title: ReactNode; badges?: ReactNode; detail?: ReactNode; actions?: ReactNode; muted?: boolean; children?: ReactNode;
+}) {
+  return <li className={s.item} data-muted={muted ? "" : undefined}>
+    <div className={s.itemMain}>
+      {leading}
+      <div className={s.itemText}>
+        <span className={s.itemTitle}><span className={s.itemName}>{title}</span>{badges}</span>
+        {detail && <span className={s.itemDetail}>{detail}</span>}
+      </div>
+      {actions && <div className={s.itemActions}>{actions}</div>}
+    </div>
+    {children && <div className={s.itemExtra}>{children}</div>}
+  </li>;
+}
+
+export function NavList({ label, children }: { label?: string; children: ReactNode }) {
+  return <ul className={s.navList} aria-label={label}>{children}</ul>;
+}
+
+export function NavItem({ link, current, title, aside, detail, marker, action, after }: {
+  link: ReactElement<{ className?: string; children?: ReactNode; "aria-current"?: "page" }> | null; current?: boolean;
+  title: ReactNode; aside?: ReactNode; detail?: ReactNode; marker?: ReactNode; action?: ReactNode; after?: ReactNode;
+}) {
+  const body: ReactNode = <>
+    <span className={s.navHead}>
+      <span className={s.navTitle}>{marker}{title}</span>
+      {aside && <span className={s.navAside}>{aside}</span>}
+    </span>
+    {detail && <span className={s.navDetail}>{detail}</span>}
+  </>;
+  return <li>
+    <div className={s.navRow}>
+      {link ? cloneElement(link, { className: s.navItem, "aria-current": current ? "page" : undefined }, body) : <span className={s.navItem}>{body}</span>}
+      {action}
+    </div>
+    {after}
+  </li>;
+}
+
+export function NavMarker({ label }: { label: string }) {
+  return <span className={s.navMarker} role="img" aria-label={label} />;
+}
+
+export function Entry({ link, media, children }: { link: ReactElement<{ className?: string; children?: ReactNode }> | null; media: ReactNode; children: ReactNode }) {
+  const body: ReactNode = <>{media}<div className={s.entryText}>{children}</div></>;
+  return link ? cloneElement(link, { className: `${s.entry} ${s.entryLink}` }, body) : <div className={s.entry}>{body}</div>;
+}
+
+export function CodeBlock({ label, children, ref }: { label?: string; children?: ReactNode; ref?: Ref<HTMLDivElement> }) {
+  return <div ref={ref} className={s.code} aria-label={label}>{children}</div>;
+}
+
+export function Avatar({ color, compact, light, children }: {
+  color?: string; compact?: boolean; light?: boolean; children: ReactNode;
+}) {
+  const className: string = [s.avatar, compact ? s.avatarCompact : "", light ? s.avatarLight : ""].filter(Boolean).join(" ");
+  return <span className={className} style={color ? { "--pm": color } as CSSProperties : undefined} aria-hidden>{children}</span>;
+}
+
+export function ListLabel({ leading, children }: { leading?: ReactNode; children: ReactNode }) {
+  if (leading) return <span className={s.listLeading}>{leading}<span className={s.listLabel}>{children}</span></span>;
   return <span className={s.listLabel}>{children}</span>;
+}
+
+export function IconTile({ size = "md", children }: { size?: IconSize | "lg"; children: ReactNode }) {
+  return <span aria-hidden="true" className={s.iconTile} data-icon-tile={size}>{children}</span>;
+}
+
+export function MaskIcon({ image, size = "sm" }: { image: string; size?: IconSize }) {
+  return <span aria-hidden="true" className={s.maskIcon} data-mask-icon={size} style={{ "--icon-image": image } as CSSProperties} />;
+}
+
+export function RowActions({ compact, error, className, ...props }: ComponentProps<"div"> & { compact?: boolean; error?: boolean }) {
+  return <div {...props} className={[compact ? s.rowActionsCompact : s.rowActions, className].filter(Boolean).join(" ")} data-error={error ? "true" : undefined} />;
 }
 
 export function Stats({ children }: { children: ReactNode }) {

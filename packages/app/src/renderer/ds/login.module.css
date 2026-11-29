@@ -1,0 +1,62 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-inline);
+}
+
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-inline);
+}
+
+.stepNumber {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tag-h);
+  height: var(--tag-h);
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: var(--text-size-sm);
+  font-weight: 650;
+}
+
+.stepBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-label);
+  min-width: 0;
+}
+
+.stepText {
+  margin: 0;
+}
+
+.codeRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+}
+
+.codeRow > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.details {
+  margin: 0;
+}
+
+.details > summary {
+  color: var(--text-2);
+  font-size: var(--text-size-sm);
+  cursor: pointer;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+}

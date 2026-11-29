@@ -1,6 +1,6 @@
 import { Field } from "@base-ui/react/field";
-import { useEffect, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import { forwardRef, useEffect, useId, useRef, useState } from "react";
+import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 import s from "./field.module.css";
 import { AlertIcon, EyeIcon, EyeOffIcon, SearchIcon, XIcon } from "./icons";
 
@@ -31,8 +31,18 @@ function cx(...names: (string | false | undefined)[]): string {
   return names.filter(Boolean).join(" ");
 }
 
-export function FieldLabel({ children, disabled }: { children: ReactNode; disabled?: boolean }) {
-  return <span className={s.label} data-disabled={disabled ? "" : undefined}>{children}</span>;
+export function FieldLabel({ id, children, disabled, action }: { id?: string; children: ReactNode; disabled?: boolean; action?: ReactNode }) {
+  const label: ReactNode = <span id={id} className={s.label} data-disabled={disabled ? "" : undefined}>{children}</span>;
+  return action ? <div className={s.labelRow}>{label}{action}</div> : label;
+}
+
+export function FieldGroup({ label, action, error, children }: { label: ReactNode; action?: ReactNode; error?: ReactNode; children: ReactNode }) {
+  const id: string = useId();
+  return <div className={s.field} role="group" aria-labelledby={id}>
+    <FieldLabel id={id} action={action}>{label}</FieldLabel>
+    {children}
+    {error && <div className={s.error} role="alert"><AlertIcon /><span>{error}</span></div>}
+  </div>;
 }
 
 function useText(props: { value?: string; defaultValue?: string; onValueChange?: (value: string) => void }): [string, (value: string) => void] {
@@ -91,6 +101,16 @@ export function TextField({ label, labelAction, description, error, disabled, cl
   return (
     <FieldFrame label={label} labelAction={labelAction} description={description} error={error} disabled={disabled} className={className}>
       {action ? <div className={s.controlRow}>{control}{action}</div> : control}
+    </FieldFrame>
+  );
+}
+
+export function ReadOnlyField({ label, labelAction, description, error, disabled, className, children }: FieldProps & { children: ReactNode }) {
+  return (
+    <FieldFrame label={label} labelAction={labelAction} description={description} error={error} disabled={disabled} className={className}>
+      <div className={cx(s.shell, s.readOnly)}>
+        <span className={s.value}>{children}</span>
+      </div>
     </FieldFrame>
   );
 }
@@ -160,8 +180,7 @@ export function PasswordField({ label, description, error, disabled, className, 
   );
 }
 
-export function SearchField({ label, description, error, disabled, className, shortcut, size = "md", ...input }: TextProps & { shortcut?: string }) {
-  const [value, setValue] = useText(input);
+export function SearchField({ label, description, error, disabled, className, shortcut, size = "md", ...input }: TextProps & { shortcut?: string }) {  const [value, setValue] = useText(input);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!shortcut) return;
@@ -217,3 +236,17 @@ export function SearchField({ label, description, error, disabled, className, sh
     </FieldFrame>
   );
 }
+
+export function SearchTrigger({ label = "Search", shortcut, disabled, onClick }: {
+  label?: string; shortcut?: string; disabled?: boolean; onClick?(): void;
+}) {
+  return <button type="button" className={s.searchTrigger} disabled={disabled} onClick={onClick} aria-keyshortcuts="Control+k Meta+k">
+    <SearchIcon />
+    <span className={s.searchLabel}>{label}</span>
+    {shortcut && <kbd className={s.kbd}>{shortcut}</kbd>}
+  </button>;
+}
+
+export const FileInput = forwardRef<HTMLInputElement, ComponentProps<"input">>(function FileInput({ className, ...props }, ref) {
+  return <input ref={ref} type="file" className={[s.fileInput, className].filter(Boolean).join(" ")} {...props} />;
+});
