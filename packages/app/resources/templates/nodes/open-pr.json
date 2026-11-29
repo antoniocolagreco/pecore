@@ -4,7 +4,7 @@
   "tags": ["source control"],
   "kind": "command",
   "changesFiles": false,
-  "timeoutSec": 120,
+  "timeoutSec": 300,
   "account": "project.account",
   "inputs": ["pull_request"],
   "outcomes": ["success", "failure"],
