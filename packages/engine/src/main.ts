@@ -581,6 +581,10 @@ export class Engine extends EventEmitter {
     this.loginRunner.sendCode(id, code);
   }
 
+  async stopLogin(id: string): Promise<void> {
+    await this.loginRunner.stop(id);
+  }
+
   async recheckLogin(id: string): Promise<LoginView> {
     const l = await this.loginInfo(id);
     const account = this.accounts.accounts.find((entry) => entry.id === l.account);

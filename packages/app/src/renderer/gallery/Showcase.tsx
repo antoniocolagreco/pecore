@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { HarnessLoginPanel } from "../components/HarnessLoginPanel";
 import { scrollToSection } from "../components/usePageScroll";
 import { Page } from "../components/ui";
 import { useViewState } from "../components/useViewState";
@@ -63,7 +64,7 @@ function ThemePreview() {
 const sections: string[] = [
   "Rules", "Colours", "Typography", "Sizes", "Icons", "Cards and panels",
   "Text fields", "Text areas, password, search", "Select and combobox", "Checkbox, radio, switch", "Numbers and ranges",
-  "Buttons", "Status and feedback", "Overlays", "Data",
+  "Buttons", "Status and feedback", "Login panel", "Overlays", "Data",
 ];
 
 const recipes = [
@@ -330,6 +331,7 @@ function MoreComponents() {
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState("brand.md");
   const [tab, setTab] = useViewState("showcase.tab", "graph");
+  const [loginCode, setLoginCode] = useState("");
   return (
     <>
       <Section title="Buttons" note="Press any button: it gives a little under the finger. Hover the icon buttons for tooltips.">
@@ -404,6 +406,83 @@ function MoreComponents() {
             <Alert tone="danger" title="Codex is logged out">Jobs that use it wait until you log in again.</Alert>
             <Alert tone="success">PE/CORE set up Claude Code and Codex: 8 profiles added.</Alert>
           </div>
+        </Example>
+      </Section>
+
+      <Section title="Login panel" note="The Settings rows and the setup banner show this panel. Output stays under Details, Cancel stops the login, and the outcome is an alert.">
+        <Example caption="Waiting for the browser">
+          <HarnessLoginPanel
+            show
+            active
+            checking={false}
+            success={false}
+            failure={null}
+            lines={["Starting login…", "Open the page and sign in."]}
+            readsCode={false}
+            url="https://claude.example.test/login"
+            name="Claude Code"
+            code=""
+            onCodeChange={() => undefined}
+            onSend={() => undefined}
+            onOpen={() => undefined}
+            onCopy={() => undefined}
+            onCancel={() => undefined}
+          />
+        </Example>
+        <Example caption="Asking for a code">
+          <HarnessLoginPanel
+            show
+            active
+            checking={false}
+            success={false}
+            failure={null}
+            lines={["Enter the code from the page."]}
+            readsCode
+            url="https://opencode.example.test/login"
+            name="OpenCode"
+            code={loginCode}
+            onCodeChange={setLoginCode}
+            onSend={() => setLoginCode("")}
+            onOpen={() => undefined}
+            onCopy={() => undefined}
+            onCancel={() => undefined}
+          />
+        </Example>
+        <Example caption="Error">
+          <HarnessLoginPanel
+            show
+            active={false}
+            checking={false}
+            success={false}
+            failure="The login did not complete. Try again."
+            lines={["login ended (exit 1); state: logged_out"]}
+            readsCode={false}
+            name="Claude Code"
+            code=""
+            onCodeChange={() => undefined}
+            onSend={() => undefined}
+            onOpen={() => undefined}
+            onCopy={() => undefined}
+            onCancel={() => undefined}
+          />
+        </Example>
+        <Example caption="Done">
+          <HarnessLoginPanel
+            show={false}
+            active={false}
+            checking={false}
+            success
+            failure={null}
+            lines={[]}
+            readsCode={false}
+            name="Claude Code"
+            code=""
+            onCodeChange={() => undefined}
+            onSend={() => undefined}
+            onOpen={() => undefined}
+            onCopy={() => undefined}
+            onCancel={() => undefined}
+          />
         </Example>
       </Section>
 
