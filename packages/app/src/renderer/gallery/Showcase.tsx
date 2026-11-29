@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { scrollToSection } from "../components/usePageScroll";
 import { Page } from "../components/ui";
 import { useViewState } from "../components/useViewState";
 import { SidebarItem, SidebarSection } from "../shell/sidebar";
@@ -144,7 +145,7 @@ export function Showcase() {
     <Page title="Showcase" actions={<ThemePreview />}>
       <SidebarSection title="Showcase">
         {sections.map((title) => (
-          <SidebarItem key={title} onClick={() => document.getElementById(slug(title))?.scrollIntoView({ behavior: "smooth", block: "start" })}>{title}</SidebarItem>
+          <SidebarItem key={title} onClick={() => scrollToSection(slug(title), "smooth")}>{title}</SidebarItem>
         ))}
       </SidebarSection>
       <Rules />

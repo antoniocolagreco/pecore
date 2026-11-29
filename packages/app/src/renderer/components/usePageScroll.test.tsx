@@ -11,6 +11,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("jumps to a section by scrolling the page and not the document", () => {
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+  const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+    document.documentElement.scrollTop = this.getBoundingClientRect().top;
+  });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const top: number = this.id === "accounts" ? 640 : 0;
+    return { x: 0, y: top, width: 800, height: 600, top, right: 800, bottom: top + 600, left: 0 } as DOMRect;
+  });
+  const router = createMemoryRouter([
+    { path: "/settings", element: <Page title="Settings" scrollTo="accounts">
+      <section id="you">You</section>
+      <section id="accounts">Accounts</section>
+    </Page> },
+  ], { initialEntries: ["/settings?section=accounts"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const viewport = () => screen.getByRole("heading", { name: "Settings" }).closest<HTMLElement>(`.${ui.page}`)!;
+
+  expect(document.documentElement.scrollTop).toBe(0);
+  expect(document.body.scrollTop).toBe(0);
+  expect(viewport().scrollTop).toBe(640);
+  expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
 it("waits for the old scroll position to become reachable after returning", async () => {
   let ready = true;
   const renders = new Set<() => void>();
