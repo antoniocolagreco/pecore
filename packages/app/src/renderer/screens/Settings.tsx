@@ -179,27 +179,27 @@ function DiscoveringProviders({ providers }: { providers: { id: string; name: st
   </ul>;
 }
 
-function ModelLoginRow({ login, name, detail, state, checking, locked, enabled, switchLabel, onEnabledChange, toggleDisabled, onStarted }: {
+function ModelLoginRow({ login, name, detail, state, checking, locked, enabled, switchLabel, onEnabledChange, toggleDisabled, onStarted, onChecked }: {
   login: LoginView; name: string; detail: ReactNode; state: string; checking: boolean; locked: boolean; enabled: boolean; switchLabel: string;
-  onEnabledChange(enabled: boolean): void; toggleDisabled: boolean; onStarted(): void;
+  onEnabledChange(enabled: boolean): void; toggleDisabled: boolean; onStarted(): void; onChecked(): void;
 }) {
-  const flow = useHarnessLogin(login.id, onStarted);
+  const flow = useHarnessLogin(login.id, onStarted, () => onChecked());
   const canLogin: boolean = enabled && !login.defaultDir && canLogIn(state, checking);
   return <AccountRow name={name} logo={harnessLogo(login.connector)} detail={detail} state={enabled ? state : "disabled"} checking={checking} muted={!enabled}
     enabled={enabled} switchLabel={switchLabel} onEnabledChange={onEnabledChange} toggleDisabled={toggleDisabled} actions={
     canLogin && <Button size="sm" variant="primary" disabled={locked || login.running || flow.busy || flow.active}
       onClick={() => flow.begin(login.connector, name, login.id)}>Log in</Button>
   }>
-    <HarnessLogin flow={flow} state={login.state} running={login.running} disabled={locked} />
+    <HarnessLogin flow={flow} state={login.state} name={name} running={login.running} disabled={locked} />
   </AccountRow>;
 }
 
-function MissingHarnessRow({ harness, detail, state, checking, locked, canLogin }: { harness: HarnessInfo; detail: string; state: string; checking: boolean; locked: boolean; canLogin: boolean }) {
-  const flow = useHarnessLogin();
+function MissingHarnessRow({ harness, detail, state, checking, locked, canLogin, onChecked }: { harness: HarnessInfo; detail: string; state: string; checking: boolean; locked: boolean; canLogin: boolean; onChecked(): void }) {
+  const flow = useHarnessLogin(undefined, undefined, () => onChecked());
   return <AccountRow name={harness.name} logo={harnessLogo(harness.id)} detail={detail} state={state} checking={checking} actions={
     canLogin && <Button size="sm" variant="primary" disabled={locked || flow.busy || flow.active} onClick={() => flow.begin(harness.id, harness.name)}>Log in</Button>
   }>
-    <HarnessLogin flow={flow} state={state} disabled={locked} />
+    <HarnessLogin flow={flow} state={state} name={harness.name} disabled={locked} />
   </AccountRow>;
 }
 
@@ -350,7 +350,7 @@ function LoginControls({ id, title, description, actions, children, accounts, st
             return <ModelLoginRow key={login.id} login={login} name={name} detail={detail} state={state}
               checking={checking.has(login.id) || pendingModels.has(account.id) || states[account.id] === "checking"} locked={locked}
               enabled={enabled} switchLabel={`Enable ${name}`} onEnabledChange={(next) => changeEnabled(account, next)} toggleDisabled={toggleDisabled}
-              onStarted={() => logins.reload()} />;
+              onStarted={() => logins.reload()} onChecked={() => { logins.reload(); setup.reload(); }} />;
           });
         }
         const id: string | undefined = toolRuns[account.id];
@@ -387,7 +387,7 @@ function LoginControls({ id, title, description, actions, children, accounts, st
           : models ? `Log in or set up a model provider in ${harness.name}, then check again.`
           : `Log in with ${harness.name}, then check again.`;
         return <MissingHarnessRow key={`harness:${harness.id}`} harness={harness} detail={detail} state={label} checking={loading}
-          locked={locked} canLogin={!loading && installed && !loggedIn} />;
+          locked={locked} canLogin={!loading && installed && !loggedIn} onChecked={() => { logins.reload(); setup.reload(); }} />;
       })}
       {extra?.map((row) => <AccountRow key={row.key} name={row.name} logo={row.logo} detail={row.detail} state={row.state} checking={row.checking ?? false} actions={row.actions}>
         {row.children}

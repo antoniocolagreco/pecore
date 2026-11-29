@@ -44,6 +44,10 @@ export function systemHandlers(engine: Engine) {
       await conflictOn(async () => engine.sendLoginCode(params.id, body.code));
       return { ok: true };
     },
+    stopLogin: async ({ params }) => {
+      await conflictOn(() => engine.stopLogin(params.id));
+      return { ok: true };
+    },
     recheckLogin: async ({ params }) => engine.recheckLogin(params.id),
     recheckAccount: async ({ params }) => ({ state: await engine.recheckAccount(params.id) }),
     getAccountStates: async () => engine.accountStates(),

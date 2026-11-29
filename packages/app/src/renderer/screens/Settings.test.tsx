@@ -1000,8 +1000,120 @@ it("sends the login code from the shared Settings row", async () => {
     for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "claude:local", text: "Enter the code", url: null, done: false, readsCode: true });
   });
   await user.type(within(claude).getByLabelText("Login code"), "secret");
-  await user.click(within(claude).getByRole("button", { name: "Send code" }));
+  await user.click(within(claude).getByRole("button", { name: "Send" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("loginCode", { params: { id: "claude:local" }, body: { code: "secret" } }));
+});
+
+it("closes the login panel after success and refreshes the account row", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+  ] });
+  let state: LoginView["state"] = "logged_out";
+  const logins = (): LoginView[] => [
+    { id: "claude:local", account: "claude", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: false, state, email: state === "logged_in" ? "ada@example.test" : null, plan: state === "logged_in" ? "Pro" : null, running: false },
+  ];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins();
+    if (route === "startHarnessLogin") return { loginId: "claude:local" };
+    if (route === "loginProviders") return [];
+    if (route === "recheckLogin") {
+      state = "logged_in";
+      return logins()[0];
+    }
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const claude: HTMLElement = (await screen.findByText("Claude Code")).closest("li")!;
+  await user.click(within(claude).getByRole("button", { name: "Log in" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "claude-code" }, body: { loginId: "claude:local" } }));
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "claude:local", text: "Login successful.", url: null, done: true, readsCode: false });
+  });
+  expect(await within(claude).findByText("Claude Code is logged in.")).toBeTruthy();
+  expect(api.call).toHaveBeenCalledWith("recheckLogin", { params: { id: "claude:local" } });
+  expect(await within(claude).findByText("ada@example.test")).toBeTruthy();
+  expect(within(claude).queryByLabelText("Login progress")).toBeNull();
+  expect(within(claude).queryByText("Sign in in your browser.")).toBeNull();
+});
+
+it("clears a failed login when Check finds the account logged in", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+  ] });
+  let state: LoginView["state"] = "logged_out";
+  let rechecks: number = 0;
+  const logins = (): LoginView[] => [
+    { id: "claude:local", account: "claude", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: false, state, email: state === "logged_in" ? "ada@example.test" : null, plan: state === "logged_in" ? "Pro" : null, running: false },
+  ];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins();
+    if (route === "startHarnessLogin") return { loginId: "claude:local" };
+    if (route === "loginProviders") return [];
+    if (route === "recheckLogin") {
+      state = ++rechecks === 1 ? "logged_out" : "logged_in";
+      return logins()[0];
+    }
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const claude: HTMLElement = (await screen.findByText("Claude Code")).closest("li")!;
+  await user.click(within(claude).getByRole("button", { name: "Log in" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "claude-code" }, body: { loginId: "claude:local" } }));
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "claude:local", text: "login ended (exit 1); state: logged_out", url: null, done: true, readsCode: false });
+  });
+  expect(await within(claude).findByText("The login did not complete. Try again.")).toBeTruthy();
+  const aiTools: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("section")!;
+  const check: HTMLButtonElement = within(aiTools).getByRole("button", { name: "Check" });
+  await waitFor(() => expect(check.disabled).toBe(false));
+  await user.click(check);
+  expect(await within(claude).findByText("Claude Code is logged in.")).toBeTruthy();
+  expect(within(claude).queryByText("The login did not complete. Try again.")).toBeNull();
+  expect(within(claude).getByText("ada@example.test")).toBeTruthy();
+});
+
+it("drops a successful login when Check finds the account logged out", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+  ] });
+  let state: LoginView["state"] = "logged_out";
+  let rechecks: number = 0;
+  const logins = (): LoginView[] => [
+    { id: "claude:local", account: "claude", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: false, state, email: state === "logged_in" ? "ada@example.test" : null, plan: state === "logged_in" ? "Pro" : null, running: false },
+  ];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins();
+    if (route === "startHarnessLogin") return { loginId: "claude:local" };
+    if (route === "loginProviders") return [];
+    if (route === "recheckLogin") {
+      state = ++rechecks === 1 ? "logged_in" : "logged_out";
+      return logins()[0];
+    }
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const claude: HTMLElement = (await screen.findByText("Claude Code")).closest("li")!;
+  await user.click(within(claude).getByRole("button", { name: "Log in" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "claude-code" }, body: { loginId: "claude:local" } }));
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "claude:local", text: "Login successful.", url: null, done: true, readsCode: false });
+  });
+  expect(await within(claude).findByText("Claude Code is logged in.")).toBeTruthy();
+  const aiTools: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("section")!;
+  const check: HTMLButtonElement = within(aiTools).getByRole("button", { name: "Check" });
+  await waitFor(() => expect(check.disabled).toBe(false));
+  await user.click(check);
+  expect(await within(claude).findByText("Logged out")).toBeTruthy();
+  await waitFor(() => expect(within(claude).queryByText("Claude Code is logged in.")).toBeNull());
 });
 
 it("shows the login code field only when the connector reads a code", async () => {
@@ -1030,7 +1142,7 @@ it("shows the login code field only when the connector reads a code", async () =
     for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "codex:local", text: "Open the page", url: null, done: false, readsCode: false });
   });
   expect(within(codex).queryByLabelText("Login code")).toBeNull();
-  expect(within(codex).queryByRole("button", { name: "Send code" })).toBeNull();
+  expect(within(codex).queryByRole("button", { name: "Send" })).toBeNull();
 
   const claude: HTMLElement = (await screen.findByText("Claude Code")).closest("li")!;
   await user.click(within(claude).getByRole("button", { name: "Log in" }));
@@ -1039,7 +1151,7 @@ it("shows the login code field only when the connector reads a code", async () =
     for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "claude:local", text: "Enter the code", url: null, done: false, readsCode: true });
   });
   expect(within(claude).getByLabelText("Login code")).toBeTruthy();
-  expect(within(claude).getByRole("button", { name: "Send code" })).toBeTruthy();
+  expect(within(claude).getByRole("button", { name: "Send" })).toBeTruthy();
   expect(within(codex).queryByLabelText("Login code")).toBeNull();
 });
 
