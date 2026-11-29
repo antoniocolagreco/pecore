@@ -29,11 +29,11 @@ describe("Project Manager names and colours", () => {
     expect(projectManagerClash({ name: "Kim", color: "#123456" }, used)).toBeNull();
   });
 
-  it("reads a project without a Project Manager, and accepts only a name with an upper-case hex colour", () => {
+  it("reads a project without a Project Manager, and accepts only a name, an upper-case hex colour and an agent ID", () => {
     const base = { id: "shop", name: "Shop", repo: null };
     expect(Project.parse(base).pm).toBeNull();
-    expect(Project.parse({ ...base, pm: { name: "Kim", color: "#12AB34" } }).pm).toEqual({ name: "Kim", color: "#12AB34" });
-    for (const pm of [{ name: " ", color: "#12AB34" }, { name: "Kim", color: "#12ab34" }, { name: "Kim", color: "red" }]) {
+    expect(Project.parse({ ...base, pm: { name: "Kim", color: "#12AB34", agentId: "pm-kim" } }).pm).toEqual({ name: "Kim", color: "#12AB34", agentId: "pm-kim" });
+    for (const pm of [{ name: " ", color: "#12AB34", agentId: "pm-kim" }, { name: "Kim", color: "#12ab34", agentId: "pm-kim" }, { name: "Kim", color: "red", agentId: "pm-kim" }, { name: "Kim", color: "#12AB34" }]) {
       expect(Project.safeParse({ ...base, pm }).success).toBe(false);
     }
   });

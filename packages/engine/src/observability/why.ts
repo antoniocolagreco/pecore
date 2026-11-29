@@ -52,11 +52,9 @@ function runReason(ctx: ProjectContext, r: WaitingRun): WhyReason {
       return reason({ ...base, account, reason: "quota", text: `Node ${n} waits for the quota of account ${account ?? "?"}${r.reset_at ? "" : " (reset time unknown)"}` });
     case "rate_limit":
       return reason({ ...base, account, reason: "rate_limit", text: `Node ${n} waits for the rate limit of account ${account ?? "?"}` });
-    case "budget":
-      return reason({ ...base, reason: "budget", text: `Node ${n}: a former project budget was reached` });
     case "human": {
-      const item = ctx.db.db.prepare("SELECT kind, subject ->> '$.mode' AS mode FROM human_queue WHERE id = ?").get(r.queue_item_id) as { kind: string; mode: string | null } | undefined;
-      const response: string = item?.kind === "agent-question" ? "answer" : item?.mode === "decision" ? "decision" : "review";
+      const item = ctx.db.db.prepare("SELECT kind, subject ->> '$.interface' AS human_interface FROM human_queue WHERE id = ?").get(r.queue_item_id) as { kind: string; human_interface: string | null } | undefined;
+      const response: string = item?.kind === "agent-question" ? "answer" : item?.human_interface === "decision" ? "decision" : "review";
       return reason({ ...base, reason: "human", text: `Node ${n} waits for your ${response} in the Inbox` });
     }
     case "services":

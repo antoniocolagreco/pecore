@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { Accounts, Project } from "@pecore/schemas";
 import type { ProjectContext } from "../graph/executor";
@@ -10,6 +9,9 @@ import { gitApp, gitAppIn, gitAppResult } from "../workdir/git-as";
 import { branchHead } from "../workdir/repo";
 import { forgeAccountOf } from "./create";
 import { loadForgeDefaults } from "./defaults";
+import { absoluteProjectFolder, checkSafeProjectFolder, overlaps } from "./folders";
+
+export { absoluteProjectFolder };
 
 const execFileAsync = promisify(execFile);
 const readers: WeakMap<ProjectContext, number> = new WeakMap();
@@ -31,18 +33,6 @@ export function sameRepository(a: Project["repo"], b: Project["repo"]): boolean 
   return a?.url === b?.url && a?.account === b?.account;
 }
 
-export function absoluteProjectFolder(input: string | null): string | null {
-  if (input === null) return null;
-  const folder: string = input === "~" || input.startsWith("~/") ? join(homedir(), input.slice(1)) : input;
-  if (!isAbsolute(folder) || folder.includes("\0")) throw new Error("Enter an absolute path for the project folder.");
-  return resolve(folder);
-}
-
-function within(parent: string, path: string): boolean {
-  const offset: string = relative(parent, path);
-  return offset !== ".." && !offset.startsWith(`..${sep}`) && !isAbsolute(offset);
-}
-
 async function folderInfo(path: string) {
   return lstat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
@@ -59,11 +49,10 @@ async function moveFolder(from: string, to: string): Promise<void> {
   }
 }
 
-async function validateFolder(path: string, home: string): Promise<{ exists: boolean; empty: boolean }> {
+async function validateFolder(path: string, home: string, others: readonly string[] = []): Promise<{ exists: boolean; empty: boolean }> {
   const info = await folderInfo(path);
   if (info && !info.isDirectory()) throw new Error(`${path} must be a folder and cannot be a symbolic link.`);
-  const absolute: string = info ? await realpath(path) : join(await realpath(dirname(path)), basename(path));
-  if (within(home, absolute) || within(absolute, home)) throw new Error("Choose a folder outside the application data directory.");
+  await checkSafeProjectFolder(path, home, others);
   return { exists: info !== null, empty: info === null || (await readdir(path)).length === 0 };
 }
 
@@ -88,7 +77,7 @@ async function updateCheckoutOrigin(folder: string, before: string | null, after
   else await gitAppIn(folder, ["config", "--local", "--remove-section", "remote.origin"]);
 }
 
-export async function changeProjectLocation<T>(ctx: ProjectContext, current: Project, next: Project, accounts: Accounts, persist: () => Promise<T>): Promise<T> {
+export async function changeProjectLocation<T>(ctx: ProjectContext, current: Project, next: Project, accounts: Accounts, persist: () => Promise<T>, otherFolders: readonly string[] = []): Promise<T> {
   if (readers.get(ctx) || changing.has(ctx)) throw new ProjectLocationConflict("The project's repository is in use. Try again in a moment.");
   changing.add(ctx);
   const undo: (() => Promise<unknown>)[] = [];
@@ -107,15 +96,15 @@ export async function changeProjectLocation<T>(ctx: ProjectContext, current: Pro
     const source: string | null = current.folder && await folderInfo(current.folder) ? current.folder : null;
     const folder: string | null = next.folder;
     const folderChanged: boolean = folder !== current.folder;
-    const destination = folderChanged && folder ? await validateFolder(folder, home) : null;
+    const destination = folderChanged && folder ? await validateFolder(folder, home, otherFolders) : null;
     if (destination && source && folder) {
       const from: string = await realpath(source);
       const to: string = join(await realpath(dirname(folder)), basename(folder));
-      if (within(from, to) || within(to, from)) throw new Error("Choose a destination separate from the current project folder.");
+      if (overlaps(from, to)) throw new Error("Choose a destination separate from the current project folder.");
       if (!destination.empty) throw new Error("Choose an empty destination folder to move your project.");
       const top: string = (await gitAppIn(source, ["rev-parse", "--show-toplevel"])).trim();
       if (from !== top || !(await folderInfo(join(source, ".git")))?.isDirectory()) throw new Error("Only a standalone Git checkout can be moved.");
-      await validateFolder(source, home);
+      await validateFolder(source, home, otherFolders);
     }
     if (destination && !destination.empty && folder && !source) {
       const top: string = (await gitAppIn(folder, ["rev-parse", "--show-toplevel"])).trim();

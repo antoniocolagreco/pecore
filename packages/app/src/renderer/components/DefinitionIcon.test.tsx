@@ -5,10 +5,10 @@ import { DefinitionIconField, definitionIconName } from "./DefinitionIcon";
 
 afterEach(cleanup);
 
-it("uses the new Spec Reviewer and Human Code Review icons for jobs saved with the old node names", () => {
+it("uses an icon named after the node, or its default", () => {
   const icons = new Map([["node-spec-reviewer", 'url("spec-reviewer")'], ["node-human-code-review", 'url("human-code-review")']]);
-  expect(definitionIconName(icons, "node", "spec-writer")).toBe("node-spec-reviewer");
-  expect(definitionIconName(icons, "node", "human-review")).toBe("node-human-code-review");
+  expect(definitionIconName(icons, "node", "spec-reviewer")).toBe("node-spec-reviewer");
+  expect(definitionIconName(icons, "node", "human-code-review")).toBe("node-human-code-review");
   expect(definitionIconName(icons, "node", "builder")).toBe("node-default");
 });
 

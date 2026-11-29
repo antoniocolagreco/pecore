@@ -1,4 +1,4 @@
-import type { Node, Recipe } from "@pecore/schemas";
+import type { Recipe } from "@pecore/schemas";
 
 export type RunRecord = { nodeId: string; outcome: string; viaEdge: number | null };
 
@@ -16,24 +16,14 @@ function roundOf(history: RunRecord[], nodeId: string): number {
   return history.filter((h) => h.nodeId === nodeId).length;
 }
 
-export function endOf(recipe: Recipe, byId: Map<string, Node>, nodeId: string, outcome: string): Decision & { kind: "end" } {
-  const reason = `${nodeId}:${outcome}`;
-  const node = byId.get(nodeId);
-  const failOutcomes = node?.failOutcomes ?? [];
-  if (outcome === "stale" || failOutcomes.includes(outcome)) return { kind: "end", state: "failed", reason };
-  if (recipe.successOutcomes.includes(reason)) return { kind: "end", state: "succeeded", reason };
-  return { kind: "end", state: "not_delivered", reason };
-}
-
-export function nextStep(recipe: Recipe, byId: Map<string, Node>, history: RunRecord[], allow: Allowances = noAllowances): Decision {
+export function nextStep(recipe: Recipe, history: RunRecord[], allow: Allowances = noAllowances): Decision {
   if (Object.keys(recipe.nodes).length === 0) return { kind: "end", state: "succeeded", reason: null };
   const last = history.at(-1);
   if (!last) return { kind: "run", nodeId: recipe.start!, round: 0, viaEdge: null };
   const edgeIndex = recipe.edges.findIndex((e) => e.from === last.nodeId && e.on === last.outcome);
   if (edgeIndex < 0) {
-    if (recipe.ends === undefined) return endOf(recipe, byId, last.nodeId, last.outcome);
     const reason: string = `${last.nodeId}:${last.outcome}`;
-    const end = recipe.ends.find(({ from, on }) => from === last.nodeId && on === last.outcome);
+    const end = recipe.ends?.find(({ from, on }) => from === last.nodeId && on === last.outcome);
     return end ? { kind: "end", state: end.result, reason } : { kind: "invalid_route", reason: `unrouted_outcome:${reason}` };
   }
   const edge = recipe.edges[edgeIndex]!;

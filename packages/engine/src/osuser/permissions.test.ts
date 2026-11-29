@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { chmod, cp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Accounts, Settings } from "@pecore/schemas";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { AgentServices } from "../accounts/agents";
 import { homePaths, initHome } from "../home/layout";
-import { closeHome, moveLegacyFolders } from "../home/legacy";
+import { closeHome } from "../home/close";
 import { appUser } from "../runners/process";
 import { privateDirectory } from "./acl";
 
@@ -127,59 +127,5 @@ describe.skipIf(!linux)("closing PECORE_HOME at start", () => {
     expect(acl(join(p.harness, otherUser))).toEqual([`user:${otherUser}:rwx`, `default:user:${otherUser}:rwx`]);
     expect(acl(p.harness)).toEqual([`user:${otherUser}:--x`]);
     expect(acl(home)).toEqual([`user:${otherUser}:--x`]);
-  });
-});
-
-describe.skipIf(!linux)("moving the old folders into PECORE_HOME", () => {
-  it("moves ~/.pecore-harness with its logins unchanged and private, deletes ~/.pecore-chats, and does nothing the second time", async () => {
-    const user: string = join(await tempDir(), "user");
-    process.env.HOME = user;
-    await mkdir(join(user, ".pecore-harness", "codex"), { recursive: true, mode: 0o700 });
-    await writeFile(join(user, ".pecore-harness", "codex", "auth.json"), "token\n", { mode: 0o600 });
-    await mkdir(join(user, ".pecore-chats", "assistant", "files"), { recursive: true });
-    await writeFile(join(user, ".pecore-chats", "assistant", "mcp-token"), "old\n", { mode: 0o600 });
-    const home: string = join(user, ".pecore");
-    await initHome(home);
-
-    await moveLegacyFolders(home, false);
-
-    const moved: string = join(home, "harness", appUser, "codex", "auth.json");
-    expect(await readFile(moved, "utf8")).toBe("token\n");
-    expect(await mode(moved)).toBe(0o600);
-    expect(await mode(join(home, "harness", appUser, "codex"))).toBe(0o700);
-    expect(await mode(join(home, "harness"))).toBe(0o700);
-    expect(await readdir(user)).toEqual([".pecore"]);
-
-    await moveLegacyFolders(home, false);
-    expect(await readFile(moved, "utf8")).toBe("token\n");
-  });
-
-  it("never overwrites logins already in PECORE_HOME", async () => {
-    const user: string = join(await tempDir(), "user");
-    process.env.HOME = user;
-    await mkdir(join(user, ".pecore-harness", "codex"), { recursive: true });
-    await writeFile(join(user, ".pecore-harness", "codex", "auth.json"), "old\n");
-    const home: string = join(user, ".pecore");
-    await initHome(home);
-    await mkdir(join(home, "harness", appUser, "codex"), { recursive: true });
-    await writeFile(join(home, "harness", appUser, "codex", "auth.json"), "current\n");
-
-    await moveLegacyFolders(home, false);
-
-    expect(await readFile(join(home, "harness", appUser, "codex", "auth.json"), "utf8")).toBe("current\n");
-    expect(await readFile(join(user, ".pecore-harness", "codex", "auth.json"), "utf8")).toBe("old\n");
-  });
-
-  it("never touches the user's home when PECORE_HOME is somewhere else, as in tests", async () => {
-    const user: string = join(await tempDir(), "user");
-    process.env.HOME = user;
-    await mkdir(join(user, ".pecore-harness", "codex"), { recursive: true });
-    await mkdir(join(user, ".pecore-chats", "assistant"), { recursive: true });
-    const home: string = await newHome();
-
-    await moveLegacyFolders(home, false);
-
-    expect((await readdir(user)).sort()).toEqual([".pecore-chats", ".pecore-harness"]);
-    expect(await readdir(join(user, ".pecore-harness"))).toEqual(["codex"]);
   });
 });

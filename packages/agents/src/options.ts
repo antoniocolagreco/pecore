@@ -17,7 +17,7 @@ export async function listOptions(p: { connector: ResolvedConnector; login: Logi
   if (probe && !command && probe.state.state !== "logged_in" && !(p.allowUnknownIdentity && probe.state.state === "unknown")) return null;
   const state = probe?.state;
   const options = probe?.options ?? [];
-  const legacyModels = probe?.models ?? [];
+  const sessionModels = probe?.models ?? [];
   const defaultModel = probe?.defaultModel ?? null;
   const modelAvailable: boolean = probe?.modelAvailable ?? false;
   const values = (category: string): string[] => options.filter((o) => o.category === category).flatMap((o) => (o.options ?? []).map((v) => v.value));
@@ -34,14 +34,14 @@ export async function listOptions(p: { connector: ResolvedConnector; login: Logi
   if (command && models.length === 0) return null;
   if (check.kind === "models" && check.source === "session" && !state) return null;
   const efforts: string[] = values("thought_level");
-  const defaultId: string | null = defaultModel && (!models.length || models.includes(defaultModel)) ? defaultModel : models[0] ?? legacyModels[0] ?? null;
-  const offered: string[] = command || check.kind === "models" ? models : models.length || p.connector.reader !== "codex" ? models : legacyModels;
+  const defaultId: string | null = defaultModel && (!models.length || models.includes(defaultModel)) ? defaultModel : models[0] ?? sessionModels[0] ?? null;
+  const offered: string[] = command || check.kind === "models" ? models : models.length || p.connector.reader !== "codex" ? models : sessionModels;
   if (p.connector.reader !== "codex" || !p.normalizeModelVariants) {
     return p.model !== undefined && !modelAvailable ? null : { models: offered, efforts, defaultModel: defaultId, ...named };
   }
   const defaultModelId: string | null = defaultId === null ? null : (modelVariant(defaultId)?.model ?? defaultId);
   if (!efforts.length) {
-    for (const id of legacyModels) {
+    for (const id of sessionModels) {
       const option: ReturnType<typeof modelVariant> = modelVariant(id);
       if (option && option.model === (p.model ?? defaultModelId)) efforts.push(option.effort);
     }

@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { cp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { monotonicFactory } from "ulid";
 import { describe, expect, it } from "vitest";
@@ -34,7 +34,7 @@ async function setup() {
       timeoutSec: 30,
     }),
   );
-  await writeFile(join(lib, "recipes", "notify.json"), JSON.stringify({ name: "notify", description: "one Command with an account", start: "n", successOutcomes: ["n:done"], nodes: { n: { use: "notify" } } }));
+  await writeFile(join(lib, "recipes", "notify.json"), JSON.stringify({ name: "notify", description: "one Command with an account", start: "n", nodes: { n: { use: "notify" } }, ends: [{ from: "n", on: "done", result: "succeeded" }, { from: "n", on: "failed", result: "failed" }] }));
   const home: string = join(root, "home");
   await setTestConfiguration(home, "accounts", { accounts: [{ id: "git-fixture", kind: "forge", forge: "git", tool: "git", host: "forge.example.com", user: "", author: { name: "", email: "" } }] });
   const engine = await Engine.start({ home, templates: lib });
@@ -62,7 +62,7 @@ describe("commands with an account", () => {
       const recipe = p.ctx.defs.recipes.get("notify")!;
       p.ctx.db.append([
         { jobId: null, type: "queue.added", payload: { itemId, kind: "recipe-change", subject: {}, subjectHash: "a".repeat(64), choices: ["confirm", "reject"] } },
-        { jobId, type: "job.created", payload: { title: "Legacy draft", recipe, request: "", parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${jobId}`, recipeConfirmationId: itemId } },
+        { jobId, type: "job.created", payload: { title: "Pending draft", recipe, request: "", parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${jobId}`, recipeConfirmationId: itemId } },
         { jobId, type: "job.state_changed", payload: { state: "queued", reason: "confirmation" } },
       ]);
     } finally {
@@ -122,38 +122,6 @@ describe("commands with an account", () => {
     }
   });
 
-  it("ignores legacy project files and keeps the selected recipe in the database across restarts", async () => {
-    const { root, home, lib, engine, p } = await setup();
-    const dir: string = p.ctx.dir;
-    try {
-      const legacy = { ...p.ctx.project };
-      delete legacy.recipes;
-      await mkdir(join(dir, "nodes"));
-      await mkdir(join(dir, "recipes"));
-      await writeFile(join(dir, "nodes", "notify.json"), JSON.stringify({ ...engine.catalog.node("notify"), kind: "command", account: undefined,
-        runsAs: "engine", credentials: ["git-fixture"], script: "notify.sh" }));
-      await cp(join(p.ctx.templates, "recipes", "notify.json"), join(dir, "recipes", "notify.json"));
-      await writeFile(join(dir, "nodes", "notify.sh"), `echo migrated >> ${marker(root)}\n`);
-      await writeFile(join(dir, "project.json"), JSON.stringify(legacy));
-    } finally {
-      await engine.shutdown();
-    }
-    const reopened: Engine = await Engine.start({ home, templates: lib });
-    try {
-      const project = reopened.project("demo");
-      expect(project.ctx.project.recipes).toEqual(["notify"]);
-      expect(project.ctx.defs.recipes.get("notify")?.nodes.n?.use).toBe("notify");
-      expect((await stat(join(dir, "nodes"))).isDirectory()).toBe(true);
-      expect((await stat(join(dir, "recipes"))).isDirectory()).toBe(true);
-      const job: string = await reopened.createJob("demo", { title: "Legacy", request: "x" });
-      await until(() => project.executor.job(job).state === "succeeded");
-      expect((await readFile(marker(root), "utf8")).trim()).toBe("first");
-      expect(reopened.catalog.node("notify")).toHaveProperty("script", `echo first >> ${marker(root)}`);
-    } finally {
-      await reopened.shutdown();
-    }
-  });
-
   it("follows a Decision's selected branch without treating it as a Review", async () => {
     const { root, engine, p } = await setup();
     try {
@@ -165,7 +133,14 @@ describe("commands with an account", () => {
         name: "pick", description: "Route a decision", start: "pick",
         nodes: { pick: { use: "pick", params: { question: "Which branch should run?" } }, gated: { use: "notify", requires: ["pick"] }, free: { use: "notify" } },
         edges: [{ from: "pick", on: "approve", to: "gated" }, { from: "pick", on: "b", to: "free" }],
-        successOutcomes: ["pick:c", "gated:done", "free:done"],
+        ends: [
+          { from: "pick", on: "c", result: "succeeded" },
+          { from: "gated", on: "stale", result: "failed" },
+          { from: "gated", on: "done", result: "succeeded" },
+          { from: "gated", on: "failed", result: "failed" },
+          { from: "free", on: "done", result: "succeeded" },
+          { from: "free", on: "failed", result: "failed" },
+        ],
       }));
       const project = { ...p.ctx.project, recipes: ["notify", "pick"] };
       p.ctx.db.definition.write(project);

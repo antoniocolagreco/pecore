@@ -71,20 +71,30 @@ export function globalFileHandlers(engine: Engine) {
       const effectiveModel = account && account.kind === "model" && accountEnabled(account) ? value.model : null;
       return { value, effectiveModel, sha256: sha256(JSON.stringify(value)) };
     }),
-    putChatAgentSettings: ({ query, body }) => put("agents", engine.global().agents, body.baseSha256, () => {
-      const current: ChatAgent = chatSettings({ ...query, role: "pm" });
-      const { value } = body;
-      if (current.kind !== "pm" || current.id !== value.id) throw new HttpError("bad_request", "The Project Manager's identity changed.");
-      const identity = engine.projectManagerFor(value, query.project);
-      const cardId: string = value.cardId ?? current.cardId;
-      if (cardId === assistantAgentId || !engine.agentCatalog().agents.some(({ id }) => id === cardId)) {
-        throw new HttpError("bad_request", "Choose an agent card for this Project Manager.");
+    putChatAgentSettings: async ({ query, body }) => {
+      const result = await put("agents", engine.global().agents, body.baseSha256, () => {
+        const current: ChatAgent = chatSettings({ ...query, role: "pm" });
+        const { value } = body;
+        if (current.kind !== "pm" || current.id !== value.id) throw new HttpError("bad_request", "The Project Manager's identity changed.");
+        const identity = engine.projectManagerFor(value, query.project);
+        const cardId: string = value.cardId ?? current.cardId;
+        if (cardId === assistantAgentId || !engine.agentCatalog().agents.some(({ id }) => id === cardId)) {
+          throw new HttpError("bad_request", "Choose an agent card for this Project Manager.");
+        }
+        const agent: ProjectManagerAgent = { id: current.id, kind: "pm", name: identity.name, color: identity.color, cardId };
+        const saved = engine.global().agents;
+        if (saved.agents.some(({ id, kind }) => id === agent.id && kind !== agent.kind)) throw new HttpError("conflict", "The agent ID is already in use.");
+        return { ...saved, agents: [...saved.agents.filter(({ id }) => id !== agent.id), agent] };
+      }, () => sha256(JSON.stringify(chatSettings({ ...query, role: "pm" }))));
+      const saved = engine.projects.get(query.project);
+      const identity = engine.projectManagerIdentity(query.project);
+      const pm = saved?.ctx.project.pm;
+      if (saved && identity && pm && (pm.name !== identity.name || pm.color !== identity.color)) {
+        saved.ctx.db.definition.write({ ...saved.ctx.project, pm: { ...pm, name: identity.name, color: identity.color } });
+        await engine.reloadProject(query.project);
       }
-      const agent: ProjectManagerAgent = { id: current.id, kind: "pm", name: identity.name, color: identity.color, cardId };
-      const saved = engine.global().agents;
-      if (saved.agents.some(({ id, kind }) => id === agent.id && kind !== agent.kind)) throw new HttpError("conflict", "The agent ID is already in use.");
-      return { ...saved, agents: [...saved.agents.filter(({ id }) => id !== agent.id), agent] };
-    }, () => sha256(JSON.stringify(chatSettings({ ...query, role: "pm" })))),
+      return result;
+    },
     getAgentContext: ({ params }) => engine.withConfiguration(async () => {
       if (!knownAgent(params.id)) throw new HttpError("not_found", "Agent not found.");
       const content: string = engine.agentContext(params.id);

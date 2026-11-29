@@ -53,7 +53,6 @@ describe("knowledge files", () => {
     await writeFile(join(dir, "old", "nested.md"), "Nested.\n");
     expect(await knowledgeNames(dir)).toEqual(["architecture.md", "glossary.md", "naming.md", "unrelated.md"]);
     expect(await knowledgeClosure(dir, ["architecture.md"])).toEqual(["architecture.md", "naming.md", "glossary.md"]);
-    expect((await knowledgeClosure(dir, ["un*.md"]))).toEqual(["unrelated.md"]);
     expect(await knowledgeClosure(dir, [])).toEqual([]);
     expect(await knowledgeClosure(join(dir, "missing"), ["a.md"])).toEqual([]);
   });

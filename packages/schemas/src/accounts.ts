@@ -39,7 +39,12 @@ export const ForgeAccount = z
     author: CommitAuthor,
     enabled: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((account, ctx) => {
+    if (account.forge === "codecommit" && account.awsProfile === undefined) {
+      ctx.addIssue({ code: "custom", path: ["awsProfile"], message: "Choose the AWS CLI profile for CodeCommit." });
+    }
+  });
 
 export function forgeHost(host: string): string {
   return host.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/^[^@/]*@/, "").split("/")[0]!.toLowerCase();
@@ -67,7 +72,8 @@ export type ModelAccount = z.infer<typeof ModelAccount>;
 export type ForgeAccount = z.infer<typeof ForgeAccount>;
 
 export function codeCommitProfile(account: ForgeAccount): string {
-  return account.awsProfile ?? (account.user || "default");
+  if (!account.awsProfile) throw new Error(`CodeCommit account ${account.id} has no AWS profile`);
+  return account.awsProfile;
 }
 
 export function nextForgeAccountId(tool: ForgeAccount["tool"], hint: string, taken: ReadonlySet<string>): string {

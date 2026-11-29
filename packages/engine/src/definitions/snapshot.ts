@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { JobDefinitions } from "@pecore/schemas";
-import type { Node, Recipe } from "@pecore/schemas";
+import type { Node } from "@pecore/schemas";
 import type { ProjectDb } from "../store/project-db";
 import { nodeSidecars } from "./load";
 
@@ -26,19 +26,9 @@ export async function snapshotNode<T extends Node>(definition: T, dir: string, c
   return { definition, sidecars, hash: definitionHash({ definition, sidecars }) };
 }
 
-export async function snapshotDefinitions(recipe: Recipe, nodes: Map<string, Node>, dir: string, contents?: Readonly<Record<string, string>>): Promise<JobDefinitions> {
-  const names: Set<string> = new Set(Object.values(recipe.nodes).map(({ use }) => use));
-  const entries: [string, JobDefinitions["nodes"][string]][] = await Promise.all([...names].map(async (name) => {
-    const node: Node | undefined = nodes.get(name);
-    if (!node) throw new Error(`node ${name} not found`);
-    return [name, await snapshotNode(node, dir, contents)];
-  }));
-  return { recipeHash: definitionHash(recipe), nodes: Object.fromEntries(entries) };
-}
-
 export function jobDefinitions(db: ProjectDb, jobId: string): JobDefinitions | null {
-  const row = db.db.prepare(`SELECT CASE type WHEN 'job.created' THEN payload -> '$.definitions' ELSE payload END AS definitions
-    FROM events WHERE type IN ('job.created', 'job.definitions_saved') AND job_id = ? ORDER BY id DESC LIMIT 1`).get(jobId) as { definitions: string | null } | undefined;
+  const row = db.db.prepare("SELECT payload -> '$.definitions' AS definitions FROM events WHERE type = 'job.created' AND job_id = ? ORDER BY id DESC LIMIT 1")
+    .get(jobId) as { definitions: string | null } | undefined;
   return row?.definitions ? JobDefinitions.parse(JSON.parse(row.definitions)) : null;
 }
 

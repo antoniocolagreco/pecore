@@ -5,7 +5,6 @@ import type { AgentEvent, Login, McpServer, RawLine, ResolvedConnector, Session,
 import { appName, artifactTypes } from "@pecore/schemas";
 import type { AgentNode, ArtifactType, FailureReason } from "@pecore/schemas";
 import { z } from "zod";
-import { renamedOutcome } from "../definitions/outcomes";
 import { placeholderValues, substitute } from "./placeholders";
 import type { PlaceholderContext } from "./placeholders";
 
@@ -138,8 +137,7 @@ function validateOutput(node: AgentNode, value: unknown): { ok: true; value: Age
   const outcomes: string[] = checkOutcomes(node);
   const invalid = { ok: false as const, errors: [`/outcome must be one of ${outcomes.join(", ")}`] };
   if (!parsed.success) return invalid;
-  const { outcome: reported, output } = parsed.data;
-  const outcome: string = outcomes.includes(reported) ? reported : renamedOutcome(node.name, reported);
+  const { outcome, output } = parsed.data;
   if (!outcomes.includes(outcome)) return invalid;
   const type: ArtifactType | undefined = node.outputs[outcome];
   if (!type) return { ok: true, value: { outcome, outputs: [] } };

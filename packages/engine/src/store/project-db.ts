@@ -5,7 +5,7 @@ import type { z } from "zod";
 import { EventBody } from "@pecore/schemas";
 import type { Artifact, StoredEvent } from "@pecore/schemas";
 import { AttemptLogs } from "../observability/logs";
-import { migrate } from "./migrate";
+import { createSchema } from "./schema";
 import { ProjectDefinition } from "./project-definition";
 import { Catalog } from "./catalog";
 
@@ -22,12 +22,12 @@ export class ProjectDb {
   readonly catalog: Catalog;
   onAppend: (events: StoredEvent[]) => void = () => undefined;
 
-  constructor(path: string, inherited?: Database.Database) {
+  constructor(path: string) {
     this.db = new Database(path);
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("foreign_keys = ON");
     this.db.pragma("busy_timeout = 5000");
-    migrate(this.db, "", { inherited });
+    createSchema(this.db, "pecore");
     this.logs = new AttemptLogs(this.db);
     this.definition = new ProjectDefinition(this.db);
     this.catalog = new Catalog(this.db);
@@ -35,10 +35,6 @@ export class ProjectDb {
 
   close(): void {
     this.db.close();
-  }
-
-  version(): number {
-    return (this.db.prepare("SELECT version FROM schema_version").get() as { version: number }).version;
   }
 
   saveArtifact(jobId: string, run: string, name: string, type: Artifact["type"], content: string | Buffer, filesHash: string | null): Artifact {

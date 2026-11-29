@@ -43,11 +43,15 @@ const recipes: Record<string, object> = {
     description: "write and commit; rebase on a base change",
     start: "write",
     onBaseChanged: "rebase",
-    successOutcomes: ["commit:success"],
     nodes: { write: { use: "write-own" }, commit: { use: "git-commit" }, rebase: { use: "git-rebase" } },
     edges: [
       { from: "write", on: "done", to: "commit" },
       { from: "rebase", on: "success", to: "commit" },
+    ],
+    ends: [
+      { from: "commit", on: "success", result: "succeeded" },
+      { from: "commit", on: "failure", result: "failed" },
+      { from: "rebase", on: "rebase_conflict", result: "failed" },
     ],
   },
   reviewed: {
@@ -55,31 +59,40 @@ const recipes: Record<string, object> = {
     description: "write, human review, commit; rebase on a base change",
     start: "write",
     onBaseChanged: "rebase",
-    successOutcomes: ["commit:success"],
     nodes: { write: { use: "write-own" }, human: { use: "human-code-review" }, commit: { use: "git-commit" }, rebase: { use: "git-rebase" } },
     edges: [
       { from: "write", on: "done", to: "human" },
       { from: "human", on: "approved", to: "commit" },
       { from: "rebase", on: "success", to: "commit" },
     ],
+    ends: [
+      { from: "human", on: "changes_requested", result: "not_delivered" },
+      { from: "human", on: "rejected", result: "not_delivered" },
+      { from: "commit", on: "success", result: "succeeded" },
+      { from: "commit", on: "failure", result: "failed" },
+      { from: "rebase", on: "rebase_conflict", result: "failed" },
+    ],
   },
   delivered: {
     name: "delivered",
     description: "write, commit, deliver",
     start: "write",
-    successOutcomes: ["deliver:opened"],
     nodes: { write: { use: "write-own" }, commit: { use: "git-commit" }, deliver: { use: "deliver" } },
     edges: [
       { from: "write", on: "done", to: "commit" },
       { from: "commit", on: "success", to: "deliver" },
+    ],
+    ends: [
+      { from: "commit", on: "failure", result: "failed" },
+      { from: "deliver", on: "opened", result: "succeeded" },
     ],
   },
   "no-commit": {
     name: "no-commit",
     description: "only writes",
     start: "write",
-    successOutcomes: ["write:done"],
     nodes: { write: { use: "write-own" } },
+    ends: [{ from: "write", on: "done", result: "succeeded" }],
   },
 };
 

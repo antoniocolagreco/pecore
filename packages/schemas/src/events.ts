@@ -13,16 +13,13 @@ const Tokens = z.object({
 
 const QueueKind = z.enum([
   "human-node",
-  "ci-head",
   "agent-question",
   "engine-node",
-  "source-node",
   "recipe-change",
   "import",
   "ticket",
   "services",
   "round-limit",
-  "budget",
   "outbound",
 ]);
 export type QueueKind = z.infer<typeof QueueKind>;
@@ -74,18 +71,6 @@ export const EventBody = z.discriminatedUnion("type", [
       orderKey: z.string().min(1).optional(),
     }),
   ),
-  ev("job.definitions_saved", JobDefinitions),
-  ev("job.ci_check", z.object({
-    runId: z.string(),
-    commit: z.string().regex(/^[a-f0-9]{40}$/i),
-    pullRequest: z.number().int().positive(),
-    deadline: z.number().int(),
-    nextCheck: z.number().int(),
-    corrections: z.number().int().nonnegative(),
-    result: z.enum(["pending", "ci_passed", "ci_failed", "ci_exhausted", "ci_timeout"]),
-    log: Artifact.optional(),
-    step: z.string().optional(),
-  })),
   ev("job.state_changed", z.object({ state: JobState, reason: z.union([JobWaitingReason, PauseReason, z.string()]).nullable(), detail: z.string().optional() })),
   ev(
     "job.base_changed",

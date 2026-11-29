@@ -8,20 +8,15 @@ import { pipeline } from "node:stream/promises";
 import { createZstdDecompress } from "node:zlib";
 import { Unpack } from "tar";
 import { accountEnabled, accountLabel, appName, hasCommandAccount, ImportProjectBody, projectIdCandidate } from "@pecore/schemas";
-import type { Accounts, ImportProjectPreview, ImportProjectResult, Node, Project, Recipe } from "@pecore/schemas";
-import { loadProject, nodeSidecars } from "../definitions/load";
-import { legacyForgeOperations, migrateForgeRecipe } from "../definitions/forge-operations";
-import { importCatalog, saveLegacyJobDefinitions } from "../definitions/catalog";
-import { outcomeRenames, renameNodeOutcomes, renameOutcomeMentions, renameRecipeOutcomes } from "../definitions/outcomes";
-import type { OutcomeLookup } from "../definitions/outcomes";
-import { currentHumanCodeReview, migrateHumanReviewSteps, previousHumanReview } from "../definitions/human-code-review";
-import { currentSpecReviewer, migrateSpecWriterSteps, previousSpecWriter } from "../definitions/spec-reviewer";
+import type { Accounts, ImportProjectPreview, ImportProjectResult, Project } from "@pecore/schemas";
+import { loadProject } from "../definitions/load";
+import { importCatalog } from "../definitions/catalog";
 import { homePaths } from "../home/layout";
 import { forgeAccountOf, repoHost, writeCreation } from "../projects/create";
 import { ProjectDb } from "../store/project-db";
 import type { Catalog } from "../store/catalog";
 import { archivePath, definitionDirs, InvalidArchive, Manifest, ShareConflict } from "./archive";
-import { migrateHistory, resetHistory } from "./history";
+import { resetHistory, validateHistory } from "./history";
 
 type AccountMapping = NonNullable<ImportProjectBody["accounts"]>;
 
@@ -159,64 +154,6 @@ async function loadImport(dir: string): Promise<LoadedProject> {
   return { ...loaded, project: loaded.project };
 }
 
-async function matchCatalogOutcomes(loaded: LoadedProject, catalog: Catalog): Promise<OutcomeLookup> {
-  const byNode: Map<string, ReadonlyMap<string, string>> = new Map();
-  for (const [name, node] of loaded.nodes) {
-    const stored = catalog.node(name);
-    if (!stored || stored.kind !== node.kind) continue;
-    const renames: Map<string, string> = outcomeRenames(name, node.outcomes, node.kind === "human" ? node.interface : null);
-    if (!renames.size || stored.outcomes.length !== node.outcomes.length ||
-      !node.outcomes.every((outcome, index) => stored.outcomes[index] === (renames.get(outcome) ?? outcome))) continue;
-    byNode.set(name, renames);
-    renameNodeOutcomes(node, renames);
-  }
-  const lookup: OutcomeLookup = (node, outcome) => byNode.get(node)?.get(outcome) ?? outcome;
-  if (!byNode.size) return lookup;
-  const sidecars: Record<string, string> = { ...(loaded.sidecars ?? {}) };
-  for (const node of loaded.nodes.values()) {
-    for (const [, file] of nodeSidecars(node)) {
-      sidecars[file] ??= await readFile(join(loaded.nodeDir, file), "utf8");
-    }
-  }
-  for (const [name, renames] of byNode) {
-    const node = loaded.nodes.get(name)!;
-    if (node.kind === "agent") sidecars[node.prompt] = renameOutcomeMentions(sidecars[node.prompt]!, renames);
-  }
-  loaded.sidecars = sidecars;
-  for (const recipe of loaded.recipes.values()) renameRecipeOutcomes(recipe, lookup);
-  return lookup;
-}
-
-function migrateRenamedNodeRecipes(loaded: LoadedProject, previous: string, migrate: (recipe: Recipe) => boolean): void {
-  const node: Node | undefined = loaded.nodes.get(previous);
-  const renames: Map<string, string> = node
-    ? outcomeRenames(previous, node.outcomes, node.kind === "human" ? node.interface : null) : new Map();
-  for (const recipe of loaded.recipes.values()) {
-    if (renames.size) {
-      renameRecipeOutcomes(recipe, (step, outcome) =>
-        recipe.nodes[step]?.use === previous ? renames.get(outcome) ?? outcome : outcome);
-    }
-    migrate(recipe);
-  }
-}
-
-async function replaceRenamedNode(loaded: LoadedProject, catalog: Catalog, previous: string, current: string): Promise<void> {
-  const old: Node | undefined = loaded.nodes.get(previous);
-  if (!old) return;
-  const replacement: Node | null = catalog.node(current);
-  loaded.nodes.delete(previous);
-  if (replacement) loaded.nodes.set(current, replacement);
-  const contents: Record<string, string> = {};
-  for (const node of loaded.nodes.values()) {
-    for (const [, file] of nodeSidecars(node)) {
-      const bundled: string | null = replacement !== null && nodeSidecars(replacement).some(([, key]) => key === file) ? catalog.content(file) : null;
-      const existing: string | undefined = loaded.sidecars?.[file];
-      contents[file] = bundled ?? existing ?? await readFile(join(loaded.nodeDir, file), "utf8");
-    }
-  }
-  loaded.sidecars = contents;
-}
-
 type RequiredAccount = "forge" | "tracker";
 
 function requiredAccounts(loaded: LoadedProject): Map<string, RequiredAccount> {
@@ -294,8 +231,6 @@ export async function beginImport(home: string, input: ImportProjectBody, option
   return withProjectArchive(home, body.path, async (original, manifest) => {
     if (digest !== undefined && await sourceDigest(original) !== digest) throw new ShareConflict("The shared project changed. Review it again before importing.");
     const loaded: LoadedProject = await loadImport(original);
-    migrateRenamedNodeRecipes(loaded, previousSpecWriter, migrateSpecWriterSteps);
-    migrateRenamedNodeRecipes(loaded, previousHumanReview, migrateHumanReviewSteps);
     const project: Project = loaded.project;
     const id: string = body.id ?? manifest.projectId;
     const dest: string = join(homePaths(home).projects, id);
@@ -340,25 +275,17 @@ export async function beginImport(home: string, input: ImportProjectBody, option
     await rm(join(original, "project.json"));
     await rm(join(original, "manifest.json"));
     for (const name of ["knowledge", "work"]) await mkdir(join(original, name), { recursive: true, mode: 0o700 });
-    const archivedOutcomes: OutcomeLookup = await matchCatalogOutcomes(loaded, options.catalog);
     const dbPath: string = join(original, "pecore.db");
-    if (manifest.history) migrateHistory(dbPath, manifest.logs, archivedOutcomes);
+    if (manifest.history) validateHistory(dbPath, manifest.logs);
     const db: ProjectDb = new ProjectDb(dbPath);
     try {
-      if (manifest.history) {
-        resetHistory(db);
-        await saveLegacyJobDefinitions(loaded, db);
-      }
+      if (manifest.history) resetHistory(db);
       db.definition.write(project);
     } finally {
       db.close();
     }
-    await replaceRenamedNode(loaded, options.catalog, previousSpecWriter, currentSpecReviewer);
-    await replaceRenamedNode(loaded, options.catalog, previousHumanReview, currentHumanCodeReview);
     await writeCreation(original, 3);
     checkId(dest, id, options.knownProject);
-    for (const name of legacyForgeOperations.keys()) loaded.nodes.delete(name);
-    for (const recipe of loaded.recipes.values()) migrateForgeRecipe(recipe);
     const differences: string[] = await importCatalog(options.catalog, loaded);
     for (const name of ["nodes", "recipes"]) await rm(join(original, name), { recursive: true, force: true });
     renameSync(original, dest);

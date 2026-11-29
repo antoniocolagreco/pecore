@@ -288,110 +288,6 @@ describe("project import (share/, CUJ 7)", () => {
     await b.close();
   }, 120000);
 
-  it("imports a legacy Human Review archive as the shipped Human Code Review", async () => {
-    const receiver = await secondHome(shippedTemplates);
-    try {
-      const archive: string = rawArchive(join(await tempDir(), "legacy-review.tar.zst"), [
-        manifest(false),
-        { name: "project.json", body: JSON.stringify({ id: "demo", name: "Demo", repo: null, recipes: ["legacy-review"] }) },
-        { name: "nodes/human-review.json", body: JSON.stringify({
-          name: "human-review", kind: "human", interface: "code-review", description: "Review the change",
-          outcomes: ["approve", "changes", "reject"], outputs: { changes: "code_review" },
-        }) },
-        { name: "recipes/legacy-review.json", body: JSON.stringify({
-          name: "legacy-review", description: "Review the change", start: "human-review", nodes: { "human-review": { use: "human-review" } },
-          ends: [{ from: "human-review", on: "approve", result: "succeeded" }, { from: "human-review", on: "changes", result: "failed" },
-            { from: "human-review", on: "reject", result: "not_delivered" }],
-        }) },
-      ]);
-      await expect(receiver.call("importProject", { body: { path: archive } })).resolves.toMatchObject({ state: "imported", id: "demo" });
-      const { catalog } = receiver.engine;
-      expect(catalog.node("human-review")).toBeNull();
-      expect(catalog.node("human-code-review")).toMatchObject({
-        name: "human-code-review", interface: "code-review",
-        description: "The user reviews the diff, with risky hunks first, and approves, asks for changes or rejects",
-        outcomes: ["approved", "changes_requested", "rejected"], outputs: { changes_requested: "code_review" },
-      });
-      const recipe: Recipe = receiver.engine.project("demo").ctx.defs.recipes.get("legacy-review")!;
-      expect(recipe).toMatchObject({
-        start: "human-code-review",
-        nodes: { "human-code-review": { use: "human-code-review" } },
-        ends: [{ from: "human-code-review", on: "approved", result: "succeeded" },
-          { from: "human-code-review", on: "changes_requested", result: "failed" },
-          { from: "human-code-review", on: "rejected", result: "not_delivered" }],
-      });
-      expect(recipe.nodes["human-review"]).toBeUndefined();
-      const { id } = await receiver.call("createJob", { body: { project: "demo", title: "Review", request: "x" } });
-      const human: Item = await until(() => items(receiver.engine, "demo", "human-node").find((item) => item.state === "open"));
-      await receiver.engine.project("demo").executor.answer(human.id, "approved", null, human.subject_hash);
-      await until(async () => (await receiver.call("getJob", { params: { id } })).job.state === "succeeded");
-    } finally {
-      await receiver.close();
-    }
-  });
-
-  it("imports a pre-upgrade Spec Writer archive as the shipped Spec Reviewer", async () => {
-    const receiver = await secondHome(shippedTemplates);
-    try {
-      const archive: string = rawArchive(join(await tempDir(), "legacy-spec.tar.zst"), [
-        manifest(false),
-        { name: "project.json", body: JSON.stringify({ id: "demo", name: "Demo", repo: null, recipes: ["legacy-spec"] }) },
-        { name: "nodes/spec-writer.json", body: JSON.stringify({
-          name: "spec-writer", kind: "agent", description: "Writes the spec", prompt: "spec-writer.md", agent: { tier: "strong" },
-          outcomes: ["accepted", "rejected"], outputs: { accepted: "spec", rejected: "feedback" }, changesFiles: false, timeoutSec: 600,
-        }) },
-        { name: "nodes/spec-writer.md", body: "Act as the spec writer.\n" },
-        { name: "recipes/legacy-spec.json", body: JSON.stringify({
-          name: "legacy-spec", description: "Legacy spec", start: "spec-writer", onBaseChanged: "spec-writer",
-          successOutcomes: ["spec-writer:accepted"],
-          nodes: { "spec-writer": { use: "spec-writer" } },
-          edges: [], layout: { "spec-writer": { x: 0, y: 0 } },
-        }) },
-      ]);
-      await expect(receiver.call("importProject", { body: { path: archive } })).resolves.toMatchObject({ state: "imported", id: "demo" });
-      const { catalog } = receiver.engine;
-      expect(catalog.node("spec-writer")).toBeNull();
-      expect(catalog.node("spec-reviewer")).toMatchObject({
-        name: "spec-reviewer", prompt: "spec-reviewer.md",
-        description: "Checks the job's spec against the code: completes acceptance criteria, test cases and interfaces, asks when something is unclear, or rejects it with the reason.",
-        outcomes: ["success", "rejected"], outputs: { success: "spec", rejected: "feedback" },
-      });
-      expect(catalog.content("spec-writer.md")).toBeNull();
-      const recipe: Recipe = receiver.engine.project("demo").ctx.defs.recipes.get("legacy-spec")!;
-      expect(recipe).toMatchObject({
-        start: "spec-reviewer", onBaseChanged: "spec-reviewer", successOutcomes: ["spec-reviewer:success"],
-        nodes: { "spec-reviewer": { use: "spec-reviewer" } },
-        layout: { "spec-reviewer": { x: 0, y: 0 } },
-      });
-      expect(recipe.nodes["spec-writer"]).toBeUndefined();
-    } finally {
-      await receiver.close();
-    }
-  });
-
-  it("imports a legacy recipe whose file name differs from its name", async () => {
-    const receiver = await secondHome(shippedTemplates);
-    try {
-      const archive: string = rawArchive(join(await tempDir(), "legacy-recipe-name.tar.zst"), [
-        manifest(false),
-        { name: "project.json", body: JSON.stringify({ id: "demo", name: "Demo", repo: null, recipes: ["legacy-review"] }) },
-        { name: "nodes/human-review.json", body: JSON.stringify({
-          name: "human-review", kind: "human", interface: "code-review", description: "Review the change",
-          outcomes: ["approve", "changes", "reject"], outputs: { changes: "code_review" },
-        }) },
-        { name: "recipes/review.json", body: JSON.stringify({
-          name: "legacy-review", description: "Review the change", start: "review", nodes: { review: { use: "human-review" } },
-          ends: [{ from: "review", on: "approve", result: "succeeded" }, { from: "review", on: "changes", result: "failed" },
-            { from: "review", on: "reject", result: "not_delivered" }],
-        }) },
-      ]);
-      await expect(receiver.call("importProject", { body: { path: archive } })).resolves.toMatchObject({ state: "imported", id: "demo" });
-      expect(receiver.engine.project("demo").ctx.defs.recipes.has("legacy-review")).toBe(true);
-    } finally {
-      await receiver.close();
-    }
-  });
-
   it("the same archive with history imported ten times gives ten independent copies, each with its own job ids, artifacts and logs", async () => {
     const p = await apiProject();
     const done = await finishedJob(p);
@@ -430,12 +326,12 @@ describe("project import (share/, CUJ 7)", () => {
     await p.close();
   }, 60000);
 
-  it("scans legacy repository effect output even when exporting without attempt logs", async () => {
+  it("scans repository effect output even when exporting without attempt logs", async () => {
     const p = await apiProject();
     try {
       const id: string = await finishedJob(p);
       const db = p.engine.project("demo").ctx.db;
-      db.append([{ jobId: id, type: "effect.completed", payload: { nodeRunId: "legacy", node: "open-pr", commandHash: "legacy", result: { code: 0, stdout: secret } } }]);
+      db.append([{ jobId: id, type: "effect.completed", payload: { nodeRunId: "run", node: "open-pr", commandHash: "hash", result: { code: 0, stdout: secret } } }]);
       const out: string = join(await tempDir(), "demo.tar.zst");
       await expect(p.call("exportProject", { params: { id: "demo" }, body: { path: out, history: true } })).resolves.toMatchObject({
         state: "findings", findings: [{ file: expect.stringMatching(/^effects\//), rule: "github-pat" }],
@@ -473,9 +369,14 @@ describe("project import (share/, CUJ 7)", () => {
     const { value: pr } = await loadNodeFile(join(f.templates, "forges", "nodes", "github-pr.json"));
     f.engine.catalog.saveNode(Node.parse({ ...pr, name: "pr-explicit", account: forgeAccount.id, inputs: [], optionalInputs: [], probe: undefined }));
     f.engine.catalog.saveRecipe(Recipe.parse({
-      name: "explicit", description: "PR with an explicit account", start: "commit", successOutcomes: ["finish:success"],
+      name: "explicit", description: "PR with an explicit account", start: "commit",
       nodes: { commit: { use: "git-commit" }, finish: { use: "pr-explicit" } },
       edges: [{ from: "commit", on: "success", to: "finish" }],
+      ends: [
+        { from: "commit", on: "failure", result: "failed" },
+        { from: "finish", on: "success", result: "succeeded" },
+        { from: "finish", on: "failure", result: "failed" },
+      ],
     }));
     ctx.db.definition.write({ ...ctx.project, recipes: [...ctx.project.recipes!, "explicit"], folder: "/home/someone/shop" });
     await f.engine.reloadProject("shop");
@@ -528,10 +429,10 @@ describe("project import (share/, CUJ 7)", () => {
       ["no db with history", [manifest(true), ...base], "history and logs flags"],
       ["artifact files", [manifest(false), ...base, { name: "artifacts/j/r/out.txt", body: "x" }], "artifacts/j/r/out.txt"],
       ["invalid node", [manifest(false), ...base, { name: "nodes/broken.json", body: JSON.stringify({ name: "broken", kind: "command" }) }], "broken"],
-      ["tracker node", [manifest(false), ...base, { name: "nodes/legacy-tracker.json", body: JSON.stringify({
-        kind: "tracker", name: "legacy-tracker", description: "Read a ticket", provider: "github", account: "project.account",
+      ["old tracker node", [manifest(false), ...base, { name: "nodes/old-tracker.json", body: JSON.stringify({
+        kind: "tracker", name: "old-tracker", description: "Read a ticket", provider: "github", account: "project.account",
         script: "echo ticket", outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
-      }) }], "nodes/legacy-tracker.json kind"],
+      }) }], "Choose Agent, Command or Human."],
     ];
     for (const [name, list, message] of bad) {
       await expect(b.call("importProject", { body: { path: rawArchive(join(t, `${name}.tar.zst`), list), id: "evil" } }), name).rejects.toMatchObject({ status: 400, message: expect.stringContaining(message) });

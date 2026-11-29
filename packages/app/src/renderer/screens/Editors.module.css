@@ -3,31 +3,14 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: var(--gap);
+  gap: 28px;
   min-width: 0;
-}
-
-.sidecar {
-  min-width: 0;
-  margin-top: var(--gap);
-}
-
-.waitPanel {
-  overflow: hidden;
-  height: var(--collapsible-panel-height);
-  transition: height 180ms var(--ease-out);
-}
-
-.waitPanel[data-starting-style],
-.waitPanel[data-ending-style] {
-  height: 0;
 }
 
 .waitBody {
   display: flex;
   flex-direction: column;
   gap: var(--gap);
-  padding: 16px;
 }
 
 .waitFields,
@@ -73,12 +56,6 @@
 @media (max-width: 720px) {
   .waitFields {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .waitPanel {
-    transition: none;
   }
 }
 

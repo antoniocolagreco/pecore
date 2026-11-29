@@ -36,11 +36,10 @@ async function githubLogins(host?: string): Promise<Identity[]> {
   const parsed = githubStatus.safeParse(json(result.stdout));
   if (parsed.success) return Object.entries(parsed.data.hosts).flatMap(([server, entries]) => entries.flatMap(({ state, login, active }): Identity[] =>
     state === "success" && login && (!host || active) ? [{ forge: "github", host: server, user: login }] : []));
-  const legacy = await tool("gh", args);
-  const status: string = `${legacy?.stdout ?? ""}\n${legacy?.stderr ?? ""}`;
+  const text = await tool("gh", args);
+  const status: string = `${text?.stdout ?? ""}\n${text?.stderr ?? ""}`;
   const matches = host ? status.matchAll(/Logged in to (\S+) account (\S+) \([^\r\n]*\r?\n[ \t]*- Active account: true/g)
-    : status.matchAll(/Logged in to (\S+) account (\S+) \(/g);
-  return Array.from(matches, ([, server, login]): Identity =>
+    : status.matchAll(/Logged in to (\S+) account (\S+) \(/g);  return Array.from(matches, ([, server, login]): Identity =>
     ({ forge: "github", host: server!, user: login! }));
 }
 
@@ -51,8 +50,8 @@ async function gitlabLogins(host?: string): Promise<Identity[]> {
   const parsed = gitlabStatus.safeParse(json(result.stdout));
   if (parsed.success) return parsed.data.hosts.flatMap(({ state, host: server, user }): Identity[] =>
     state === "success" && user ? [{ forge: "gitlab", host: server, user }] : []);
-  const legacy = await tool("glab", host ? args : ["auth", "status"]);
-  return Array.from(`${legacy?.stdout ?? ""}\n${legacy?.stderr ?? ""}`.matchAll(/Logged in to (\S+) as (\S+) \(/g), ([, server, user]): Identity =>
+  const text = await tool("glab", host ? args : ["auth", "status"]);
+  return Array.from(`${text?.stdout ?? ""}\n${text?.stderr ?? ""}`.matchAll(/Logged in to (\S+) as (\S+) \(/g), ([, server, user]): Identity =>
     ({ forge: "gitlab", host: server!, user: user! }));
 }
 

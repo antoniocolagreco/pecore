@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { assistantAgentId } from "./agent";
 import { DefinitionName, JsonSchemaObject, Name, Outcome, TierName } from "./common";
-import { AgentSession, legacyAgentSession } from "./node";
+import { AgentSession } from "./node";
 import { templateTitle } from "./template-title";
 
 const NodeId = z.string().regex(/^[a-z][a-z0-9-]*$/);
@@ -26,20 +26,8 @@ const RecipeStep = z
     skipWhenUnchanged: z.boolean().default(false),
   })
   .strict();
-export const RecipeNode = z.preprocess((input: z.input<typeof RecipeStep> & { session?: unknown; agentContext?: unknown }) => {
-  if (!input || typeof input !== "object") return input;
-  const session: AgentSession | undefined = legacyAgentSession(input.agentContext);
-  if (!Object.hasOwn(input, "session") && session === undefined) return input;
-  const current = { ...input };
-  delete current.session;
-  if (session !== undefined) {
-    current.agentSession ??= session;
-    delete current.agentContext;
-  }
-  return current;
-}, RecipeStep);
+export const RecipeNode = RecipeStep;
 export type RecipeNode = z.infer<typeof RecipeNode>;
-
 
 export const Edge = z
   .object({
@@ -68,7 +56,6 @@ const RecipeDefinition = z
     icon: Name.optional(),
     start: NodeId.optional(),
     onBaseChanged: NodeId.optional(),
-    successOutcomes: z.array(z.string().regex(/^[a-z][a-z0-9-]*:[a-z][a-z0-9_]*$/)).default([]),
     ends: z.array(RecipeEnd).optional(),
     layout: z.record(z.union([NodeId, z.literal(recipeStart), z.literal("@end")]), z.object({ x: z.number(), y: z.number() }).strict()).optional(),
     nodes: z.record(NodeId, RecipeNode).default({}),
@@ -89,9 +76,7 @@ const RecipeDefinition = z
     if (r.start === undefined) issue(["start"], "Connect Start to the first step.");
     else if (!ids.has(r.start)) issue(["start"], `Start points to ${title(r.start)}, which is missing. Connect Start to an existing step.`);
     if (r.onBaseChanged !== undefined && !ids.has(r.onBaseChanged)) issue(["onBaseChanged"], `The base-change step ${title(r.onBaseChanged)} is missing. Choose an existing step in Recipe settings.`);
-    if (r.ends === undefined && r.successOutcomes.length === 0) issue(["successOutcomes"], "Choose at least one outcome that ends the job successfully.");
-    if (r.ends?.length === 0) issue(["ends"], "Connect at least one outcome to End.");
-    if (r.ends !== undefined && r.successOutcomes.length) issue(["successOutcomes"], "Set the job results on the connections to End.");
+    if (r.ends === undefined || r.ends.length === 0) issue(["ends"], "Connect at least one outcome to End.");
     const seen = new Set<string>();
     for (const [i, e] of r.edges.entries()) {
       if (!ids.has(e.from)) issue(["edges", i, "from"], `A connection starts at ${title(e.from)}, which is missing. Remove or replace that connection.`);
@@ -99,11 +84,6 @@ const RecipeDefinition = z
       const key = `${e.from}:${e.on}`;
       if (seen.has(key)) issue(["edges", i], `${title(e.from)} has two connections for ${outcome(e.on)}. Keep only one.`);
       seen.add(key);
-    }
-    for (const [i, s] of r.successOutcomes.entries()) {
-      const [node, name] = s.split(":") as [string, string];
-      if (!ids.has(node)) issue(["successOutcomes", i], `The step ${title(node)} is missing. Choose an outcome from an existing step.`);
-      if (seen.has(s)) issue(["successOutcomes", i], `${outcome(name)} on ${title(node)} already goes to another step. Choose one destination.`);
     }
     for (const [i, end] of (r.ends ?? []).entries()) {
       if (!ids.has(end.from)) issue(["ends", i, "from"], `A connection to End comes from ${title(end.from)}, which is missing. Remove or replace that connection.`);
@@ -119,27 +99,6 @@ const RecipeDefinition = z
       if (n.agent && n.agent.tier !== undefined && n.agent.profiles !== undefined) issue(["nodes", id, "agent"], `Choose a tier or specific profiles for ${title(id)}.`);
     }
   });
-export function stripRecipeAnchors<T extends object>(recipe: T): T {
-  const current: T & { startPorts?: unknown; edges?: unknown; ends?: unknown } = { ...recipe };
-  delete current.startPorts;
-  for (const key of ["edges", "ends"] as const) {
-    if (!Array.isArray(current[key])) continue;
-    current[key] = current[key].map((edge: unknown) => {
-      if (!edge || typeof edge !== "object") return edge;
-      const connection: { sourcePort?: unknown; targetPort?: unknown } = { ...edge };
-      delete connection.sourcePort;
-      delete connection.targetPort;
-      return connection;
-    });
-  }
-  return current;
-}
-
-export const Recipe = z.preprocess((input: z.input<typeof RecipeDefinition> & { maxNodeRuns?: unknown }) => {
-  if (!input || typeof input !== "object") return input;
-  const current = stripRecipeAnchors(input);
-  delete current.maxNodeRuns;
-  return current;
-}, RecipeDefinition);
+export const Recipe = RecipeDefinition;
 export type Recipe = z.infer<typeof Recipe>;
 export type RecipeInput = z.input<typeof RecipeDefinition>;

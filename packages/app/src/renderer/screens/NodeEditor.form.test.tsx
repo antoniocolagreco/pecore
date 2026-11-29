@@ -11,7 +11,6 @@ import humanDecision from "../../../resources/templates/nodes/human-decision.jso
 import humanDecisionRaw from "../../../resources/templates/nodes/human-decision.json?raw";
 import humanReview from "../../../resources/templates/nodes/human-code-review.json";
 import humanReviewRaw from "../../../resources/templates/nodes/human-code-review.json?raw";
-import editorStyles from "./Editors.module.css?raw";
 import field from "../ds/field.module.css";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { NodeEditor } from "./NodeEditor";
@@ -100,9 +99,9 @@ it("groups an Agent's settings and shows switches instead of checkboxes", async 
   expect(screen.queryByText("Notes")).toBeNull();
 });
 
-it("shows the Command boxes and a collapsible wait box", async () => {
+it("shows the Command boxes and the wait box", async () => {
   stubNode(checkCi);
-  const user = renderNode("check-ci");
+  renderNode("check-ci");
   expect(await screen.findByRole("heading", { name: "Node" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Run" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Inputs" })).toBeTruthy();
@@ -111,33 +110,25 @@ it("shows the Command boxes and a collapsible wait box", async () => {
   expect(screen.queryByRole("combobox", { name: "Agent session" })).toBeNull();
   expect(screen.queryByRole("combobox", { name: "Tracker" })).toBeNull();
   const wait = screen.getByRole("region", { name: "Wait and check again" });
-  expect(within(wait).getByRole("checkbox", { name: "Wait and check again" }).getAttribute("aria-checked")).toBe("true");
-  expect(within(wait).getByText("Polling enabled")).toBeTruthy();
+  expect(within(wait).getByRole("switch", { name: "Check again while pending" }).getAttribute("aria-checked")).toBe("true");
   expect(within(wait).getByText("Minimum 30 seconds.")).toBeTruthy();
   expect(within(wait).getByText("From first check.")).toBeTruthy();
   expect(within(wait).getAllByText("sec")).toHaveLength(2);
   expect(within(wait).getByRole("textbox", { name: "Pending exit code" }).getAttribute("placeholder")).toBe("e.g. 75");
   expect(within(wait).getByText("1-255")).toBeTruthy();
   expect(within(wait).getByText("The command returns this exit code to schedule another check.")).toBeTruthy();
-  await user.click(within(wait).getByRole("button", { name: "Collapse wait settings" }));
-  expect(within(wait).queryByRole("textbox", { name: "Check interval" })).toBeNull();
-  await user.click(within(wait).getByRole("button", { name: "Expand wait settings" }));
-  expect(within(wait).getByRole("textbox", { name: "Check interval" })).toBeTruthy();
 });
 
 it("turns polling on and off from the wait box", async () => {
   stubNode(poll);
   const user = renderNode("poll");
   const wait = await screen.findByRole("region", { name: "Wait and check again" });
-  const toggle = within(wait).getByRole("checkbox", { name: "Wait and check again" });
+  const toggle = within(wait).getByRole("switch", { name: "Check again while pending" });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
-  expect(within(wait).queryByText("Polling enabled")).toBeNull();
   expect(within(wait).queryByRole("textbox", { name: "Check interval" })).toBeNull();
   await user.click(toggle);
-  expect(within(wait).getByText("Polling enabled")).toBeTruthy();
   expect(within(wait).getByRole("textbox", { name: "Check interval" })).toBeTruthy();
   await user.click(toggle);
-  expect(within(wait).queryByText("Polling enabled")).toBeNull();
   expect(within(wait).queryByRole("textbox", { name: "Check interval" })).toBeNull();
 });
 
@@ -145,7 +136,7 @@ it("shows the Agent wait hints without a pending exit code", async () => {
   stubNode(builder, { sidecar: "Build the change" });
   const user = renderNode("builder");
   const wait = await screen.findByRole("region", { name: "Wait and check again" });
-  await user.click(within(wait).getByRole("checkbox", { name: "Wait and check again" }));
+  await user.click(within(wait).getByRole("switch", { name: "Check again while pending" }));
   expect(within(wait).getByText("Minimum 600 seconds. Each agent check costs tokens.")).toBeTruthy();
   expect(within(wait).queryByRole("textbox", { name: "Pending exit code" })).toBeNull();
 });
@@ -372,14 +363,6 @@ it("saves an edit without rewriting the rest of the node file", async () => {
   await user.click(save);
   await waitFor(() => expect(saved).toBeDefined());
   expect(saved).toBe(humanReviewRaw.replace(JSON.stringify(humanReview.description), JSON.stringify("Review the report")));
-});
-
-it("animates the wait box open and closed over 150-200 ms", () => {
-  const duration: string | undefined = /\.waitPanel \{[^}]*transition: height (\d+)ms/s.exec(editorStyles)?.[1];
-  expect(duration).toBeTruthy();
-  expect(Number(duration)).toBeGreaterThanOrEqual(150);
-  expect(Number(duration)).toBeLessThanOrEqual(200);
-  expect(editorStyles).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.waitPanel \{\s*transition: none;\s*\}\s*\}/s);
 });
 
 const labelLayout: {

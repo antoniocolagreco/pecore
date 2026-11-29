@@ -110,15 +110,10 @@ export function JobGraph({ recipe, definitions, runs, selected, onSelect }: {
     const run: NodeRunView | undefined = latest.get(id);
     const node: NodeDefinition | undefined = definitions.get(definition.use);
     const tone = (outcome: string): Tone => {
-      if (recipe.ends !== undefined) {
-        const result = recipe.ends.find(({ from, on }) => from === id && on === outcome)?.result;
-        if (result === "succeeded") return "success";
-        if (result === "failed") return "failed";
-        return result === "not_delivered" ? "inactive" : "none";
-      }
-      if (outcome === "stale" || (node && node.failOutcomes.includes(outcome))) return "failed";
-      if (recipe.successOutcomes.includes(`${id}:${outcome}`)) return "success";
-      return recipe.edges.some((edge) => edge.from === id && edge.on === outcome) ? "none" : "inactive";
+      const result = recipe.ends?.find(({ from, on }) => from === id && on === outcome)?.result;
+      if (result === "succeeded") return "success";
+      if (result === "failed") return "failed";
+      return result === "not_delivered" ? "inactive" : "none";
     };
     const info = nodeRunState(run ?? { state: "pending", outcome: null, waitingReason: null, failureReason: null, resetAt: null }, tone);
     return {

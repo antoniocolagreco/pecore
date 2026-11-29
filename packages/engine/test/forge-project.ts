@@ -23,12 +23,17 @@ const deliver = {
   name: "deliver",
   description: "Write, commit, push and open a pull request",
   start: "write",
-  successOutcomes: ["pr:success"],
   nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, push: { use: "git-push" }, pr: { use: "open-pr", reads: ["write"] } },
   edges: [
     { from: "write", on: "done", to: "commit" },
     { from: "commit", on: "success", to: "push" },
     { from: "push", on: "success", to: "pr" },
+  ],
+  ends: [
+    { from: "commit", on: "failure", result: "failed" },
+    { from: "push", on: "failure", result: "failed" },
+    { from: "pr", on: "success", result: "succeeded" },
+    { from: "pr", on: "failure", result: "failed" },
   ],
 };
 

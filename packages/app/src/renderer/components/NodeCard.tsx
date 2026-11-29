@@ -26,7 +26,6 @@ export const nodeKindLabels: Record<Node["kind"], string> = { agent: "Agent", co
 
 export function recipeNodeKind(kind: unknown): RecipeNodeKind | undefined {
   if (kind === "agent" || kind === "command" || kind === "human") return kind;
-  if (kind === "human-decision" || kind === "human-review") return "human";
   return undefined;
 }
 

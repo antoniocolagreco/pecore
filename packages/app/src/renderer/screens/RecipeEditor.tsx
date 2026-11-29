@@ -33,7 +33,7 @@ import { templateTitle } from "../components/templateTitle";
 import s from "./Editors.module.css";
 
 const failureOutcomes: ReadonlySet<string> = new Set<string>([
-  "failure", "failed", "rebase_conflict", "conflict", "unexpected_pass", "stale",
+  "failure", "rebase_conflict", "stale",
 ]);
 const endLabels: Record<RecipeEndResult, string> = { succeeded: "Success", failed: "Failure", not_delivered: "Not delivered" };
 const endOptions: Option[] = Object.entries(endLabels).map(([value, label]) => ({ value, label }));
@@ -183,16 +183,8 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       const parsed = RecipeEnd.safeParse(value);
       return parsed.success ? [parsed.data] : [];
     })
-    : entries.flatMap(([from, value]) => {
-      const node = object(nodeDefinitions.get(string(object(value).use))?.value);
-      const declared: unknown = node.failOutcomes;
-      return outcomesFor(from).filter((on) => !edges.some((edge) => object(edge).from === from && object(edge).on === on)).map((on) => {
-        const failed: boolean = on === "stale" || (Array.isArray(declared) && declared.includes(on));
-        const succeeded: boolean = Array.isArray(draft?.successOutcomes) && draft.successOutcomes.includes(`${from}:${on}`);
-        return { from, on, result: failed ? "failed" : succeeded ? "succeeded" : "not_delivered" };
-      });
-    });
-  const updateGraph = (changes: Record<string, unknown>): void => update({ ends, successOutcomes: undefined, ...changes });
+    : [];
+  const updateGraph = (changes: Record<string, unknown>): void => update({ ends, ...changes });
   const graphNodes: RecipeGraphNode[] = entries.map(([id, value]) => {
     const name: string = string(object(value).use);
     const stepTitle: string = templateTitle(id);

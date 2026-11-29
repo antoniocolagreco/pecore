@@ -30,7 +30,7 @@ export async function projectUpdateRows(engine: Engine, { project, changes }: z.
   if (engine.creating.has(project) || loaded.deleting) throw new Error("Wait for project setup or deletion to finish.");
   if (changes.baseBranch !== undefined) await validateBaseBranch(engine.opts.home, changes.baseBranch);
   const current: Project = loaded.ctx.project;
-  Project.parse({ ...current, ...changes });
+  Project.parse({ ...current, ...changes, pm: current.pm });
   const nextManager = changes.pm && engine.projectManagerFor(changes.pm, project);
   const compose = (path: string | null): string => path ?? "Detected automatically";
   const manager = (pm: ProjectManagerIdentity | null): string => pm ? `${pm.name} (${pm.color})` : "None";
@@ -56,7 +56,11 @@ export async function updateProject(engine: Engine, { project, changes }: z.infe
   const file = await definitions.getDefinition({ params: { path }, body: undefined, query: undefined });
   if (changes.baseBranch !== undefined) await validateBaseBranch(engine.opts.home, changes.baseBranch);
   const current: Project = Project.parse(JSON.parse(file.content));
-  const next: Project = Project.parse({ ...current, ...changes, pm: current.pm });
+  const next: Project = Project.parse({
+    ...current,
+    ...changes,
+    pm: changes.pm && current.pm ? { ...engine.projectManagerFor(changes.pm, project), agentId: current.pm.agentId } : current.pm,
+  });
   if (engine.project(project) !== loaded || loaded.deleting) throw new Error("The project changed. Try again with its current settings.");
   if (changes.pm) {
     const { getChatAgentSettings, putChatAgentSettings } = globalFileHandlers(engine);
@@ -66,7 +70,8 @@ export async function updateProject(engine: Engine, { project, changes }: z.infe
     await putChatAgentSettings({ query, params: undefined, body: { value: { id: file.value.id, kind: "pm", name: pm.name, color: pm.color }, baseSha256: file.sha256 } });
   }
   if (JSON.stringify(current) !== JSON.stringify(next)) {
-    await definitions.saveDefinition({ params: { path }, query: undefined, body: { content: JSON.stringify(next, null, 2) + "\n", baseSha256: file.sha256 } });
+    const latest = await definitions.getDefinition({ params: { path }, body: undefined, query: undefined });
+    await definitions.saveDefinition({ params: { path }, query: undefined, body: { content: JSON.stringify(next, null, 2) + "\n", baseSha256: latest.sha256 } });
   }
 }
 
