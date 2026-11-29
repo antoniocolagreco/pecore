@@ -360,7 +360,7 @@ function MoreComponents() {
         </Example>
       </Section>
 
-      <Section title="Status and feedback" note="Badges for job states, counters, alerts with actions, progress and loading placeholders.">
+      <Section title="Status and feedback" note="Badges for job states, counters, alerts for every message with the right tone, progress and loading placeholders.">
         <Example caption="Job states">
           <div className={g.row}>
             <StateBadge state="running" />
@@ -388,6 +388,7 @@ function MoreComponents() {
         </Example>
         <Example caption="Alerts">
           <div className={g.stack}>
+            <Alert tone="accent" title="Accounts were checked">Claude Code and Codex are working.</Alert>
             <Alert tone="warning" title="Global pause is on" actions={<Button size="sm">Resume all</Button>}>Running jobs hold and queued jobs do not start.</Alert>
             <Alert tone="danger" title="Codex is logged out">Jobs that use it wait until you log in again.</Alert>
             <Alert tone="success">&lt;PE/CORE&gt; set up Claude Code and Codex: 8 profiles added.</Alert>

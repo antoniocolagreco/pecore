@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSt
 import type { DragEvent, Ref } from "react";
 import { KnowledgeFileName } from "@pecore/schemas";
 import type { DefinitionEntry } from "@pecore/schemas";
+import { errorMessage } from "@pecore/agents/error-message";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
@@ -57,9 +58,11 @@ function KnowledgeFile({ path, name, creating, names, busy, onCreated, onDirty, 
     </div>
     {(!!file.errors?.length || !!file.warnings?.length) && <div className={s.issues}>
       <DefinitionErrors errors={file.errors} />
-      {!!file.warnings?.length && <ul className={s.warnings} aria-label="Formatting warnings">
-        {file.warnings.map((warning, index) => <li key={index}>{warning.message}</li>)}
-      </ul>}
+      {!!file.warnings?.length && <Alert tone="warning" title="Formatting warnings">
+        <ul className={s.warningList} aria-label="Formatting warnings">
+          {file.warnings.map((warning, index) => <li key={index}>{warning.message}</li>)}
+        </ul>
+      </Alert>}
     </div>}
   </div>;
 }
@@ -184,7 +187,7 @@ export function KnowledgeBase({ id }: { id: string }) {
         receiveFiles(chosen);
       }} />
       <ErrorText error={entries.error} />
-      {!pendingUpload && upload.error && <Alert tone="danger" title="Upload failed" onClose={upload.clear}>{upload.error}</Alert>}
+      {!pendingUpload && upload.error && <Alert tone="danger" title="Upload failed" onClose={upload.clear}>{errorMessage(upload.error)}</Alert>}
       {entries.loading && !entries.data && <Spinner />}
       {entries.data && !files.length && !selected?.creating && <p className={ui.muted}>No knowledge files yet.</p>}
       <List label="Knowledge files">
@@ -217,7 +220,7 @@ export function KnowledgeBase({ id }: { id: string }) {
         confirmUpload.clear();
         upload.clear();
       }}>
-        {confirmUpload.error ?? upload.error}
+        {errorMessage(confirmUpload.error ?? upload.error ?? "")}
       </Alert>}
     </Dialog>
     <Dialog open={dialog === "new" || dialog === "rename"} onOpenChange={(value) => { if (!value) setDialog(null); }}
@@ -247,7 +250,7 @@ export function KnowledgeBase({ id }: { id: string }) {
         <Button disabled={remove.busy} onClick={() => setDialog(null)}>Cancel</Button>
         <Button variant="dangerSolid" loading={remove.busy} disabled={!connected} onClick={() => void remove.run()}>Delete file</Button>
       </>}>
-      {linking.length > 0 && <p>These files link to it, and their links will break: {linking.join(", ")}.</p>}
+      {linking.length > 0 && <Alert tone="warning">These files link to it, and their links will break: {linking.join(", ")}.</Alert>}
       <ErrorText error={remove.error} />
     </Dialog>
   </div></div>;

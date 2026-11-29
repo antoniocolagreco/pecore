@@ -168,7 +168,7 @@ export function NewProjectWizard() {
           <CreationTasks creation={creationId ? creation.data : undefined} pending={create.busy} />
           <ErrorText error={creation.data?.error ?? creation.error ?? create.error} />
           <ErrorText error={retry.error ?? cancel.error} />
-          <p>A repository created on the forge is left there when you cancel.</p>
+          <Alert tone="accent">A repository created on the forge is left there when you cancel.</Alert>
           <div className={ui.row}>
             <Button disabled={!connected || busy || !creationId || !creation.data} onClick={() => creationId && void cancel.run(creationId)}>Cancel</Button>
             {creation.data?.error && <Button variant="primary" disabled={!connected || busy || !creationId} onClick={() => creationId && void retry.run(creationId)}>Retry</Button>}

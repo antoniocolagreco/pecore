@@ -67,6 +67,14 @@ const rules: { title: string; items: ReactNode[] }[] = [
     ],
   },
   {
+    title: "Messages",
+    items: [
+      <>Every message for the user is an <code>Alert</code> with its tone: <code>accent</code> for information, <code>success</code> for success, <code>warning</code> for warnings, <code>danger</code> for errors, <code>neutral</code> for neutral statuses.</>,
+      <>Use <code>ErrorText</code> for an error: it renders the danger <code>Alert</code> and shows the error's message, never a raw JSON object or an <code>Error</code> object.</>,
+      <>Inline validation stays under its field with the field's <code>error</code> prop. Descriptions, help text and empty states are not messages.</>,
+    ],
+  },
+  {
     title: "Pages",
     items: [
       <>Every page uses <code>Page</code>: the title at the top left, the actions at the top right.</>,

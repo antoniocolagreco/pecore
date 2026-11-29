@@ -14,7 +14,7 @@ import { useViewState } from "../components/useViewState";
 import { Button, IconButton } from "../ds/button";
 import { RadioGroup } from "../ds/choice";
 import { Details, Table, Tabs } from "../ds/data";
-import { Alert, Card, EmptyState, Spinner } from "../ds/feedback";
+import { Alert, Badge, Card, EmptyState, Spinner } from "../ds/feedback";
 import { TextArea, TextField } from "../ds/field";
 import { PlusIcon, TrashIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
@@ -67,7 +67,7 @@ function Recipes({ id }: { id: string }) {
               {connected
                 ? <Link className={s.file} to={`/edit/recipe/${path.split("/").map(encodeURIComponent).join("/")}?project=${encodeURIComponent(id)}`} state={{ recipesSearch }}>{label}</Link>
                 : <span className={s.file}>{label}</span>}
-              {errors.length > 0 && <span className={ui.error}> · Definition errors</span>}
+              {errors.length > 0 && <Badge tone="danger">Definition errors</Badge>}
               {path.startsWith("templates/") && <Button disabled={!connected || remove.busy} onClick={() => void remove.run(name)}>Remove</Button>}
             </li>;
           })}</ul>
@@ -204,7 +204,7 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
       </div>}
       {value.remote && <ErrorText error={accounts.error} />}
       {value.remote && accounts.data && forgeAccounts.length === 0 && <Alert tone="warning">Add a forge account in <Link to="/settings">Settings</Link>.</Alert>}
-      {repo && (value.remote ? value.url.trim() !== repo.url : true) && <span className={ui.muted}>Changing the remote keeps your local files and the old repository. Review the project's recipes for the new setup.</span>}
+      {repo && (value.remote ? value.url.trim() !== repo.url : true) && <Alert tone="accent">Changing the remote keeps your local files and the old repository. Review the project's recipes for the new setup.</Alert>}
       <TextField label="Folder" mono value={value.folder} onValueChange={(folder) => set({ folder })} disabled={disabled}
         description={folder ? "Enter a new path or choose an empty folder to move your copy of the code." : "Choose an existing checkout or an empty folder to create a local copy."}
         action={<Button disabled={disabled} onClick={() => void window.pecore.pickFolder().then((picked) => picked && set({ folder: picked }))}>Choose…</Button>} />
@@ -212,10 +212,10 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
         placeholder="Automatic" error={pickError ?? undefined} description="Empty: a compose file at the repository root, if there is one."
         action={<Button disabled={disabled} onClick={() => void pickCompose()}>Choose…</Button>} />
       <ErrorText error={save.error} />
+      {savedAt && !dirty && <Alert tone="success">Saved</Alert>}
       {deleteNotice}
       <PageActions>
         {projectActions}
-        {savedAt && !dirty && <span className={ui.muted} role="status">Saved</span>}
         <Button disabled={!dirty || disabled} onClick={() => setDraft(null)}>Discard</Button>
         <Button type="submit" form="project-settings" variant="primary" disabled={!dirty || !valid || disabled} loading={save.busy}>Save</Button>
       </PageActions>
@@ -346,8 +346,8 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
       <div className={ui.row}>
         <Button icon={<PlusIcon />} disabled={disabled} onClick={() => set([...rows, newVariable()])}>Add variable</Button>
       </div>
+      {saved && <Alert tone="success">Saved</Alert>}
       <PageActions>
-        {saved && <span className={ui.muted} role="status">Saved</span>}
         <Button disabled={!dirty || disabled} onClick={() => { setDraft(null); save.clear(); }}>Discard</Button>
         <Button type="submit" form="project-variables" variant="primary" disabled={!dirty || disabled} loading={save.busy}>Save</Button>
       </PageActions>
@@ -445,7 +445,7 @@ function ProjectDetails({ id }: { id: string }) {
                       </>}
                       deleteNotice={<>
                         <ErrorText error={jobs.error} />
-                        {running && <span className={ui.muted}>Stop the running jobs, in the Jobs tab, before deleting this project.</span>}
+                        {running && <Alert tone="warning">Stop the running jobs, in the Jobs tab, before deleting this project.</Alert>}
                       </>}
                     />
                   </Card>

@@ -419,6 +419,12 @@ Every page follows these rules; an exception is written in that page's section.
 *   Empty lists show the next action. Projects offers New project and Import. An empty Notifications page says "Nothing new".
 *   Loading: lists keep their layout with placeholder rows; no spinners over the whole screen. A field whose options are loading shows a spinner and a "Reading…" text and never looks disabled.
 
+### Messages
+
+*   Every message for the user is an `Alert` with its tone: `accent` for information, `success` for success, `warning` for warnings, `danger` for errors, `neutral` for neutral statuses, in every screen and component.
+*   `ErrorText` (`components/ui.tsx`) renders the danger `Alert`. An error shows its message, never a raw JSON object or an `Error` object; a JSON-RPC error shows its `message` field.
+*   Inline validation under an input stays as the field's error hint. Descriptions, help text and empty states are not messages.
+
 ### Controls
 
 *   Every control comes from the design system in `packages/app/src/renderer/ds/`. The Showcase page (menu item Showcase; also `pnpm showcase` in a browser, without the engine) is the design system's reference for people and coding agents: its rules, every colour, text and size token with its use, the icons, cards and panels, and every component, with a theme preview (App, Light, Dark and each built-in theme) that is restored on leaving the page. Its source is `src/renderer/gallery/`. Read it before any UI change; a new or changed component or token is added there in the same commit. One reference stops screens from drifting into their own colours, sizes and controls.

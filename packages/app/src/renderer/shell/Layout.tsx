@@ -5,6 +5,7 @@ import { NavLink, Outlet } from "react-router";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
+import { ErrorText } from "../components/ui";
 import { Button, IconButton } from "../ds/button";
 import { Alert, Count } from "../ds/feedback";
 import { BellIcon, BookIcon, BoxIcon, FactoryIcon, FolderIcon, GearIcon, ListIcon, PauseIcon, PlayIcon, SidebarIcon, SparkIcon } from "../ds/icons";
@@ -96,7 +97,7 @@ export function Layout() {
               Running jobs hold and queued jobs do not start.
             </Alert>
           )}
-          {pause.error && <Alert tone="danger">{pause.error}</Alert>}
+          {pause.error && <ErrorText error={pause.error} />}
           {st && st.homeFindings.length > 0 && (
             <Alert tone="warning" title="Login files can be read by other users">
               {st.homeFindings.map((f) => f.path).join(", ")}

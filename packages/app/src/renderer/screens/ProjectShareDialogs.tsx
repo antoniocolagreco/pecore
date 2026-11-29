@@ -8,6 +8,7 @@ import { ExportFindings, ImportSelectionFields, ProjectSecurityReview, useImport
 import { ErrorText, ui } from "../components/ui";
 import { Button } from "../ds/button";
 import { Checkbox } from "../ds/choice";
+import { Alert } from "../ds/feedback";
 import { Dialog } from "../ds/overlay";
 
 type ReviewedSource = { path: string; preview: ImportProjectPreview };
@@ -37,7 +38,7 @@ export function ProjectImportDialog({ onClose, onImported }: { onClose(): void; 
   if (imported) return (
     <Dialog open onOpenChange={(open) => { if (!open) onImported(imported.id); }} title="Project imported" width={600}
       footer={<Button variant="primary" onClick={() => onImported(imported.id)}>Open project</Button>}>
-      <p>These templates differ from the archive. The project uses the versions already in Templates.</p>
+      <Alert tone="accent">These templates differ from the archive. The project uses the versions already in Templates.</Alert>
       <ul>{imported.differences.map((path) => <li key={path}>{path}</li>)}</ul>
     </Dialog>
   );
@@ -53,7 +54,7 @@ export function ProjectImportDialog({ onClose, onImported }: { onClose(): void; 
         <Button disabled={disabled} onClick={() => void review.run("folder")}>Choose folder…</Button>
         {source && <Button disabled={disabled} onClick={() => void review.run("again")}>Review again</Button>}
       </div>
-      {review.busy && <span role="status">Reviewing shared project…</span>}
+      {review.busy && <Alert tone="accent">Reviewing shared project…</Alert>}
       <ErrorText error={review.error ?? complete.error} />
       {source && <>
         <strong>Project {source.preview.review.projectId}</strong>
@@ -92,7 +93,7 @@ export function ProjectExportDialog({ id, onClose }: { id: string; onClose(): vo
           {findings.length > 0 ? "Export anyway" : "Export…"}
         </Button>
       </>}>
-      {result?.state === "written" ? <span role="status">Saved to <bdi>{result.path}</bdi></span> : <>
+      {result?.state === "written" ? <Alert tone="success">Saved to <bdi>{result.path}</bdi></Alert> : <>
         <Checkbox label="Include job history" checked={history} onCheckedChange={setHistory} disabled={disabled || findings.length > 0} />
         {findings.length > 0 && <ExportFindings findings={findings} />}
         <ErrorText error={run.error} />

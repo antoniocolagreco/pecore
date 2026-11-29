@@ -110,13 +110,13 @@ function Subject({ item, connected, onComment }: { item: QueueItemView; connecte
     case "outbound":
       return (
         <>
-          <div>The Project Manager wants to post this on ticket {String(subject.ticketId)} of {item.projectId}. Nothing is posted until you choose post.</div>
+          <Alert tone="accent">The Project Manager wants to post this on ticket {String(subject.ticketId)} of {item.projectId}. Nothing is posted until you choose post.</Alert>
           <Snapshot value={subject.text} />
         </>
       );
     case "ci-head":
       return <>
-        <p>The pull request points to a different commit. Restore the expected commit and choose Recheck, or stop the job.</p>
+        <Alert tone="warning">The pull request points to a different commit. Restore the expected commit and choose Recheck, or stop the job.</Alert>
         <Snapshot value={item.subject} />
       </>;
     case "round-limit":

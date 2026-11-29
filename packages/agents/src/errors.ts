@@ -2,6 +2,8 @@ import type { ErrorRule } from "@pecore/schemas";
 import type { JsonRpcError } from "./acp/client";
 import type { ErrorKind, Quota, TurnResult } from "./types";
 
+export { errorMessage } from "./error-message";
+
 const errorKinds: Record<string, { kind: ErrorKind; reset: boolean }> = {
   rate_limit: { kind: "quota", reset: true },
   billing_error: { kind: "quota", reset: false },
@@ -17,22 +19,6 @@ function resetFrom(value: string, format: ErrorRule["resetFormat"], at: number):
   if (format === "iso") return Date.parse(value);
   if (format === "seconds") return at + Number(value) * 1000;
   return undefined;
-}
-
-export function errorMessage(raw: string): string {
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    return raw;
-  }
-  let message: string | undefined;
-  while (value !== null && typeof value === "object") {
-    const fields = value as Record<string, unknown>;
-    if (typeof fields.message === "string" && fields.message.trim()) message = fields.message.trim();
-    value = fields.data;
-  }
-  return message ?? raw;
 }
 
 export function classify(input: { error?: JsonRpcError; stopReason?: string; quota?: Quota; text: string; rules: ErrorRule[]; at: number }): TurnResult["error"] {

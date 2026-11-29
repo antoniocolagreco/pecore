@@ -232,6 +232,9 @@ importers:
       '@lezer/highlight':
         specifier: 1.2.5
         version: 1.2.5
+      '@pecore/agents':
+        specifier: workspace:*
+        version: link:../agents
       '@pecore/engine':
         specifier: workspace:*
         version: link:../engine

@@ -110,7 +110,7 @@ export function NodeTestPanel({ node, sidecars, sidecarReady, disabled, onStateC
   return <Card title="Test" actions={<Button disabled={!connected || reset.busy} loading={reset.busy} onClick={() => void reset.run()}>Reset test folder</Button>}>
     <div className={ui.stack}>
       <p className={ui.muted}>Runs the node with the editor's current content, saved or not. All tests share one folder and keep their changes until you reset it.</p>
-      {repository && <p>Repository nodes change real remotes, so they cannot be tested here.</p>}
+      {repository && <Alert tone="accent">Repository nodes change real remotes, so they cannot be tested here.</Alert>}
       {!repository && node && <>
         {types.length === 0
           ? <p className={ui.muted}>This node takes no inputs.</p>

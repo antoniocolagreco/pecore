@@ -60,11 +60,6 @@
   gap: 16px;
 }
 
-.groupText {
-  margin: 0 0 4px;
-  color: var(--text-2);
-}
-
 .rows {
   display: flex;
   flex-direction: column;
@@ -217,12 +212,6 @@
 }
 
 .checks li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.dataFolder {
   display: flex;
   align-items: center;
   gap: 8px;
