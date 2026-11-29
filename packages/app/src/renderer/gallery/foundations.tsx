@@ -70,6 +70,8 @@ const rules: { title: string; items: ReactNode[] }[] = [
     title: "Messages",
     items: [
       <>Every message for the user is an <code>Alert</code> with its tone: <code>accent</code> for information, <code>success</code> for success, <code>warning</code> for warnings, <code>danger</code> for errors, <code>neutral</code> for neutral statuses.</>,
+      <>A healthy, lasting state is a row, an icon or a badge, never an <code>Alert</code>. An <code>Alert</code> marks a problem or the result of an action the user just took.</>,
+      <>A save confirmation (“Saved”) disappears three seconds after the save.</>,
       <>Use <code>ErrorText</code> for an error: it renders the danger <code>Alert</code> and shows the error's message, never a raw JSON object or an <code>Error</code> object.</>,
       <>Inline validation stays under its field with the field's <code>error</code> prop. Descriptions, help text and empty states are not messages.</>,
     ],

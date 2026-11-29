@@ -393,7 +393,7 @@ Cancel on Inputs discards the inputs; Cancel during Create undoes the tasks done
 *   Services runtime starts as None and fills itself at app start when Docker (or OrbStack, Colima) or Podman is running; the user can still change it.
 *   Projects: "Projects folder", typed by hand or picked with "Choose…", default the user's home (`~`). A new project's folder starts as this folder plus the project id, in the wizard and in the chat.
 *   Protected mode (IF6): one switch with a short explanation (agents cannot read your files and logins; one login per harness account for `pecore-agent`; agents can read all `pecore-agent` logins). Turning it on opens the admin prompt; if it cannot (no polkit agent), the page shows the exact script with a Copy button and "I ran it, recheck". Turning it off asks whether to also remove `pecore-agent`. The section lists no AI tools: Accounts > AI tools lists them in both modes and holds their Log in buttons and Check.
-*   Diagnostics, with the description "Checks that the tools <PE/CORE> needs are installed and that your <PE/CORE> data folder is private to you.": "Recheck prerequisites", with a link to the setting each failed check points to, and "Recheck permissions". When the data folder is private, the last line reads "Only you can read your <PE/CORE> data folder." with a green check, like the tools above it.
+*   Diagnostics, with the description "Checks that the tools <PE/CORE> needs are installed and that your <PE/CORE> data folder is private to you.": "Recheck prerequisites", with a link to the setting each failed check points to, and "Recheck permissions". When the data folder is private, the checks list ends with the row "Only you can read your <PE/CORE> data folder." with a green check, like the tools above it. When another user can read it, a warning Alert appears for each finding, with the command that fixes it.
 
 ### Zero-config start (replaces the first run checklist)
 
@@ -411,7 +411,7 @@ Goal: minimum friction. The user opens <PE/CORE> and it works, with no setting t
 
 Every page follows these rules; an exception is written in that page's section.
 
-1.  Saving: work definitions (nodes, recipes, knowledge files, project settings, variables and a project's Project Manager) have an explicit Save at the top right of the page title, disabled until something changes; leaving with unsaved changes asks first. App preferences (Settings) save by themselves.
+1.  Saving: work definitions (nodes, recipes, knowledge files, project settings, variables and a project's Project Manager) have an explicit Save at the top right of the page title, disabled until something changes; leaving with unsaved changes asks first. A successful save shows "Saved" for three seconds, then the confirmation disappears. App preferences (Settings) save by themselves.
 2.  Actions: the page's main action sits at the top right of the title, primary style with an icon ("New job", "New Node"). Every other action is secondary. A project tab puts its actions in the same place.
 3.  Width and height: pages use the whole content column. Forms and wizards (New project) are narrow and centred, with their buttons at the bottom. Only editors with a work area fill the window height: the recipe editor and Knowledge.
 4.  One place: each setting is changed on one page; other pages show it read-only with a link to that page.
@@ -425,6 +425,8 @@ Every page follows these rules; an exception is written in that page's section.
 ### Messages
 
 *   Every message for the user is an `Alert` with its tone: `accent` for information, `success` for success, `warning` for warnings, `danger` for errors, `neutral` for neutral statuses, in every screen and component.
+*   A healthy, lasting state is a row, an icon or a badge, never an `Alert`. An `Alert` marks a problem or the result of an action the user just took.
+*   A save confirmation ("Saved") disappears three seconds after the save.
 *   `ErrorText` (`components/ui.tsx`) renders the danger `Alert`. An error shows its message, never a raw JSON object or an `Error` object; a JSON-RPC error shows its `message` field.
 *   Inline validation under an input stays as the field's error hint. Descriptions, help text and empty states are not messages.
 
