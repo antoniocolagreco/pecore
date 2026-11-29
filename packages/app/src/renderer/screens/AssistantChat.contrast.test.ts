@@ -47,6 +47,10 @@ function contrast(a: Rgba, b: Rgba): number {
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
+function lightDark(value: string, dark: boolean): string {
+  return /^light-dark\(([^,]+), ([^)]+)\)$/.exec(value)?.[dark ? 2 : 1] ?? value;
+}
+
 function themes(): Theme[] {
   const light: Record<string, string> = declarations(tokens, ":root");
   const dark: Record<string, string> = { ...light, ...declarations(tokens, ':root[data-theme="dark"]') };
@@ -79,7 +83,9 @@ it("keeps tinted bubble text at 4.5:1 or more in every built-in theme", () => {
   for (const theme of themes()) {
     const text: Rgba = color(theme.vars["--text"]!);
     const ground: Rgba = panel(theme);
-    for (const tint of [theme.vars["--accent"]!, ...agentColors.map(({ hex }) => hex)]) {
+    const dark: boolean = theme.name.endsWith("-dark");
+    const tints: string[] = [theme.vars["--accent"]!, ...agentColors.map(({ hue }) => lightDark(theme.vars[`--hue-${hue}`]!, dark))];
+    for (const tint of tints) {
       expect(contrast(text, mix(color(tint), ground, 0.14)), `${theme.name} ${tint}`).toBeGreaterThanOrEqual(4.5);
     }
   }
@@ -90,8 +96,7 @@ it("keeps syntax colours at 4.5:1 or more on code backgrounds in every built-in 
     const dark: boolean = theme.name.endsWith("-dark");
     const ground: Rgba = composite(color(theme.vars["--fill"]!), panel(theme));
     for (const token of ["--code-name", "--code-string", "--code-number", "--code-keyword", "--code-comment"]) {
-      const value: string = theme.vars[token]!;
-      const resolved: string = /^light-dark\(([^,]+), ([^)]+)\)$/.exec(value)?.[dark ? 2 : 1] ?? value;
+      const resolved: string = lightDark(theme.vars[token]!, dark);
       expect(contrast(color(resolved), ground), `${theme.name} ${token}`).toBeGreaterThanOrEqual(4.5);
     }
   }

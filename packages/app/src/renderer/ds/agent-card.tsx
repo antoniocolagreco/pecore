@@ -1,4 +1,4 @@
-import { agentKindColor, builtInAgentNames, defaultAgentId, displayName, harnessLogo, harnesses, modelLogo, modelName, providerLogo } from "@pecore/schemas";
+import { builtInAgentNames, displayName, harnessLogo, harnesses, hueVar, modelLogo, modelName, providerLogo } from "@pecore/schemas";
 import type { ModelAccount, NodeAgent } from "@pecore/schemas";
 import type { CSSProperties } from "react";
 import { Link } from "react-router";
@@ -22,8 +22,7 @@ export function AgentCard({ agent, account, names, to, unavailable = false }: {
   const providerKey: string = (provider ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const connectorKey: string = (account?.connector ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const companyLogo = providerLogo(provider ?? "") ?? (providerKey !== "" && providerKey === connectorKey ? toolLogo : null);
-  const color: string = agent.id === defaultAgentId && agent.color === agentKindColor ? "var(--agent-kind-color)" : agent.color;
-  const style: CSSProperties = { "--agent-color": color } as CSSProperties;
+  const style: CSSProperties = { "--agent-color": hueVar(agent.color) } as CSSProperties;
   const protectedAgent: boolean = builtInAgentNames.has(agent.id);
   const protectionLabel: string = "Cannot be deleted";
   const contents = <Card className={s.card}>

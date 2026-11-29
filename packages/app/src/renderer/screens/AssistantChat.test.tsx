@@ -195,7 +195,7 @@ it("shows pages read by the Project Manager under its reply", async () => {
 
 const shop: ProjectView = {
   id: "demo",
-  project: { name: "Shop", pm: { name: "Aura", color: "#FBBF24" } },
+  project: { name: "Shop", pm: { name: "Aura", color: "amber" } },
   creating: null,
   errors: [],
 } as unknown as ProjectView;
@@ -522,7 +522,7 @@ it("labels a Project Manager report with its name and project and tints its bubb
   expect(article.querySelector("svg")).toBeNull();
   expect(within(article).queryByText("Project Manager")).toBeNull();
   expect(article.textContent).toBe("AuraShopOrder done");
-  expect(article.style.getPropertyValue("--bubble-tint")).toBe("#FBBF24");
+  expect(article.style.getPropertyValue("--bubble-tint")).toBe("var(--hue-amber)");
 });
 
 it("shows only Assistant above a forwarded order and nothing above the Project Manager's replies", async () => {
@@ -602,7 +602,7 @@ it("shows the Project Manager's initial in its colour in the chat header", async
   const heading: HTMLElement = await screen.findByRole("heading", { name: "Aura" });
   const avatar: HTMLElement = heading.previousElementSibling as HTMLElement;
   expect(avatar.textContent).toBe("A");
-  expect(avatar.style.getPropertyValue("--pm")).toBe("#FBBF24");
+  expect(avatar.style.getPropertyValue("--pm")).toBe("var(--hue-amber)");
   expect(avatar.querySelector("svg")).toBeNull();
 });
 
@@ -617,7 +617,7 @@ it("shows the Project Manager welcome with its avatar, project name and suggesti
   const heading: HTMLElement = screen.getByRole("heading", { name: "Aura" });
   const avatar: HTMLElement = heading.previousElementSibling as HTMLElement;
   expect(avatar.textContent).toBe("A");
-  expect(avatar.style.getPropertyValue("--pm")).toBe("#FBBF24");
+  expect(avatar.style.getPropertyValue("--pm")).toBe("var(--hue-amber)");
   for (const text of managerWelcome) expect(screen.getByRole("button", { name: text })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Create a new project" })).toBeNull();
 });

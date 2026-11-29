@@ -78,7 +78,7 @@
 }
 
 .agent {
-  --recipe-node-kind: var(--agent-kind-color);
+  --recipe-node-kind: var(--hue-purple);
 }
 
 .command {

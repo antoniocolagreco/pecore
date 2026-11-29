@@ -1,6 +1,6 @@
 import { z } from "zod";
+import { Hue } from "./colors";
 import { Name } from "./common";
-import { HexColor } from "./harnesses";
 import { Profile } from "./profiles";
 import { ProjectManagerIdentity } from "./project";
 import { Compaction } from "./settings";
@@ -12,12 +12,12 @@ const agentFields = {
   compaction: Compaction,
 };
 
-export const defaultAgentColor: string = "#FFFFFF";
-export const agentKindColor: string = "#68389A";
+export const defaultAgentColor: Hue = "gray";
+export const agentKindColor: Hue = "purple";
 export const defaultAgentId: string = "agent-default";
 export const assistantAgentId: string = "assistant";
 
-export const NodeAgent = z.strictObject({ ...agentFields, kind: z.literal("agent"), color: HexColor });
+export const NodeAgent = z.strictObject({ ...agentFields, kind: z.literal("agent"), color: Hue });
 export type NodeAgent = z.infer<typeof NodeAgent>;
 export const builtInAgentNames: ReadonlyMap<string, string> = new Map([
   [assistantAgentId, "Assistant"],
@@ -30,7 +30,7 @@ export const ProjectManagerAgent = z.strictObject({
 export type ProjectManagerAgent = z.infer<typeof ProjectManagerAgent>;
 
 export const ChatAgent = z.discriminatedUnion("kind", [
-  z.strictObject({ ...agentFields, kind: z.literal("assistant"), color: HexColor.nullish() }),
+  z.strictObject({ ...agentFields, kind: z.literal("assistant"), color: Hue.nullish() }),
   ProjectManagerAgent.extend({ model: agentFields.model, compaction: Compaction }),
 ]);
 export type ChatAgent = z.infer<typeof ChatAgent>;

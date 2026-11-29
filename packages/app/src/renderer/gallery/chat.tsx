@@ -46,7 +46,7 @@ export function Chat() {
                       <ChatReads>job status, job output</ChatReads>
                     </ChatBody>
                   </ChatMessage>
-                  <ChatMessage tint="#FBBF24">
+                  <ChatMessage tint="var(--hue-amber)">
                     <ChatBody>
                       <ChatMeta><ChatSpeaker>Aura</ChatSpeaker><ChatProject>Shop</ChatProject></ChatMeta>
                       <ChatBubble>I added the login job and it is running now.</ChatBubble>

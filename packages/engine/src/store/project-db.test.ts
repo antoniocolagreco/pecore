@@ -1134,9 +1134,9 @@ describe("chats.db", () => {
         VALUES ('saved-recipe', 'Saved recipe', 0, 0, 60, 0, 0);
       INSERT INTO agents VALUES
         ('assistant', 0, 'assistant', 'Old Name', 'account', 'saved-model', 'high', 65536, 131072, NULL, 0),
-        ('pm-project', 1, 'pm', 'Chris', 'old-account', 'old-model', NULL, 131072, 262144, '#DC2626', 1),
+        ('pm-project', 1, 'pm', 'Chris', 'old-account', 'old-model', NULL, 131072, 262144, 'red', 1),
         ('custom', 2, 'agent', 'Reviewer', NULL, NULL, NULL, 131072, 262144, NULL, 0),
-        ('coloured', 3, 'agent', 'Builder', NULL, NULL, NULL, 131072, 262144, '#123456', 1);
+        ('coloured', 3, 'agent', 'Builder', NULL, NULL, NULL, 131072, 262144, 'blue', 1);
       INSERT INTO agent_traits VALUES ('assistant', 0, 'critical');
       INSERT INTO assistant_traits VALUES (0, 'bold');
       INSERT INTO agent_contexts VALUES ('assistant', 'Assistant context'), ('pm-default', 'Default context');`);
@@ -1145,10 +1145,10 @@ describe("chats.db", () => {
     try {
       const configuration = new Configuration(db.db);
       expect(configuration.agents().agents).toEqual([
-        { id: "assistant", kind: "agent", name: "Assistant", color: "#FFFFFF", model: { account: "account", model: "saved-model", effort: "high" }, compaction: { auto: 65_536, max: 131_072 } },
-        { id: "pm-project", kind: "pm", name: "Chris", color: "#DC2626", cardId: "agent-default" },
-        { id: "custom", kind: "agent", name: "Reviewer", color: "#FFFFFF", model: null, compaction: { auto: 131_072, max: 262_144 } },
-        { id: "coloured", kind: "agent", name: "Builder", color: "#123456", model: null, compaction: { auto: 131_072, max: 262_144 } },
+        { id: "assistant", kind: "agent", name: "Assistant", color: "gray", model: { account: "account", model: "saved-model", effort: "high" }, compaction: { auto: 65_536, max: 131_072 } },
+        { id: "pm-project", kind: "pm", name: "Chris", color: "red", cardId: "agent-default" },
+        { id: "custom", kind: "agent", name: "Reviewer", color: "gray", model: null, compaction: { auto: 131_072, max: 262_144 } },
+        { id: "coloured", kind: "agent", name: "Builder", color: "blue", model: null, compaction: { auto: 131_072, max: 262_144 } },
       ]);
       expect(db.agentContext("assistant")).toBe("Assistant context");
       expect(db.agentContext("agent-default")).toBe("Default context");

@@ -1,4 +1,4 @@
-ALTER TABLE agents ADD COLUMN card_color TEXT NOT NULL DEFAULT '#FFFFFF';
+ALTER TABLE agents ADD COLUMN card_color TEXT NOT NULL DEFAULT 'gray';
 UPDATE agents SET card_color = color WHERE color IS NOT NULL;
 ALTER TABLE agents DROP COLUMN color;
 ALTER TABLE agents RENAME COLUMN card_color TO color;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { Hue } from "@pecore/schemas";
 import { LoginPanel } from "../ds/login";
 import { scrollToSection } from "../components/usePageScroll";
 import { Page } from "../components/ui";
@@ -136,7 +137,7 @@ export function Showcase() {
   const [recipe, setRecipe] = useState<string | null>(null);
   const [effort, setEffort] = useState(2);
   const [freeDisk, setFreeDisk] = useState<number | null>(10);
-  const [color, setColor] = useState("#DC2626");
+  const [color, setColor] = useState<Hue>("red");
   const [mode, setMode] = useState("ask");
   const [all, setAll] = useState<boolean[]>([true, false, true]);
   const [filters, setFilters] = useViewState<string[]>("showcase.filters", ["Running"]);
@@ -320,7 +321,7 @@ export function Showcase() {
           </div>
         </Example>
         <Example caption="Colour">
-          <ColorPicker label="Colour" description="The 24 agent colours, or a custom one." value={color} onValueChange={setColor} />
+          <ColorPicker label="Colour" description="One of the 18 hues, named on hover." value={color} onValueChange={setColor} />
         </Example>
       </Section>
 

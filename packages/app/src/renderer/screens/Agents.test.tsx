@@ -44,7 +44,7 @@ it("offers only the providers that are logged in and keeps the saved one visible
   api.call.mockReset();
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAgents") return { value: { agents: [
-      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "pi", model: "opencode-go/kimi-k3", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "red", model: { account: "pi", model: "opencode-go/kimi-k3", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
     ] }, sha256: "agents-v1" };
     if (route === "getAccounts") return { value: { accounts: [
       { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
@@ -74,7 +74,7 @@ it("shows a card whose account is disabled as unavailable", async () => {
   api.call.mockReset();
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAgents") return { value: { agents: [
-      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "pi", model: "opencode-go/kimi-k3", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "red", model: { account: "pi", model: "opencode-go/kimi-k3", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
     ] }, sha256: "agents-v1" };
     if (route === "getAccounts") return { value: { accounts: [
       { id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription", enabled: false },
@@ -92,7 +92,7 @@ it("shows a disabled saved provider as unavailable in the agent editor", async (
   api.call.mockReset();
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAgents") return { value: { agents: [
-      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "pi", model: "opencode-go/kimi-k3", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "red", model: { account: "pi", model: "opencode-go/kimi-k3", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
     ] }, sha256: "agents-v1" };
     if (route === "getAccounts") return { value: { accounts: [
       { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
@@ -115,7 +115,7 @@ it("lists models with readable names, latest versions first and no duplicates", 
   api.call.mockReset();
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAgents") return { value: { agents: [
-      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "claude-code", model: "opus", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "red", model: { account: "claude-code", model: "opus", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
     ] }, sha256: "agents-v1" };
     if (route === "getAccounts") return { value: { accounts: [{ id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }] } };
     if (route === "getSetup") return { workingAccounts: ["claude-code"] };
@@ -144,7 +144,7 @@ it("falls back to the latest label for a model alias without a harness name", as
   api.call.mockReset();
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAgents") return { value: { agents: [
-      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "claude-code", model: "sonnet", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "red", model: { account: "claude-code", model: "sonnet", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
     ] }, sha256: "agents-v1" };
     if (route === "getAccounts") return { value: { accounts: [{ id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }] } };
     if (route === "getSetup") return { workingAccounts: ["claude-code"] };
@@ -166,8 +166,8 @@ it("shows the harness model name on an agent card and falls back when none is kn
   api.call.mockReset();
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAgents") return { value: { agents: [
-      { id: "opus", kind: "agent", name: "Opus", color: "#DC2626", model: { account: "claude-code", model: "opus", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
-      { id: "sonnet", kind: "agent", name: "Sonnet", color: "#DC2626", model: { account: "claude-code", model: "sonnet", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+      { id: "opus", kind: "agent", name: "Opus", color: "red", model: { account: "claude-code", model: "opus", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+      { id: "sonnet", kind: "agent", name: "Sonnet", color: "red", model: { account: "claude-code", model: "sonnet", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
     ] } };
     if (route === "getAccounts") return { value: { accounts: [{ id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }] } };
     if (route === "accountOptions") return { models: ["opus", "sonnet"], efforts: [], names: { opus: "Opus 5.5" } };
@@ -183,7 +183,7 @@ it("shows the AI tool logo for a model with no known family", async () => {
   api.call.mockReset();
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAgents") return { value: { agents: [
-      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "opencode", model: "opencode/big-pickle", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "red", model: { account: "opencode", model: "opencode/big-pickle", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
     ] }, sha256: "agents-v1" };
     if (route === "getAccounts") return { value: { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] } };
     if (route === "getSetup") return { workingAccounts: ["opencode"] };
@@ -205,7 +205,7 @@ it("shows the AI tool logo for a model with no known family", async () => {
 it("selects a card for the current project's PM and saves its ID", async () => {
   api.call.mockImplementation(async (route: string) => {
     if (route === "getChatAgentSettings") return {
-      value: { kind: "pm", id: "pm-demo", name: "Chris", color: "#DC2626", cardId: "agent-default" }, sha256: "pm-v1",
+      value: { kind: "pm", id: "pm-demo", name: "Chris", color: "red", cardId: "agent-default" }, sha256: "pm-v1",
     };
     if (route === "getAgents") return { value: { agents: [
       { id: "assistant", name: "Assistant" }, { id: "agent-default", name: "Default Agent" }, { id: "reviewer", name: "Reviewer" },
@@ -224,6 +224,6 @@ it("selects a card for the current project's PM and saves its ID", async () => {
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("putChatAgentSettings", {
     query: { project: "demo" },
-    body: { value: { kind: "pm", id: "pm-demo", name: "Chris", color: "#DC2626", cardId: "reviewer" }, baseSha256: "pm-v1" },
+    body: { value: { kind: "pm", id: "pm-demo", name: "Chris", color: "red", cardId: "reviewer" }, baseSha256: "pm-v1" },
   }));
 });

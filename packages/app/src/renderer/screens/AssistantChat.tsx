@@ -1,4 +1,4 @@
-import { ChatConfirmationRow, ChatForm, ChatImageMime, ExportFinding, ImportProjectPreview, chatAttachmentMaxBytes, chatCompactCommand, chatFormProblem } from "@pecore/schemas";
+import { ChatConfirmationRow, ChatForm, ChatImageMime, ExportFinding, ImportProjectPreview, chatAttachmentMaxBytes, chatCompactCommand, chatFormProblem, hueVar } from "@pecore/schemas";
 import type { ChatActionView, ChatAttachmentView, ChatDetail, ChatFormAnswer, ChatFormAnswers, ChatFormQuestion, ChatMessageView, ChatReference, ChatSender, DefinitionEntry, JobView, ProjectManagerIdentity, ProjectView } from "@pecore/schemas";
 import { errorMessage } from "@pecore/agents/error-message";
 import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
@@ -544,7 +544,7 @@ function Message({ message, attachments, actions, connected, reload, working = f
   const reporter: ProjectEntry | undefined = sender === "pm" && project ? projects.get(project) : undefined;
   const job: string | undefined = sender === "job" ? message?.context.find((reference) => reference.jobId)?.jobId : undefined;
   const speaker: ProjectManagerIdentity | null = sender === "pm" ? reporter?.pm ?? null : null;
-  const tint: string | null = sender === "pm" && ownProject === null ? speaker?.color ?? null
+  const tint: string | null = sender === "pm" && ownProject === null ? speaker ? hueVar(speaker.color) : null
     : sender === "assistant" && ownProject !== null ? "var(--accent)"
     : null;
   const label: { name: string; detail: string | null } | null = ticket !== undefined ? { name: `Ticket ${ticket}`, detail: null }

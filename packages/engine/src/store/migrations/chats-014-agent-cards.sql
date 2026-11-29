@@ -23,13 +23,13 @@ SELECT a.id, a.position, CASE WHEN a.kind = 'assistant' THEN 'agent' ELSE a.kind
   CASE WHEN a.kind <> 'pm' THEN a.effort END,
   CASE WHEN a.kind <> 'pm' THEN a.compaction_auto END,
   CASE WHEN a.kind <> 'pm' THEN a.compaction_max END,
-  CASE WHEN a.kind = 'assistant' THEN '#FFFFFF' ELSE a.color END,
+  CASE WHEN a.kind = 'assistant' THEN 'gray' ELSE a.color END,
   CASE WHEN a.kind = 'assistant' THEN 1 ELSE a.has_color END
 FROM agents a WHERE a.id <> 'pm-default';
 
 INSERT INTO agent_cards
 SELECT 'assistant', (SELECT COALESCE(MAX(position), -1) + 1 FROM agent_cards), 'agent', 'Assistant',
-  p.account, p.model, p.effort, s.assistant_compaction_auto, s.assistant_compaction_max, '#FFFFFF', 1
+  p.account, p.model, p.effort, s.assistant_compaction_auto, s.assistant_compaction_max, 'gray', 1
 FROM settings s LEFT JOIN profiles p ON p.id = s.assistant_profile
 WHERE NOT EXISTS (SELECT 1 FROM agent_cards WHERE id = 'assistant')
   AND (s.assistant_profile IS NOT NULL OR s.assistant_compaction_auto <> 131072 OR s.assistant_compaction_max <> 262144);

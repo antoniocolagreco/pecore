@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import type { ModelAccount, NodeAgent } from "@pecore/schemas";
+import { agentColors } from "@pecore/schemas";
+import type { ModelAccount, NodeAgent, ProjectManagerIdentity } from "@pecore/schemas";
 import { AgentCard } from "../ds/agent-card";
 import { BoundaryCard, NodeCard } from "../components/NodeCard";
 import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
@@ -59,7 +60,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
     title: "Components",
     items: [
       <>Build screens only from <code>ds/</code> (this page) and the page shell <code>Page</code>, <code>PageContent</code>, <code>PageActions</code> and <code>ErrorText</code> from <code>components/</code>. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, fields one under another are <code>Stack</code>, fields side by side are <code>Columns</code>, a row of fields with a remove action is <code>FieldRow</code>, buttons in a row are <code>Inline</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
-      <>No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: the 24 agent colours, each with its agent name, and a custom colour from the system picker.</>,
+      <>No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: one of the 18 hues, named on hover.</>,
       <>Before writing a new component, look here. If one is close, extend it in <code>ds/</code> instead of copying it into a screen.</>,
       <>A new or changed component is added to this page in the same commit.</>,
     ],
@@ -129,8 +130,12 @@ const colorGroups: { title: string; kind: "fill" | "text" | "line" | "shadow"; t
       { name: "--accent-fill", use: "primary buttons, selected items" },
       { name: "--accent-fill-hover", use: "hover of accent fills" },
       { name: "--on-accent", use: "text on accent fills" },
-      { name: "--agent-kind-color", use: "Agent node badge and Default Agent card" },
     ],
+  },
+  {
+    title: "Hues",
+    kind: "fill",
+    tokens: agentColors.map(({ hue, name }) => ({ name: `--hue-${hue}`, use: name })),
   },
   {
     title: "Status",
@@ -346,13 +351,19 @@ export function Icons() {
 }
 
 const sampleAgent: NodeAgent = {
-  id: "developer", name: "Developer", kind: "agent", color: "#D97757",
+  id: "developer", name: "Developer", kind: "agent", color: "orange",
   model: { account: "claude", model: "opus", effort: "high" }, compaction: { auto: 262144, max: 524288 },
 };
 
 const sampleAccount: ModelAccount = {
   id: "claude", kind: "model", connector: "claude-code", provider: "Anthropic", login: "subscription", email: null, maxParallel: 2,
 };
+
+const sampleManagers: { pm: ProjectManagerIdentity; project: string }[] = [
+  { pm: { name: "Aura", color: "amber" }, project: "shop" },
+  { pm: { name: "Cole", color: "blue" }, project: "blog" },
+  { pm: { name: "Chris", color: "red" }, project: "space-game" },
+];
 
 export function Surfaces() {
   const [polling, setPolling] = useState(true);
@@ -472,11 +483,11 @@ export function Surfaces() {
             <AssistantAvatar />
             <span>Assistant</span>
           </div>
-          {[{ name: "Aura", color: "#FBBF24", project: "shop" }, { name: "Cole", color: "#1D4ED8", project: "blog" }, { name: "Chris", color: "#DC2626", project: "space-game" }].map((pm) => (
+          {sampleManagers.map(({ pm, project }) => (
             <div key={pm.name} className={g.row}>
               <ProjectManagerAvatar pm={pm} />
               <span>{pm.name} - Project Manager</span>
-              <Badge>{pm.project}</Badge>
+              <Badge>{project}</Badge>
             </div>
           ))}
         </div>

@@ -1,2 +1,2 @@
-UPDATE agents SET color = '#FFFFFF'
-WHERE id = 'assistant' AND kind = 'agent' AND color = '#68389A';
+UPDATE agents SET color = 'gray'
+WHERE id = 'assistant' AND kind = 'agent' AND color = 'purple';

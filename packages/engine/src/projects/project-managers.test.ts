@@ -17,9 +17,9 @@ describe("Project Manager names and colours per project", () => {
     try {
       const handlers = globalFileHandlers(engine);
       const catalog = await handlers.getAgents();
-      const reviewer: NodeAgent = { id: "reviewer", kind: "agent", name: "Reviewer", color: "#FFFFFF",
+      const reviewer: NodeAgent = { id: "reviewer", kind: "agent", name: "Reviewer", color: "gray",
         model: { account: "codex", model: "review-model", effort: "high" }, compaction: { auto: 65_536, max: 131_072 } };
-      const builder: NodeAgent = { id: "builder", kind: "agent", name: "Builder", color: "#123456",
+      const builder: NodeAgent = { id: "builder", kind: "agent", name: "Builder", color: "blue",
         model: { account: "codex", model: "build-model", effort: "low" }, compaction: { auto: 262_144, max: 524_288 } };
       const value = { agents: [...catalog.value.agents, reviewer, builder] };
       await handlers.putAgents({ params: undefined, query: undefined, body: { value, baseSha256: catalog.sha256 } });
@@ -41,7 +41,7 @@ describe("Project Manager names and colours per project", () => {
       await assign("two", builder.id);
       await engine.shutdown();
       engine = await Engine.start({ home, templates });
-      expect(engine.chatAgent("one")).toMatchObject({ name: "Chris", color: "#DC2626", cardId: reviewer.id, model: reviewer.model, compaction: reviewer.compaction });
+      expect(engine.chatAgent("one")).toMatchObject({ name: "Chris", color: "red", cardId: reviewer.id, model: reviewer.model, compaction: reviewer.compaction });
       expect(engine.chatAgent("two")).toMatchObject({ name: "Amber", cardId: builder.id, model: builder.model, compaction: builder.compaction });
       const reopened = globalFileHandlers(engine);
       const saved = await reopened.getAgents();
@@ -71,14 +71,14 @@ describe("Project Manager names and colours per project", () => {
       }
     };
     strip("alpha", null);
-    strip("beta", { name: "Viola", color: "#9D57FF" });
-    strip("gamma", { name: "Viola", color: "#9D57FF" });
+    strip("beta", { name: "Viola", color: "violet" });
+    strip("gamma", { name: "Viola", color: "violet" });
 
     const engine = await Engine.start({ home, templates });
     try {
-      expect(engine.project("alpha").ctx.project.pm).toMatchObject({ name: "Chris", color: "#DC2626" });
-      expect(engine.project("beta").ctx.project.pm).toEqual({ name: "Viola", color: "#9D57FF" });
-      expect(engine.project("gamma").ctx.project.pm).toMatchObject({ name: "Amber", color: "#F97316" });
+      expect(engine.project("alpha").ctx.project.pm).toMatchObject({ name: "Chris", color: "red" });
+      expect(engine.project("beta").ctx.project.pm).toEqual({ name: "Viola", color: "violet" });
+      expect(engine.project("gamma").ctx.project.pm).toMatchObject({ name: "Amber", color: "orange" });
       expect(engine.project("gamma").ctx.db.definition.read()).toMatchObject({ pm: { name: "Amber" } });
     } finally {
       await engine.shutdown();
