@@ -15,6 +15,7 @@ import * as acl from "../osuser/acl";
 
 const execFileP = promisify(execFile);
 const fakeAgent = fileURLToPath(new URL("../../../agents/test/fake-agent/agent.mjs", import.meta.url));
+const opencodeConnector = fileURLToPath(new URL("../../../app/resources/connectors/opencode.json", import.meta.url));
 
 const init = [{ expect: "initialize" }, { send: { jsonrpc: "2.0", id: "$id", result: { protocolVersion: 1, agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} } } } } }];
 const session = [{ expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "S1" } } }];
@@ -24,7 +25,10 @@ const answer = (value: object) => ({
 });
 const usageAnswer = { send: { jsonrpc: "2.0", id: "$id", result: { stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 20, cachedReadTokens: 0, cachedWriteTokens: 0 } } } };
 
-async function setup(agent = false, opts: { sampleLink?: boolean; existingLink?: boolean; missingSample?: boolean; upstream?: boolean; dependencies?: boolean } = {}) {
+async function setup(agent = false, opts: {
+  sampleLink?: boolean; existingLink?: boolean; missingSample?: boolean; upstream?: boolean; dependencies?: boolean;
+  connector?: Record<string, unknown>; model?: string; models?: string[]; effort?: string | null; steps?: object[];
+} = {}) {
   const root = await tempDir();
   const home = join(root, "home");
   const templates = join(root, "templates");
@@ -57,24 +61,31 @@ async function setup(agent = false, opts: { sampleLink?: boolean; existingLink?:
     const connectors = join(root, "connectors");
     await mkdir(connectors);
     const script = join(root, "agent.jsonl");
-    await writeFile(script, [
+    await writeFile(script, (opts.steps ?? [
       ...init, ...session, prompt,
       { write: { path: "agent.txt", content: "written by the agent\n" } },
       answer({ outcome: "approved", output: { body: "Looks good.", comments: [] } }),
       usageAnswer,
-    ].map((step) => JSON.stringify(step)).join("\n") + "\n");
-    await writeFile(join(connectors, "fake.json"), JSON.stringify({
-      name: "fake", title: "Fake", kind: "native",
+    ]).map((step) => JSON.stringify(step)).join("\n") + "\n");
+    const connector: Record<string, unknown> = opts.connector ?? {};
+    const connectorName: string = typeof connector.name === "string" ? connector.name : "fake";
+    const listed: string = (opts.models ?? [opts.model ?? "m1"]).map((value) => `'${value.replaceAll("'", "'\\''")}'`).join(" ");
+    await writeFile(join(connectors, `${connectorName}.json`), JSON.stringify({
+      ...connector,
+      name: connectorName,
+      title: typeof connector.title === "string" ? connector.title : "Fake",
+      kind: "native",
       harness: { program: "node", versionArgs: ["--version"], versionRange: ">=18.0.0" },
       command: ["{harnessPath}", fakeAgent],
-      env: { FAKE_AGENT_SCRIPT: script },
-      reader: "claude-code",
+      env: { FAKE_AGENT_SCRIPT: script, ...(connector.env as Record<string, string> | undefined) },
+      reader: typeof connector.reader === "string" ? connector.reader : "claude-code",
+      loginCheck: { kind: "models", source: "command", command: ["/bin/sh", "-c", `printf '%s\\n' ${listed}`], pattern: "^\\S+$" },
     }));
     await mkdir(home, { recursive: true });
-    await setTestConfiguration(home, "accounts", { accounts: [{ id: "fake", kind: "model", provider: "fakeco", connector: "fake", login: "subscription" }] });
+    await setTestConfiguration(home, "accounts", { accounts: [{ id: connectorName, kind: "model", provider: "fakeco", connector: connectorName, login: "subscription" }] });
     await setTestConfiguration(home, "agents", { agents: [{
       id: "agent-default", kind: "agent", name: "Default Agent", color: "#68389A",
-      model: { account: "fake", model: "m1" }, compaction: { auto: 131_072, max: 262_144 },
+      model: { account: connectorName, model: opts.model ?? "m1", effort: opts.effort ?? null }, compaction: { auto: 131_072, max: 262_144 },
     }] });
     agents = { connectorsDir: connectors, adaptersDir: join(root, "adapters"), adapters: {} };
   }
@@ -320,6 +331,122 @@ describe("node tests", () => {
       expect(view.files).toEqual([{ status: "A", path: "agent.txt" }]);
       const raw = await call("getLog", { params: { id }, query: { view: "raw" } });
       expect(JSON.stringify(raw)).toContain("Unsaved prompt marker");
+    } finally {
+      await close();
+    }
+  });
+
+  it("starts an OpenCode agent with the shipped connector and the model from the Default Agent card", async () => {
+    const model: string = "opencode-go/deepseek-v4.1-flash";
+    const connector = JSON.parse(await readFile(opencodeConnector, "utf8")) as Record<string, unknown>;
+    const setConfig = (id: string, value: string): object[] => [
+      { expect: "session/set_config_option" },
+      { send: { jsonrpc: "2.0", id: "$id", result: { configOptions: [{ id, currentValue: value }] } } },
+    ];
+    const { call, close } = await setup(true, {
+      model,
+      effort: "max",
+      connector,
+      steps: [
+        ...init, ...session, ...setConfig("mode", "build"), ...setConfig("model", model), ...setConfig("effort", "max"), prompt,
+        answer({ outcome: "approved", output: { body: "Looks good.", comments: [] } }),
+        usageAnswer,
+      ],
+    });
+    try {
+      const node = Node.parse({
+        name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
+        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: false, timeoutSec: 60,
+        agent: { tier: "standard" },
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: { diff: "diff --git a/a b/a\n" }, sidecars: { "review.md": "Review the change." } } });
+      expect(await finished(call, id)).toMatchObject({ state: "completed", outcome: "approved" });
+      const raw = await call("getLog", { params: { id }, query: { view: "raw" } });
+      const sent = raw.view === "raw" ? raw.lines.flatMap((line) => {
+        const value = line as { dir?: string; msg?: { method?: string; params?: { configId?: string; value?: string } } };
+        return value.dir === "out" && value.msg?.method === "session/set_config_option"
+          ? [{ configId: value.msg.params?.configId, value: value.msg.params?.value }] : [];
+      }) : [];
+      expect(sent).toEqual([
+        { configId: "mode", value: "build" },
+        { configId: "model", value: model },
+        { configId: "effort", value: "max" },
+      ]);
+    } finally {
+      await close();
+    }
+  }, 20_000);
+
+  it("fails an Agent node test when the account does not offer the card's model", async () => {
+    const model: string = "opencode-go/deepseek-v4.1-flash";
+    const connector = JSON.parse(await readFile(opencodeConnector, "utf8")) as Record<string, unknown>;
+    const { call, close } = await setup(true, {
+      model,
+      models: ["opencode/deepseek-v4.1-flash-free"],
+      connector,
+      steps: [
+        ...init, ...session, prompt,
+        answer({ outcome: "approved", output: { body: "Looks good.", comments: [] } }),
+        usageAnswer,
+      ],
+    });
+    try {
+      const node = Node.parse({
+        name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
+        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: false, timeoutSec: 60,
+        agent: { tier: "standard" },
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "review.md": "Review the change." } } });
+      expect(await finished(call, id)).toMatchObject({
+        state: "failed",
+        failureReason: "AGENT_UNAVAILABLE",
+        error: expect.stringMatching(/opencode account opencode[\s\S]*deepseek-v4\.1-flash[\s\S]*Settings > Accounts/),
+      });
+    } finally {
+      await close();
+    }
+  }, 20_000);
+
+  it("shows a harness error's message instead of its raw JSON", async () => {
+    const message: string = "Invalid params: model not found: opencode-go/deepseek-v4.1-flash";
+    const { call, close } = await setup(true, {
+      model: "opencode-go/deepseek-v4.1-flash",
+      connector: { reader: "opencode" },
+      steps: [
+        ...init,
+        { expect: "session/new" },
+        { send: { jsonrpc: "2.0", id: "$id", error: { code: -32602, message, data: { providerId: "opencode-go", modelId: "opencode-go/deepseek-v4.1-flash" } } } },
+      ],
+    });
+    try {
+      const node = Node.parse({
+        name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
+        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: false, timeoutSec: 60,
+        agent: { tier: "standard" },
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "review.md": "Review the change." } } });
+      expect(await finished(call, id)).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", error: message });
+    } finally {
+      await close();
+    }
+  });
+
+  it("shows an auth wait's message instead of its raw JSON", async () => {
+    const { call, close } = await setup(true, {
+      steps: [
+        ...init,
+        { expect: "session/new" },
+        { send: { jsonrpc: "2.0", id: "$id", error: { code: -32000, message: "Authentication required" } } },
+      ],
+    });
+    try {
+      const node = Node.parse({
+        name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
+        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: false, timeoutSec: 60,
+        agent: { tier: "standard" },
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "review.md": "Review the change." } } });
+      expect(await finished(call, id)).toMatchObject({ state: "failed", failureReason: "AGENT_UNAVAILABLE", error: "Authentication required" });
     } finally {
       await close();
     }

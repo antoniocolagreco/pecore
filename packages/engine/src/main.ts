@@ -153,6 +153,7 @@ export class Engine extends EventEmitter {
       sampleProject: this.opts.sampleProject ?? join(this.opts.templates, "..", "test-project"),
       nodeDir: join(this.opts.templates, "nodes"),
       agents: () => this.agents,
+      accountOptions: (id) => this.accountOptions(id),
       agentCard: (id) => this.catalogAgent(id),
       agentContext: (id) => this.agentContext(id),
       user: () => this.settings.protectedMode ? protectedUser : appUser,
