@@ -9,13 +9,12 @@ import { ArtifactView } from "../ds/artifacts";
 import { CommandEmpty, CommandInput, CommandResults, CommandRow, CommandSurface } from "../ds/command";
 import { CodeSnapshot } from "../components/CodeSnapshot";
 import { DiffView } from "../ds/diff";
-import { Card } from "../ds/feedback";
 import { SearchTrigger } from "../ds/field";
+import { Dialog } from "../ds/overlay";
 import { HarnessLogin } from "../components/HarnessLogin";
 import type { HarnessLoginFlow } from "../components/HarnessLogin";
 import { JobControls } from "../components/JobControls";
 import { JobGraph } from "../components/JobGraph";
-import { Stack } from "../ds/layout";
 import { SetupBanner } from "../shell/SetupBanner";
 import { Example, Section } from "./foundations";
 import g from "./gallery.module.css";
@@ -157,13 +156,14 @@ export function JobGraphs() {
 
 export function Shell() {
   const [query, setQuery] = useState("");
+  const [palette, setPalette] = useState(false);
   return (
     <Section title="Search, setup and login" note="The command palette, the setup banner and the browser login panel.">
-      <Example caption="Search trigger and command palette">
-        <Stack>
-          <SearchTrigger label="Search" shortcut="Ctrl K" />
-          <Card padded>
-            <CommandSurface label="Command palette preview">
+      <Example caption="Search trigger and command palette (click to open)">
+        <>
+          <SearchTrigger label="Search" shortcut="Ctrl K" onClick={() => setPalette(true)} />
+          <Dialog open={palette} onOpenChange={setPalette} title="Command palette" width={640}>
+            {palette && <CommandSurface label="Command palette preview">
               <CommandInput value={query} onValueChange={setQuery} placeholder="Search jobs, projects, definitions and screens" />
               <CommandResults label="Search results">
                 <CommandEmpty>No matches</CommandEmpty>
@@ -171,9 +171,9 @@ export function Shell() {
                 <CommandRow value="shop" onSelect={() => undefined}><span>Shop</span><small>Project</small></CommandRow>
                 <CommandRow value="login" onSelect={() => undefined}><span>Fix login timeout</span><small>Job · shop</small></CommandRow>
               </CommandResults>
-            </CommandSurface>
-          </Card>
-        </Stack>
+            </CommandSurface>}
+          </Dialog>
+        </>
       </Example>
       <Example caption="Setup banner">
         <SetupBanner preview={setupPreview} />
