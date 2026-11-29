@@ -13,7 +13,7 @@ import { ChatConfirmation } from "../components/ChatConfirmation";
 import { ExportFindings, ImportSelectionFields, ProjectSecurityReview, useImportSelection } from "../components/ProjectShare";
 import { StateLabel } from "../components/states";
 import type { StateInfo } from "../components/states";
-import { ErrorText, dateTime, time, ui } from "../components/ui";
+import { ErrorText, ui } from "../components/ui";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, RadioGroup } from "../ds/choice";
 import { TextTable } from "../ds/data";
@@ -36,9 +36,9 @@ type ChatApi = {
   read(): Promise<unknown>;
   answerForm(id: string, body: ChatFormAnswers): Promise<unknown>;
 };
-type ChatTarget = { api: ChatApi; agent: string };
+type ChatTarget = { api: ChatApi; agent: string; project: string | null };
 type ProjectEntry = { name: string; pm: ProjectManagerIdentity | null };
-type ChatPeople = { title: string; pm: ProjectManagerIdentity | null; projects: Map<string, ProjectEntry>; projectName: string | null };
+type ChatPeople = { projects: Map<string, ProjectEntry> };
 
 function chatApi(project: string | null): ChatApi {
   if (project === null) {
@@ -66,7 +66,7 @@ function chatApi(project: string | null): ChatApi {
   };
 }
 
-const ChatContext = createContext<ChatTarget & ChatPeople>({ api: chatApi(null), agent: "Assistant", title: "Assistant", pm: null, projects: new Map(), projectName: null });
+const ChatContext = createContext<ChatTarget & ChatPeople>({ api: chatApi(null), agent: "Assistant", project: null, projects: new Map() });
 
 export function chatProject(pathname: string): string | null {
   const match: RegExpExecArray | null = /^\/projects\/([^/]+)/.exec(pathname) ?? /^\/edit\/(?:node|recipe)\/projects\/([^/]+)\//.exec(pathname);
@@ -436,7 +436,7 @@ function Message({ message, attachments, actions, connected, reload, working = f
   reload(): void;
   working?: boolean;
 }) {
-  const { api, agent, title, pm, projects, projectName } = useContext(ChatContext);
+  const { api, agent, project: ownProject, projects } = useContext(ChatContext);
   const [open, setOpen] = useState<boolean>(false);
   const retry = useAction(async () => {
     if (!message) return;
@@ -449,14 +449,12 @@ function Message({ message, attachments, actions, connected, reload, working = f
   const project: string | undefined = message?.context.find((reference) => reference.project)?.project;
   const reporter: ProjectEntry | undefined = sender === "pm" && project ? projects.get(project) : undefined;
   const job: string | undefined = sender === "job" ? message?.context.find((reference) => reference.jobId)?.jobId : undefined;
-  const speaker: ProjectManagerIdentity | null = sender === "pm" ? reporter?.pm ?? null : sender ? null : pm;
-  const managerProject: string | null = sender === "pm" ? reporter?.name ?? project ?? null : !sender && !user ? projectName : null;
-  const author: string = ticket !== undefined ? `Ticket ${ticket}`
+  const speaker: ProjectManagerIdentity | null = sender === "pm" ? reporter?.pm ?? null : null;
+  const author: string | null = ticket !== undefined ? `Ticket ${ticket}`
+    : sender === "pm" ? ownProject === null ? `${speaker?.name ?? "Project Manager"} - ${reporter?.name ?? project ?? "Project"}` : null
     : sender === "assistant" ? "Assistant"
     : sender === "job" ? "Agent question"
-    : user ? "You"
-    : managerProject !== null ? speaker ? `${speaker.name} - Project Manager` : "Project Manager"
-    : title;
+    : null;
   const state: StateInfo | null = !message || (message.role === "user" && message.state === "running") ? null : messageStates[message.state];
   const text: string = message?.text ?? "";
   const long: boolean = Boolean(sender) && text.length > previewLength;
@@ -475,16 +473,13 @@ function Message({ message, attachments, actions, connected, reload, working = f
   </div>;
   return (
     <article className={`${s.message} ${user ? s.user : s.assistant} ${sender && sender !== "pm" ? s.forwarded : ""}`}>
-      {!user && (speaker ? <ProjectManagerAvatar pm={speaker} /> : <span className={s.avatar} aria-hidden><SparkIcon /></span>)}
       <div className={s.body}>
-        <div className={s.meta}>
+        {author && <div className={s.meta}>
           <span className={s.author}>{author}</span>
-          {message && <time dateTime={new Date(message.createdAt).toISOString()} title={dateTime(message.createdAt)}>{time(message.createdAt)}</time>}
-          {state && <StateLabel info={state} />}
-          {managerProject !== null && sender === "pm" && <span className={s.authorProject}>{managerProject}</span>}
-        </div>
+        </div>}
         {job && (connected ? <Link to={`/jobs/${encodeURIComponent(job)}`}>Open job {job}</Link> : <span>Job {job}</span>)}
         {ticket === undefined && sender !== "job" && bubble}
+        {state && <StateLabel info={state} />}
         {ticket === undefined && sender !== "job" && long && <Button size="sm" variant="ghost" className={s.more} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show more"}</Button>}
         {attachments.length > 0 && <ul className={s.chips} aria-label="Message attachments">
           {attachments.map(({ id, name, mime, size }) => ChatImageMime.safeParse(mime).success
@@ -656,7 +651,6 @@ function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTar
             }}
           />
           <IconButton label="Attach files, up to 10 MB each" icon={<ClipIcon />} disabled={disabled} onClick={() => fileInput.current?.click()} />
-          <span className={s.composerHint}>{send.busy ? "Sending…" : "Enter to send · Shift Enter for a new line"}</span>
           <Button type="submit" variant="primary" className={s.composerAction} aria-label="Send" disabled={!canSend} icon={send.busy ? <Spinner /> : <ArrowUpIcon bold />} />
         </div>
       </form>
@@ -687,7 +681,7 @@ export function ChatPanel() {
 
 function Chat({ project }: { project: string | null }) {
   const agent: string = project === null ? "Assistant" : "Project Manager";
-  const [target] = useState<ChatTarget>(() => ({ api: chatApi(project), agent }));
+  const [target] = useState<ChatTarget>(() => ({ api: chatApi(project), agent, project }));
   const api: ChatApi = target.api;
   const connected: boolean = useConnected();
   const settings = useData(() => call("getChatAgentSettings", { query: project === null ? { role: "assistant" } : { role: "pm", project } }), [project],
@@ -700,7 +694,7 @@ function Chat({ project }: { project: string | null }) {
   const title: string = configured?.name ?? pm?.name ?? agent;
   const ready: boolean | null = settings.data ? !!settings.data.effectiveModel : null;
   const projectName: string | null = project === null ? null : own?.name ?? project;
-  const people: ChatTarget & ChatPeople = { ...target, title, pm, projects, projectName };
+  const people: ChatTarget & ChatPeople = { ...target, projects };
   const detail = useData(() => api.get(), [], (event) => event.type === "chat.changed" && event.project === project);
   const [query, setQuery] = useSearchParams();
   const definition: string | null = query.get("definition");
@@ -776,7 +770,7 @@ function Chat({ project }: { project: string | null }) {
     <ChatContext.Provider value={people}>
     <aside className={s.panel} aria-label={agent}><section ref={pane} className={s.pane}>
       <div className={s.toolbar} role="group" aria-label="Conversation controls">
-        {pm ? <ProjectManagerAvatar pm={pm} /> : project === null && <span className={s.avatar} aria-hidden><SparkIcon /></span>}
+        {(pm || project === null) && <span className={s.avatar} aria-hidden>{pm ? pm.name.slice(0, 1).toUpperCase() : <SparkIcon />}</span>}
         <h2 className={s.title}>{title}</h2>
         <IconButton label="Compact conversation" icon={<CompactIcon />} disabled={!canCompact} loading={compact.busy} onClick={() => void compact.run()} />
         <IconButton label="Clear conversation" icon={<TrashIcon />} disabled={!canManage || !chat?.messages.length} loading={clear.busy} onClick={() => {

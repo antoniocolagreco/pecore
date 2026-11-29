@@ -158,7 +158,7 @@ The bundled themes are Default, Autumn, Spring, Summer, Winter, Woodlands and Mo
 
 Text, including links and labels on coloured fills and statuses, needs at least 4.5:1 contrast on its background. Type starts at 14 px for secondary text, logs, graph labels and `<small>`. Body is 15 px. Chat is 14 px, because 16 px was too large in the side panel. Section titles are 18 px and page titles 26 px. Controls are 36 px, menu rows 34 px and icon-only buttons 32 px. Icons are 20 px with 1.5 px strokes. Sizes come from `ds/tokens.css`. Components use the tokens directly and never scale down text.
 
-User bubbles fade from the accent at the bottom right to a lighter top left in Light and a darker top left in Dark. Text uses the theme's colour for text on the accent. Assistant replies have no bubble.
+User bubbles use only a tinted accent background and the theme's text colour, with no border. Chat messages show no timestamps. Assistant replies have no bubble, avatar or name, and use the full width of the panel.
 
 ### Projects and jobs
 

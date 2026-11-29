@@ -59,7 +59,7 @@
 
 .message {
   display: flex;
-  gap: 10px;
+  flex-direction: column;
   animation: message-in var(--medium) var(--ease-out);
 }
 
@@ -71,18 +71,26 @@
 }
 
 .user {
-  flex-direction: row-reverse;
+  align-items: flex-end;
 }
 
 .avatar {
   display: grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--accent-fill) 70%, white), var(--accent-fill));
-  color: var(--on-accent);
+  width: var(--icon-button-size-sm);
+  height: var(--icon-button-size-sm);
+  border: 1px solid var(--ring);
+  border-radius: var(--radius);
+  background: var(--bubble-user);
+  color: var(--text);
+  font-size: var(--text-size-md);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.avatar svg {
+  color: var(--accent);
 }
 
 .body {
@@ -90,12 +98,13 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  max-width: min(620px, 85%);
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 
 .user .body {
   align-items: flex-end;
+  max-width: 85%;
 }
 
 .meta {
@@ -110,13 +119,6 @@
 .author {
   font-weight: 600;
   color: var(--text-2);
-}
-
-.authorProject {
-  flex-basis: 100%;
-  margin-top: -3px;
-  font-size: var(--text-size-sm);
-  color: var(--text-3);
 }
 
 .reads {
@@ -197,8 +199,7 @@
 .user .bubble {
   border-bottom-right-radius: 6px;
   background: var(--bubble-user);
-  box-shadow: inset 0 0 0 1px var(--bubble-user-border);
-  color: var(--bubble-user-text);
+  color: var(--text);
 }
 
 .user .bubble a {
@@ -208,6 +209,11 @@
 
 .assistant .bubble {
   padding: 2px 0;
+  color: var(--text-2);
+}
+
+.assistant .bubble :is(b, strong, h1, h2, h3, h4, h5, h6, code) {
+  color: var(--text);
 }
 
 .forwarded .bubble {
@@ -235,6 +241,7 @@
 }
 
 .bubble code {
+  font-family: var(--mono);
   font-size: var(--text-size-sm);
 }
 
@@ -495,15 +502,8 @@
   gap: 6px;
 }
 
-.composerHint {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--text-size-sm);
-  color: var(--text-3);
-}
-
 .composerAction {
+  margin-left: auto;
   border-radius: 50%;
 }
 
