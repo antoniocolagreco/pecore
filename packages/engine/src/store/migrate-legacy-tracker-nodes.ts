@@ -17,25 +17,20 @@ const legacyTrackerNodes: readonly string[] = [
   "jira-mcp-issue-comment",
 ];
 
-function remove(catalog: Catalog, node: Node): void {
-  catalog.delete("nodes", node.name);
-  if (node.kind !== "agent") return;
-  const used: string | undefined = catalog.db.prepare<[string], string>("SELECT name FROM catalog_nodes WHERE prompt = ? LIMIT 1").pluck().get(node.prompt);
-  if (used === undefined) catalog.delete("node_content", node.prompt);
-}
-
 export function migrateLegacyTrackerNodes(db: Database.Database, sql: string): void {
   const hasNodes: boolean = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'catalog_nodes'").get() !== undefined;
-  if (!hasNodes) {
-    db.exec(sql);
-    return;
-  }
-  const catalog: Catalog = new Catalog(db);
-  const unused = db.prepare<[string], string>("SELECT 1 FROM catalog_recipe_steps WHERE node = ? LIMIT 1").pluck();
-  for (const name of legacyTrackerNodes) {
-    if (unused.get(name) !== undefined) continue;
-    const node: Node | null = catalog.node(name);
-    if (node) remove(catalog, node);
+  if (hasNodes) {
+    const catalog: Catalog = new Catalog(db);
+    const recipes = db.prepare<[string], string>("SELECT DISTINCT recipe FROM catalog_recipe_steps WHERE node = ?").pluck();
+    for (const name of legacyTrackerNodes) {
+      for (const recipe of recipes.all(name)) catalog.delete("recipes", recipe);
+      const node: Node | null = catalog.node(name);
+      if (!node) continue;
+      catalog.delete("nodes", name);
+      if (node.kind !== "agent") continue;
+      const used: boolean = db.prepare<[string]>("SELECT 1 FROM catalog_nodes WHERE prompt = ? LIMIT 1").get(node.prompt) !== undefined;
+      if (!used) catalog.delete("node_content", node.prompt);
+    }
   }
   db.exec(sql);
 }
