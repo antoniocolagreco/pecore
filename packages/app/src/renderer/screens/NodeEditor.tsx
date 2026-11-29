@@ -1,7 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "react-router";
-import { Collapsible } from "@base-ui/react/collapsible";
 import { accountEnabled, accountLabel, activeJiraAccountLabel, AgentSession, ApiError, ArtifactType, HumanInterface, humanInterfaces, isNodeKindTag, minimumWaitIntervalSec, Name, Node, NodeOutputType } from "@pecore/schemas";
 import type { DefinitionFile, NodeTestView, RouteResult } from "@pecore/schemas";
 import { basicSetup, EditorView, minimalSetup } from "codemirror";
@@ -27,12 +26,12 @@ import { ErrorText, Page, pageWidth, ui } from "../components/ui";
 import { Button, IconButton } from "../ds/button";
 import { Tabs } from "../ds/data";
 import { Alert, Badge, Card, Section } from "../ds/feedback";
-import { Checkbox, Chip, Chips, Switch } from "../ds/choice";
+import { Chip, Chips, Switch } from "../ds/choice";
 import { FieldFrame, ReadOnlyField, TextArea, TextField } from "../ds/field";
 import { NumberField } from "../ds/values";
 import { Dialog, FieldHelp } from "../ds/overlay";
 import { Select } from "../ds/select";
-import { ChevronDownIcon, PlusIcon, TrashIcon } from "../ds/icons";
+import { PlusIcon, TrashIcon } from "../ds/icons";
 import { nodeKindLabels } from "../components/NodeCard";
 import s from "./Editors.module.css";
 
@@ -384,12 +383,11 @@ function SidecarFile({ path, disabled, onStatus, ref }: {
   useImperativeHandle(ref, () => ({ commit: file.commit }), [file.commit]);
   useEffect(() => onStatus({ path, ready: file.ready, dirty: file.dirty, missing: file.sha256 === null, canCommit: file.canWrite, content: file.content }),
     [path, file.ready, file.dirty, file.sha256, file.canWrite, file.content, onStatus]);
-  return <section className={s.sidecar}>
-    <h2>Node Context</h2>
+  return <Section title="Node Context" description="The instructions this node follows when it runs.">
     {file.feedback}
     {file.ready && <Sidecar content={file.content} change={file.update} disabled={disabled || !file.editable}
       isMarkdown paper className={s.prompt} />}
-  </section>;
+  </Section>;
 }
 
 const nodeKinds: { value: Node["kind"]; label: string }[] = [
@@ -690,7 +688,6 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const [sidecarName, setSidecarName] = useState("");
   const [tab, setTab] = useViewState<"edit" | "test">("node.tab", "edit");
   const [testState, setTestState] = useState<NodeTestView["state"] | null>(null);
-  const [waitOpen, setWaitOpen] = useState(true);
   const [newContextFile] = useState(() => newTemplate ? `node-context-${crypto.randomUUID()}.md` : "");
   const sidecar = useRef<SidecarHandle>(null);
   const sidecarDirty: boolean = sidecarStatus?.dirty ?? false;
@@ -909,7 +906,6 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const setRule = (outcome: string, rule: Record<string, string>): void => updateFields({ outputRules: { ...typedRules, [outcome]: rule } });
   const setNote = (outcome: string, checked: boolean): void => setType(outcome, checked ? iface === "code-review" && outcome === "changes_requested" ? "code_review" : "feedback" : undefined);
   const toggleWait = (checked: boolean): void => {
-    if (checked) setWaitOpen(true);
     updateFields({
       wait: checked ? { intervalSec: minimum, timeoutSec: 1800 } : undefined,
       ...(!checked && command && !outcomes.includes("pending") && pendingRules.length
@@ -1053,17 +1049,11 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                     <DefinitionErrors errors={runGroupErrors} showPath={false} />
                   </Section>}
 
-                  {(agent || command) && <Collapsible.Root open={waiting && waitOpen} onOpenChange={setWaitOpen}>
-                    <Section title="Wait and check again" plain
-                      leading={<Checkbox ariaLabel="Wait and check again" checked={waiting} disabled={!editable} onCheckedChange={toggleWait} />}
-                      badge={waiting && <Badge tone="accent">Polling enabled</Badge>}
-                      description="Re-run check automatically when the command exits with a pending status."
-                      actions={waiting && <Collapsible.Trigger render={<IconButton label={waitOpen ? "Collapse wait settings" : "Expand wait settings"}
-                        icon={<ChevronDownIcon style={waitOpen ? { rotate: "180deg" } : undefined} />} />} />}>
-                      <Collapsible.Panel className={s.waitPanel}>
-                        <Card padded>
+                  {(agent || command) && <Section title="Wait and check again"
+                      description="Re-run check automatically when the command exits with a pending status.">
                         <div className={s.waitBody}>
-                          <div className={s.waitFields}>
+                          <Switch label="Check again while pending" checked={waiting} disabled={!editable} onCheckedChange={toggleWait} />
+                          {waiting && <><div className={s.waitFields}>
                             <NumberField label="Check interval" unit="sec" fullWidth min={minimum} error={intervalError}
                               description={`Minimum ${minimum} seconds.${agent ? " Each agent check costs tokens." : ""}`}
                               value={typeof wait.intervalSec === "number" ? wait.intervalSec : null}
@@ -1081,12 +1071,9 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                                 ...(value === null ? [] : [{ exitCode: value, outcome: "pending" }]),
                                 ...commandRules.filter((rule) => rule !== pendingRules[0]),
                               ])} />}
-                          <DefinitionErrors errors={waitGroupErrors} showPath={false} />
+                          <DefinitionErrors errors={waitGroupErrors} showPath={false} /></>}
                         </div>
-                        </Card>
-                      </Collapsible.Panel>
-                    </Section>
-                  </Collapsible.Root>}
+                    </Section>}
 
                   {command && <Inputs inputs={draft.inputs} optional={draft.optionalInputs} inputsError={inputsError} optionalInputsError={optionalInputsError}
                     disabled={!editable}

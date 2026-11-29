@@ -486,7 +486,7 @@ it("edits the template's agent session and keeps the changesFiles field", async 
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Job", "Node", "New"]);
   await user.click(await screen.findByRole("option", { name: "Node" }));
   await user.click(screen.getByRole("switch", { name: "Can edit files" }));
-  await user.click(screen.getByRole("checkbox", { name: "Wait and check again" }));
+  await user.click(screen.getByRole("switch", { name: "Check again while pending" }));
   expect(screen.getByText("Minimum 600 seconds. Each agent check costs tokens.")).toBeTruthy();
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
@@ -517,7 +517,7 @@ it("edits a Command wait and maps a pending exit code", async () => {
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("checkbox", { name: "Wait and check again" }));
+  await user.click(await screen.findByRole("switch", { name: "Check again while pending" }));
   expect(screen.getByText("Minimum 30 seconds.")).toBeTruthy();
   expect(screen.queryByText(/Each agent check costs tokens/)).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Outcomes (comma separated)" })).toBeNull();

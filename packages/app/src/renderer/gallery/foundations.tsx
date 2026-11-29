@@ -5,7 +5,7 @@ import { AgentCard } from "../components/AgentCard";
 import { BoundaryCard, NodeCard } from "../components/NodeCard";
 import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
 import { Button } from "../ds/button";
-import { Checkbox, Switch } from "../ds/choice";
+import { Switch } from "../ds/choice";
 import { Badge, Card, Section as FormSection } from "../ds/feedback";
 import { ReadOnlyField, TextField } from "../ds/field";
 import * as icons from "../ds/icons";
@@ -396,21 +396,17 @@ export function Surfaces() {
           <Switch label="Can edit files" detail="Allow this node to edit the job's files." defaultChecked />
         </FormSection>
       </Example>
-      <Example caption="Field group with a wait box header">
-        <FormSection title="Wait and check again" description="Re-run check automatically when the command exits with a pending status."
-          leading={<Checkbox ariaLabel="Wait and check again" checked={polling} onCheckedChange={setPolling} />}
-          badge={polling && <Badge tone="accent">Polling enabled</Badge>}
-          actions={<Button size="sm" variant="ghost">Collapse</Button>} plain>
-          <Card padded>
+      <Example caption="Field group switched on and off">
+        <FormSection title="Wait and check again" description="Re-run check automatically when the command exits with a pending status.">
           <div className={g.panelBody}>
-            <div className={g.fieldRow}>
+            <Switch label="Check again while pending" checked={polling} onCheckedChange={setPolling} />
+            {polling && <><div className={g.fieldRow}>
               <NumberField label="Check interval" defaultValue={30} unit="sec" fullWidth description="Minimum 30 seconds." />
               <NumberField label="Wait timeout" defaultValue={1800} unit="sec" fullWidth description="From first check." />
             </div>
             <NumberField label="Pending exit code" defaultValue={75} min={1} max={255} fullWidth placeholder="e.g. 75"
-              description="The command returns this exit code to schedule another check." />
+              description="The command returns this exit code to schedule another check." /></>}
           </div>
-          </Card>
         </FormSection>
       </Example>
       <Example caption="Field group with result rows">
