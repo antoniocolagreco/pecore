@@ -11,23 +11,24 @@ type Toggle = {
   defaultChecked?: boolean;
   onCheckedChange?: (checked: boolean) => void;
   disabled?: boolean;
-  label: ReactNode;
+  label?: ReactNode;
   detail?: ReactNode;
 };
 
-function Text({ label, detail }: { label: ReactNode; detail?: ReactNode }) {
+function Text({ label, detail }: { label?: ReactNode; detail?: ReactNode }) {
+  if (!label && !detail) return null;
   return (
     <span className={s.optionText}>
-      <span>{label}</span>
+      {label && <span>{label}</span>}
       {detail && <span className={s.optionDetail}>{detail}</span>}
     </span>
   );
 }
 
-export function Checkbox({ label, detail, indeterminate, ...props }: Toggle & { indeterminate?: boolean }) {
+export function Checkbox({ label, detail, ariaLabel, indeterminate, ...props }: Toggle & { ariaLabel?: string; indeterminate?: boolean }) {
   return (
     <label className={s.option} data-disabled={props.disabled ? "" : undefined}>
-      <BaseCheckbox.Root className={s.box} indeterminate={indeterminate} {...props}>
+      <BaseCheckbox.Root className={s.box} aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)} indeterminate={indeterminate} {...props}>
         <BaseCheckbox.Indicator className={s.check} keepMounted>
           <svg width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d={indeterminate ? "M3 6h6" : "m2.5 6.25 2.25 2.25L9.5 3.5"} pathLength={16} />
@@ -76,7 +77,7 @@ export function Switch({ label, detail, ...props }: Toggle) {
   return (
     <label className={s.switchRow}>
       <Text label={label} detail={detail} />
-      <BaseSwitch.Root className={s.switch} {...props}>
+      <BaseSwitch.Root className={s.switch} aria-label={typeof label === "string" ? label : undefined} {...props}>
         <BaseSwitch.Thumb className={s.thumb} />
       </BaseSwitch.Root>
     </label>

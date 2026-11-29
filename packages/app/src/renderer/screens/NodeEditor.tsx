@@ -1,6 +1,7 @@
-import { cloneElement, useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { ReactElement, ReactNode, Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { ReactNode, Ref } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "react-router";
+import { Collapsible } from "@base-ui/react/collapsible";
 import { accountEnabled, accountLabel, activeJiraAccountLabel, AgentSession, ApiError, ArtifactType, HumanInterface, humanInterfaces, isNodeKindTag, minimumWaitIntervalSec, Name, Node, NodeOutputType } from "@pecore/schemas";
 import type { DefinitionFile, NodeTestView, RouteResult } from "@pecore/schemas";
 import { basicSetup, EditorView, minimalSetup } from "codemirror";
@@ -23,14 +24,15 @@ import { defaultDefinitionIcon, DefinitionIconField, useDefinitionIcons } from "
 import { restorePageScroll } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
 import { ErrorText, Page, pageWidth, ui } from "../components/ui";
-import { Button } from "../ds/button";
+import { Button, IconButton } from "../ds/button";
 import { Tabs } from "../ds/data";
-import { Alert, Badge, Card } from "../ds/feedback";
-import { Checkbox, Chip, Chips } from "../ds/choice";
-import { TextArea, TextField } from "../ds/field";
+import { Alert, Badge, Card, FieldGroup } from "../ds/feedback";
+import { Checkbox, Chip, Chips, Switch } from "../ds/choice";
+import { FieldFrame, ReadOnlyField, TextArea, TextField } from "../ds/field";
 import { NumberField } from "../ds/values";
 import { Dialog, FieldHelp } from "../ds/overlay";
 import { Select } from "../ds/select";
+import { ChevronDownIcon, PlusIcon, TrashIcon } from "../ds/icons";
 import { nodeKindLabels } from "../components/NodeCard";
 import s from "./Editors.module.css";
 
@@ -60,6 +62,7 @@ export function settingUrl(section: string): string {
 }
 
 type Validation = RouteResult<"validateDefinition">;
+type ValidationError = Validation["errors"][number];
 type Snapshot = Pick<DefinitionFile, "content" | "chatApproval"> & { sha256: string | null };
 export type NewDefinition = { content: string; path(content: string): string };
 
@@ -179,7 +182,7 @@ export function useDefinitionDraft(existingPath: string, sidecar = false, creati
   const canCommit: boolean = canSave && dirty && !changed;
 
   return {
-    content, dirty, ready: !!baseline && (!!creation || sidecar || baseline.sha256 !== null || dirty), errors, warnings, savedPath,
+    content, original: baseline?.content, dirty, ready: !!baseline && (!!creation || sidecar || baseline.sha256 !== null || dirty), errors, warnings, savedPath,
     sha256: baseline?.sha256 ?? null, chatApproval: baseline?.chatApproval,
     canCommit, canWrite: canSave && !changed, commit: save.run,
     editable: connected && !save.busy && !reload.busy,
@@ -263,8 +266,29 @@ export function useUnsaved(dirty: boolean): ReactNode {
   />;
 }
 
+const plainMessages: Readonly<Record<string, string>> = {
+  "lower case letters, digits and dashes, starting with a letter": "Use lowercase letters, digits and dashes, starting with a letter.",
+  "lower case letters, digits and underscores, starting with a letter": "Use lowercase letters, digits and underscores, starting with a letter.",
+  "at most 24 characters, so it fits on its card": "Use at most 24 characters.",
+  "duplicate outcome": "Each result needs a different name.",
+  "exactly one of tier and profiles": "Choose one agent setting: a tier or a profile list.",
+  "Too small: expected string to have >=1 characters": "Enter a value.",
+  "Too small: expected array to have >=1 items": "Add at least one item.",
+  "Invalid input: expected number, received undefined": "Enter a number of seconds.",
+  "Invalid input: expected number, received null": "Enter a number of seconds.",
+  "Invalid input: expected string, received undefined": "Enter a value.",
+};
+
+function plainMessage(message: string): string {
+  const known: string | undefined = plainMessages[message];
+  if (known) return known;
+  const missingOutcome = /^(.+) is not in outcomes$/.exec(message);
+  if (missingOutcome) return `"${missingOutcome[1]}" is not one of this node's results.`;
+  return message;
+}
+
 export function DefinitionErrors({ errors, showPath = true }: { errors: RouteResult<"validateDefinition">["errors"] | undefined; showPath?: boolean }) {
-  return <>{errors?.map((error, index) => <ErrorText key={index} error={showPath && error.path ? error.path + ": " + error.message : error.message} />)}</>;
+  return <>{errors?.map((error, index) => <ErrorText key={index} error={(showPath && error.path ? error.path + ": " : "") + plainMessage(error.message)} />)}</>;
 }
 
 const editorTheme = EditorView.theme({
@@ -403,68 +427,252 @@ const initialNodeFields: Record<Node["kind"], Record<string, unknown>> = {
   human: humanFields.decision,
 };
 
-function OutcomeOutputs({ kind, humanInterface, outcomes, outputs, rules, disabled, onChange }: {
-  kind: string; humanInterface: HumanInterface | undefined; outcomes: string[]; outputs: Record<string, unknown>; rules: Record<string, unknown>; disabled: boolean;
-  onChange(outputs: Record<string, ArtifactType>, rules: Record<string, Record<string, string>>): void;
+function Inputs({ inputs, optional, inputsError, optionalInputsError, disabled, onChange }: {
+  inputs: unknown; optional: unknown; inputsError?: string; optionalInputsError?: string; disabled: boolean;
+  onChange(inputs: ArtifactType[], optional: ArtifactType[]): void;
 }) {
-  const human: boolean = kind === "human";
-  const typed: Record<string, ArtifactType> = Object.fromEntries(Object.entries(outputs).flatMap(([outcome, type]) => {
-    const parsed = ArtifactType.safeParse(type);
-    return parsed.success ? [[outcome, parsed.data]] : [];
-  }));
-  const typedRules: Record<string, Record<string, string>> = Object.fromEntries(Object.entries(rules).map(([outcome, rule]) => [outcome, object(rule) as Record<string, string>]));
-  const setType = (outcome: string, type: ArtifactType | undefined): void => {
-    const nextOutputs = { ...typed };
-    const nextRules = { ...typedRules };
-    if (type) nextOutputs[outcome] = type;
-    else delete nextOutputs[outcome];
-    if (kind === "command") {
-      if (!type) delete nextRules[outcome];
-      else if (!nextRules[outcome]) nextRules[outcome] = type === "sha" ? { stdoutLastLine: "sha" } : { file: "" };
-    }
-    onChange(nextOutputs, nextRules);
-  };
-  const setRule = (outcome: string, rule: Record<string, string>): void => onChange(typed, { ...typedRules, [outcome]: rule });
-  if (!outcomes.length) return null;
-  return <div className={s.outputs} role="group" aria-label="Output of each outcome">
-    {outcomes.map((outcome) => {
-      const type: ArtifactType | undefined = typed[outcome];
-      const rule: Record<string, string> = typedRules[outcome] ?? {};
-      const ruleKind: string = Object.keys(rule)[0] ?? "";
-      return <div key={outcome} className={s.outputRow}>
-        {human
-          ? <Checkbox label={`${outcome}: the person can write a note`} checked={type === "feedback" || type === "code_review"} disabled={disabled} onCheckedChange={(checked) => setType(outcome, checked ? humanInterface === "code-review" && outcome === "changes_requested" ? "code_review" : "feedback" : undefined)} />
-          : <Select label={`Output of ${outcome}`} options={typeOptions} value={type ?? ""} disabled={disabled}
-            onValueChange={(value) => setType(outcome, NodeOutputType.safeParse(value).data)} />}
-        {kind === "command" && type && <>
-          <Select label="Read it from" options={ruleKinds} value={ruleKind || null} disabled={disabled}
-            onValueChange={(value) => value && setRule(outcome, { [value]: rule[ruleKind] ?? "" })} />
-          {ruleKind && <TextField label={ruleHints[ruleKind] ?? "Value"} mono value={rule[ruleKind] ?? ""} disabled={disabled}
-            onValueChange={(value) => setRule(outcome, { [ruleKind]: value })} />}
-        </>}
-      </div>;
-    })}
-  </div>;
-}
-
-function CommandInputs({ inputs, optional, disabled, onChange }: { inputs: unknown; optional: unknown; disabled: boolean; onChange(inputs: ArtifactType[], optional: ArtifactType[]): void }) {
   const list = (value: unknown): ArtifactType[] => (Array.isArray(value) ? value : []).flatMap((type) => ArtifactType.safeParse(type).data ?? []);
   const required: ArtifactType[] = list(inputs);
   const extra: ArtifactType[] = list(optional);
-  const group = (label: string, selected: ArtifactType[], other: ArtifactType[], set: (next: ArtifactType[], rest: ArtifactType[]) => void): ReactNode => <div>
-    <div className={s.fieldHeading}><span>{label}</span><FieldHelp title={label}>
-      The data this command works on, produced by earlier nodes of the job. For example, a command that opens a pull request needs the spec to write its description. Pick the kinds of data it needs: a required one must exist or the recipe cannot be saved; an optional one is used only if it exists. In the recipe you then choose which node it comes from, with Reads from.{typesHelp}
-    </FieldHelp></div>
-    <Chips label={label}>
-      {inputTypes.map((type) => <Chip key={type} pressed={selected.includes(type)} disabled={disabled}
-        onClick={() => set(selected.includes(type) ? selected.filter((t) => t !== type) : [...selected, type], other.filter((t) => t !== type))}>{typeLabels[type]}</Chip>)}
-    </Chips>
-  </div>;
-  return <>
-    {group("Required inputs", required, extra, (next, rest) => onChange(next, rest))}
-    {group("Optional inputs", extra, required, (next, rest) => onChange(rest, next))}
-  </>;
+  const help = (label: string): ReactNode => <FieldHelp title={label}>
+    The data this command works on, produced by earlier nodes of the job. For example, a command that opens a pull request needs the spec to write its description. Pick the kinds of data it needs: a required one must exist or the recipe cannot be saved; an optional one is used only if it exists. In the recipe you then choose which node it comes from, with Reads from.{typesHelp}
+  </FieldHelp>;
+  const group = (label: string, error: string | undefined, selected: ArtifactType[], other: ArtifactType[], set: (next: ArtifactType[], rest: ArtifactType[]) => void): ReactNode =>
+    <FieldFrame label={label} labelAction={help(label)} error={error}>
+      <Chips label={label}>
+        {inputTypes.map((type) => <Chip key={type} pressed={selected.includes(type)} disabled={disabled}
+          onClick={() => set(selected.includes(type) ? selected.filter((t) => t !== type) : [...selected, type], other.filter((t) => t !== type))}>{typeLabels[type]}</Chip>)}
+      </Chips>
+    </FieldFrame>;
+  return <FieldGroup title="Inputs" description="What this command works on. The recipe chooses where each input comes from.">
+    {group("Required inputs", inputsError, required, extra, (next, rest) => onChange(next, rest))}
+    {group("Optional inputs", optionalInputsError, extra, required, (next, rest) => onChange(rest, next))}
+    <p className={ui.muted}>The recipe chooses where each input comes from. The script receives a JSON object on stdin with one key per input type, for example <code>jq '.spec'</code>.</p>
+  </FieldGroup>;
 }
+
+function renameKey<T>(record: Record<string, T>, from: string, to: string): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => [key === from ? to : key, value]));
+}
+
+function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
+}
+
+type JsonNode =
+  | { start: number; end: number; type: "object"; entries: { key: string; keyStart: number; value: JsonNode }[] }
+  | { start: number; end: number; type: "array"; items: JsonNode[] }
+  | { start: number; end: number; type: "string" | "number" | "boolean" | "null" };
+
+type JsonEdit = { start: number; end: number; text: string };
+
+function skipJsonSpace(text: string, index: number): number {
+  while (index < text.length && (text[index] === " " || text[index] === "\n" || text[index] === "\r" || text[index] === "\t")) index++;
+  return index;
+}
+
+function jsonStringEnd(text: string, start: number): number {
+  let index: number = start + 1;
+  while (index < text.length) {
+    if (text[index] === "\\") index += 2;
+    else if (text[index] === "\"") return index + 1;
+    else index++;
+  }
+  throw new Error("Unterminated JSON string");
+}
+
+function parseJsonNode(text: string, start: number): JsonNode {
+  const at: number = skipJsonSpace(text, start);
+  const first: string | undefined = text[at];
+  if (first === "{") {
+    const entries: { key: string; keyStart: number; value: JsonNode }[] = [];
+    let index: number = skipJsonSpace(text, at + 1);
+    if (text[index] === "}") return { start: at, end: index + 1, type: "object", entries };
+    while (index < text.length) {
+      if (text[index] !== "\"") throw new Error("Expected a JSON key");
+      const keyStart: number = index;
+      const keyEnd: number = jsonStringEnd(text, keyStart);
+      const key: string = JSON.parse(text.slice(keyStart, keyEnd)) as string;
+      index = skipJsonSpace(text, keyEnd);
+      if (text[index] !== ":") throw new Error("Expected a JSON value");
+      const value: JsonNode = parseJsonNode(text, index + 1);
+      entries.push({ key, keyStart, value });
+      index = skipJsonSpace(text, value.end);
+      if (text[index] === ",") {
+        index = skipJsonSpace(text, index + 1);
+        continue;
+      }
+      if (text[index] === "}") return { start: at, end: index + 1, type: "object", entries };
+      throw new Error("Expected a JSON object end");
+    }
+  }
+  if (first === "[") {
+    const items: JsonNode[] = [];
+    let index: number = skipJsonSpace(text, at + 1);
+    if (text[index] === "]") return { start: at, end: index + 1, type: "array", items };
+    while (index < text.length) {
+      const value: JsonNode = parseJsonNode(text, index);
+      items.push(value);
+      index = skipJsonSpace(text, value.end);
+      if (text[index] === ",") {
+        index = skipJsonSpace(text, index + 1);
+        continue;
+      }
+      if (text[index] === "]") return { start: at, end: index + 1, type: "array", items };
+      throw new Error("Expected a JSON array end");
+    }
+  }
+  if (first === "\"") {
+    const end: number = jsonStringEnd(text, at);
+    return { start: at, end, type: "string" };
+  }
+  if (text.startsWith("true", at)) return { start: at, end: at + 4, type: "boolean" };
+  if (text.startsWith("false", at)) return { start: at, end: at + 5, type: "boolean" };
+  if (text.startsWith("null", at)) return { start: at, end: at + 4, type: "null" };
+  let end: number = at + 1;
+  while (end < text.length && /[0-9eE+.-]/.test(text[end] ?? "")) end++;
+  return { start: at, end, type: "number" };
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    return left.every((value, index) => sameJson(value, right[index]));
+  }
+  if (isJsonObject(left) && isJsonObject(right)) {
+    const leftKeys: string[] = Object.keys(left);
+    const rightKeys: string[] = Object.keys(right);
+    return leftKeys.length === rightKeys.length && leftKeys.every((key) => Object.hasOwn(right, key) && sameJson(left[key], right[key]));
+  }
+  return false;
+}
+
+function jsonIndent(text: string): string {
+  return /\n([ \t]+)\S/.exec(text)?.[1] ?? "  ";
+}
+
+function lineIndent(text: string, position: number): string {
+  const start: number = text.lastIndexOf("\n", position - 1) + 1;
+  return /^[ \t]*/.exec(text.slice(start, position))?.[0] ?? "";
+}
+
+function formatJsonValue(value: unknown, multiline: boolean, indent: string, unit: string): string {
+  if (!multiline) return JSON.stringify(value);
+  return JSON.stringify(value, null, unit).replaceAll("\n", "\n" + indent);
+}
+
+function replaceJsonNode(text: string, node: JsonNode, value: unknown, edits: JsonEdit[]): void {
+  const multiline: boolean = text.slice(node.start, node.end).includes("\n");
+  edits.push({ start: node.start, end: node.end, text: formatJsonValue(value, multiline, lineIndent(text, node.start), jsonIndent(text)) });
+}
+
+function removedJsonRuns(entries: { key: string; keyStart: number; value: JsonNode }[], removed: Set<string>): { start: number; end: number }[] {
+  const runs: { start: number; end: number }[] = [];
+  let index: number = 0;
+  while (index < entries.length) {
+    if (!removed.has(entries[index]!.key)) {
+      index++;
+      continue;
+    }
+    const first: number = index;
+    while (index < entries.length && removed.has(entries[index]!.key)) index++;
+    const previous: { key: string; keyStart: number; value: JsonNode } | undefined = entries[first - 1];
+    const next: { key: string; keyStart: number; value: JsonNode } | undefined = entries[index];
+    runs.push({
+      start: previous && !next ? previous.value.end : entries[first]!.keyStart,
+      end: next ? next.keyStart : entries[index - 1]!.value.end,
+    });
+  }
+  return runs;
+}
+
+function diffJson(text: string, node: JsonNode, before: unknown, after: unknown, edits: JsonEdit[]): void {
+  if (sameJson(before, after)) return;
+  if (isJsonObject(before) && isJsonObject(after) && node.type === "object") {
+    const entries = new Map(node.entries.map((entry) => [entry.key, entry]));
+    const kept = node.entries.filter((entry) => Object.hasOwn(after, entry.key));
+    if (!kept.length) {
+      replaceJsonNode(text, node, after, edits);
+      return;
+    }
+    for (const entry of kept) diffJson(text, entry.value, before[entry.key], after[entry.key], edits);
+    const removed = new Set(node.entries.filter((entry) => !Object.hasOwn(after, entry.key)).map((entry) => entry.key));
+    for (const run of removedJsonRuns(node.entries, removed)) edits.push({ ...run, text: "" });
+    const additions = Object.entries(after).filter(([key]) => !entries.has(key));
+    if (additions.length) {
+      const anchor = kept.at(-1)!;
+      const multiline: boolean = text.slice(node.start, node.end).includes("\n");
+      const indent: string = lineIndent(text, anchor.keyStart);
+      const separator: string = multiline ? ",\n" + indent : ", ";
+      const body: string = additions
+        .map(([key, value]) => JSON.stringify(key) + ": " + formatJsonValue(value, multiline, indent, jsonIndent(text)))
+        .join(separator);
+      edits.push({ start: anchor.value.end, end: anchor.value.end, text: separator + body });
+    }
+    return;
+  }
+  if (Array.isArray(before) && Array.isArray(after) && node.type === "array") {
+    if (!before.length || !after.length || !node.items.length) {
+      replaceJsonNode(text, node, after, edits);
+      return;
+    }
+    const common: number = Math.min(before.length, after.length);
+    for (let index = 0; index < common; index++) diffJson(text, node.items[index]!, before[index], after[index], edits);
+    if (after.length < before.length) {
+      edits.push({ start: node.items[after.length - 1]!.end, end: node.items.at(-1)!.end, text: "" });
+    } else if (after.length > before.length) {
+      const anchor: JsonNode = node.items[before.length - 1]!;
+      const multiline: boolean = text.slice(node.start, node.end).includes("\n");
+      const indent: string = lineIndent(text, anchor.start);
+      const separator: string = multiline ? ",\n" + indent : ", ";
+      const body: string = after.slice(before.length).map((value) => formatJsonValue(value, multiline, indent, jsonIndent(text))).join(separator);
+      edits.push({ start: anchor.end, end: anchor.end, text: separator + body });
+    }
+    return;
+  }
+  replaceJsonNode(text, node, after, edits);
+}
+
+function applyJsonEdits(text: string, edits: JsonEdit[]): string {
+  const sorted: JsonEdit[] = [...edits].sort((left, right) => left.start - right.start || left.end - right.end);
+  let cursor: number = 0;
+  let result: string = "";
+  for (const edit of sorted) {
+    if (edit.start < cursor) continue;
+    result += text.slice(cursor, edit.start) + edit.text;
+    cursor = edit.end;
+  }
+  return result + text.slice(cursor);
+}
+
+function updateJsonContent(current: string, next: unknown): string {
+  let before: unknown;
+  let node: JsonNode;
+  try {
+    before = JSON.parse(current);
+    node = parseJsonNode(current, 0);
+  } catch {
+    return JSON.stringify(next, null, 2) + "\n";
+  }
+  const after: unknown = JSON.parse(JSON.stringify(next));
+  if (sameJson(before, after)) return current;
+  const edits: JsonEdit[] = [];
+  diffJson(current, node, before, after, edits);
+  return applyJsonEdits(current, edits);
+}
+
+function uniqueResultName(outcomes: string[], base: string): string {
+  let name: string = base;
+  let index: number = 2;
+  while (outcomes.includes(name)) name = `${base}_${index++}`;
+  return name;
+}
+
 const newNodeTemplate: NewDefinition = {
   content: JSON.stringify({ name: "", description: "", icon: defaultDefinitionIcon.node }, null, 2) + "\n",
   path(content) {
@@ -482,6 +690,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const [sidecarName, setSidecarName] = useState("");
   const [tab, setTab] = useViewState<"edit" | "test">("node.tab", "edit");
   const [testState, setTestState] = useState<NodeTestView["state"] | null>(null);
+  const [waitOpen, setWaitOpen] = useState(true);
   const [newContextFile] = useState(() => newTemplate ? `node-context-${crypto.randomUUID()}.md` : "");
   const sidecar = useRef<SidecarHandle>(null);
   const sidecarDirty: boolean = sidecarStatus?.dirty ?? false;
@@ -533,7 +742,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const selectedAccount: string = string(agent ? tracker.account : draft?.account);
   if (selectedAccount && !options.some(({ value }) => value === selectedAccount)) options.push({ value: selectedAccount, label: "Account unavailable" });
   const iface: HumanInterface | undefined = HumanInterface.safeParse(draft?.interface).data;
-  const outcomes: string[] = Array.isArray(draft?.outcomes) ? draft.outcomes.map(string).filter(Boolean) : [];
+  const outcomes: string[] = Array.isArray(draft?.outcomes) ? draft.outcomes.map(string) : [];
   const wait: Record<string, unknown> = object(draft?.wait);
   const waiting: boolean = draft?.wait !== undefined;
   const editableOutcomes: string[] = waiting ? outcomes.filter((outcome) => outcome !== "pending" && outcome !== "timeout") : outcomes;
@@ -563,40 +772,167 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const testSidecars: Record<string, string> = sidecarStatus?.path === sidecarPath && sidecarName ? { [sidecarName]: sidecarStatus.content } : {};
   const testNeedsSidecar: boolean = testNode?.kind === "agent";
   const testSidecarReady: boolean = !testNeedsSidecar || (sidecarStatus?.path === sidecarPath && sidecarStatus.ready && sidecarStatus.content.trim() !== "");
-  const update = (key: string, value: unknown): void => file.update(JSON.stringify({
+  const write = (next: Record<string, unknown>): void => {
+    const original: Record<string, unknown> | null = file.original === undefined ? null : parseDraft(file.original);
+    if (file.original !== undefined && original && sameJson(original, JSON.parse(JSON.stringify(next)))) {
+      file.update(file.original);
+      return;
+    }
+    file.update(updateJsonContent(file.content, next));
+  };
+  const update = (key: string, value: unknown): void => write({
     ...draft, ...(descriptiveTags.length !== tags.length ? { tags: descriptiveTags } : {}), [key]: value,
-  }, null, 2) + "\n");
-  const inlineKeys: string[] = [
-    "description", "tags", "timeoutSec",
-    "outcomes", "outputs", "changesFiles",
-    ...(kind === "agent" ? ["prompt", "agentSession", "knowledge", "wait"] : []),
-    ...(kind === "command" ? ["account", "script", "inputs", "optionalInputs", "outputRules", "wait"] : []),
-    ...(human ? ["interface"] : []),
-  ];
-  const updateFields = (fields: Record<string, unknown>): void => file.update(JSON.stringify({
+  });
+  const updateFields = (fields: Record<string, unknown>): void => write({
     ...draft, ...(descriptiveTags.length !== tags.length ? { tags: descriptiveTags } : {}), ...fields,
-  }, null, 2) + "\n");
-  const fieldErrors = (key: string, label?: string): ReactNode => <DefinitionErrors errors={file.errors
-    ?.filter(({ path }) => path === key || path.startsWith(key + "."))
-    .map((error) => label ? { ...error, path: label } : error)} />;
+  });
+  const typedOutputs: Record<string, ArtifactType> = Object.fromEntries(Object.entries(object(draft?.outputs)).flatMap(([outcome, type]) => {
+    const parsed = ArtifactType.safeParse(type);
+    return parsed.success ? [[outcome, parsed.data]] : [];
+  }));
+  const typedRules: Record<string, Record<string, string>> = Object.fromEntries(Object.entries(object(draft?.outputRules)).map(([outcome, rule]) => [outcome, object(rule) as Record<string, string>]));
+  const nodeErrors: ValidationError[] = file.errors ?? [];
+  const shownErrors = new Set<ValidationError>();
+  const errorList = (predicate: (error: ValidationError) => boolean): ValidationError[] => nodeErrors.filter(predicate);
+  const exactErrors = (...paths: string[]): ValidationError[] => errorList((error) => paths.includes(error.path));
+  const prefixErrors = (key: string): ValidationError[] => errorList((error) => error.path === key || error.path.startsWith(key + "."));
+  const markShown = (list: ValidationError[]): ValidationError[] => {
+    for (const error of list) shownErrors.add(error);
+    return list;
+  };
+  const errorText = (list: ValidationError[]): string | undefined => {
+    markShown(list);
+    return list.length ? [...new Set(list.map((error) => plainMessage(error.message)))].join(" ") : undefined;
+  };
+  const nameError = creation ? errorText(exactErrors("name")) : undefined;
+  const kindError = errorText(exactErrors("kind"));
+  const descriptionError = errorText(prefixErrors("description"));
+  const tagsError = errorText(prefixErrors("tags"));
+  const iconErrorList = prefixErrors("icon");
+  markShown(iconErrorList);
+  const interfaceError = human ? errorText(prefixErrors("interface")) : undefined;
+  const timeoutError = !human && kind ? errorText(prefixErrors("timeoutSec")) : undefined;
+  const changesFilesError = !human && !remote ? errorText(prefixErrors("changesFiles")) : undefined;
+  const accountError = command ? errorText(exactErrors("account")) : undefined;
+  const readOnlyError = remote ? errorText(prefixErrors("readOnly")) : undefined;
+  const sessionError = agent ? errorText(prefixErrors("agentSession")) : undefined;
+  const trackerError = agent ? errorText(errorList((error) => error.path === "tracker" || error.path === "tracker.access")) : undefined;
+  const trackerAccountError = agent && trackerAccess !== "none" ? errorText(exactErrors("tracker.account")) : undefined;
+  const checksShown: boolean = command && checkNames.type === "array" && object(checkNames.items).type === "string";
+  const checksError = checksShown ? errorText(prefixErrors("params.properties.checks")) : undefined;
+  const intervalError = waiting ? errorText(prefixErrors("wait.intervalSec")) : undefined;
+  const waitTimeoutError = waiting ? errorText(prefixErrors("wait.timeoutSec")) : undefined;
+  const inputsError = command ? errorText(prefixErrors("inputs")) : undefined;
+  const optionalInputsError = command ? errorText(prefixErrors("optionalInputs")) : undefined;
+  const scriptError = command ? errorText(prefixErrors("script")) : undefined;
+  const resultRows = editableOutcomes.map((outcome) => {
+    const outcomeIndex: number = outcomes.indexOf(outcome);
+    const failPaths: string[] = (Array.isArray(draft?.failOutcomes) ? draft.failOutcomes : []).flatMap((value, index) => value === outcome ? [`failOutcomes.${index}`] : []);
+    const rulePaths: string[] = commandRules.flatMap((rule, index) => object(rule).outcome === outcome ? [`outcomeRules.${index}.outcome`] : []);
+    return {
+      outcome,
+      nameError: errorText(exactErrors(`outcomes.${outcomeIndex}`, ...failPaths, ...rulePaths)),
+      outputError: errorText(exactErrors(`outputs.${outcome}`, `outputRules.${outcome}`)),
+    };
+  });
+  const isWaitOutcomePath = (error: ValidationError): boolean => {
+    const [key, index] = error.path.split(".");
+    if (key === "outcomes") return outcomes[Number(index)] === "timeout" || outcomes[Number(index)] === "pending";
+    if (key === "outputs") return index === "timeout" || index === "pending";
+    if (key === "failOutcomes") {
+      const value: unknown = (Array.isArray(draft?.failOutcomes) ? draft.failOutcomes : [])[Number(index)];
+      return value === "timeout" || value === "pending";
+    }
+    if (key === "outcomeRules") return object(commandRules[Number(index)]).outcome === "pending";
+    return false;
+  };
+  const resultErrors: ValidationError[] = errorList((error) => ["outcomes", "outputs", "outputRules", "outcomeRules", "failOutcomes"].includes(error.path.split(".")[0] ?? ""));
+  const canWait: boolean = kind === "agent" || kind === "command";
+  const waitResultErrors: ValidationError[] = canWait && waiting ? markShown(resultErrors.filter((error) => isWaitOutcomePath(error) && !shownErrors.has(error))) : [];
+  const resultsGroupErrors: ValidationError[] = kind ? markShown(resultErrors.filter((error) => !shownErrors.has(error))) : [];
+  const runGroupErrors: ValidationError[] = canWait ? markShown(errorList((error) => {
+    if (shownErrors.has(error)) return false;
+    const key: string = error.path.split(".")[0] ?? "";
+    return ["agent", "retry", "scratchPaths", "params", "changesFiles", "readOnly"].includes(key);
+  })) : [];
+  const waitGroupErrors: ValidationError[] = canWait ? waitResultErrors.concat(markShown(errorList((error) => {
+    if (shownErrors.has(error)) return false;
+    return error.path === "wait" || error.path.startsWith("wait.");
+  }))) : [];
+  const leftoverErrors: ValidationError[] = nodeErrors.filter((error) => !shownErrors.has(error));
   const help = (label: string, text: ReactNode): ReactNode => <FieldHelp title={label}>{text}</FieldHelp>;
-  const field = (key: string, label: string, input: ReactElement<{ label?: string; labelAction?: ReactNode }>, text: string): ReactNode => <div>
-    {cloneElement(input, { label, labelAction: help(label, text) })}
-    {fieldErrors(key)}
-  </div>;
-  const check = (key: string, label: string, text: string, checked: boolean, onChange: (checked: boolean) => void): ReactNode => <div>
-    <div className={s.fieldHeading}>
-      <Checkbox label={label} checked={checked} disabled={!file.editable} onCheckedChange={onChange} />
-      {help(label, text)}
+  const changeOutcome = (from: string, to: string): void => {
+    const nextOutputs = renameKey(typedOutputs, from, to);
+    const nextRules = renameKey(typedRules, from, to);
+    updateFields({
+      outcomes: outcomes.map((outcome) => outcome === from ? to : outcome),
+      ...(Object.keys(typedOutputs).length ? { outputs: Object.keys(nextOutputs).length ? nextOutputs : undefined } : {}),
+      ...(command && Object.keys(typedRules).length ? { outputRules: Object.keys(nextRules).length ? nextRules : undefined } : {}),
+      ...(command && Array.isArray(draft?.outcomeRules) ? { outcomeRules: commandRules.map((rule) => object(rule).outcome === from ? { ...object(rule), outcome: to } : rule) } : {}),
+      ...(Array.isArray(draft?.failOutcomes) ? { failOutcomes: draft.failOutcomes.map((outcome) => outcome === from ? to : outcome) } : {}),
+    });
+  };
+  const addOutcome = (): void => {
+    const base: string = human ? "choice" : "result";
+    updateFields({ outcomes: [...outcomes, uniqueResultName(outcomes, base)] });
+  };
+  const removeOutcome = (outcome: string): void => {
+    const remaining: string[] = outcomes.filter((value) => value !== outcome);
+    const remainingVisible: string[] = editableOutcomes.filter((value) => value !== outcome);
+    const nextOutputs = omitKey(typedOutputs, outcome);
+    const nextRules = commandRules.filter((rule) => object(rule).outcome !== outcome);
+    const nextOutputRules = omitKey(typedRules, outcome);
+    updateFields({
+      outcomes: remaining,
+      ...(Object.keys(typedOutputs).length ? { outputs: Object.keys(nextOutputs).length ? nextOutputs : undefined } : {}),
+      ...(command ? {
+        outcomeRules: nextRules.length ? nextRules : [{ exitCode: "other", outcome: remainingVisible[0] ?? remaining[0] }],
+        ...(Object.keys(typedRules).length ? { outputRules: Object.keys(nextOutputRules).length ? nextOutputRules : undefined } : {}),
+      } : {}),
+      ...(Array.isArray(draft?.failOutcomes) ? { failOutcomes: draft.failOutcomes.filter((value) => value !== outcome) } : {}),
+    });
+  };
+  const setType = (outcome: string, type: ArtifactType | undefined): void => {
+    const nextOutputs = { ...typedOutputs };
+    const nextRules = { ...typedRules };
+    if (type) nextOutputs[outcome] = type;
+    else delete nextOutputs[outcome];
+    if (command) {
+      if (!type) delete nextRules[outcome];
+      else if (!nextRules[outcome]) nextRules[outcome] = type === "sha" ? { stdoutLastLine: "sha" } : { file: "" };
+    }
+    updateFields({
+      outputs: Object.keys(nextOutputs).length ? nextOutputs : undefined,
+      ...(command ? { outputRules: Object.keys(nextRules).length ? nextRules : undefined } : {}),
+    });
+  };
+  const setRule = (outcome: string, rule: Record<string, string>): void => updateFields({ outputRules: { ...typedRules, [outcome]: rule } });
+  const setNote = (outcome: string, checked: boolean): void => setType(outcome, checked ? iface === "code-review" && outcome === "changes_requested" ? "code_review" : "feedback" : undefined);
+  const toggleWait = (checked: boolean): void => {
+    if (checked) setWaitOpen(true);
+    updateFields({
+      wait: checked ? { intervalSec: minimum, timeoutSec: 1800 } : undefined,
+      ...(!checked && command && !outcomes.includes("pending") && pendingRules.length
+        ? { outcomeRules: commandRules.filter((rule) => object(rule).outcome !== "pending") } : {}),
+      ...(!checked && !outcomes.includes("timeout") && Array.isArray(draft?.failOutcomes)
+        ? { failOutcomes: draft.failOutcomes.filter((outcome) => outcome !== "timeout") } : {}),
+    });
+  };
+  const scriptEditor = (): ReactNode => <FieldFrame label="Script" error={scriptError}>
+    <div role="group" aria-label="Script">
+      <Sidecar content={string(draft?.script)} disabled={!editable} change={(value) => update("script", value)} isMarkdown={false} />
     </div>
-    {fieldErrors(key, label)}
-  </div>;
-  const flag = (key: string, label: string, text: string): ReactNode => check(key, label, text, draft?.[key] === true, (checked) => update(key, checked));
-  const scriptEditor = (groupLabel: string): ReactNode => <div role="group" aria-label={groupLabel}>
-    <div className={s.fieldHeading}><span>Script</span></div>
-    <Sidecar content={string(draft?.script)} disabled={!editable} change={(value) => update("script", value)} isMarkdown={false} />
-    {fieldErrors("script", "Script")}
-  </div>;
+  </FieldFrame>;
+  const resultTitle: string = human && iface === "decision" ? "Choices" : "Results";
+  const resultDescription: string = human && iface === "decision"
+    ? "How this node can end. Each choice is a path you connect in the recipe."
+    : "How this node can end. Each result is a path you connect in the recipe.";
+  const resultsHelp: ReactNode = human
+    ? iface === "decision"
+      ? <>Each choice is a button in Notifications and a result you can connect in the recipe. For example, yes can continue to the next node and no can go to End. Turn on Allow a note where the person may write a note with the answer.</>
+      : <>Reviews use approved, changes_requested and rejected. Connect each result to the next node or End. Turn on Allow a note where the person may write a note; a code review can also send comments on individual lines.</>
+    : <>Use success and failure for ordinary results. Add a named result for a separate path. The command or agent must return one of these names.<br /><br />A job is a chain of nodes. Each node does its work and ends with one of its outcomes, for example success or rejected. With each outcome it can hand a result to the nodes that come later, which use it to do their own work.<br /><br />For each outcome, choose what this node hands on, or Nothing. For example, the Spec Reviewer hands on a Spec when it accepts a request, so the Builder knows what to build, and Feedback with the reason when it rejects it, so you know why.<br /><br />The later nodes receive it only if, in the recipe, they read this node (Reads from).{typesHelp}</>;
+  const kindLabel: string = nodeKinds.find((option) => option.value === kind)?.label ?? kind;
   const title: string = templateTitle(string(draft?.name) || path.split("/").at(-1)?.replace(/\.json$/, "") || "");
   return <Page title={creation ? "New Node" : title || "Node editor"} width={pageWidth} actions={<>
     {!creation && !builtin && path.startsWith("templates/nodes/") && <DeleteTemplateButton path={path} sha256={file.sha256} title={title}
@@ -645,131 +981,163 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
             {!builtin && <Card padded>
               {draft ? (
                 <fieldset className={s.fields} disabled={!editable}>
-                  {creation ? <>
-                    <TextField label="Name" required value={string(draft.name)} disabled={sidecarDirty}
-                      labelAction={help("Name", "Recipes use this name to refer to the node template.")}
-                      description="Lowercase letters, digits and hyphens. Start with a letter." onValueChange={(name) => update("name", name)} />
-                    <Select label="Kind" labelAction={help("Kind", "Agent gives a task to an AI model. Command runs a program or script. Human pauses the job for a person to respond.")}
-                      options={nodeKinds} value={kind || null} disabled={sidecarDirty} onValueChange={(value) => {
-                      const next: Node["kind"] | undefined = nodeKinds.find((option) => option.value === value)?.value;
-                      if (!next) return;
-                      const { name, description, icon, params } = draft;
-                      file.update(JSON.stringify({
-                        name, description, icon, tags: descriptiveTags, params, kind: next, ...initialNodeFields[next],
-                        ...(next === "agent" ? { prompt: newContextFile } : {}),
-                      }, null, 2) + "\n");
-                    }} />
-                  </> : <TextField label="Kind" readOnly description="Chosen when the node was created."
-                    value={nodeKinds.find((option) => option.value === kind)?.label ?? kind} />}
-                  {human && <>
-                    <Select label="Interface" options={interfaceOptions} value={iface ?? null}
+                  <FieldGroup title="Node" description="What this node is and how people find it.">
+                    {creation ? <>
+                      <TextField label="Name" required value={string(draft.name)} disabled={sidecarDirty} error={nameError}
+                        labelAction={help("Name", "Recipes use this name to refer to the node template.")}
+                        description="Lowercase letters, digits and dashes. Start with a letter." onValueChange={(name) => update("name", name)} />
+                      <Select label="Kind" error={kindError} labelAction={help("Kind", "Agent gives a task to an AI model. Command runs a program or script. Human pauses the job for a person to respond.")}
+                        options={nodeKinds} value={kind || null} disabled={sidecarDirty} onValueChange={(value) => {
+                          const next: Node["kind"] | undefined = nodeKinds.find((option) => option.value === value)?.value;
+                          if (!next) return;
+                          const { name, description, icon, params } = draft;
+                          write({
+                            name, description, icon, tags: descriptiveTags, params, kind: next, ...initialNodeFields[next],
+                            ...(next === "agent" ? { prompt: newContextFile } : {}),
+                          });
+                        }} />
+                    </> : <ReadOnlyField label="Kind" description="Chosen when the node was created." error={kindError}>{kindLabel}</ReadOnlyField>}
+                    {human && <Select label="Interface" options={interfaceOptions} value={iface ?? null} error={interfaceError}
                       description={iface ? humanInterfaces[iface].description : undefined}
                       labelAction={help("Interface", "Choose what the person uses to respond. Decision asks a question in Notifications. Code review shows the job's code changes. Report review shows what the nodes it reads produced.")}
                       onValueChange={(value) => {
                         const next = HumanInterface.safeParse(value);
                         if (next.success) updateFields(humanFields[next.data]);
-                      }} />
-                    {fieldErrors("interface")}
-                  </>}
-                  <div>
-                    <TextArea label="Description" value={string(draft.description)} onValueChange={(value) => update("description", value)} />
-                    {fieldErrors("description")}
-                  </div>
-                  {field("tags", "Tags (comma separated)", <TextField label="Tags" value={(file.dirty ? tags : descriptiveTags).join(",")}
-                    onValueChange={(value) => update("tags", value === "" ? undefined : value.split(","))} />,
-                  "Add terms people can search for, such as lint or deployment. The kind is already searchable.")}
-                  <DefinitionIconField icons={icons.data} type="node" name={string(draft.name)} value={string(draft.icon)} disabled={!file.editable}
-                    onChange={(value) => update("icon", value)} />
-                  {kind && !human && field("timeoutSec", "Timeout (seconds)", <NumberField label="Timeout" fullWidth min={1} value={typeof draft.timeoutSec === "number" ? draft.timeoutSec : null} onValueChange={(value) => update("timeoutSec", value ?? undefined)} />,
-                    "Set how long one attempt can run before PE/CORE stops it.")}
-                  {(kind === "agent" || kind === "command") && <>
-                    <Checkbox label="Wait and check again" checked={waiting} onCheckedChange={(checked) => {
-                      updateFields({
-                        wait: checked ? { intervalSec: minimum, timeoutSec: 1800 } : undefined,
-                        ...(!checked && kind === "command" && !outcomes.includes("pending") && pendingRules.length
-                          ? { outcomeRules: commandRules.filter((rule) => object(rule).outcome !== "pending") } : {}),
-                        ...(!checked && !outcomes.includes("timeout") && Array.isArray(draft.failOutcomes)
-                          ? { failOutcomes: draft.failOutcomes.filter((outcome) => outcome !== "timeout") } : {}),
-                      });
-                    }} />
-                    {waiting && <>
-                      <NumberField label="Check interval (seconds)" fullWidth min={minimum}
-                        description={`Minimum ${minimum} seconds.${agent ? " Each agent check costs tokens." : ""}`}
-                        value={typeof wait.intervalSec === "number" ? wait.intervalSec : null}
-                        onValueChange={(value) => update("wait", { ...wait, intervalSec: value ?? undefined })} />
-                      {fieldErrors("wait.intervalSec", "Check interval")}
-                      <NumberField label="Wait timeout (seconds)" fullWidth min={1} description="Measured from the first check. Connect timeout in the recipe."
-                        value={typeof wait.timeoutSec === "number" ? wait.timeoutSec : null}
-                        onValueChange={(value) => update("wait", { ...wait, timeoutSec: value ?? undefined })} />
-                      {fieldErrors("wait.timeoutSec", "Wait timeout")}
-                      {kind === "command" && (pendingRules.length === 0 || (pendingRules.length === 1 && typeof pendingExitCode === "number")) &&
-                        <NumberField label="Pending exit code" fullWidth min={0} max={255} description="The command returns this code to schedule another check."
-                          value={typeof pendingExitCode === "number" ? pendingExitCode : null}
-                          onValueChange={(value) => update("outcomeRules", [
-                            ...(value === null ? [] : [{ exitCode: value, outcome: "pending" }]),
-                            ...commandRules.filter((rule) => rule !== pendingRules[0]),
-                          ])} />}
-                    </>}
-                    {file.errors?.some(({ path }) => path === "wait") &&
-                      <DefinitionErrors errors={file.errors.filter(({ path }) => path === "wait")} />}
-                  </>}
-                  {command && <>
-                    <CommandInputs inputs={draft.inputs} optional={draft.optionalInputs} disabled={!file.editable}
-                      onChange={(inputs, optionalInputs) => updateFields({ inputs: inputs.length ? inputs : undefined, optionalInputs: optionalInputs.length ? optionalInputs : undefined })} />
-                    <p className={ui.muted}>The recipe chooses where each input comes from. The script receives a JSON object on stdin with one key per input type, for example <code>jq '.spec'</code>.</p>
-                    {fieldErrors("inputs")}{fieldErrors("optionalInputs")}
-                  </>}
-                  {kind && <>
-                    {field("outcomes", iface === "decision" ? "Choices (comma separated)" : "Outcomes (comma separated)", <TextField label="Outcomes" value={editableOutcomes.join(",")} onValueChange={(value) => update("outcomes", value ? value.split(",").map((outcome) => outcome.trim()) : [])} />,
-                      iface === "decision" ? "Each choice is a button in Notifications and an outcome you can connect in the recipe. For example, yes can continue to the next node and no can go to End."
-                        : human ? "Reviews use approved, changes_requested and rejected. Connect each result to the next node or End."
-                          : "Use success and failure for ordinary results. Add a named outcome for a separate path. The command or agent must return one of these names.")}
-                    <div>
-                      <div className={s.fieldHeading}><span>{human ? "Notes" : "Outputs"}</span>{help(human ? "Notes" : "Outputs", human
-                        ? "Choose which answers include feedback. Code review can send comments on individual lines with the feedback."
-                        : <>A job is a chain of nodes. Each node does its work and ends with one of its outcomes, for example success or rejected. With each outcome it can hand a result to the nodes that come later, which use it to do their own work.<br /><br />For each outcome, choose what this node hands on, or Nothing. For example, the Spec Reviewer hands on a Spec when it accepts a request, so the Builder knows what to build, and Feedback with the reason when it rejects it, so you know why.<br /><br />The later nodes receive it only if, in the recipe, they read this node (Reads from).{typesHelp}</>)}</div>
-                      <OutcomeOutputs kind={kind} humanInterface={iface} outcomes={waiting ? outcomes.filter((outcome) => outcome !== "pending" && outcome !== "timeout") : outcomes} outputs={object(draft.outputs)} rules={object(draft.outputRules)} disabled={!file.editable}
-                        onChange={(outputs, outputRules) => updateFields({
-                          outputs: Object.keys(outputs).length ? outputs : undefined,
-                          ...(kind === "command" || remote ? { outputRules: Object.keys(outputRules).length ? outputRules : undefined } : {}),
-                        })} />
-                      {fieldErrors("outputs")}{fieldErrors("outputRules")}
-                    </div>
-                    {!human && !remote && flag("changesFiles", "Can edit files", "Allow this node to edit the job's files. PE/CORE records those edits as a diff for the nodes that read it. If this is off, edits fail the step.")}
-                  </>}
-                  {kind === "agent" && <>
-                    <AgentSessionField value={AgentSession.safeParse(draft.agentSession).data ?? "job"} disabled={!editable}
-                      onChange={(value) => update("agentSession", value)} />
-                    {fieldErrors("agentSession")}
-                    <Select label="Tracker" value={trackerAccess} options={[
-                      { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "read-write", label: "Read and write" },
-                    ]} onValueChange={(access) => update("tracker", access === "none" || !access ? undefined : { access, account: tracker.account ?? "project.account" })} />
-                    {trackerAccess !== "none" && <Select label="Tracker account" value={selectedAccount || null} options={options}
-                      onValueChange={(account) => update("tracker", { access: trackerAccess, account: account ?? "" })} />}
-                  </>}
-                  {command && <>
-                    <Select label="Account" value={string(draft.account) || "@none"} options={options}
+                      }} />}
+                    <TextArea label="Description" value={string(draft.description)} error={descriptionError} onValueChange={(value) => update("description", value)} />
+                    <TextField label="Tags (comma separated)" value={(file.dirty ? tags : descriptiveTags).join(",")} error={tagsError}
+                      labelAction={help("Tags (comma separated)", "Add terms people can search for, such as lint or deployment. The kind is already searchable.")}
+                      onValueChange={(value) => update("tags", value === "" ? undefined : value.split(","))} />
+                    <DefinitionIconField icons={icons.data} type="node" name={string(draft.name)} value={string(draft.icon)} disabled={!editable}
+                      onChange={(value) => update("icon", value)} />
+                    <DefinitionErrors errors={iconErrorList} showPath={false} />
+                  </FieldGroup>
+
+                  {(agent || command) && <FieldGroup title="Run" description="How the node runs.">
+                    <NumberField label="Node timeout" unit="sec" fullWidth min={1} error={timeoutError}
+                      description="Stops the node if a single run takes longer than this."
+                      value={typeof draft.timeoutSec === "number" ? draft.timeoutSec : null}
+                      onValueChange={(value) => update("timeoutSec", value ?? undefined)} />
+                    {!remote && <FieldFrame error={changesFilesError}>
+                      <Switch label="Can edit files" checked={draft.changesFiles === true} disabled={!editable}
+                        detail="Allow this node to edit the job's files. PE/CORE records those edits as a diff for the nodes that read it. If this is off, edits fail the step."
+                        onCheckedChange={(checked) => update("changesFiles", checked)} />
+                    </FieldFrame>}
+                    {command && <Select label="Account" value={string(draft.account) || "@none"} options={options} error={accountError}
                       description="An account runs this command as the app user in an empty temporary folder."
                       onValueChange={(value) => {
                         if (value && value !== "@none") updateFields({ account: value, changesFiles: false });
                         else updateFields({ account: undefined, readOnly: undefined, probe: undefined, probeRules: undefined, mergedCheck: undefined, mergedCheckRules: undefined });
-                      }} />
-                    {fieldErrors("account", "Account")}
-                    {remote && check("readOnly", "Reads only", "Run this node from chat without asking for confirmation. Protected mode still requires script approval.",
-                      draft.readOnly === true, (checked) => update("readOnly", checked ? true : undefined))}
-                    {checkNames.type === "array" && object(checkNames.items).type === "string" && <TextArea
-                      key={file.sha256 ?? ""} label="Checks" description="Enter one check name per line. Leave empty to wait for all checks."
+                      }} />}
+                    {remote && <FieldFrame error={readOnlyError}>
+                      <Switch label="Reads only" checked={draft.readOnly === true} disabled={!editable}
+                        detail="Run this node from chat without asking for confirmation. Protected mode still requires script approval."
+                        onCheckedChange={(checked) => update("readOnly", checked ? true : undefined)} />
+                    </FieldFrame>}
+                    {agent && <>
+                      <AgentSessionField value={AgentSession.safeParse(draft.agentSession).data ?? "job"} disabled={!editable} error={sessionError}
+                        onChange={(value) => update("agentSession", value)} />
+                      <Select label="Tracker" value={trackerAccess} error={trackerError} options={[
+                        { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "read-write", label: "Read and write" },
+                      ]} onValueChange={(access) => update("tracker", access === "none" || !access ? undefined : { access, account: tracker.account ?? "project.account" })} />
+                      {trackerAccess !== "none" && <Select label="Tracker account" value={selectedAccount || null} options={options} error={trackerAccountError}
+                        onValueChange={(account) => update("tracker", { access: trackerAccess, account: account ?? "" })} />}
+                    </>}
+                    {checksShown && <TextArea key={file.sha256 ?? ""} label="Checks" description="Enter one check name per line. Leave empty to wait for all checks." error={checksError}
                       defaultValue={Array.isArray(checkNames.default) ? checkNames.default.map(string).join("\n") : ""}
                       onValueChange={(names) => update("params", {
                         ...nodeParams, properties: { ...parameters, checks: {
                           ...checkNames, default: names.split("\n").map((value) => value.trim()).filter(Boolean),
                         } },
                       })} />}
-                    {scriptEditor("Script")}
-                  </>}
+                    <DefinitionErrors errors={runGroupErrors} showPath={false} />
+                  </FieldGroup>}
+
+                  {(agent || command) && <Collapsible.Root open={waiting && waitOpen} onOpenChange={setWaitOpen}>
+                    <FieldGroup title="Wait and check again" flush
+                      leading={<Checkbox ariaLabel="Wait and check again" checked={waiting} disabled={!editable} onCheckedChange={toggleWait} />}
+                      badge={waiting && <Badge tone="accent">Polling enabled</Badge>}
+                      description="Re-run check automatically when the command exits with a pending status."
+                      actions={waiting && <Collapsible.Trigger render={<IconButton label={waitOpen ? "Collapse wait settings" : "Expand wait settings"}
+                        icon={<ChevronDownIcon style={waitOpen ? { rotate: "180deg" } : undefined} />} />} />}>
+                      <Collapsible.Panel className={s.waitPanel}>
+                        <div className={s.waitBody}>
+                          <div className={s.waitFields}>
+                            <NumberField label="Check interval" unit="sec" fullWidth min={minimum} error={intervalError}
+                              description={`Minimum ${minimum} seconds.${agent ? " Each agent check costs tokens." : ""}`}
+                              value={typeof wait.intervalSec === "number" ? wait.intervalSec : null}
+                              onValueChange={(value) => update("wait", { ...wait, intervalSec: value ?? undefined })} />
+                            <NumberField label="Wait timeout" unit="sec" fullWidth min={1} error={waitTimeoutError} description="From first check."
+                              value={typeof wait.timeoutSec === "number" ? wait.timeoutSec : null}
+                              onValueChange={(value) => update("wait", { ...wait, timeoutSec: value ?? undefined })} />
+                          </div>
+                          {command && (pendingRules.length === 0 || (pendingRules.length === 1 && typeof pendingExitCode === "number")) &&
+                            <NumberField label="Pending exit code" fullWidth min={1} max={255} placeholder="e.g. 75"
+                              labelAction={<span className={s.range}>1-255</span>}
+                              description="The command returns this exit code to schedule another check."
+                              value={typeof pendingExitCode === "number" ? pendingExitCode : null}
+                              onValueChange={(value) => update("outcomeRules", [
+                                ...(value === null ? [] : [{ exitCode: value, outcome: "pending" }]),
+                                ...commandRules.filter((rule) => rule !== pendingRules[0]),
+                              ])} />}
+                          <DefinitionErrors errors={waitGroupErrors} showPath={false} />
+                        </div>
+                      </Collapsible.Panel>
+                    </FieldGroup>
+                  </Collapsible.Root>}
+
+                  {command && <Inputs inputs={draft.inputs} optional={draft.optionalInputs} inputsError={inputsError} optionalInputsError={optionalInputsError}
+                    disabled={!editable}
+                    onChange={(commandInputs, optionalInputs) => updateFields({ inputs: commandInputs.length ? commandInputs : undefined, optionalInputs: optionalInputs.length ? optionalInputs : undefined })} />}
+
+                  {kind && <FieldGroup title={resultTitle} description={resultDescription}
+                    actions={<>
+                      <FieldHelp title={resultTitle}>{resultsHelp}</FieldHelp>
+                      {(!human || iface === "decision") && <Button size="sm" icon={<PlusIcon />} disabled={!editable} onClick={addOutcome}>{human ? "Add choice" : "Add result"}</Button>}
+                    </>}>
+                    <div className={s.resultRows}>
+                      {editableOutcomes.map((outcome, index) => {
+                        const row = resultRows.find((entry) => entry.outcome === outcome);
+                        const type: ArtifactType | undefined = typedOutputs[outcome];
+                        const rule: Record<string, string> = typedRules[outcome] ?? {};
+                        const ruleKind: string = Object.keys(rule)[0] ?? "";
+                        return <div key={index} className={s.resultBlock}>
+                          <div className={s.resultRow} role="group"
+                            aria-label={`${human ? (iface === "decision" ? "Choice" : "Result") : "Result"} ${outcome}`}>
+                            {human
+                              ? iface === "decision"
+                                ? <TextField label="Choice" value={outcome} disabled={!editable} error={row?.nameError}
+                                  labelAction={<IconButton size="sm" label={`Remove choice ${outcome}`} icon={<TrashIcon />}
+                                    disabled={!editable || editableOutcomes.length <= 1} onClick={() => removeOutcome(outcome)} />}
+                                  onValueChange={(value) => changeOutcome(outcome, value)} />
+                                : <ReadOnlyField label="Result" error={row?.nameError}>{outcome}</ReadOnlyField>
+                              : <TextField label="Result" value={outcome} disabled={!editable} error={row?.nameError}
+                                labelAction={<IconButton size="sm" label={`Remove result ${outcome}`} icon={<TrashIcon />}
+                                  disabled={!editable || editableOutcomes.length <= 1} onClick={() => removeOutcome(outcome)} />}
+                                onValueChange={(value) => changeOutcome(outcome, value)} />}
+                            {human
+                              ? <FieldFrame error={row?.outputError} className={s.noteField}>
+                                <Switch label="Allow a note" checked={!!type} disabled={!editable} onCheckedChange={(checked) => setNote(outcome, checked)} />
+                              </FieldFrame>
+                              : <Select label="Hands on" options={typeOptions} value={type ?? ""} disabled={!editable} error={row?.outputError}
+                                onValueChange={(value) => setType(outcome, NodeOutputType.safeParse(value).data)} />}
+                          </div>
+                          {!human && command && type && <div className={s.resultRule}>
+                            <Select label="Read it from" options={ruleKinds} value={ruleKind || null} disabled={!editable}
+                              onValueChange={(value) => value && setRule(outcome, { [value]: rule[ruleKind] ?? "" })} />
+                            {ruleKind && <TextField label={ruleHints[ruleKind] ?? "Value"} mono value={rule[ruleKind] ?? ""} disabled={!editable}
+                              onValueChange={(value) => setRule(outcome, { [ruleKind]: value })} />}
+                          </div>}
+                        </div>;
+                      })}
+                    </div>
+                    <DefinitionErrors errors={resultsGroupErrors} showPath={false} />
+                  </FieldGroup>}
+
+                  {command && scriptEditor()}
                 </fieldset>
               ) : <ErrorText error="Unable to read the node definition." />}
-              <DefinitionErrors errors={draft ? file.errors?.filter(({ path }) => !inlineKeys.includes(path.split(".")[0] ?? "")) : file.errors} />
+              <DefinitionErrors errors={draft ? leftoverErrors : file.errors} showPath={false} />
               {sidecarDirty && sidecarName !== validSidecar && <Alert tone="warning">Save the open file before switching.</Alert>}
               {sidecarPath && <SidecarFile key={sidecarPath} ref={sidecar} path={sidecarPath}
                 disabled={!editable} onStatus={setSidecarStatus} />}

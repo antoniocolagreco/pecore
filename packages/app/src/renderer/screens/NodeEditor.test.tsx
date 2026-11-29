@@ -64,7 +64,9 @@ it("offers only Agent, Command and Human", async () => {
   await user.click(await screen.findByRole("combobox", { name: "Kind" }));
   await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Agent", "Command", "Human"]));
   await user.click(await screen.findByRole("option", { name: "Command" }));
-  await user.click(await screen.findByRole("combobox", { name: "Output of success" }));
+  const outputs = screen.getAllByRole("combobox", { name: "Hands on" });
+  expect(outputs).toHaveLength(2);
+  await user.click(outputs[0]!);
   await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Nothing", "Spec", "Code review", "Code analysis", "Commit SHA", "Pull request", "Feedback", "Log"]));
 });
 
@@ -151,8 +153,8 @@ it("edits a Command with no selected account", async () => {
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
-  const editable: HTMLElement = await screen.findByRole("checkbox", { name: "Can edit files" });
-  expect(screen.queryByRole("checkbox", { name: "Use source control credentials" })).toBeNull();
+  const editable: HTMLElement = await screen.findByRole("switch", { name: "Can edit files" });
+  expect(screen.queryByRole("switch", { name: "Use source control credentials" })).toBeNull();
   expect(screen.getByRole("combobox", { name: "Account" }).textContent).toBe("None");
   expect(screen.queryByRole("textbox", { name: "Check command" })).toBeNull();
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
@@ -483,7 +485,7 @@ it("edits the template's agent session and keeps the changesFiles field", async 
   await user.click(session);
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Job", "Node", "New"]);
   await user.click(await screen.findByRole("option", { name: "Node" }));
-  await user.click(screen.getByRole("checkbox", { name: "Can edit files" }));
+  await user.click(screen.getByRole("switch", { name: "Can edit files" }));
   await user.click(screen.getByRole("checkbox", { name: "Wait and check again" }));
   expect(screen.getByText("Minimum 600 seconds. Each agent check costs tokens.")).toBeTruthy();
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
@@ -518,7 +520,8 @@ it("edits a Command wait and maps a pending exit code", async () => {
   await user.click(await screen.findByRole("checkbox", { name: "Wait and check again" }));
   expect(screen.getByText("Minimum 30 seconds.")).toBeTruthy();
   expect(screen.queryByText(/Each agent check costs tokens/)).toBeNull();
-  expect((screen.getByRole("textbox", { name: "Outcomes (comma separated)" }) as HTMLInputElement).value).toBe("success");
+  expect(screen.queryByRole("textbox", { name: "Outcomes (comma separated)" })).toBeNull();
+  expect(screen.getByRole("group", { name: "Result success" })).toBeTruthy();
   const pending: HTMLElement = screen.getByRole("textbox", { name: "Pending exit code" });
   await user.clear(pending);
   await user.type(pending, "3");

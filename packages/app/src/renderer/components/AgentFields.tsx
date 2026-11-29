@@ -13,13 +13,14 @@ import { install } from "../shell/SetupBanner";
 import s from "../screens/Settings.module.css";
 import { AiLogo } from "./AiLogo";
 
-export function AgentSessionField({ value, disabled, description, onChange }: {
+export function AgentSessionField({ value, disabled, description, error, onChange }: {
   value: AgentSession;
   disabled: boolean;
   description?: string;
+  error?: string;
   onChange(value: AgentSession): void;
 }) {
-  return <Select label="Agent session" value={value} disabled={disabled} description={description}
+  return <Select label="Agent session" value={value} disabled={disabled} description={description} error={error}
     labelAction={<FieldHelp title="Agent session">
       Job: the agent, while working on this node, uses a session shared across the whole job, in every node it works on. Different agents never share a session.<br />
       Node: the agent uses the same session each time it works on this node. The session is not shared outside it.<br />
