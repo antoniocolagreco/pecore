@@ -39,6 +39,7 @@ export function migrateHistory(path: string, includeLogs: boolean, archivedOutco
   const db: ProjectDb["db"] = new Database(path, { fileMustExist: true });
   try {
     db.pragma("trusted_schema = OFF");
+    db.pragma("foreign_keys = ON");
     const tables = db.pragma("table_list") as { type: string }[];
     if (tables.some(({ type }) => type !== "table") || db.prepare("SELECT 1 FROM sqlite_schema WHERE type NOT IN ('table', 'index')").get()) {
       throw new InvalidArchive("pecore.db has an unexpected SQLite schema");

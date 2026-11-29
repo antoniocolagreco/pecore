@@ -115,7 +115,7 @@ export class NodeTestManager {
     return this.exclusive(async () => {
       if (this.active !== null) throw new NodeTestError("conflict", "A node test is already running.");
       const node = body.node;
-      if (node.kind === "repository") throw new NodeTestError("bad_request", "Repository nodes change real remotes and cannot be tested.");
+      if (node.kind === "command" && node.account) throw new NodeTestError("bad_request", "Commands with an account can act on real remotes and cannot be tested here.");
       const inputs = this.checkedInputs(node, body.inputs);
       const sidecars = await this.sidecars(node, body.sidecars);
       const id = `node-test-${ulid()}`;

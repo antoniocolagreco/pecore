@@ -3,13 +3,15 @@ import { chmod, cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { Accounts, Node, Settings } from "@pecore/schemas";
+import { Accounts, Node, Recipe, Settings } from "@pecore/schemas";
 import { AgentServices, protectedUser } from "../../src/accounts/agents";
 import { homePaths } from "../../src/home/layout";
 import { closeHome, moveLegacyFolders } from "../../src/home/legacy";
 import { Engine } from "../../src/main";
 import { appUser } from "../../src/runners/process";
 import { gitApp } from "../../src/workdir/git-as";
+import { forgeHome } from "../forge-project";
+import { forgeAccount } from "../fake-forge";
 import { createProjectWithRecipes } from "../project";
 import { shippedTemplates, tempDir } from "../tmp";
 
@@ -58,6 +60,52 @@ async function until<T>(fn: () => T | undefined | false, ms = 60000): Promise<T>
 }
 
 describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECTED_E2E=1, passwordless sudo)", () => {
+  it("pushes and opens a pull request as the app user while the workdir command has no forge token", async () => {
+    const path: string | undefined = process.env.PATH;
+    const testHome: string | undefined = process.env.HOME;
+    const fixture = await forgeHome();
+    await chmod(join(fixture.home, ".."), 0o711);
+    await fixture.forge.createRepo("acme/shop");
+    const engine: Engine = await Engine.start({ home: fixture.home, templates: fixture.templates, admin });
+    try {
+      await createProjectWithRecipes(engine, { id: "shop", name: "Shop", repo: { url: "https://github.com/acme/shop.git", account: forgeAccount.id } }, ["deliver"]);
+      const delivery: Recipe = engine.catalog.recipe("deliver")!;
+      const write: Node = engine.catalog.node("write-spec")!;
+      if (write.kind !== "command") throw new Error("Expected a workdir command.");
+      engine.catalog.saveNode(Node.parse({
+        ...write, script: 'test -z "${GH_TOKEN:-}" || exit 1\n' + write.script,
+      }));
+      engine.catalog.saveNode(Node.parse({
+        name: "verify-account", description: "Verify the account's isolated process", kind: "command",
+        account: "project.account", changesFiles: false, timeoutSec: 20, outcomes: ["success"],
+        outcomeRules: [{ exitCode: 0, outcome: "success" }],
+        script: 'test "$GH_TOKEN" = gho_fake && test -z "$(ls -A)" && test "$PWD" = "$PECORE_WORKDIR"',
+      }));
+      engine.catalog.saveRecipe(Recipe.parse({
+        ...delivery, start: "verify", nodes: { ...delivery.nodes, verify: { use: "verify-account" } },
+        edges: [{ from: "verify", on: "success", to: "write" }, ...delivery.edges],
+      }));
+      expect(await engine.reloadProject("shop")).toEqual([]);
+      await engine.setProtectedMode(true);
+      const { ctx, executor } = engine.project("shop");
+      expect(ctx.user).toBe(protectedUser);
+      const job: string = await engine.createJob("shop", { title: "Deliver in protected mode", request: "Write and push" });
+      await until(() => executor.job(job).state === "succeeded");
+      const branch: string = executor.job(job).branch;
+      expect(fixture.forge.remoteHead("acme/shop", branch)).toBeTruthy();
+      expect((await fixture.forge.state()).prs).toMatchObject([{ head: branch }]);
+      expect(ctx.db.db.prepare("SELECT node, os_user FROM node_runs WHERE job_id = ? ORDER BY rowid").all(job)).toEqual([
+        { node: "verify", os_user: appUser }, { node: "write", os_user: protectedUser }, { node: "commit", os_user: protectedUser },
+        { node: "push", os_user: appUser }, { node: "pr", os_user: appUser },
+      ]);
+    } finally {
+      await engine.setProtectedMode(false, true);
+      await engine.shutdown();
+      process.env.PATH = path;
+      process.env.HOME = testHome;
+    }
+  }, 120000);
+
   it("runs jobs and chats as pecore-agent, which reaches only its own folders and never the app's tokens, and gives the project back to the app when turned off", async () => {
     const root: string = await tempDir();
     await chmod(root, 0o711);

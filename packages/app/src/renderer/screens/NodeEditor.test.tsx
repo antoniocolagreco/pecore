@@ -4,6 +4,7 @@ import { Node } from "@pecore/schemas";
 import type { RouteInput } from "@pecore/schemas";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
+import checkCi from "../../../resources/templates/nodes/check-ci.json";
 import { pageWidth, ui } from "../components/ui";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { NodeEditor } from "./NodeEditor";
@@ -17,7 +18,7 @@ afterEach(cleanup);
 
 it("shows where to configure Open PR instead of a disabled editor", async () => {
   const node: Node = Node.parse({
-    name: "open-pr", kind: "repository", description: "Uses the configured provider", account: "project.account",
+    name: "open-pr", kind: "command", changesFiles: false, timeoutSec: 120, description: "Uses the configured provider", account: "project.account",
     outcomes: ["success", "failure"], outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
   });
   api.call.mockImplementation(async (route: string) => {
@@ -43,14 +44,14 @@ it("shows where to configure Open PR instead of a disabled editor", async () => 
   const user = userEvent.setup();
   await user.click(screen.getByRole("tab", { name: "Test" }));
   const testPanel: HTMLElement = await screen.findByRole("tabpanel", { name: "Test" });
-  expect(within(testPanel).getByText(/Repository nodes change real remotes/)).toBeTruthy();
+  expect(within(testPanel).getByText(/Commands with an account can act on real remotes/)).toBeTruthy();
   expect(within(testPanel).queryByRole("button", { name: "Run" })).toBeNull();
   await user.click(screen.getByRole("tab", { name: "Edit" }));
   await user.click(screen.getByRole("link", { name: "Projects" }));
   expect(await screen.findByRole("heading", { name: "Projects" })).toBeTruthy();
 });
 
-it("offers only the four editable node kinds", async () => {
+it("offers only Agent, Command and Human", async () => {
   api.call.mockImplementation(async (route: string) => {
     if (route === "listDefinitions") return [];
     if (route === "validateDefinition") return { errors: [], warnings: [] };
@@ -61,7 +62,7 @@ it("offers only the four editable node kinds", async () => {
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("combobox", { name: "Kind" }));
-  await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Agent", "Command", "Human", "Repository"]));
+  await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Agent", "Command", "Human"]));
   await user.click(await screen.findByRole("option", { name: "Command" }));
   await user.click(await screen.findByRole("combobox", { name: "Output of success" }));
   await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Nothing", "Spec", "Code review", "Code analysis", "Commit SHA", "Pull request", "Feedback", "Log"]));
@@ -103,7 +104,7 @@ it("sets Tracker access and account on an Agent", async () => {
 
 it("shows the saved script before approving it for chat in protected mode", async () => {
   const node: Node = Node.parse({
-    kind: "repository", name: "publish", description: "Publish work", account: "project.account",
+    kind: "command", changesFiles: false, timeoutSec: 120, name: "publish", description: "Publish work", account: "project.account",
     script: "git status", outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
   });
   const path: string = "templates/nodes/publish.json";
@@ -129,7 +130,7 @@ it("shows the saved script before approving it for chat in protected mode", asyn
   expect(api.call).toHaveBeenCalledWith("approveChatNode", { params: { path }, body: { hash } });
 });
 
-it("edits a Command without showing account or check controls", async () => {
+it("edits a Command with no selected account", async () => {
   const node: Node = Node.parse({
     name: "publish", description: "Publish a result", kind: "command", script: "fixture-cli publish",
     changesFiles: true, timeoutSec: 60, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
@@ -144,6 +145,7 @@ it("edits a Command without showing account or check controls", async () => {
     }
     if (route === "saveDefinition") return { sha256: "node-v2" };
     if (route === "getActiveNodeTest") return null;
+    if (route === "getAccounts") return { value: { accounts: [] } };
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
@@ -151,7 +153,7 @@ it("edits a Command without showing account or check controls", async () => {
   const user = userEvent.setup();
   const editable: HTMLElement = await screen.findByRole("checkbox", { name: "Can edit files" });
   expect(screen.queryByRole("checkbox", { name: "Use source control credentials" })).toBeNull();
-  expect(screen.queryByRole("combobox", { name: "Account" })).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Account" }).textContent).toBe("None");
   expect(screen.queryByRole("textbox", { name: "Check command" })).toBeNull();
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
   await user.click(editable);
@@ -164,7 +166,7 @@ it("edits a Command without showing account or check controls", async () => {
 });
 
 
-it("creates a Repository node with a shell script and requires its account", async () => {
+it("creates a Command with an optional Git hosting account", async () => {
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition"> | RouteInput<"saveDefinition">) => {
     if (route === "listDefinitions") return [];
     if (route === "validateDefinition") {
@@ -177,6 +179,7 @@ it("creates a Repository node with a shell script and requires its account", asy
     ] } };
     if (route === "saveDefinition") return { sha256: "tracker-v1" };
     if (route === "getActiveNodeTest") return null;
+    if (route === "getAccounts") return { value: { accounts: [] } };
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([
@@ -188,15 +191,15 @@ it("creates a Repository node with a shell script and requires its account", asy
   await user.type(await screen.findByRole("textbox", { name: "Name" }), "issue-tracker");
   await user.click(screen.getByRole("combobox", { name: "Kind" }));
   expect(screen.queryByRole("option", { name: "Tracker" })).toBeNull();
-  await user.click(await screen.findByRole("option", { name: "Repository" }));
+  expect(screen.queryByRole("option", { name: "Repository" })).toBeNull();
+  await user.click(await screen.findByRole("option", { name: "Command" }));
   await user.type(screen.getByRole("textbox", { name: "Description" }), "Read test issues");
-  const script = screen.getByRole("group", { name: "Repository script" }).querySelector<HTMLElement>(".cm-content")!;
+  const script = screen.getByRole("group", { name: "Script" }).querySelector<HTMLElement>(".cm-content")!;
   await user.click(script);
   await user.paste("echo checked");
-  expect(await screen.findByText(/Choose (a Git hosting|an) account/)).toBeTruthy();
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
   await user.click(screen.getByRole("combobox", { name: "Account" }));
-  expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Project account", "GitHub · CLI · alice · github.com"]);
+  expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["None", "Project account", "GitHub · CLI · alice · github.com"]);
   await user.click(await screen.findByRole("option", { name: "GitHub · CLI · alice · github.com" }));
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
@@ -207,7 +210,37 @@ it("creates a Repository node with a shell script and requires its account", asy
   }));
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
   expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({
-    kind: "repository", account: "gh-alice", script: "echo checked",
+    kind: "command", account: "gh-alice", script: "echo checked",
+  });
+});
+
+it("saves the Check CI names exactly as separate entries", async () => {
+  const path: string = "templates/nodes/check-ci.json";
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
+    if (route === "getDefinition") return { content: JSON.stringify(checkCi), sha256: "node-v1" };
+    if (route === "validateDefinition") {
+      const parsed = Node.safeParse(JSON.parse(input?.body.content ?? ""));
+      return { errors: parsed.success ? [] : parsed.error.issues, warnings: [] };
+    }
+    if (route === "getAccounts") return { value: { accounts: [] } };
+    if (route === "listDefinitions" || route === "getNodeTemplateUsage") return [];
+    if (route === "getActiveNodeTest") return null;
+    if (route === "saveDefinition") return { sha256: "node-v2" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: ["/edit/node/" + path] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  expect((await screen.findByRole("combobox", { name: "Account" })).textContent).toBe("Project account");
+  const names: HTMLElement = screen.getByRole("textbox", { name: "Checks" });
+  await user.type(names, "unit, linux{Enter}lint");
+  const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  await user.click(save);
+  const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
+  expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({
+    kind: "command", account: "project.account", wait: { intervalSec: 30 },
+    params: { properties: { checks: { default: ["unit, linux", "lint"] } } },
   });
 });
 
@@ -220,6 +253,7 @@ it("creates a Command with one script editor and no script name", async () => {
     }
     if (route === "saveDefinition") return { sha256: "command-v1" };
     if (route === "getActiveNodeTest") return null;
+    if (route === "getAccounts") return { value: { accounts: [] } };
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([
@@ -259,6 +293,7 @@ it("checks a test input against its artifact type", async () => {
       return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
     }
     if (route === "getActiveNodeTest") return null;
+    if (route === "getAccounts") return { value: { accounts: [] } };
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
@@ -305,6 +340,7 @@ it("hides a Human test question after the answer", async () => {
     if (route === "getLog") return { view: "events", events: [] };
     if (route === "getNodeTemplateUsage") return [];
     if (route === "getActiveNodeTest") return null;
+    if (route === "getAccounts") return { value: { accounts: [] } };
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
@@ -427,6 +463,7 @@ it("edits the template's agent session and keeps the changesFiles field", async 
     if (route === "validateDefinition") return { errors: [], warnings: [] };
     if (route === "saveDefinition") return { sha256: "node-v2" };
     if (route === "getActiveNodeTest") return null;
+    if (route === "getAccounts") return { value: { accounts: [] } };
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: ["/edit/node/templates/nodes/builder.json"] });
@@ -472,6 +509,7 @@ it("edits a Command wait and maps a pending exit code", async () => {
     if (route === "saveDefinition") return { sha256: "node-v2" };
     if (route === "getNodeTemplateUsage") return [];
     if (route === "getActiveNodeTest") return null;
+    if (route === "getAccounts") return { value: { accounts: [] } };
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });

@@ -1135,7 +1135,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       vi.stubEnv("PATH", bin + ":" + process.env.PATH);
       const script: string = 'printf \'{"title":"Ticket","body":"%s"}\' "$GH_TOKEN"';
       const inspect: Node = Node.parse({
-        kind: "repository", name: "inspect-ticket", description: "Inspect a ticket", account: forge.id,
+        kind: "command", changesFiles: false, timeoutSec: 120, name: "inspect-ticket", description: "Inspect a ticket", account: forge.id,
         readOnly: true, script, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
         outputs: { done: "pull_request" }, outputRules: { done: { stdoutJson: "" } },
       });
@@ -1155,7 +1155,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         const writePath: string = "templates/nodes/publish-from-chat.json";
         const comments: string = join(t.root, "comments");
         const publish: Node = Node.parse({
-          kind: "repository", name: "publish-from-chat", description: "Publish a note", account: forge.id,
+          kind: "command", changesFiles: false, timeoutSec: 120, name: "publish-from-chat", description: "Publish a note", account: forge.id,
           script: "cat >> " + JSON.stringify(comments), inputs: ["feedback"], outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
         });
         await t.call("saveDefinition", { params: { path: writePath }, body: { content: JSON.stringify(publish), baseSha256: null } });

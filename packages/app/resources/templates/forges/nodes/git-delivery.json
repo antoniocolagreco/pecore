@@ -2,7 +2,7 @@
   "name": "git-delivery",
   "tags": ["source control"],
   "description": "Report the pushed job branch as the delivery.",
-  "kind": "repository",
+  "kind": "command",
   "account": "project.account",
   "outcomes": ["success", "failure"],
   "failOutcomes": ["failure"],

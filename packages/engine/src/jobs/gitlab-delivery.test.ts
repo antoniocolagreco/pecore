@@ -38,9 +38,9 @@ esac`;
     const { ctx } = engine.project("demo");
     const nodeDir: string = join(ctx.templates, "nodes");
     const { value: template } = await loadNodeFile(join(nodeDir, "open-pr.json"));
-    if (template?.kind !== "repository") throw new Error("Expected Open PR");
+    if (template?.kind !== "command" || !template.account) throw new Error("Expected Open PR");
     const account: ForgeAccount = { kind: "forge", id: "gitlab", forge: "gitlab", host: "gitlab.example.com", tool: "glab", user: "developer", author: { name: "Developer", email: "dev@example.com" } };
-    const { definition, sidecars } = await repositoryDefinition(ctx, template, account);
+    const { definition, sidecars } = await repositoryDefinition(ctx, { ...template, account: template.account }, account);
     const run: CommandRun = {
       node: definition, outputs: outcomeOutputs(definition), inlineScript: definition.script, sidecars, nodeDir, remote: true,
       user: appUser, workdir: dir, params: {},

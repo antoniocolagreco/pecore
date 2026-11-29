@@ -5,7 +5,7 @@
     "source control"
   ],
   "description": "Open a GitHub pull request for the job branch or move it to the job's target branch.",
-  "kind": "repository",
+  "kind": "command",
   "account": "project.account",
   "inputs": [
     "pull_request"

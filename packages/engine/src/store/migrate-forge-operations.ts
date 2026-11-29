@@ -1,4 +1,4 @@
-import { Node } from "@pecore/schemas";
+import { hasCommandAccount, Node } from "@pecore/schemas";
 import type { ForgeOperation, Recipe } from "@pecore/schemas";
 import type Database from "better-sqlite3";
 import { legacyForgeOperations, migrateForgeRecipe } from "../definitions/forge-operations";
@@ -9,7 +9,7 @@ function installOperation(catalog: Catalog, templates: Catalog | undefined, name
   if (catalog.node(name)) return;
   const delivery: boolean = name === "open-pr";
   const node: Node = templates?.node(name) ?? Node.parse({
-    name, kind: "repository", account: "project.account",
+    name, kind: "command", account: "project.account", timeoutSec: 120, changesFiles: false,
     description: delivery ? "Open or update a pull request, or deliver the job branch." : "Create a private repository and push its base branch.",
     tags: ["source control"],
     outcomes: ["success", "failure"], failOutcomes: ["failure"],
@@ -27,7 +27,7 @@ export function migrateForgeOperations(db: Database.Database, sql: string, proje
   const builtins: Set<ForgeOperation> = new Set();
   for (const name of ["open-pr", "create-repo"] as const) {
     const existing: Node | null = catalog.node(name);
-    if (!existing || (existing.kind === "repository" && !existing.script)) continue;
+    if (!existing || (hasCommandAccount(existing) && !existing.script)) continue;
     let replacement: string = name + "-custom";
     for (let index: number = 2; catalog.node(replacement); index++) replacement = `${name}-custom-${index}`;
     const approved: boolean = catalog.chatNode(name)?.approved ?? false;

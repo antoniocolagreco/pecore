@@ -56,7 +56,7 @@ describe("forge operations", () => {
     const { nodes, errors } = await loadTemplates(shippedTemplates);
     expect(errors).toEqual([]);
     expect([...nodes.keys()].filter((name) => /^(?:github|gitlab)-|^git-delivery$/.test(name))).toEqual([]);
-    expect(nodes.get("open-pr")).toMatchObject({ kind: "repository", script: "", account: "project.account" });
+    expect(nodes.get("open-pr")).toMatchObject({ kind: "command", script: "", account: "project.account" });
     expect(nodes.has("create-repo")).toBe(false);
     await expect(loadForgeDefaults(shippedTemplates, "bitbucket")).rejects.toThrow();
     expect((await loadForgeDefaults(shippedTemplates, "github")).credentialHelper).toBe("!gh auth git-credential");

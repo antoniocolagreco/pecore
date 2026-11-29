@@ -6,7 +6,7 @@ import { AgentNode, automaticOutputs, Node, placeholderEnvName, recipeNodeOutcom
 const githubPr = {
   name: "github-pr",
   description: "Open a pull request on GitHub for the pushed job branch, or move an existing one to the job's target branch",
-  kind: "repository",
+  kind: "command",
   account: "project.account",
   inputs: ["spec"],
   optionalInputs: ["pull_request"],
@@ -61,7 +61,7 @@ describe("node schema", () => {
   it("accepts the delivery node of design 3.1", () => {
     expect(issues(githubPr)).toEqual([]);
     const n = Node.parse(githubPr);
-    expect(n.kind === "repository" && n.retry).toBe(1);
+    expect(n.kind === "command" && n.retry).toBe(1);
   });
 
   it("accepts an agent node and fills defaults", () => {
@@ -102,19 +102,21 @@ describe("node schema", () => {
     expect(issues({ ...builder, outputSchema: { type: "object" } }).length).toBeGreaterThan(0);
   });
 
-  it("requires an account and a script for a Repository node and accepts nodes without repeat checks", () => {
-    expect(issues({ ...githubPr, account: undefined })).toContain("account: Choose a Git hosting account.");
-    expect(issues({ ...githubPr, script: "" })).toContain("script: Enter a repository script.");
+  it("allows repeat checks only with an account", () => {
+    expect(issues({ ...githubPr, account: undefined })).toContain("probe: Choose a Git hosting account to use this setting.");
+    expect(issues({ ...githubPr, script: "" })).toContain("script: Enter a command script.");
     expect(issues({ ...githubPr, probe: undefined })).toEqual([]);
   });
 
-  it("requires a script and rejects credentials on Command nodes", () => {
+  it("accepts an optional account and rejects the former credential fields and node kind", () => {
     const command: NodeInput = { name: "check", description: "Run a check", kind: "command", script: "true",
       changesFiles: false, timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }] };
     expect(issues({ ...command, script: "" })).toContain("script: Enter a command script.");
     expect(issues(command)).toEqual([]);
+    expect(issues({ ...command, account: "gh-user" })).toEqual([]);
+    expect(issues({ ...command, account: "gh-user", changesFiles: true })).toContain("changesFiles: Commands with an account run outside the work folder.");
     expect(Node.parse({ ...command, command: ["true"] })).toMatchObject({ script: "exec 'true'" });
-    for (const removed of [{ account: "gh-user" }, { credentials: ["gh-user"] }, { runsAs: "engine" }, { probe: ["true"] }]) {
+    for (const removed of [{ kind: "repository" }, { credentials: ["gh-user"] }, { runsAs: "engine" }, { probe: ["true"] }]) {
       expect(Node.safeParse({ ...command, ...removed }).success).toBe(false);
     }
   });
@@ -193,7 +195,7 @@ it("reads a saved delivery with its old script and repeat check", () => {
     nodes: { publish: { definition: old, sidecars: { "publish.sh": "gh pr create", "check.sh": "gh pr view" }, hash: "b".repeat(64) } },
   });
   expect(snapshot.nodes.publish?.definition).toMatchObject({
-    kind: "repository", account: "gh-user", script: "gh pr create", probe: { script: "check.sh" },
+    kind: "command", account: "gh-user", script: "gh pr create", probe: { script: "check.sh" },
   });
   expect(snapshot.nodes.publish?.sidecars["check.sh"]).toBe("gh pr view");
 });

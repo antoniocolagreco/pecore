@@ -84,6 +84,7 @@ export const EventBody = z.discriminatedUnion("type", [
     corrections: z.number().int().nonnegative(),
     result: z.enum(["pending", "ci_passed", "ci_failed", "ci_exhausted", "ci_timeout"]),
     log: Artifact.optional(),
+    step: z.string().optional(),
   })),
   ev("job.state_changed", z.object({ state: JobState, reason: z.union([JobWaitingReason, PauseReason, z.string()]).nullable(), detail: z.string().optional() })),
   ev(

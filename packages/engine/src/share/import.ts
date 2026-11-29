@@ -7,7 +7,7 @@ import { isAbsolute, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createZstdDecompress } from "node:zlib";
 import { Unpack } from "tar";
-import { accountEnabled, accountLabel, appName, ImportProjectBody, projectIdCandidate } from "@pecore/schemas";
+import { accountEnabled, accountLabel, appName, hasCommandAccount, ImportProjectBody, projectIdCandidate } from "@pecore/schemas";
 import type { Accounts, ImportProjectPreview, ImportProjectResult, Node, Project } from "@pecore/schemas";
 import { loadProject, nodeSidecars } from "../definitions/load";
 import { legacyForgeOperations, migrateForgeRecipe } from "../definitions/forge-operations";
@@ -229,7 +229,7 @@ function requiredAccounts(loaded: LoadedProject): Map<string, RequiredAccount> {
       const id: string = aliases[node.tracker.account] ?? node.tracker.account;
       if (!ids.has(id)) ids.set(id, "tracker");
     }
-    if (node.kind !== "repository") continue;
+    if (!hasCommandAccount(node)) continue;
     if (node.account !== "project.account") ids.set(aliases[node.account] ?? node.account, "forge");
     else if (!loaded.project.repo) throw new InvalidArchive(`node ${node.name} needs a project Git hosting account`);
   }
@@ -325,7 +325,7 @@ export async function beginImport(home: string, input: ImportProjectBody, option
         if (node.kind === "agent" && node.tracker && !["project.account", "active-jira"].includes(node.tracker.account)) {
           return [[node.tracker.account, accounts[aliases[node.tracker.account] ?? node.tracker.account]!]];
         }
-        if (node.kind === "repository" && node.account !== "project.account") return [[node.account, accounts[aliases[node.account] ?? node.account]!]];
+        if (hasCommandAccount(node) && node.account !== "project.account") return [[node.account, accounts[aliases[node.account] ?? node.account]!]];
         return [];
       }),
     ]);

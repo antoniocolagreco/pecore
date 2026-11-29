@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { Node, Recipe } from "@pecore/schemas";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { seedTemplates, templatesFormat } from "../definitions/seed";
+import { restoreAccountColumns } from "../../test/legacy-catalog";
 import { Catalog } from "../store/catalog";
 import { ChatsDb } from "../store/chats-db";
 import { homePaths, initHome, syncAdapters } from "./layout";
@@ -53,6 +54,7 @@ describe("PECORE_HOME layout", () => {
     const before: ChatsDb = new ChatsDb(path);
     try {
       await seedTemplates(new Catalog(before.db), shippedTemplates);
+      restoreAccountColumns(before.db);
       before.db.exec(`UPDATE catalog_version SET format = '17';
         UPDATE catalog_commands SET script = 'git-commit.sh' WHERE node = 'git-commit' AND action = 'command';
         INSERT INTO catalog_node_content (name, language, body, shipped) VALUES ('git-commit.sh', 'shell', 'echo mine\n', 0);

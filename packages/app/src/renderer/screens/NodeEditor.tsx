@@ -372,7 +372,6 @@ const nodeKinds: { value: Node["kind"]; label: string }[] = [
   { value: "agent", label: nodeKindLabels.agent },
   { value: "command", label: nodeKindLabels.command },
   { value: "human", label: nodeKindLabels.human },
-  { value: "repository", label: nodeKindLabels.repository },
 ];
 const interfaceOptions: { value: HumanInterface; label: string }[] = HumanInterface.options.map((value) => ({ value, label: humanInterfaces[value].label }));
 const humanFields: Record<HumanInterface, Record<string, unknown>> = {
@@ -388,12 +387,12 @@ const typeOptions: { value: string; label: string }[] = [{ value: "", label: "No
 const ruleKinds: { value: string; label: string }[] = [
   { value: "stdoutLastLine", label: "Last line of the output" },
   { value: "stdoutJson", label: "Field of JSON output" },
-  { value: "file", label: "File in the workdir" },
+  { value: "file", label: "File in the command folder" },
 ];
 const ruleHints: Record<string, string> = {
   stdoutLastLine: "Name of the field that stores the line, for example url",
   stdoutJson: "Path of the field, for example result.url",
-  file: "Path relative to the workdir, for example .pecore/spec.json",
+  file: "Path relative to the command folder, for example .pecore/spec.json",
 };
 const initialNodeFields: Record<Node["kind"], Record<string, unknown>> = {
   agent: { outcomes: ["success"], changesFiles: false, timeoutSec: 120, agent: { tier: "standard" } },
@@ -402,10 +401,6 @@ const initialNodeFields: Record<Node["kind"], Record<string, unknown>> = {
     outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
   },
   human: humanFields.decision,
-  repository: {
-    script: "", outcomes: ["success", "failure"], failOutcomes: ["failure"],
-    outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
-  },
 };
 
 function OutcomeOutputs({ kind, humanInterface, outcomes, outputs, rules, disabled, onChange }: {
@@ -423,7 +418,7 @@ function OutcomeOutputs({ kind, humanInterface, outcomes, outputs, rules, disabl
     const nextRules = { ...typedRules };
     if (type) nextOutputs[outcome] = type;
     else delete nextOutputs[outcome];
-    if (kind === "command" || kind === "repository") {
+    if (kind === "command") {
       if (!type) delete nextRules[outcome];
       else if (!nextRules[outcome]) nextRules[outcome] = type === "sha" ? { stdoutLastLine: "sha" } : { file: "" };
     }
@@ -441,7 +436,7 @@ function OutcomeOutputs({ kind, humanInterface, outcomes, outputs, rules, disabl
           ? <Checkbox label={`${outcome}: the person can write a note`} checked={type === "feedback" || type === "code_review"} disabled={disabled} onCheckedChange={(checked) => setType(outcome, checked ? humanInterface === "code-review" && outcome === "changes_requested" ? "code_review" : "feedback" : undefined)} />
           : <Select label={`Output of ${outcome}`} options={typeOptions} value={type ?? ""} disabled={disabled}
             onValueChange={(value) => setType(outcome, NodeOutputType.safeParse(value).data)} />}
-        {(kind === "command" || kind === "repository") && type && <>
+        {kind === "command" && type && <>
           <Select label="Read it from" options={ruleKinds} value={ruleKind || null} disabled={disabled}
             onValueChange={(value) => value && setRule(outcome, { [value]: rule[ruleKind] ?? "" })} />
           {ruleKind && <TextField label={ruleHints[ruleKind] ?? "Value"} mono value={rule[ruleKind] ?? ""} disabled={disabled}
@@ -498,9 +493,10 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const kind: string = string(draft?.kind);
   const human: boolean = kind === "human";
   const agent: boolean = kind === "agent";
-  const repository: boolean = kind === "repository";
-  const builtin: boolean = !creation && repository && draft?.name === "open-pr" && !draft.script;
-  const remote: boolean = repository && !builtin;
+  const command: boolean = kind === "command";
+  const accountCommand: boolean = command && !!draft?.account;
+  const builtin: boolean = !creation && accountCommand && draft?.name === "open-pr" && !draft.script;
+  const remote: boolean = accountCommand && !builtin;
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [approvedHash, setApprovedHash] = useState<string>();
   const approval = file.chatApproval;
@@ -510,14 +506,20 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
     setApprovedHash(approval.hash);
     setApprovalOpen(false);
   });
+  const nodeParams = object(draft?.params);
+  const parameters = object(nodeParams.properties);
+  const checkNames = object(parameters.checks);
   const tracker = object(draft?.tracker);
   const trackerAccess: string = string(tracker.access) || "none";
-  const accounts = useData(() => remote || (agent && trackerAccess !== "none") ? call("getAccounts") : Promise.resolve(null), [remote, agent, trackerAccess],
+  const accounts = useData(() => (command && !builtin) || (agent && trackerAccess !== "none") ? call("getAccounts") : Promise.resolve(null), [command, builtin, agent, trackerAccess],
     (event) => event.type === "configuration.changed" && event.kind === "accounts");
   const jira = useData(() => agent && trackerAccess !== "none" ? call("getActiveJira") : Promise.resolve(null), [agent, trackerAccess]);
-  const options: { value: string; label: string }[] = [{ value: "project.account", label: "Project account" }];
+  const options: { value: string; label: string }[] = [
+    ...(command ? [{ value: "@none", label: "None" }] : []),
+    { value: "project.account", label: "Project account" },
+  ];
   for (const account of accounts.data?.value.accounts ?? []) {
-    if (account.kind === "forge" && accountEnabled(account) && (repository || account.forge === "github" || account.forge === "gitlab")) {
+    if (account.kind === "forge" && accountEnabled(account) && (command || account.forge === "github" || account.forge === "gitlab")) {
       options.push({ value: account.id, label: accountLabel(account) });
     }
     if (agent && account.kind === "service" && accountEnabled(account) && (account.tool === "atlassian" || account.tool === "linear")) {
@@ -567,9 +569,8 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const inlineKeys: string[] = [
     "description", "tags", "timeoutSec",
     "outcomes", "outputs", "changesFiles",
-    ...(remote ? ["account", "script", "inputs", "optionalInputs", "outputRules"] : []),
     ...(kind === "agent" ? ["prompt", "agentSession", "knowledge", "wait"] : []),
-    ...(kind === "command" ? ["script", "inputs", "optionalInputs", "outputRules", "wait"] : []),
+    ...(kind === "command" ? ["account", "script", "inputs", "optionalInputs", "outputRules", "wait"] : []),
     ...(human ? ["interface"] : []),
   ];
   const updateFields = (fields: Record<string, unknown>): void => file.update(JSON.stringify({
@@ -648,7 +649,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                     <TextField label="Name" required value={string(draft.name)} disabled={sidecarDirty}
                       labelAction={help("Name", "Recipes use this name to refer to the node template.")}
                       description="Lowercase letters, digits and hyphens. Start with a letter." onValueChange={(name) => update("name", name)} />
-                    <Select label="Kind" labelAction={help("Kind", "Agent gives a task to an AI model. Command runs a program or script. Human pauses the job for a person to respond. Repository works with branches, pull requests or CI.")}
+                    <Select label="Kind" labelAction={help("Kind", "Agent gives a task to an AI model. Command runs a program or script. Human pauses the job for a person to respond.")}
                       options={nodeKinds} value={kind || null} disabled={sidecarDirty} onValueChange={(value) => {
                       const next: Node["kind"] | undefined = nodeKinds.find((option) => option.value === value)?.value;
                       if (!next) return;
@@ -712,7 +713,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                     {file.errors?.some(({ path }) => path === "wait") &&
                       <DefinitionErrors errors={file.errors.filter(({ path }) => path === "wait")} />}
                   </>}
-                  {(kind === "command" || remote) && <>
+                  {command && <>
                     <CommandInputs inputs={draft.inputs} optional={draft.optionalInputs} disabled={!file.editable}
                       onChange={(inputs, optionalInputs) => updateFields({ inputs: inputs.length ? inputs : undefined, optionalInputs: optionalInputs.length ? optionalInputs : undefined })} />
                     <p className={ui.muted}>The recipe chooses where each input comes from. The script receives a JSON object on stdin with one key per input type, for example <code>jq '.spec'</code>.</p>
@@ -746,13 +747,25 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                     {trackerAccess !== "none" && <Select label="Tracker account" value={selectedAccount || null} options={options}
                       onValueChange={(account) => update("tracker", { access: trackerAccess, account: account ?? "" })} />}
                   </>}
-                  {kind === "command" && scriptEditor("Script")}
-                  {remote && <>
-                    {check("readOnly", "Reads only", "Run this node from chat without asking for confirmation. Protected mode still requires script approval.",
-                      draft.readOnly === true, (checked) => update("readOnly", checked ? true : undefined))}
-                    <Select label="Account" value={string(draft.account) || null} options={options} onValueChange={(value) => update("account", value ?? undefined)} />
+                  {command && <>
+                    <Select label="Account" value={string(draft.account) || "@none"} options={options}
+                      description="An account runs this command as the app user in an empty temporary folder."
+                      onValueChange={(value) => {
+                        if (value && value !== "@none") updateFields({ account: value, changesFiles: false });
+                        else updateFields({ account: undefined, readOnly: undefined, probe: undefined, probeRules: undefined, mergedCheck: undefined, mergedCheckRules: undefined });
+                      }} />
                     {fieldErrors("account", "Account")}
-                    {scriptEditor("Repository script")}
+                    {remote && check("readOnly", "Reads only", "Run this node from chat without asking for confirmation. Protected mode still requires script approval.",
+                      draft.readOnly === true, (checked) => update("readOnly", checked ? true : undefined))}
+                    {checkNames.type === "array" && object(checkNames.items).type === "string" && <TextArea
+                      key={file.sha256 ?? ""} label="Checks" description="Enter one check name per line. Leave empty to wait for all checks."
+                      defaultValue={Array.isArray(checkNames.default) ? checkNames.default.map(string).join("\n") : ""}
+                      onValueChange={(names) => update("params", {
+                        ...nodeParams, properties: { ...parameters, checks: {
+                          ...checkNames, default: names.split("\n").map((value) => value.trim()).filter(Boolean),
+                        } },
+                      })} />}
+                    {scriptEditor("Script")}
                   </>}
                 </fieldset>
               ) : <ErrorText error="Unable to read the node definition." />}

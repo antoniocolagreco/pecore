@@ -38,7 +38,7 @@ function nextStepId(db: Database.Database, recipe: string): string {
   return step;
 }
 
-function renameStep(db: Database.Database, recipe: string, step: string, replacement: string): void {
+function renameStep(db: Database.Database, recipe: string, step: string, replacement: string, legacyCi: boolean): void {
   const update = (table: string, column: string, key: string = "recipe"): void => {
     db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${key} = ? AND ${column} = ?`).run(replacement, recipe, step);
   };
@@ -50,7 +50,7 @@ function renameStep(db: Database.Database, recipe: string, step: string, replace
   update("catalog_recipe_layout", "step");
   update("catalog_recipes", "start", "name");
   update("catalog_recipes", "on_base_changed", "name");
-  update("catalog_recipes", "ci_after", "name");
+  if (legacyCi) update("catalog_recipes", "ci_after", "name");
   db.prepare("UPDATE catalog_step_lists SET value = ? WHERE recipe = ? AND value = ? AND field IN ('reads', 'requires', 'providerNot')").run(replacement, recipe, step);
   const list = db.prepare<[string], { position: number; value: string }>(
     "SELECT position, value FROM catalog_recipe_lists WHERE recipe = ? AND field = 'successOutcomes'",
@@ -80,8 +80,9 @@ export function migrateSpecReviewer(db: Database.Database, sql: string, project:
   }
   if (hasRecipeSteps) {
     db.pragma("defer_foreign_keys = ON");
+    const legacyCi: boolean = db.prepare("SELECT 1 FROM pragma_table_info('catalog_recipes') WHERE name = 'ci_after'").get() !== undefined;
     const recipes = db.prepare<[string], { recipe: string }>("SELECT DISTINCT recipe FROM catalog_recipe_steps WHERE step = ?").all(previousSpecWriter);
-    for (const { recipe } of recipes) renameStep(db, recipe, previousSpecWriter, nextStepId(db, recipe));
+    for (const { recipe } of recipes) renameStep(db, recipe, previousSpecWriter, nextStepId(db, recipe), legacyCi);
     db.prepare("UPDATE catalog_recipe_steps SET node = ? WHERE node = ?").run(currentSpecReviewer, previousSpecWriter);
   }
   db.exec(sql);

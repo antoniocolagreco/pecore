@@ -5,10 +5,12 @@ import { Node, Recipe } from "@pecore/schemas";
 import type { Artifact } from "@pecore/schemas";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
+import { restoreAccountColumns } from "../../test/legacy-catalog";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { seedTemplates } from "../definitions/seed";
 import { loadProject } from "../definitions/load";
-import { definitionHash, jobDefinitions, snapshotDefinitions } from "../definitions/snapshot";
+import { checkRecipe } from "../definitions/recipe-check";
+import { definitionHash, jobDefinitions, jobNodes, snapshotDefinitions } from "../definitions/snapshot";
 import { nextStep } from "../graph/rules";
 import { humanItem } from "../runners/human";
 import { ChatsDb, assistantChat, notificationsKept } from "./chats-db";
@@ -18,6 +20,7 @@ import { ProjectDb } from "./project-db";
 
 const job = "01JOB";
 function restoreArtifactColumns(db: Database.Database): void {
+  restoreAccountColumns(db);
   db.exec(`ALTER TABLE catalog_recipe_steps ADD COLUMN optional INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE jobs DROP COLUMN request;
     ALTER TABLE jobs DROP COLUMN ticket_id;
@@ -35,6 +38,7 @@ function restoreLegacyAnchors(db: Database.Database): void {
     ALTER TABLE catalog_recipe_edges ADD COLUMN target_port TEXT;`);
 }
 async function restoreTrackerColumns(db: Database.Database): Promise<void> {
+  restoreAccountColumns(db);
   db.exec(`ALTER TABLE catalog_nodes ADD COLUMN old_kind TEXT NOT NULL DEFAULT 'command' CHECK (old_kind IN ('command', 'agent', 'human', 'tracker', 'repository'));
     UPDATE catalog_nodes SET old_kind = kind;
     ALTER TABLE catalog_nodes DROP COLUMN kind;
@@ -70,6 +74,208 @@ function savedSpecWriter(file: string, timeoutSec: number): void {
 }
 
 describe("pecore.db", () => {
+  it("migrates saved account commands, CI routes, waiting jobs and captured definitions once", async () => {
+    const path: string = join(await tempDir(), "pecore.db");
+    const old = new ProjectDb(path);
+    restoreAccountColumns(old.db);
+    const legacy = new Catalog(old.db);
+    const delivery: Node = Node.parse({
+      name: "publish", kind: "command", description: "Publish the job", account: "project.account",
+      script: "echo published", timeoutSec: 45, changesFiles: false, outcomes: ["success"],
+      outputs: { success: "pull_request" }, outputRules: { success: { stdoutJson: "" } },
+      outcomeRules: [{ exitCode: 0, outcome: "success" }],
+      probe: ["true"], mergedCheck: ["false"],
+    });
+    const correction: Node = Node.parse({
+      name: "correct", kind: "command", description: "Read the CI report", script: "true",
+      timeoutSec: 30, changesFiles: false, inputs: ["log"],
+      outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    });
+    const waiter: Node = Node.parse({
+      name: "wait-for-ci", kind: "command", description: "Old CI node", account: "project.account",
+      script: "sleep 30", timeoutSec: 1860, changesFiles: false, inputs: ["pull_request"],
+      outcomes: ["success", "failure"], failOutcomes: ["failure"],
+      outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
+    });
+    for (const node of [delivery, correction, waiter]) legacy.saveNode(node);
+    const approved = legacy.chatNode("publish")!;
+    expect(legacy.approveChatNode("publish", approved.hash)).toBe(true);
+    const gate: Recipe = Recipe.parse({
+      name: "deliver-with-ci", description: "Publish and correct", start: "pr",
+      nodes: { pr: { use: "publish" }, fix: { use: "correct", reads: ["pr"] } },
+      edges: [
+        { from: "pr", on: "ci_failed", to: "fix", maxRounds: 3 },
+        { from: "pr", on: "ci_exhausted", to: "pr" },
+        { from: "fix", on: "success", to: "pr" },
+      ],
+      ends: [{ from: "pr", on: "ci_passed", result: "succeeded" }, { from: "pr", on: "ci_timeout", result: "failed" }],
+    });
+    const explicit: Recipe = Recipe.parse({
+      name: "explicit-ci", description: "Use the old waiting node", start: "pr",
+      nodes: { pr: { use: "publish" }, wait: { use: "wait-for-ci", reads: ["pr"] } },
+      edges: [{ from: "pr", on: "success", to: "wait" }],
+      ends: [{ from: "wait", on: "success", result: "succeeded" }, { from: "wait", on: "failure", result: "failed" }],
+    });
+    legacy.saveRecipe(gate);
+    legacy.saveRecipe(explicit);
+    const ci = { after: "pr", on: "success", intervalSec: 1, timeoutSec: 300, maxCorrections: 3, checks: ["unit, linux", "lint"] };
+    old.db.exec(`UPDATE schema_version SET version = 44;
+      UPDATE catalog_recipes SET ci_after = 'pr', ci_on = 'success', ci_interval_sec = 1, ci_timeout_sec = 300, ci_max_corrections = 3
+      WHERE name = 'deliver-with-ci';
+      INSERT INTO catalog_recipe_lists VALUES ('deliver-with-ci', 'ciChecks', 0, 'unit, linux'), ('deliver-with-ci', 'ciChecks', 1, 'lint');`);
+    const recipe = { ...gate, ci };
+    const deadline: number = Date.now() + 300_000;
+    const checkedAt: number = Date.now() - 5_000;
+    const runId: string = job + "/pr#0";
+    const snapshot = await snapshotDefinitions(gate, new Map([["publish", delivery], ["correct", correction]]), "");
+    const legacySnapshot = { ...snapshot, recipeHash: definitionHash(recipe), nodes: {
+      ...snapshot.nodes, publish: { ...snapshot.nodes.publish, definition: { ...delivery, kind: "repository" }, hash: "0".repeat(64) },
+    } };
+    old.append([
+      { ...created, payload: { ...created.payload, recipe, definitions: snapshot } },
+      { jobId: job, type: "job.definitions_saved", payload: snapshot },
+      { jobId: job, type: "node_run.created", payload: { nodeRunId: runId, node: "pr", round: 0, viaEdge: null } },
+      { jobId: job, type: "node_run.completed", payload: { nodeRunId: runId, outcome: "success", filesHashBefore: null, filesHashAfter: null, artifacts: [] } },
+      { jobId: job, type: "job.ci_check", payload: { runId, commit: "a".repeat(40), pullRequest: 4, deadline, nextCheck: checkedAt + 1_000, corrections: 0, result: "pending" } },
+      { jobId: job, type: "job.state_changed", payload: { state: "waiting", reason: "ci" } },
+    ], checkedAt);
+    old.db.prepare("UPDATE events SET payload = json_set(payload, '$.definitions', json(?)) WHERE job_id = ? AND type = 'job.created'").run(JSON.stringify(legacySnapshot), job);
+    old.db.prepare("UPDATE events SET payload = ? WHERE job_id = ? AND type = 'job.definitions_saved'").run(JSON.stringify(legacySnapshot), job);
+    old.close();
+
+    const migrated = new ProjectDb(path);
+    const updated: Recipe = migrated.catalog.recipe(gate.name)!;
+    const check: Node = migrated.catalog.node(updated.nodes["check-ci"]!.use)!;
+    expect(migrated.version()).toBe(46);
+    expect(migrated.catalog.chatNode("publish")).toMatchObject({ approved: true, node: { kind: "command", account: "project.account", probe: ["true"], mergedCheck: ["false"] } });
+    expect(migrated.catalog.node("wait-for-ci")).toBeNull();
+    const explicitMigrated: Recipe = migrated.catalog.recipe(explicit.name)!;
+    expect(explicitMigrated.nodes.wait?.use).toBe("check-ci");
+    expect(explicitMigrated.ends).toContainEqual({ from: "wait", on: "timeout", result: "failed" });
+    expect(check).toMatchObject({ kind: "command", account: "project.account", wait: { intervalSec: 30, timeoutSec: 300 },
+      params: { properties: { checks: { default: ["unit, linux", "lint"] } } },
+    });
+    expect(updated.edges).toEqual([
+      { from: "check-ci", on: "failure", to: "fix", maxRounds: 3 },
+      { from: "fix", on: "success", to: "pr" },
+      { from: "pr", on: "success", to: "check-ci" },
+    ]);
+    expect(updated.ends).toEqual([{ from: "check-ci", on: "success", result: "succeeded" }, { from: "check-ci", on: "timeout", result: "failed" }]);
+    expect(updated.nodes.fix?.reads).toEqual(["pr", "check-ci"]);
+    expect(checkRecipe(updated, new Map([["publish", delivery], ["correct", correction], [check.name, check]]), true)).toEqual([]);
+    expect(migrated.db.prepare("SELECT waiting_reason FROM jobs WHERE id = ?").pluck().get(job)).toBe("node_wait");
+    expect(migrated.db.prepare("SELECT reset_at, wait_deadline_at FROM node_runs WHERE job_id = ? AND node = 'check-ci'").get(job))
+      .toEqual({ reset_at: checkedAt + 30_000, wait_deadline_at: deadline });
+    const saved = jobDefinitions(migrated, job)!;
+    expect(saved.recipeHash).toBe(definitionHash(updated));
+    expect(saved.nodes.publish?.hash).toBe(definitionHash({ definition: delivery, sidecars: {} }));
+    expect(saved.nodes[check.name]?.definition).toEqual(check);
+    expect(migrated.events(job).find(({ type }) => type === "job.created")?.payload).toMatchObject({ recipe: JSON.parse(JSON.stringify(updated)), definitions: JSON.parse(JSON.stringify(saved)) });
+    const events = migrated.events(job);
+    migrated.close();
+
+    const reopened = new ProjectDb(path);
+    try {
+      expect(reopened.events(job)).toEqual(events);
+      expect(reopened.catalog.recipe(gate.name)).toEqual(updated);
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it("migrates a saved job snapshot with a Wait For CI step", async () => {
+    const path: string = join(await tempDir(), "pecore.db");
+    const old: ProjectDb = new ProjectDb(path);
+    restoreAccountColumns(old.db);
+    const legacy: Catalog = new Catalog(old.db);
+    const waiter: Node = Node.parse({
+      name: "wait-for-ci", kind: "command", description: "Wait for CI", account: "project.account",
+      script: "true", timeoutSec: 1860, changesFiles: false, inputs: ["pull_request"],
+      outcomes: ["success", "failure"], failOutcomes: ["failure"],
+      outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
+    });
+    const recipe: Recipe = Recipe.parse({
+      name: "explicit-wait", description: "Wait for CI", start: "wait",
+      nodes: { wait: { use: "wait-for-ci" } },
+      ends: [{ from: "wait", on: "success", result: "succeeded" }, { from: "wait", on: "failure", result: "failed" }],
+    });
+    legacy.saveNode(waiter);
+    legacy.saveRecipe(recipe);
+    const definitions = await snapshotDefinitions(recipe, new Map([["wait-for-ci", waiter]]), "");
+    const waitJob: string = "01WAIT";
+    old.append([{ ...created, jobId: waitJob, payload: { ...created.payload, recipe, definitions } }]);
+    old.db.exec("UPDATE schema_version SET version = 44");
+    old.close();
+
+    const db: ProjectDb = new ProjectDb(path);
+    try {
+      const migrated: Recipe = db.catalog.recipe(recipe.name)!;
+      expect(migrated.nodes.wait?.use).toBe("check-ci");
+      expect(migrated.ends).toEqual([
+        { from: "wait", on: "success", result: "succeeded" },
+        { from: "wait", on: "failure", result: "failed" },
+        { from: "wait", on: "timeout", result: "failed" },
+      ]);
+      const snapshot = jobDefinitions(db, waitJob)!;
+      expect(snapshot.recipeHash).toBe(definitionHash(migrated));
+      expect(snapshot.nodes["wait-for-ci"]).toBeUndefined();
+      const check: Node = db.catalog.node(migrated.nodes.wait!.use)!;
+      expect(snapshot.nodes[check.name]?.definition).toEqual(check);
+      const nodes: Map<string, Node> = jobNodes(snapshot, new Map());
+      expect(nodes.get(check.name)).toEqual(check);
+      expect(nextStep(migrated, nodes, [{ nodeId: "wait", outcome: "success", viaEdge: null }]))
+        .toEqual({ kind: "end", state: "succeeded", reason: "wait:success" });
+      expect(nextStep(migrated, nodes, [{ nodeId: "wait", outcome: "timeout", viaEdge: null }]))
+        .toEqual({ kind: "end", state: "failed", reason: "wait:timeout" });
+      const saved = db.events(waitJob).find(({ type }) => type === "job.created");
+      expect(saved?.payload).toMatchObject({ recipe: JSON.parse(JSON.stringify(migrated)), definitions: JSON.parse(JSON.stringify(snapshot)) });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("gives a snapshot-less migrated job its own definitions for the new check node", async () => {
+    const path: string = join(await tempDir(), "pecore.db");
+    const old: ProjectDb = new ProjectDb(path);
+    restoreAccountColumns(old.db);
+    const legacy: Catalog = new Catalog(old.db);
+    const publish: Node = Node.parse({
+      name: "publish", kind: "command", description: "Publish", script: "true", timeoutSec: 30, changesFiles: false,
+      outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    });
+    legacy.saveNode(publish);
+    const base: Recipe = Recipe.parse({
+      name: "snapshotless-ci", description: "Wait for CI without a snapshot", start: "pr",
+      nodes: { pr: { use: "publish" } },
+      ends: [{ from: "pr", on: "ci_passed", result: "succeeded" }, { from: "pr", on: "ci_failed", result: "failed" }],
+    });
+    const recipe = { ...base, ci: { after: "pr", on: "success", intervalSec: 1, timeoutSec: 300, maxCorrections: 0, checks: ["tests"] } };
+    old.append([{ ...created, payload: { ...created.payload, recipe } }]);
+    old.db.exec("UPDATE schema_version SET version = 44");
+    old.close();
+
+    const db: ProjectDb = new ProjectDb(path);
+    try {
+      const migrated: Recipe = JSON.parse(db.db.prepare<[], string>("SELECT recipe FROM jobs").pluck().get()!);
+      const checkName: string = migrated.nodes["check-ci"]!.use;
+      const check: Node = db.catalog.node(checkName)!;
+      const snapshot = jobDefinitions(db, job);
+      expect(snapshot).not.toBeNull();
+      expect(snapshot!.recipeHash).toBe(definitionHash(migrated));
+      expect(snapshot!.nodes[checkName]?.definition).toMatchObject({
+        kind: "command", account: "project.account", wait: { intervalSec: 30, timeoutSec: 300 },
+        params: { properties: { checks: { default: ["tests"] } } },
+      });
+      expect(jobNodes(snapshot, new Map()).get(checkName)).toEqual(check);
+      expect(jobNodes(snapshot, new Map([["publish", publish]])).get("publish")).toEqual(publish);
+      expect(db.events(job).find(({ type }) => type === "job.definitions_saved")?.payload).toEqual(snapshot);
+      expect(nextStep(migrated, jobNodes(snapshot, new Map()), [{ nodeId: "check-ci", outcome: "success", viaEdge: 0 }]))
+        .toEqual({ kind: "end", state: "succeeded", reason: "check-ci:success" });
+    } finally {
+      db.close();
+    }
+  });
+
   it("migrates saved forge steps and project setup while preserving captured jobs", async () => {
     const path: string = join(await tempDir(), "pecore.db");
     const old: ProjectDb = new ProjectDb(path);
@@ -89,11 +295,11 @@ describe("pecore.db", () => {
     });
     old.catalog.saveRecipe(legacy);
     old.catalog.saveNode(Node.parse({
-      name: "git-delivery", kind: "repository", description: "Record delivery", script: "echo branch", account: "project.account",
+      name: "git-delivery", kind: "command", changesFiles: false, timeoutSec: 120, description: "Record delivery", script: "echo branch", account: "project.account",
       outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     }));
     old.catalog.saveNode(Node.parse({
-      name: "open-pr", kind: "repository", description: "Custom remote action", script: "echo custom", account: "project.account",
+      name: "open-pr", kind: "command", changesFiles: false, timeoutSec: 120, description: "Custom remote action", script: "echo custom", account: "project.account",
       outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     }));
     old.catalog.saveRecipe(Recipe.parse({
@@ -101,6 +307,7 @@ describe("pecore.db", () => {
       nodes: { apply: { use: "open-pr" } }, ends: [{ from: "apply", on: "success", result: "succeeded" }],
     }));
     old.append([{ ...created, payload: { ...created.payload, recipe: legacy } }]);
+    restoreAccountColumns(old.db);
     old.db.exec("ALTER TABLE node_runs DROP COLUMN wait_deadline_at; UPDATE schema_version SET version = 37");
     old.close();
     const project: ProjectDb = new ProjectDb(path, templates.db);
@@ -278,7 +485,7 @@ describe("pecore.db", () => {
     old.close();
     const db: ProjectDb = new ProjectDb(path);
     try {
-      expect(db.version()).toBe(45);
+      expect(db.version()).toBe(46);
       expect(db.catalog.recipe(current.name)).toEqual(current);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipes') WHERE name LIKE '%port%'").all()).toEqual([]);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipe_edges') WHERE name LIKE '%port%'").all()).toEqual([]);
@@ -296,7 +503,7 @@ describe("pecore.db", () => {
   it("applies the migrations once, in WAL mode", async () => {
     const path = join(await tempDir(), "pecore.db");
     const db = new ProjectDb(path);
-    expect(db.version()).toBe(45);
+    expect(db.version()).toBe(46);
     expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_nodes') WHERE name IN ('tracker_provider', 'tracker_script', 'tracker_account')").all()).toEqual([]);
     expect(db.db.prepare("SELECT name FROM sqlite_master WHERE name = 'catalog_tracker_arguments'").get()).toBeUndefined();
     expect(() => db.db.exec("INSERT INTO catalog_nodes (name, description, kind, shipped) VALUES ('legacy', 'Old tracker', 'tracker', 0)")).toThrow(/CHECK constraint failed/);
@@ -305,7 +512,7 @@ describe("pecore.db", () => {
     expect(db.db.pragma("journal_mode", { simple: true })).toBe("wal");
     db.close();
     const again = new ProjectDb(path);
-    expect(again.version()).toBe(45);
+    expect(again.version()).toBe(46);
     const tables = again.db.prepare<[], string>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'catalog_%' ORDER BY name").pluck().all();
     expect(tables).toEqual([
       "artifacts", "attempt_logs", "attempts", "events", "human_queue", "jobs", "node_runs",
@@ -378,7 +585,7 @@ describe("pecore.db", () => {
       INSERT INTO catalog_node_lists VALUES ('github-ticket-read', 'outcomes', 0, 'success'), ('github-ticket-read', 'outcomes', 1, 'failure'),
         ('github-ticket-read', 'failOutcomes', 0, 'failure');
       INSERT INTO catalog_node_outputs VALUES ('github-ticket-read', 'success', 'code_review');`);
-    old.catalog.saveNode(next);
+    new Catalog(old.db).saveNode(next);
     old.catalog.saveRecipe(recipe);
     const [first, last] = old.append([
       { ...created, payload: { ...created.payload, recipe } },
@@ -443,10 +650,12 @@ describe("pecore.db", () => {
         { from: "review", on: "reject", result: "not_delivered" }],
     });
     const definitions = await snapshotDefinitions(legacy, new Map([["check", check], ["review", review]]), "");
-    old.catalog.saveNode(check);
-    old.catalog.saveNode(review);
-    old.catalog.saveRecipe(legacy);
+    const oldCatalog: Catalog = new Catalog(old.db);
+    oldCatalog.saveNode(check);
+    oldCatalog.saveNode(review);
+    oldCatalog.saveRecipe(legacy);
     restoreLegacyAnchors(old.db);
+    restoreAccountColumns(old.db);
     old.db.prepare("UPDATE schema_version SET version = 30").run();
     const checkRun: string = job + "/check#0";
     const reviewRun: string = job + "/review#0";
@@ -509,7 +718,7 @@ describe("pecore.db", () => {
     }
   });
 
-  it("migrates credentialed Command nodes to Repository and removes credentials and checks from Command", async () => {
+  it("preserves accounts and repeat checks only on credentialed commands", async () => {
     const path: string = join(await tempDir(), "pecore.db");
     const old: Database.Database = new Database(path);
     const dir: URL = new URL("./migrations/", import.meta.url);
@@ -532,11 +741,11 @@ describe("pecore.db", () => {
     old.close();
     const db: ProjectDb = new ProjectDb(path);
     try {
-      expect(db.catalog.node("publish")).toMatchObject({ kind: "repository", account: "gh-user", script: "gh repo view", probe: ["true"] });
+      expect(db.catalog.node("publish")).toMatchObject({ kind: "command", account: "gh-user", script: "gh repo view", probe: ["true"] });
       expect(db.catalog.node("check")).toMatchObject({ kind: "command", script: "exec 'true'" });
       expect(db.catalog.node("check")).not.toHaveProperty("probe");
       expect(db.catalog.node("inspect")).toMatchObject({
-        kind: "repository", account: "project.account", script: expect.stringContaining("PECORE_PROJECT_REPO_OWNER"),
+        kind: "command", account: "project.account", script: expect.stringContaining("PECORE_PROJECT_REPO_OWNER"),
       });
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_nodes') WHERE name = 'runs_as'").get()).toBeUndefined();
     } finally {
@@ -589,6 +798,7 @@ describe("pecore.db", () => {
         "script-check": { definition: { ...legacy, name: "script-check", script: "check.sh" }, sidecars: { "check.sh": "echo from file\n" }, hash: "b".repeat(64) },
       },
     };
+    restoreAccountColumns(old.db);
     old.db.exec(`INSERT INTO catalog_nodes (name, description, kind, shipped, timeout_sec, changes_files, retry)
         VALUES ('suite-check', 'Run a suite', 'command', 1, 60, 0, 1),
                ('named-check', 'Named script', 'command', 0, 60, 0, 1),
@@ -989,7 +1199,7 @@ describe("chats.db", () => {
     old.close();
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(45);
+      expect(db.version()).toBe(46);
       expect(db.db.prepare("SELECT count(*) FROM sqlite_schema WHERE name = 'harness_colors'").pluck().get()).toBe(0);
       expect(new Configuration(db.db).settings()).not.toHaveProperty("harnessColors");
     } finally {
@@ -1002,12 +1212,13 @@ describe("chats.db", () => {
     const old = new ChatsDb(file);
     old.db.prepare(`INSERT INTO accounts (id, position, kind, provider, connector, login, email, max_parallel)
       VALUES ('claude-code', 0, 'model', 'anthropic', 'claude-code', 'subscription', NULL, 2)`).run();
+    restoreAccountColumns(old.db);
     old.db.exec("ALTER TABLE accounts DROP COLUMN enabled; DELETE FROM schema_version; INSERT INTO schema_version (version) VALUES (40)");
     old.close();
 
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(45);
+      expect(db.version()).toBe(46);
       expect(new Configuration(db.db).accounts().accounts).toEqual([
         { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription", email: null, maxParallel: 2, enabled: true },
       ]);
@@ -1031,7 +1242,7 @@ describe("chats.db", () => {
 
   it("applies its migrations and keeps the last notifications", async () => {
     const db = new ChatsDb(join(await tempDir(), "chats.db"));
-    expect(db.version()).toBe(45);
+    expect(db.version()).toBe(46);
     expect(db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'catalog_node_waits'").get()).toEqual({ name: "catalog_node_waits" });
     for (let i = 0; i < notificationsKept + 3; i++) db.addNotification({ kind: "job", title: `n${i}`, body: "" }, 1000 + i);
     const kept = db.notifications();
@@ -1054,7 +1265,7 @@ describe("chats.db", () => {
       UPDATE schema_version SET version = 5`);
     old.close();
     const db = new ChatsDb(file);
-    expect(db.version()).toBe(45);
+    expect(db.version()).toBe(46);
     expect(db.messages(assistantChat)).toEqual([]);
     db.close();
   });

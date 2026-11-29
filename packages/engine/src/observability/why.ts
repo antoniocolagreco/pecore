@@ -86,11 +86,6 @@ export function whyJob(ctx: ProjectContext, job: JobRow, globalPause: boolean): 
     reasons.push(reason({ reason: "AGENT_UNAVAILABLE", text: stopped?.payload.detail ?? "Agent unavailable." }));
   }
   if (job.state === "waiting") {
-    if (job.waiting_reason === "ci") reasons.push(reason({ reason: "ci", text: "Waits for CI on the published commit" }));
-    if (job.waiting_reason === "ci_head") {
-      const item = ctx.db.db.prepare("SELECT id FROM human_queue WHERE job_id = ? AND kind = 'ci-head' AND state = 'open'").get(job.id) as { id: string } | undefined;
-      reasons.push(reason({ reason: "ci_head", queueItemId: item?.id ?? null, text: "The pull request head changed. Review the expected and actual commits in the Inbox" }));
-    }
     const runs = ctx.db.db
       .prepare("SELECT id, node, waiting_reason, reset_at, queue_item_id, auth_account, auth_os_user FROM node_runs WHERE job_id = ? AND state = 'waiting' ORDER BY rowid")
       .all(job.id) as WaitingRun[];

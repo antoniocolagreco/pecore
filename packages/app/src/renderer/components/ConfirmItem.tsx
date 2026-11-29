@@ -114,11 +114,6 @@ function Subject({ item, connected, onComment }: { item: QueueItemView; connecte
           <Snapshot value={subject.text} />
         </>
       );
-    case "ci-head":
-      return <>
-        <Alert tone="warning">The pull request points to a different commit. Restore the expected commit and choose Recheck, or stop the job.</Alert>
-        <Snapshot value={item.subject} />
-      </>;
     case "round-limit":
       return (
         <Details>

@@ -87,8 +87,6 @@ export class Engine extends EventEmitter {
   private stoppingAgentChats: Promise<void> | null = null;
   private releaseLock!: () => Promise<void>;
   private stopMergeWatch: () => void = () => undefined;
-  private stopCiWatch: () => void = () => undefined;
-  private wakeCiWatch: () => void = () => undefined;
   private stopNodeWaitWatch: () => void = () => undefined;
   private wakeNodeWaitWatch: () => void = () => undefined;
   private globalFilesPending: Promise<unknown> = Promise.resolve();
@@ -190,14 +188,6 @@ export class Engine extends EventEmitter {
         for (const { executor } of this.projects.values()) await executor.checkMerges();
       },
     ).stop;
-    const ciWatch = startWatch(() => {
-      const next: number[] = [...this.projects.values()].flatMap(({ executor }) => executor.nextCiCheck() ?? []);
-      return next.length ? Math.min(...next) - Date.now() : null;
-    }, async () => {
-      for (const { executor } of this.projects.values()) await executor.checkCi();
-    });
-    this.stopCiWatch = ciWatch.stop;
-    this.wakeCiWatch = ciWatch.wake;
     const nodeWaitWatch = startWatch(() => {
       if (this.globalPause) return null;
       const next: number[] = [...this.projects.values()].flatMap(({ executor }) => executor.nextNodeCheck() ?? []);
@@ -749,7 +739,6 @@ export class Engine extends EventEmitter {
       id,
       dir,
       templates,
-      ciScheduled: () => this.wakeCiWatch(),
       db,
       project: loaded.project!,
       defs: loaded,
@@ -1113,7 +1102,6 @@ export class Engine extends EventEmitter {
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
     this.stopMergeWatch();
-    this.stopCiWatch();
     this.stopNodeWaitWatch();
     await this.nodeTests.close();
     const chats: Promise<void> = this.stopAgentChats();

@@ -66,8 +66,8 @@ export function NodeTestPanel({ node, sidecars, sidecarReady, disabled, onStateC
       active.reload();
     }
   }, [view.error]);
-  const repository: boolean = node?.kind === "repository";
-  const types: ArtifactType[] = node && !repository ? inputTypes(node) : [];
+  const accountCommand: boolean = node?.kind === "command" && node.account !== undefined;
+  const types: ArtifactType[] = node && !accountCommand ? inputTypes(node) : [];
   const required: Set<ArtifactType> = node ? requiredTypes(node) : new Set();
   const problems = types.flatMap((type) => {
     const value = values[type];
@@ -106,12 +106,12 @@ export function NodeTestPanel({ node, sidecars, sidecarReady, disabled, onStateC
     setNote("");
     active.reload();
   });
-  const canRun: boolean = connected && !disabled && !!node && !repository && sidecarReady && !running && !anotherTest && !missing.length && !problems.length;
+  const canRun: boolean = connected && !disabled && !!node && !accountCommand && sidecarReady && !running && !anotherTest && !missing.length && !problems.length;
   return <Card title="Test" actions={<Button disabled={!connected || reset.busy} loading={reset.busy} onClick={() => void reset.run()}>Reset test folder</Button>}>
     <div className={ui.stack}>
       <p className={ui.muted}>Runs the node with the editor's current content, saved or not. All tests share one folder and keep their changes until you reset it.</p>
-      {repository && <Alert tone="accent">Repository nodes change real remotes, so they cannot be tested here.</Alert>}
-      {!repository && node && <>
+      {accountCommand && <Alert tone="accent">Commands with an account can act on real remotes and cannot be tested here.</Alert>}
+      {!accountCommand && node && <>
         {types.length === 0
           ? <p className={ui.muted}>This node takes no inputs.</p>
           : <div className={s.inputs}>
@@ -131,7 +131,7 @@ export function NodeTestPanel({ node, sidecars, sidecarReady, disabled, onStateC
         </div>
         <ErrorText error={start.error ?? stop.error ?? answer.error ?? reset.error ?? active.error} />
       </>}
-      {!repository && !node && <ErrorText error="The node definition is not valid. Fix it before testing." />}
+      {!accountCommand && !node && <ErrorText error="The node definition is not valid. Fix it before testing." />}
       <ErrorText error={view.error} />
       {view.data && <>
         <div className={ui.row}>

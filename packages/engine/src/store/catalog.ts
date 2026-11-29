@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { argvShellScript, Node, Recipe } from "@pecore/schemas";
-import type { CommandNode, OutcomeRule, OutputRule, RepositoryNode } from "@pecore/schemas";
+import { argvShellScript, hasCommandAccount, Node, Recipe } from "@pecore/schemas";
+import type { CommandNode, OutcomeRule, OutputRule } from "@pecore/schemas";
 import type Database from "better-sqlite3";
 
 type NodeRow = {
   name: string;
   description: string;
   icon: string | null;
-  kind: Node["kind"];
+  kind: Node["kind"] | "repository";
   timeout_sec: number | null;
   changes_files: number | null;
   retry: number | null;
@@ -20,8 +20,9 @@ type NodeRow = {
   human_interface: string | null;
   chat_approved_hash: string | null;
   reads_only: number | null;
-  repository_account: string | null;
-  repository_script: string | null;
+  account?: string | null;
+  repository_account?: string | null;
+  repository_script?: string | null;
 };
 
 type RecipeRow = {
@@ -32,12 +33,9 @@ type RecipeRow = {
   on_base_changed: string | null;
   has_ends: number;
   has_layout: number;
-  ci_after: string | null;
-  ci_on: string | null;
-  ci_interval_sec: number | null;
-  ci_timeout_sec: number | null;
-  ci_max_corrections: number | null;
 };
+
+type LegacyRecipeCiRow = { after: string; on: string; intervalSec: number; timeoutSec: number; maxCorrections: number; checks: string[] };
 
 type StepRow = {
   step: string;
@@ -60,14 +58,18 @@ type EdgeRow = {
 };
 
 type CommandAction = "command" | "probe" | "mergedCheck";
-type CommandRules = NonNullable<RepositoryNode["probeRules"]>;
+type CommandRules = NonNullable<CommandNode["probeRules"]>;
 type CatalogTable = "nodes" | "recipes" | "node_content" | "icons";
 type NodeWait = NonNullable<CommandNode["wait"]>;
 
 export class Catalog {
   private waitsAvailable: boolean;
+  private readonly legacyAccounts: boolean;
+  private readonly legacyCi: boolean;
 
   constructor(readonly db: Database.Database) {
+    this.legacyAccounts = !!db.prepare("SELECT 1 FROM pragma_table_info('catalog_nodes') WHERE name = 'repository_account'").get();
+    this.legacyCi = !!db.prepare("SELECT 1 FROM pragma_table_info('catalog_recipes') WHERE name = 'ci_after'").get();
     this.waitsAvailable = Boolean(db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'catalog_node_waits'").get());
   }
 
@@ -88,7 +90,7 @@ export class Catalog {
     if (!row) return null;
     const list = (field: string): string[] => this.strings("SELECT value FROM catalog_node_lists WHERE node = ? AND field = ? ORDER BY position", name, field);
     const base = {
-      name, kind: row.kind, description: row.description, icon: row.icon ?? undefined, tags: list("tags"),
+      name, kind: row.kind === "repository" ? "command" : row.kind, description: row.description, icon: row.icon ?? undefined, tags: list("tags"),
       params: this.params("SELECT name, value FROM catalog_node_params WHERE node = ? ORDER BY name", name),
     };
     const timeout: { timeoutSec: number | null } = { timeoutSec: row.timeout_sec };
@@ -101,7 +103,7 @@ export class Catalog {
     };
     if (row.kind === "human") return Node.parse({ ...base, ...runnable, interface: row.human_interface });
     const common = { ...base, ...runnable, ...timeout, changesFiles: !!row.changes_files };
-    const wait: NodeWait | undefined = this.waitsAvailable && row.kind !== "repository"
+    const wait: NodeWait | undefined = this.waitsAvailable
       ? this.db.prepare<[string], NodeWait>("SELECT interval_sec AS intervalSec, timeout_sec AS timeoutSec FROM catalog_node_waits WHERE node = ?").get(name)
       : undefined;
     if (row.kind === "agent") {
@@ -123,11 +125,10 @@ export class Catalog {
       return json_value === null ? { outcome, stdoutJson: json_field, other: true } : { outcome, stdoutJson: json_field, value: JSON.parse(json_value) };
     });
     const inputs = { inputs: list("inputs"), optionalInputs: list("optionalInputs"), outcomeRules };
-    const remote = row.reads_only ? { readOnly: true } : {};
-    if (row.kind === "repository") return Node.parse({
-      ...remote,
-      ...common, ...inputs, account: row.repository_account,
-      script: row.repository_script ?? (command?.command?.length ? argvShellScript(command.command) : undefined),
+    const account: string | null | undefined = row.account ?? row.repository_account;
+    if (account) return Node.parse({
+      ...common, ...inputs, account, ...(row.reads_only ? { readOnly: true } : {}), ...(wait ? { wait } : {}),
+      script: row.repository_script ?? command?.script ?? (command?.command?.length ? argvShellScript(command.command) : undefined),
       outputRules: command?.outputRules,
       probe: probe?.command ?? (probe?.script ? { script: probe.script } : undefined), probeRules: probe?.rules,
       mergedCheck: merged?.command ?? (merged?.script ? { script: merged.script } : undefined), mergedCheckRules: merged?.rules,
@@ -161,15 +162,18 @@ export class Catalog {
       const approved: string | null = this.chatApprovedHash(name);
       const wait = "wait" in node ? node.wait : undefined;
       this.delete("nodes", name);
+      const account: string | undefined = hasCommandAccount(node) ? node.account : undefined;
+      const legacy: boolean = this.legacyAccounts && hasCommandAccount(node);
       this.db.prepare(`INSERT INTO catalog_nodes
-        (name, description, icon, kind, shipped, timeout_sec, changes_files, retry, prompt, tier, agent_session, human_interface, repository_account, repository_script, chat_approved_hash, reads_only, agent_tracker_access, agent_tracker_account)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-        name, node.description, node.icon ?? null, node.kind, Number(shipped),
+        (name, description, icon, kind, shipped, timeout_sec, changes_files, retry, prompt, tier, agent_session, human_interface,
+          ${this.legacyAccounts ? "repository_account, repository_script" : "account"}, chat_approved_hash, reads_only, agent_tracker_access, agent_tracker_account)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${this.legacyAccounts ? ", ?" : ""}, ?, ?, ?, ?)`).run(
+        name, node.description, node.icon ?? null, legacy ? "repository" : node.kind, Number(shipped),
         "timeoutSec" in node ? node.timeoutSec : null, "changesFiles" in node ? Number(node.changesFiles) : null,
         "retry" in node ? node.retry : null, node.kind === "agent" ? node.prompt : null,
         node.kind === "agent" ? node.agent.tier ?? null : null, node.kind === "agent" ? node.agentSession : null,
         node.kind === "human" ? node.interface : null,
-        node.kind === "repository" ? node.account : null, node.kind === "repository" ? node.script : null,
+        account ?? null, ...(this.legacyAccounts ? [legacy && node.kind === "command" ? node.script : null] : []),
         approved, "readOnly" in node && node.readOnly ? 1 : null,
         node.kind === "agent" ? node.tracker?.access ?? null : null, node.kind === "agent" ? node.tracker?.account ?? null : null,
       );
@@ -189,7 +193,7 @@ export class Catalog {
         const insert: Database.Statement<[string, string, string]> = this.db.prepare("INSERT INTO catalog_node_outputs (node, outcome, type) VALUES (?, ?, ?)");
         for (const [outcome, type] of Object.entries(node.outputs)) insert.run(name, outcome, type);
       }
-      if ("inputs" in node) this.saveCommandNode(node);
+      if (node.kind === "command") this.saveCommandNode(node, legacy);
     })();
     if ("wait" in node && node.wait) this.waitsAvailable = true;
   }
@@ -200,12 +204,18 @@ export class Catalog {
 
   chatNode(name: string) {
     const node: Node | null = this.node(name);
-    if (node?.kind !== "repository") return null;
+    if (!hasCommandAccount(node)) return null;
     const checks: Record<string, string> = {};
     for (const check of [node.probe, node.mergedCheck]) {
       if (check && !Array.isArray(check)) checks[check.script] = this.content(check.script) ?? "";
     }
-    const executable = { ...node, description: undefined, tags: undefined, icon: undefined };
+    const executable = this.legacyAccounts ? {
+      inputs: node.inputs, optionalInputs: node.optionalInputs, outcomeRules: node.outcomeRules, outputRules: node.outputRules,
+      name: node.name, params: node.params, outcomes: node.outcomes, outputs: node.outputs, failOutcomes: node.failOutcomes,
+      scratchPaths: node.scratchPaths, retry: node.retry, kind: "repository", timeoutSec: node.timeoutSec, changesFiles: node.changesFiles,
+      account: node.account, readOnly: node.readOnly, script: node.script, probe: node.probe, probeRules: node.probeRules,
+      mergedCheck: node.mergedCheck, mergedCheckRules: node.mergedCheckRules,
+    } : { ...node, description: undefined, tags: undefined, icon: undefined };
     const hash: string = createHash("sha256").update(JSON.stringify({ executable, checks })).digest("hex");
     return { node, checks, hash, approved: hash === this.chatApprovedHash(name) };
   }
@@ -216,9 +226,9 @@ export class Catalog {
     return true;
   }
 
-  private saveCommandNode(node: CommandNode | RepositoryNode): void {
-    this.saveCommand(node.name, "command", node.kind === "command" ? node : { outputRules: node.outputRules });
-    if (node.kind === "repository") {
+  private saveCommandNode(node: CommandNode, legacy: boolean): void {
+    this.saveCommand(node.name, "command", legacy ? { outputRules: node.outputRules } : node);
+    if (node.account) {
       if (node.probe) this.saveCommand(node.name, "probe", Array.isArray(node.probe) ? { command: node.probe } : node.probe, node.probeRules);
       if (node.mergedCheck) this.saveCommand(node.name, "mergedCheck", Array.isArray(node.mergedCheck) ? { command: node.mergedCheck } : node.mergedCheck, node.mergedCheckRules);
     }
@@ -260,13 +270,19 @@ export class Catalog {
       name, description: row.description, icon: row.icon ?? undefined, start: row.start ?? undefined, onBaseChanged: row.on_base_changed ?? undefined,
       successOutcomes: list("successOutcomes"),
       ...(row.has_layout ? { layout: Object.fromEntries(layout.map(({ step, x, y }) => [step, { x, y }])) } : {}),
-      ...(row.ci_after === null ? {} : {
-        ci: { after: row.ci_after, on: row.ci_on, intervalSec: row.ci_interval_sec, timeoutSec: row.ci_timeout_sec, maxCorrections: row.ci_max_corrections, checks: list("ciChecks") },
-      }),
       nodes: this.recipeSteps(name, omitStartRead),
       edges: edges.filter(({ result }) => result === null).map((edge) => ({ ...connection(edge), to: edge.target, maxRounds: edge.max_rounds ?? undefined })),
       ...(row.has_ends ? { ends: edges.filter(({ result }) => result !== null).map((edge) => ({ ...connection(edge), result: edge.result })) } : {}),
     });
+  }
+
+  legacyRecipeCi(name: string): LegacyRecipeCiRow | undefined {
+    if (!this.legacyCi) return undefined;
+    const row = this.db.prepare<[string], Omit<LegacyRecipeCiRow, "checks">>(`
+      SELECT ci_after AS after, ci_on AS "on", ci_interval_sec AS intervalSec, ci_timeout_sec AS timeoutSec, ci_max_corrections AS maxCorrections
+      FROM catalog_recipes WHERE name = ? AND ci_after IS NOT NULL
+    `).get(name);
+    return row && { ...row, checks: this.strings("SELECT value FROM catalog_recipe_lists WHERE recipe = ? AND field = 'ciChecks' ORDER BY position", name) };
   }
 
   private recipeSteps(name: string, omitStartRead: boolean): Record<string, unknown> {
@@ -290,20 +306,22 @@ export class Catalog {
 
   saveRecipe(value: Recipe, shipped: boolean = false): void {
     const recipe: Recipe = Recipe.parse(value);
-    const { name, ci } = recipe;
+    const { name } = recipe;
     this.db.transaction(() => {
+      const legacy: LegacyRecipeCiRow | undefined = this.legacyCi ? this.legacyRecipeCi(name) : undefined;
       this.delete("recipes", name);
       this.db.prepare(`INSERT INTO catalog_recipes
         (name, description, icon, shipped, start, on_base_changed,
-          has_ends, has_layout, ci_after, ci_on, ci_interval_sec, ci_timeout_sec, ci_max_corrections)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+          has_ends, has_layout)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
         name, recipe.description, recipe.icon ?? null, Number(shipped), recipe.start ?? null, recipe.onBaseChanged ?? null,
-        Number(recipe.ends !== undefined), Number(recipe.layout !== undefined), ci?.after ?? null, ci?.on ?? null,
-        ci?.intervalSec ?? null, ci?.timeoutSec ?? null, ci?.maxCorrections ?? null,
+        Number(recipe.ends !== undefined), Number(recipe.layout !== undefined),
       );
       this.writeLists("INSERT INTO catalog_recipe_lists (recipe, field, position, value) VALUES (?, ?, ?, ?)", [name], {
-        successOutcomes: recipe.successOutcomes, ciChecks: ci?.checks,
+        successOutcomes: recipe.successOutcomes, ciChecks: legacy?.checks,
       });
+      if (legacy) this.db.prepare(`UPDATE catalog_recipes SET ci_after = ?, ci_on = ?, ci_interval_sec = ?, ci_timeout_sec = ?, ci_max_corrections = ? WHERE name = ?`)
+        .run(legacy.after, legacy.on, legacy.intervalSec, legacy.timeoutSec, legacy.maxCorrections, name);
       this.saveRecipeSteps(recipe);
       const insert: Database.Statement = this.db.prepare(`INSERT INTO catalog_recipe_edges
         (recipe, position, source, outcome, target, result, max_rounds) VALUES (?, ?, ?, ?, ?, ?, ?)`);

@@ -91,7 +91,13 @@ export const CommandNode = z
     wait: waitSetting("command"),
     inputs: z.array(ArtifactType).default([]),
     optionalInputs: z.array(ArtifactType).default([]),
-    script: z.string().trim().min(1, "Enter a command script."),
+    script: z.string().trim().default(""),
+    account: z.string().trim().min(1, "Choose a Git hosting account.").optional(),
+    readOnly: z.literal(true).optional(),
+    probe: CommandOrScript.optional(),
+    probeRules: JsonRule.optional(),
+    mergedCheck: CommandOrScript.optional(),
+    mergedCheckRules: JsonRule.optional(),
     outcomeRules: z.array(OutcomeRule).min(1),
     outputRules: z.record(Outcome, OutputRule).default({}),
   })
@@ -156,23 +162,11 @@ export function isForgeOperation(name: string): name is ForgeOperation {
   return name === "open-pr" || name === "create-repo";
 }
 
-export const RepositoryNode = CommandNode.pick({
-  inputs: true, optionalInputs: true, outcomeRules: true, outputRules: true,
-}).extend({
-  ...Base,
-  ...Runnable,
-  kind: z.literal("repository"),
-  timeoutSec: Timeout.default(120),
-  changesFiles: z.literal(false).default(false),
-  account: z.string({ error: "Choose a Git hosting account." }).trim().min(1, "Choose a Git hosting account."),
-  readOnly: z.literal(true).optional(),
-  script: z.string().trim().default(""),
-  probe: CommandOrScript.optional(),
-  probeRules: JsonRule.optional(),
-  mergedCheck: CommandOrScript.optional(),
-  mergedCheckRules: JsonRule.optional(),
-});
-export type RepositoryNode = z.infer<typeof RepositoryNode>;
+export type AccountCommand = CommandNode & { account: string };
+
+export function hasCommandAccount(node: Node | null | undefined): node is AccountCommand {
+  return node?.kind === "command" && node.account !== undefined;
+}
 
 export function argvShellScript(argv: readonly string[]): string {
   return "exec " + argv.map((arg) => "'" + arg.replaceAll("'", "'\\''").replace(placeholderToken, (whole: string, key: string) =>
@@ -181,19 +175,22 @@ export function argvShellScript(argv: readonly string[]): string {
 }
 
 export function upgradeLegacyNode(value: unknown, sidecars: Readonly<Record<string, string>>): unknown {
-  if (!value || typeof value !== "object" || !("kind" in value) || value.kind !== "command") return value;
+  if (!value || typeof value !== "object" || !("kind" in value)) return value;
+  if (value.kind === "repository") return { timeoutSec: 120, changesFiles: false, ...value, kind: "command" };
+  if (value.kind !== "command") return value;
   const node: Record<string, unknown> = { ...value };
   if (node.runsAs !== undefined && node.runsAs !== "project-user" && node.runsAs !== "engine") return value;
   if (node.runsAs === "engine") {
     const account: unknown = Array.isArray(node.credentials) ? node.credentials[0] : undefined;
-    node.kind = "repository";
     node.account = account ?? "project.account";
     node.changesFiles = false;
     node.script = typeof node.script === "string" ? sidecars[node.script]
       : Array.isArray(node.command) && node.command.length > 0 && node.command.every((arg) => typeof arg === "string") ? argvShellScript(node.command) : undefined;
     delete node.command;
   } else {
-    for (const key of ["probe", "probeRules", "mergedCheck", "mergedCheckRules"]) delete node[key];
+    if (node.account === undefined) {
+      for (const key of ["probe", "probeRules", "mergedCheck", "mergedCheckRules"]) delete node[key];
+    }
     if (Array.isArray(node.command) && node.command.length > 0 && node.command.every((arg) => typeof arg === "string")) {
       node.script = argvShellScript(node.command as string[]);
     } else if (typeof node.script === "string" && /^[A-Za-z0-9._-]+\.sh$/.test(node.script) && Object.hasOwn(sidecars, node.script)) {
@@ -212,8 +209,16 @@ type Issue = { path: (string | number)[]; message: string };
 function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
   const issues: Issue[] = [];
   const wait = "wait" in node ? node.wait : undefined;
-  if (node.kind === "repository" && !node.script && !isForgeOperation(node.name)) {
-    issues.push({ path: ["script"], message: "Enter a repository script." });
+  if (node.kind === "command") {
+    if (!node.script && !(node.account && isForgeOperation(node.name))) {
+      issues.push({ path: ["script"], message: "Enter a command script." });
+    }
+    if (node.account && node.changesFiles) issues.push({ path: ["changesFiles"], message: "Commands with an account run outside the work folder." });
+    if (!node.account) {
+      for (const key of ["readOnly", "probe", "probeRules", "mergedCheck", "mergedCheckRules"] as const) {
+        if (node[key] !== undefined) issues.push({ path: [key], message: "Choose a Git hosting account to use this setting." });
+      }
+    }
   }
   for (const [i, o] of node.failOutcomes.entries()) {
     if (wait && o === "pending") issues.push({ path: ["failOutcomes", i], message: "Pending schedules another check." });
@@ -257,8 +262,8 @@ function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
   return issues;
 }
 
-const NodeShape = z.discriminatedUnion("kind", [CommandNode, AgentNode, HumanNode, RepositoryNode], {
-  error: "Choose Agent, Command, Human or Repository.",
+const NodeShape = z.discriminatedUnion("kind", [CommandNode, AgentNode, HumanNode], {
+  error: "Choose Agent, Command or Human.",
 });
 const NodeDefinition = NodeShape.superRefine((node, ctx) => {
   for (const issue of checkNode(node)) ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
@@ -306,5 +311,5 @@ export function isHumanNode(node: Node): node is HumanNode {
 
 export function automaticOutputs(node: Node): ArtifactType[] {
   if (node.kind === "human") return [];
-  return [...(node.changesFiles ? ["diff" as const] : []), ...(node.kind === "command" ? ["log" as const] : [])];
+  return [...(node.changesFiles ? ["diff" as const] : []), ...(node.kind === "command" && !node.account ? ["log" as const] : [])];
 }

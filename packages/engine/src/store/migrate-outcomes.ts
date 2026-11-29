@@ -70,13 +70,20 @@ function migrateCatalogRecipes(db: Database.Database, lookup: OutcomeLookup): vo
       if (renamed !== outcome) saveEdge.run(renamed, name, position);
     }
     const success: string[] = recipe.successOutcomes;
-    const ci: string | undefined = recipe.ci?.on;
+    const ci = catalog.legacyRecipeCi(name);
+    if (ci) {
+      const outcome: string = atStep(ci.after, ci.on);
+      if (outcome !== ci.on) saveCi.run(outcome, name);
+    }
     renameRecipeOutcomes(recipe, lookup);
-    if (recipe.ci && recipe.ci.on !== ci) saveCi.run(recipe.ci.on, name);
     for (const [position, value] of recipe.successOutcomes.entries()) {
       if (value !== success[position]) saveSuccess.run(value, name, position);
     }
   }
+}
+
+function renameLegacyCiOutcome(recipe: Recipe & { ci?: { after: string; on: string } }, lookup: OutcomeLookup): void {
+  if (recipe.ci) recipe.ci.on = recipeStepOutcomes(recipe, lookup)(recipe.ci.after, recipe.ci.on);
 }
 
 function migrateJobs(db: Database.Database, fallback: OutcomeLookup): void {
@@ -103,6 +110,7 @@ function migrateJobs(db: Database.Database, fallback: OutcomeLookup): void {
       const lookup: OutcomeLookup = snapshotLookup(payload.definitions, fallback);
       latest.set(event.job_id!, lookup);
       const oldRecipeHash: string = definitionHash(payload.recipe);
+      renameLegacyCiOutcome(payload.recipe, lookup);
       renameRecipeOutcomes(payload.recipe, lookup);
       if (payload.definitions) updateSnapshot(payload.definitions, payload.recipe, oldRecipeHash, lookup);
       saveEvent.run(JSON.stringify(payload), event.id);
@@ -128,7 +136,9 @@ function migrateJobs(db: Database.Database, fallback: OutcomeLookup): void {
   };
   for (const job of jobs) {
     const recipe: Recipe = structuredClone(before.get(job.id)!);
-    renameRecipeOutcomes(recipe, latest.get(job.id) ?? fallback);
+    const lookup: OutcomeLookup = latest.get(job.id) ?? fallback;
+    renameLegacyCiOutcome(recipe, lookup);
+    renameRecipeOutcomes(recipe, lookup);
     saveJob.run(JSON.stringify(recipe), job.failure_reason === null ? null : renameRouteReason(job.failure_reason, forJob(job.id)), job.id);
   }
   for (const run of runs.values()) {

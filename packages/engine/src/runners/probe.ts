@@ -1,10 +1,10 @@
-import type { RepositoryNode } from "@pecore/schemas";
+import type { CommandNode } from "@pecore/schemas";
 import { run, SpawnError } from "./process";
 import type { RunParams, RunResult } from "./process";
 
 export type ProbeResult = "done" | "not_done" | "unknown";
 
-type JsonRule = NonNullable<RepositoryNode["probeRules"]>;
+type JsonRule = NonNullable<CommandNode["probeRules"]>;
 
 export function readJsonField(stdout: string, field: string): unknown {
   let value: unknown = JSON.parse(stdout);

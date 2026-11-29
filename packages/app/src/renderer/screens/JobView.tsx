@@ -28,7 +28,7 @@ function deliveredBranch(runs: NodeRunView[], snapshot: ReturnType<typeof useRec
     if (outcome !== "success") return false;
     const use: string | undefined = snapshot?.recipe.nodes[node]?.use;
     const definition = use ? snapshot?.definitions.get(use) : undefined;
-    return use === "git-delivery" || (use === "open-pr" && definition?.kind === "repository" && definition.outputs.success === undefined);
+    return use === "git-delivery" || (use === "open-pr" && definition?.kind === "command" && !!definition.account && definition.outputs.success === undefined);
   });
 }
 

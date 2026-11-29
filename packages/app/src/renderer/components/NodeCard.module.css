@@ -71,10 +71,6 @@
   --recipe-node-stripe: light-dark(#ad6500, #ffc866);
 }
 
-.repository {
-  --recipe-node-kind: var(--status-success);
-}
-
 .start {
   --recipe-node-kind: var(--status-success);
 }

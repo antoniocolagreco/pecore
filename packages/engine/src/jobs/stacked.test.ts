@@ -23,7 +23,7 @@ const nodes = (marker: string): Record<string, object> => ({
   deliver: {
     name: "deliver",
     description: "pretends to open a pull request",
-    kind: "repository",
+    kind: "command",
     account: "git-fixture",
     script: `jq -nc --arg url "https://forge.example.com/pr/$PECORE_JOB_ID" '{title:"Work",body:"",url:$url}'`,
     probe: ["/bin/sh", "-c", "exit 0"],

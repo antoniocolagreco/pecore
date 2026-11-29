@@ -41,7 +41,7 @@ describe("definition routes", () => {
     const live: LiveMessage[] = [];
     engine.on("live", (m: LiveMessage) => live.push(m));
     engine.catalog.saveNode(Node.parse({
-      kind: "repository", name: "create-repo", description: "Legacy setup template", account: "project.account",
+      kind: "command", changesFiles: false, timeoutSec: 120, name: "create-repo", description: "Legacy setup template", account: "project.account",
       outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     }), true);
     const nodes = await call("listDefinitions", { query: { dir: "templates/nodes" } });
@@ -83,7 +83,7 @@ describe("definition routes", () => {
         script: "echo ticket", outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
       });
       expect((await call("validateDefinition", { body: { path, content } })).errors).toMatchObject([
-        { path: "kind", message: "Choose Agent, Command, Human or Repository." },
+        { path: "kind", message: "Choose Agent, Command or Human." },
       ]);
       await expect(call("saveDefinition", { params: { path }, body: { content, baseSha256: null } })).rejects.toMatchObject({ status: 400 });
       expect(engine.catalog.node("old-tracker")).toBeNull();
