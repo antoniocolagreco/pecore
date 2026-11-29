@@ -1,4 +1,4 @@
-# <PE/CORE> UI
+# PE/CORE UI
 
 *   **Author:** Antonio Colagreco
 *   **Status:** Approved (EGM stages 5-8 applied; stage 9 not applicable). The `packages/app` table of design.md matches the Screens table below.
@@ -8,7 +8,7 @@
 
 ## Problem Statement
 
-<PE/CORE> runs many jobs at once, each through a recipe graph of agents, checks, reviews and deliveries (design.md Overview). The user leaves it working and comes back. When they come back they need two answers at once: what is waiting for them, and what was delivered. Without a UI built for that, the user digs through logs and graphs to find the one review that blocks five jobs, and cannot tell a delivered PR from a rejected spec.
+PE/CORE runs many jobs at once, each through a recipe graph of agents, checks, reviews and deliveries (design.md Overview). The user leaves it working and comes back. When they come back they need two answers at once: what is waiting for them, and what was delivered. Without a UI built for that, the user digs through logs and graphs to find the one review that blocks five jobs, and cannot tell a delivered PR from a rejected spec.
 
 ## Goals
 
@@ -26,7 +26,7 @@
 *   Translation: the UI is in English only.
 *   Invented figures: no progress percentages, no remaining subscription quota unless the connector reports it, no LLM-written summaries (UI6, UI11).
 *   A graph of stacked jobs: stacks are a tree in the lists (UI9).
-*   Project language detection: <PE/CORE> does not know a project's language.
+*   Project language detection: PE/CORE does not know a project's language.
 *   Actions on the forge from delete: deleting a job or a project never touches the remote (design.md 4.8).
 
 ## Terms
@@ -156,7 +156,7 @@ The prototype shows the Notifications list and detail pane and the node inspecto
 
 ### Navigation (left)
 
-*   The expanded sidebar shows "<PE/CORE>" as the product name.
+*   The expanded sidebar shows "PE/CORE" as the product name.
 *   Window: menu on the left, the page in the centre, the Assistant chat on the right. By default the chat takes 35% of the width, between 340 and 520 px, so tables written by agents fit.
 *   The menu starts collapsed. It collapses again when the window narrows below 1024 px. The button at the top left expands or collapses it at any width. Collapsed, it is a column of icons, each showing its name on pointing.
 *   The chat panel's width changes by dragging its left edge or with the arrow keys on it.
@@ -171,11 +171,11 @@ The prototype shows the Notifications list and detail pane and the node inspecto
 
 *   Command palette button, global pause and play (IA1). No notification bell: notifications are a page of the menu.
 *   While the global pause is on, a banner says so, with Play.
-*   A system notification is shown only when the <PE/CORE> window is not focused.
+*   A system notification is shown only when the PE/CORE window is not focused.
 
 ### Tray (IA6)
 
-*   Icon with the number of running jobs and items to decide; menu with "Open <PE/CORE>" and "Quit". Closing the window keeps the app and its jobs running here (UI15).
+*   Icon with the number of running jobs and items to decide; menu with "Open PE/CORE" and "Quit". Closing the window keeps the app and its jobs running here (UI15).
 
 ### Command palette (IA7)
 
@@ -260,7 +260,7 @@ The prototype shows the Notifications list and detail pane and the node inspecto
 *   Compaction: the Compact button, or `/compact` typed as a message, sends the harness's own compaction command to the chat's session. The chat shows a divider ("Compacting the conversation…", then "Conversation compacted"), no reply.
 *   Chat compacts at the maximum threshold or after five idle minutes above the automatic threshold. The Assistant card sets Assistant thresholds. Each Project Manager uses the thresholds of its selected card.
 *   A project node that makes a change shows a chat card with its inputs, account and target. Approve runs the action once. Reject dismisses it. Read-only nodes run directly.
-*   The Assistant can change a project's name, base branch, services Compose path and Project Manager name and colour: a "Change project" card lists each change as "old → new" with Confirm and Reject, and nothing changes before Confirm. Sending a job or other frequent operations have no card. A deletion request shows the project and what will be removed in a card with Confirm and Reject. Confirm deletes <PE/CORE>'s data only, using the same operation as the project settings page.
+*   The Assistant can change a project's name, base branch, services Compose path and Project Manager name and colour: a "Change project" card lists each change as "old → new" with Confirm and Reject, and nothing changes before Confirm. Sending a job or other frequent operations have no card. A deletion request shows the project and what will be removed in a card with Confirm and Reject. Confirm deletes PE/CORE's data only, using the same operation as the project settings page.
 *   "Ask the AI" (IE5) puts the cursor in the chat with the current screen's object as context.
 *   Context chip: one at a time, a reference with its scope: "Project Shop", "Job Fix login timeout", "Recipe feature (project Shop)", "Template recipe feature", "Node builder (project Shop)" or "Template node builder". It shows the object of the current screen and changes on navigation; pinning keeps it; removing it sends the next message with no context.
 *   Message box triggers: `/` at the start of the message box opens the chat commands, today `/compact`, filtered as the user types. Enter or a click runs the highlighted command. `@` opens a search of the projects, jobs and recipes the chat can reach, filtered as the user types: the Assistant searches every project and job, and a project chat searches the project, its jobs and its recipes. A recipe result reads "Recipe … (project …)". Node and recipe templates are not offered. Enter or a click chooses the highlighted result. Choosing a result removes the typed mention and replaces the context chip with that reference, as if the user had pinned it. Arrow keys move in either menu and keep the highlighted row in view; Escape closes it and keeps the typed text; a failed search shows its reason instead of "No matches". The menu opens above the message box.
@@ -295,7 +295,7 @@ Cancel on Inputs discards the inputs; Cancel during Create undoes the tasks done
 
 ### Import project (dialog)
 
-*   "Choose archive…" and "Choose folder…" open native pickers for a local <PE/CORE> export or its extracted folder. The dialog shows a warning to review every script and prompt, findings, and which content the checks could review.
+*   "Choose archive…" and "Choose folder…" open native pickers for a local PE/CORE export or its extracted folder. The dialog shows a warning to review every script and prompt, findings, and which content the checks could review.
 *   Map each required forge account to a local account. If only one fits, it is selected. A new project ID field appears only when the original is taken and starts with a free ID. "Import" imports the project and opens its page. The local account choices use the labels of project Settings.
 *   In chat, the Assistant shows the same warning, findings, coverage and account choices. "Confirm" imports and gives a link to the project. "Reject" dismisses the proposal. The Assistant can also review a shared project on its own.
 
@@ -397,11 +397,11 @@ Cancel on Inputs discards the inputs; Cancel during Create undoes the tasks done
 *   Services runtime starts as None and fills itself at app start when Docker (or OrbStack, Colima) or Podman is running; the user can still change it.
 *   Projects: "Projects folder", typed by hand or picked with "Choose…", default the user's home (`~`). A new project's folder starts as this folder plus the project id, in the wizard and in the chat.
 *   Protected mode (IF6): one switch with a short explanation (agents cannot read your files and logins; one login per harness account for `pecore-agent`; agents can read all `pecore-agent` logins). Turning it on opens the admin prompt; if it cannot (no polkit agent), the page shows the exact script with a Copy button and "I ran it, recheck". Turning it off asks whether to also remove `pecore-agent`. The section lists no AI tools: Accounts > AI tools lists them in both modes and holds their Log in buttons and Check.
-*   Diagnostics, with the description "Checks that the tools <PE/CORE> needs are installed and that your <PE/CORE> data folder is private to you.": "Recheck prerequisites", with a link to the setting each failed check points to, and "Recheck permissions". When the data folder is private, the checks list ends with the row "Only you can read your <PE/CORE> data folder." with a green check, like the tools above it. When another user can read it, a warning Alert appears for each finding, with the command that fixes it.
+*   Diagnostics, with the description "Checks that the tools PE/CORE needs are installed and that your PE/CORE data folder is private to you.": "Recheck prerequisites", with a link to the setting each failed check points to, and "Recheck permissions". When the data folder is private, the checks list ends with the row "Only you can read your PE/CORE data folder." with a green check, like the tools above it. When another user can read it, a warning Alert appears for each finding, with the command that fixes it.
 
 ### Zero-config start (replaces the first run checklist)
 
-Goal: minimum friction. The user opens <PE/CORE> and it works, with no setting to fill and no file to edit.
+Goal: minimum friction. The user opens PE/CORE and it works, with no setting to fill and no file to edit.
 
 *   No location window: `PECORE_HOME` is `~/.pecore` unless a location is already stored. Moving it from Settings is a later feature.
 *   No first run screen and no `firstRunDone`. The app opens on Factory, with the Assistant chat on the right and the cursor in its message box.

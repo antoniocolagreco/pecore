@@ -144,7 +144,7 @@ class FileOAuthProvider implements OAuthClientProvider {
 
   get clientMetadata(): OAuthClientMetadata {
     return {
-      client_name: "PeCore",
+      client_name: "PE/CORE",
       redirect_uris: [this.redirect],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
@@ -229,7 +229,7 @@ function startCallback(): Promise<Callback> {
       return;
     }
     response.writeHead(200, { "Content-Type": "text/html" });
-    response.end("<h1>Authorized</h1><p>You can close this window and return to PeCore.</p>");
+    response.end("<h1>Authorized</h1><p>You can close this window and return to PE/CORE.</p>");
     resolveCode({ code: value, state: url.searchParams.get("state") });
   });
   return new Promise((resolve, reject) => {

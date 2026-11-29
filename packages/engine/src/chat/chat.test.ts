@@ -1329,7 +1329,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const assistantPrompt: string = await readFile(join(t.root, "assistant.json"), "utf8");
       expect(assistantPrompt).toContain("call delegate_to_pm");
       expect(assistantPrompt).toContain("Never say the work is done");
-      expect(assistantPrompt).toContain("<PE/CORE> stands for Product Engineering Core");
+      expect(assistantPrompt).toContain("PE/CORE stands for Product Engineering Core");
       expect(assistantPrompt).toContain("still under active development");
       const m = mcp(tokenFileOf("assistant"));
       await m.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });

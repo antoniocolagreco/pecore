@@ -153,7 +153,7 @@ describe("auto-setup", () => {
     const standard = app.engine.global().profiles.profiles.find(({ id }) => id === "claude-code-standard")!;
     expect(app.engine.chatAgent()?.model).toEqual({ account: standard.account, model: standard.model, effort: standard.effort });
     expect(app.engine.global().profiles.profiles).toHaveLength(12);
-    expect(s.notices).toEqual([{ kind: "auto-setup", title: "<PE/CORE> setup", body: "Set up Claude Code, Codex, and OpenCode: 12 profiles added" }]);
+    expect(s.notices).toEqual([{ kind: "auto-setup", title: "PE/CORE setup", body: "Set up Claude Code, Codex, and OpenCode: 12 profiles added" }]);
     expect(await app.call("listNotifications")).toContainEqual(expect.objectContaining({ kind: "auto-setup", body: "Set up Claude Code, Codex, and OpenCode: 12 profiles added" }));
     expect(await app.call("getSetup")).toEqual({
       harnesses: [
@@ -345,7 +345,7 @@ describe("auto-setup", () => {
     expect((await s.records()).accounts).toEqual({ accounts: [expect.objectContaining({ id: "claude-code", connector: "claude-code" })] });
     expect((((await s.records()).profiles) as { profiles: unknown[] }).profiles).toHaveLength(4);
     expect((await app.call("getAgents")).value.agents).toMatchObject([{ name: "Assistant", model: { account: "claude-code" } }, { name: "Default Agent", model: { account: "claude-code" } }]);
-    expect(s.notices).toEqual([{ kind: "auto-setup", title: "<PE/CORE> setup", body: "Set up Claude Code: 4 profiles added" }]);
+    expect(s.notices).toEqual([{ kind: "auto-setup", title: "PE/CORE setup", body: "Set up Claude Code: 4 profiles added" }]);
     expect(await app.call("getSetup")).toEqual({
       harnesses: [
         { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: true, loginCheck: "identity" },

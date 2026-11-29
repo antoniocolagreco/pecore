@@ -1,1 +1,1 @@
-export const appName = "<PE/CORE>";
+export const appName = "PE/CORE";

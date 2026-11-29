@@ -11,7 +11,7 @@ export class GitError extends Error {
   }
 }
 
-const safety = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "user.name=PeCore", "-c", "user.email=pecore@localhost", "-c", "commit.gpgsign=false"];
+const safety = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "user.name=PE/CORE", "-c", "user.email=pecore@localhost", "-c", "commit.gpgsign=false"];
 
 type Opts = { env?: Record<string, string>; input?: string; allowFail?: boolean };
 
@@ -36,7 +36,7 @@ export async function readGitAuthor(): Promise<CommitAuthor> {
 
 export function gitIdentityEnv(): Promise<Record<string, string>> {
   identity ??= readGitAuthor().then((author) => {
-    const name: string = author.name || "PeCore";
+    const name: string = author.name || "PE/CORE";
     const email: string = author.email || "pecore@localhost";
     return { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email };
   });
