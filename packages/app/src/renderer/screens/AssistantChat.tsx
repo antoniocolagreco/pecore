@@ -1,14 +1,14 @@
 import { ChatConfirmationRow, ChatForm, ChatImageMime, ExportFinding, ImportProjectPreview, chatAttachmentMaxBytes, chatCompactCommand, chatFormProblem } from "@pecore/schemas";
-import type { ChatActionView, ChatAttachmentView, ChatDetail, ChatFormAnswer, ChatFormAnswers, ChatFormQuestion, ChatMessageView, ChatSender, ProjectManagerIdentity } from "@pecore/schemas";
+import type { ChatActionView, ChatAttachmentView, ChatDetail, ChatFormAnswer, ChatFormAnswers, ChatFormQuestion, ChatMessageView, ChatReference, ChatSender, DefinitionEntry, JobView, ProjectManagerIdentity, ProjectView } from "@pecore/schemas";
 import { errorMessage } from "@pecore/agents/error-message";
 import { ProjectManagerAvatar } from "../components/ProjectManager";
-import { Fragment, createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, createContext, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import ReactMarkdown from "react-markdown";
 import { Link, useLocation, useSearchParams } from "react-router";
 import remarkGfm from "remark-gfm";
 import { call } from "../api/client";
-import { useAction, useData } from "../api/hooks";
+import { errorText, useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { ChatConfirmation } from "../components/ChatConfirmation";
 import { ExportFindings, ImportSelectionFields, ProjectSecurityReview, useImportSelection } from "../components/ProjectShare";
@@ -17,8 +17,8 @@ import type { StateInfo } from "../components/states";
 import { ErrorText, ui } from "../components/ui";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, RadioGroup } from "../ds/choice";
-import { TextTable } from "../ds/data";
-import { Alert, Badge, EmptyState, Spinner } from "../ds/feedback";
+import { TextTable, dataStyles, listItemClass } from "../ds/data";
+import { Alert, Badge, Card, EmptyState, Spinner } from "../ds/feedback";
 import { TextField } from "../ds/field";
 import { ArrowUpIcon, ClipIcon, CompactIcon, SparkIcon, TrashIcon, XIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
@@ -30,7 +30,7 @@ type ActionLink = { to: string; label: string };
 type ChatApi = {
   get(): Promise<ChatDetail>;
   clear(): Promise<unknown>;
-  send(body: { text: string; attachmentIds: string[] }): Promise<unknown>;
+  send(body: { text: string; context?: ChatReference[]; attachmentIds: string[] }): Promise<unknown>;
   upload(body: { name: string; mime: string; data: string }): Promise<ChatAttachmentView>;
   attachment(id: string): Promise<{ mime: string; data: string }>;
   retry(id: string): Promise<unknown>;
@@ -40,6 +40,22 @@ type ChatApi = {
 type ChatTarget = { api: ChatApi; agent: string; project: string | null };
 type ProjectEntry = { name: string; pm: ProjectManagerIdentity | null };
 type ChatPeople = { projects: Map<string, ProjectEntry> };
+type Trigger = { kind: "command"; query: string } | { kind: "mention"; query: string; start: number; end: number };
+type MentionItem = { id: string; label: string; scope: string; detail: string; reference: ChatReference };
+type MentionDefinition = { name: string; project: string | null };
+type MentionCatalog = { jobs: JobView[]; recipes: MentionDefinition[]; templates: MentionDefinition[] };
+type MenuItem = { id: string; label: string; detail: string; disabled?: boolean; run(): void };
+const chatCommands: { name: string; description: string }[] = [{ name: chatCompactCommand, description: "Compact the conversation" }];
+
+function triggerAt(text: string, caret: number): Trigger | null {
+  if (/^\/\S*$/.test(text)) return { kind: "command", query: text.slice(1).toLowerCase() };
+  const before: string = text.slice(0, caret);
+  const match: RegExpExecArray | null = /(^|\s)@([^\s@]*)$/.exec(before);
+  if (!match) return null;
+  const query: string = match[2] ?? "";
+  const trailing: number = /^[^\s@]*/.exec(text.slice(caret))?.[0].length ?? 0;
+  return { kind: "mention", query, start: before.length - query.length - 1, end: caret + trailing };
+}
 
 function chatApi(project: string | null): ChatApi {
   if (project === null) {
@@ -515,21 +531,35 @@ function Compaction({ message }: { message: ChatMessageView }) {
   );
 }
 
-function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTarget }: {
+function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTarget, project, projects, compactBusy, onCompact }: {
   supportsImages: ChatDetail["supportsImages"];
   connected: boolean;
   ready: boolean;
   reload(): void;
   autoFocus?: boolean;
   dropTarget: RefObject<HTMLElement | null>;
+  project: string | null;
+  projects: ProjectView[];
+  compactBusy: boolean;
+  onCompact(): void;
 }) {
   const [message, setMessage] = useState<string>("");
   const [files, setFiles] = useState<SelectedFile[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [dragging, setDragging] = useState<boolean>(false);
+  const [context, setContext] = useState<{ reference: ChatReference; scope: string; label: string } | null>(null);
+  const [trigger, setTrigger] = useState<Trigger | null>(null);
+  const [active, setActive] = useState<number>(0);
+  const [catalog, setCatalog] = useState<MentionCatalog | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState<boolean>(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const dismissed = useRef<string | null>(null);
   const nextKey = useRef<number>(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const activeOption = useRef<HTMLLIElement>(null);
+  const pendingCaret = useRef<number | null>(null);
+  const menuId: string = useId();
   const { api, agent } = useContext(ChatContext);
   const send = useAction(async () => {
     const attachmentIds: string[] = [];
@@ -543,10 +573,11 @@ function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTar
       }
       attachmentIds.push(attachmentId);
     }
-    await api.send({ text: message, attachmentIds });
+    await api.send({ text: message, ...(context ? { context: [context.reference] } : {}), attachmentIds });
     setMessage("");
     setFiles([]);
     setFileError(null);
+    setTrigger(null);
     input.current?.focus();
     reload();
   });
@@ -601,9 +632,158 @@ function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTar
     };
   }, [dropTarget]);
 
+  const mentioning: boolean = trigger?.kind === "mention";
+  const sharesTemplates: boolean = project !== null && projects.find(({ id }) => id === project)?.project?.recipes !== undefined;
+  useEffect(() => {
+    if (!mentioning) return;
+    let live: boolean = true;
+    setCatalogLoading(true);
+    setCatalogError(null);
+    const dirs: { dir: string; project: string | null }[] = project === null
+      ? [{ dir: "templates/recipes", project: null }, { dir: "templates/nodes", project: null }]
+      : sharesTemplates
+        ? [{ dir: `projects/${project}/recipes`, project }, { dir: "templates/nodes", project: null }]
+        : [{ dir: `projects/${project}/recipes`, project }, { dir: `projects/${project}/nodes`, project }];
+    const load = async ({ dir, project: owner }: { dir: string; project: string | null }): Promise<{ recipes: MentionDefinition[]; templates: MentionDefinition[] }> => {
+      const entries: DefinitionEntry[] = await call("listDefinitions", { query: { dir } });
+      const items: MentionDefinition[] = entries.filter(({ path }) => path.endsWith(".json")).map(({ path, value }) => ({
+        name: string(object(value).name) || (path.split("/").at(-1) ?? path).replace(/\.json$/, ""),
+        project: owner,
+      }));
+      return dir.endsWith("/recipes") ? { recipes: items, templates: [] } : { recipes: [], templates: items };
+    };
+    const jobsRequest: Promise<{ value: JobView[]; error: unknown }> = call("listJobs", { query: project === null ? {} : { project } })
+      .then((value) => ({ value, error: null }), (error: unknown) => ({ value: [] as JobView[], error }));
+    void Promise.all([jobsRequest, Promise.allSettled(dirs.map(load))]).then(([jobsResult, definitionResults]) => {
+      if (!live) return;
+      setCatalog({
+        jobs: jobsResult.value,
+        recipes: definitionResults.flatMap((result) => result.status === "fulfilled" ? result.value.recipes : []),
+        templates: definitionResults.flatMap((result) => result.status === "fulfilled" ? result.value.templates : []),
+      });
+      const failure: unknown = jobsResult.error !== null ? jobsResult.error
+        : definitionResults.length > 0 && definitionResults.every((result) => result.status === "rejected") ? definitionResults[0]?.reason
+        : null;
+      setCatalogError(failure === null || failure === undefined ? null : errorText(failure));
+      setCatalogLoading(false);
+    });
+    return () => {
+      live = false;
+    };
+  }, [mentioning, project, sharesTemplates]);
+
+  const projectNames: Map<string, string> = new Map(projects.map(({ id, project: value }) => [id, value?.name ?? id]));
+  const mentionItems: MentionItem[] = [
+    ...projects.filter(({ id }) => project === null || id === project).map(({ id, project: value }): MentionItem => ({
+      id: `project:${id}`, label: value?.name ?? id, scope: "Project", detail: "Project", reference: { project: id },
+    })),
+    ...(catalog?.jobs ?? []).filter(({ projectId }) => project === null || projectId === project).map((job): MentionItem => ({
+      id: `job:${job.id}`, label: job.title, scope: "Job", detail: `Job · ${projectNames.get(job.projectId) ?? job.projectId}`, reference: { jobId: job.id },
+    })),
+    ...(catalog?.recipes ?? []).map((entry): MentionItem => entry.project === null
+      ? { id: `template-recipe:${entry.name}`, label: entry.name, scope: "Template recipe", detail: "Template recipe", reference: { template: entry.name } }
+      : {
+        id: `recipe:${entry.project}:${entry.name}`, label: `${entry.name} (project ${projectNames.get(entry.project) ?? entry.project})`, scope: "Recipe",
+        detail: "Recipe", reference: { project: entry.project, recipe: entry.name },
+      }),
+    ...(catalog?.templates ?? []).map((entry): MentionItem => entry.project === null
+      ? { id: `template-node:${entry.name}`, label: entry.name, scope: "Template node", detail: "Template node", reference: { template: entry.name } }
+      : {
+        id: `node:${entry.project}:${entry.name}`, label: `${entry.name} (project ${projectNames.get(entry.project) ?? entry.project})`, scope: "Node",
+        detail: "Node", reference: { project: entry.project, node: entry.name },
+      }),
+  ];
+  const query: string = trigger?.query.trim().toLowerCase() ?? "";
+  const menuItems: MenuItem[] = trigger?.kind === "command"
+    ? chatCommands.filter(({ name }) => name.slice(1).startsWith(query)).map(({ name, description }) => ({
+      id: name, label: name, detail: description, disabled: compactBusy, run: () => runCommand(name),
+    }))
+    : trigger?.kind === "mention"
+      ? mentionItems.filter((item) => `${item.label} ${item.detail}`.toLowerCase().includes(query)).slice(0, 50).map((item) => ({
+        id: item.id, label: item.label, detail: item.detail, run: () => chooseMention(item),
+      }))
+      : [];
+  const current: number = menuItems.length === 0 ? 0 : Math.min(active, menuItems.length - 1);
+  const menuLoading: boolean = mentioning && catalogLoading;
+  const menuError: string | null = mentioning ? catalogError : null;
+
+  useLayoutEffect(() => {
+    const caret: number | null = pendingCaret.current;
+    if (caret === null) return;
+    pendingCaret.current = null;
+    input.current?.setSelectionRange(caret, caret);
+  }, [message]);
+
+  useLayoutEffect(() => {
+    if (!trigger) return;
+    activeOption.current?.scrollIntoView?.({ block: "nearest" });
+  }, [current, trigger, menuItems.length]);
+
+  function keyAt(text: string, caret: number): string {
+    return `${caret}:${text}`;
+  }
+
+  function refreshTrigger(text: string, caret: number, reset: boolean): void {
+    if (dismissed.current === keyAt(text, caret)) return;
+    setTrigger(triggerAt(text, caret));
+    if (reset) setActive(0);
+  }
+
+  function changeMessage(text: string, caret: number): void {
+    dismissed.current = null;
+    setMessage(text);
+    refreshTrigger(text, caret, true);
+  }
+
+  function closeTrigger(): void {
+    dismissed.current = keyAt(message, input.current?.selectionStart ?? message.length);
+    setTrigger(null);
+  }
+
+  function runCommand(name: string): void {
+    dismissed.current = keyAt(message, input.current?.selectionStart ?? message.length);
+    setTrigger(null);
+    if (name !== chatCompactCommand) return;
+    setMessage("");
+    onCompact();
+  }
+
+  function chooseMention(item: MentionItem): void {
+    if (trigger?.kind !== "mention") return;
+    dismissed.current = keyAt(message, input.current?.selectionStart ?? trigger.end);
+    pendingCaret.current = trigger.start;
+    setMessage(message.slice(0, trigger.start) + message.slice(trigger.end));
+    setContext({ reference: item.reference, scope: item.scope, label: item.label });
+    setTrigger(null);
+    input.current?.focus();
+  }
+
   return (
     <div className={s.composerWrap}>
       {dragging && <div className={s.dropNotice} role="status">{disabled ? "The chat is not available" : "Drop files to attach"}</div>}
+      {context && <ul className={`${s.chips} ${s.contextBar}`} aria-label="Context">
+        <li className={s.chip} title={`${context.scope}: ${context.label}`}>
+          <span className={s.contextScope}>{context.scope}:</span>{" "}
+          <span>{context.label}</span>
+          <IconButton size="sm" className={s.chipRemove} label="Remove context" icon={<XIcon size="xs" />} disabled={disabled} onClick={() => setContext(null)} />
+        </li>
+      </ul>}
+      {trigger && <div onMouseDown={(event) => event.preventDefault()}>
+        <Card className={s.triggerMenu}>
+          <ul id={menuId} className={dataStyles.list} role="listbox" aria-label={trigger.kind === "command" ? "Chat commands" : "Context search"}>
+            {menuItems.map((item, index) => <li key={item.id} id={`${menuId}-option-${index}`} role="option"
+              aria-selected={index === current} aria-disabled={item.disabled || undefined} className={listItemClass(index === current)}
+              ref={index === current ? activeOption : undefined}
+              onClick={() => { if (!item.disabled) item.run(); }}>
+              <span className={dataStyles.listLabel}>{item.label}</span>
+              <span className={s.triggerDetail}>{item.detail}</span>
+            </li>)}
+          </ul>
+          {menuLoading && <div className={s.triggerStatus} role="status"><Spinner size="xs" /> Searching…</div>}
+          {!menuLoading && menuError && <div className={s.triggerStatus}><ErrorText error={menuError} /></div>}
+          {!menuLoading && !menuError && menuItems.length === 0 && <div className={s.triggerStatus} role="status">No matches</div>}
+        </Card>
+      </div>}
       <form className={s.composer} onSubmit={(event) => {
         event.preventDefault();
         if (canSend) void send.run();
@@ -616,14 +796,27 @@ function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTar
         </ul>}
         <textarea
           ref={input}
+          role="combobox"
           aria-label="Message"
+          aria-autocomplete="list"
+          aria-expanded={trigger !== null}
+          aria-controls={trigger ? menuId : undefined}
+          aria-activedescendant={trigger && menuItems.length > 0 ? `${menuId}-option-${current}` : undefined}
           placeholder={`Ask the ${agent}…`}
           rows={1}
           autoFocus={autoFocus}
           value={message}
           disabled={!connected}
           readOnly={send.busy}
-          onChange={(event) => setMessage(event.target.value)}
+          onChange={(event) => changeMessage(event.target.value, event.target.selectionStart ?? event.target.value.length)}
+          onBlur={() => {
+            if (trigger) closeTrigger();
+          }}
+          onClick={(event) => refreshTrigger(event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length, false)}
+          onSelect={(event) => refreshTrigger(event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length, false)}
+          onKeyUp={(event) => {
+            if (event.key !== "Escape") refreshTrigger(event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length, false);
+          }}
           onPaste={(event) => {
             const pasted: File[] = Array.from(event.clipboardData.files);
             if (!pasted.length) return;
@@ -631,9 +824,23 @@ function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTar
             addFiles(pasted.map((file, index) => file.type.startsWith("image/") ? new File([file], `Pasted image ${nextKey.current + index + 1}.${file.type.slice(6)}`, { type: file.type }) : file));
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (event.nativeEvent.isComposing) return;
+            if (trigger && (event.key === "ArrowDown" || event.key === "ArrowUp") && menuItems.length > 0) {
               event.preventDefault();
-              if (canSend) void send.run();
+              setActive((index) => event.key === "ArrowDown" ? (index + 1) % menuItems.length : (index - 1 + menuItems.length) % menuItems.length);
+              return;
+            }
+            if (trigger && event.key === "Escape") {
+              event.preventDefault();
+              closeTrigger();
+              return;
+            }
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              if (trigger && menuItems.length > 0) {
+                const item: MenuItem | undefined = menuItems[current];
+                if (item && !item.disabled) item.run();
+              } else if (canSend) void send.run();
             }
           }}
         />
@@ -814,7 +1021,8 @@ function Chat({ project }: { project: string | null }) {
           </Alert>
         </div>
       )}
-      {chat && <Composer connected={connected} ready={ready === true && !clear.busy} supportsImages={chat.supportsImages} reload={detail.reload} autoFocus={project === null} dropTarget={pane} />}
+      {chat && <Composer connected={connected} ready={ready === true && !clear.busy} supportsImages={chat.supportsImages} reload={detail.reload} autoFocus={project === null}
+        dropTarget={pane} project={project} projects={projectList.data ?? []} compactBusy={compact.busy} onCompact={() => void compact.run()} />}
       {definition && <DefinitionPreview key={definition} path={definition} onClose={() => setQuery({}, { replace: true })} />}
     </section></aside>
     </ChatContext.Provider>

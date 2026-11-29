@@ -1,6 +1,6 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ChatDetail, ChatMessageView, LiveMessage, ProjectView, RouteInput } from "@pecore/schemas";
+import type { ChatDetail, ChatMessageView, DefinitionEntry, JobView, LiveMessage, ProjectView } from "@pecore/schemas";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatPanel } from "./AssistantChat";
@@ -36,14 +36,20 @@ const reply: ChatMessageView = {
 let chat: ChatDetail;
 let model: boolean;
 let projects: ProjectView[];
+let jobs: JobView[];
+let definitions: Record<string, DefinitionEntry[]>;
 
 beforeEach(() => {
   api.call.mockReset();
   model = true;
   projects = [];
+  jobs = [];
+  definitions = {};
   chat = { unread: 0, messages: [], actions: [], attachments: [], supportsImages: false };
-  api.call.mockImplementation(async (route: string, input?: RouteInput<"sendChatMessage">) => {
+  api.call.mockImplementation(async (route: string, input?: { body?: { text?: string; context?: ChatMessageView["context"] }; query?: { dir?: string } }) => {
     if (route === "listProjects") return projects;
+    if (route === "listJobs") return jobs;
+    if (route === "listDefinitions") return definitions[input?.query?.dir ?? ""] ?? [];
     if (route === "getChat" || route === "getProjectChat") return chat;
     if (route === "getChatAgentSettings") return { effectiveModel: model ? { account: "test", model: "assistant" } : null };
     if (route === "markChatRead" || route === "markProjectChatRead") return { ok: true };
@@ -52,8 +58,10 @@ beforeEach(() => {
       chat = { ...chat, messages: [request, reply] };
       return { ok: true };
     }
-    if (route === "sendChatMessage") {
-      const sent: ChatMessageView = { id: "sent", role: "user", text: input?.body.text ?? "", context: [], createdAt: 3, state: "queued", error: null, replyTo: null };
+    if (route === "sendChatMessage" || route === "sendProjectChatMessage") {
+      const sent: ChatMessageView = {
+        id: "sent", role: "user", text: input?.body?.text ?? "", context: input?.body?.context ?? [], createdAt: 3, state: "queued", error: null, replyTo: null,
+      };
       chat = { ...chat, messages: [...chat.messages, sent] };
       return { messageId: sent.id };
     }
@@ -81,7 +89,7 @@ it("uploads a selected attachment and sends the draft when Enter is pressed", as
   expect(screen.getByText("notes.txt")).toBeTruthy();
   expect(api.call.mock.calls.some(([route]) => route === "uploadChatAttachment")).toBe(false);
 
-  const editor: HTMLTextAreaElement = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+  const editor: HTMLTextAreaElement = screen.getByRole<HTMLTextAreaElement>("combobox", { name: "Message" });
   await user.type(editor, "Review this{Enter}");
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", { body: { text: "Review this", attachmentIds: ["attachment-1"] } }));
   expect(api.call).toHaveBeenCalledWith("uploadChatAttachment", { body: { name: "notes.txt", mime: "text/plain", data: "bm90ZQ==" } });
@@ -284,4 +292,322 @@ it("keeps the user bubble borderless and the Assistant reply full width", () => 
 it("uses the accent colour on the header icon and theme text on the initial", () => {
   expect(chatStyles).toMatch(/\.avatar \{[^}]*color: var\(--text\);/s);
   expect(chatStyles).toMatch(/\.avatar svg \{[^}]*color: var\(--accent\);/s);
+});
+
+const projectView = (id: string, name: string): ProjectView => ({ id, project: { name }, creating: null, errors: [] }) as unknown as ProjectView;
+
+const job: JobView = {
+  id: "job-1", projectId: "demo", title: "Fix login timeout", recipe: "feature", state: "running", waitingReason: null,
+  failureReason: null, parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/job-1",
+  archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
+};
+
+const messageBox = (): Promise<HTMLTextAreaElement> => screen.findByRole<HTMLTextAreaElement>("combobox", { name: "Message" });
+
+const definition = (path: string, name: string | null): DefinitionEntry => ({ path, sha256: path, value: name === null ? {} : { name }, errors: [] });
+
+it("lists /compact when / is typed and runs it with Enter", async () => {
+  chat = { ...chat, messages: [request, reply] };
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "/");
+  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Chat commands" });
+  expect(within(menu).getByText("/compact")).toBeTruthy();
+  await user.type(editor, "c");
+  expect(within(menu).getByText("/compact")).toBeTruthy();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", { body: { text: "/compact", attachmentIds: [] } }));
+  expect(editor.value).toBe("");
+  expect(await screen.findByText("Compacting the conversation…")).toBeTruthy();
+});
+
+it("runs /compact when the command is clicked", async () => {
+  chat = { ...chat, messages: [request, reply] };
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "/");
+  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Chat commands" });
+  await user.click(within(menu).getByRole("option", { name: /compact/ }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", { body: { text: "/compact", attachmentIds: [] } }));
+  expect(editor.value).toBe("");
+});
+
+it("moves the command highlight with the arrow keys", async () => {
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "/");
+  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Chat commands" });
+  const option: HTMLElement = within(menu).getByRole("option", { name: /compact/ });
+  expect(option.getAttribute("aria-selected")).toBe("true");
+  await user.keyboard("{ArrowDown}");
+  expect(option.getAttribute("aria-selected")).toBe("true");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", { body: { text: "/compact", attachmentIds: [] } }));
+});
+
+it("filters the command menu and keeps the typed text when Escape closes it", async () => {
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "/x");
+  expect(await screen.findByText("No matches")).toBeTruthy();
+  expect(screen.queryByText("/compact")).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("listbox", { name: "Chat commands" })).toBeNull());
+  expect(editor.value).toBe("/x");
+});
+
+it("searches projects with @, filters the others out and sets the context chip", async () => {
+  projects = [shop, projectView("beta", "Beta")];
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@sho");
+  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Context search" });
+  expect(within(menu).getByText("Shop")).toBeTruthy();
+  expect(within(menu).queryByText("Beta")).toBeNull();
+  await user.click(within(menu).getByRole("option", { name: /Shop/ }));
+  expect(screen.getByRole("list", { name: "Context" })).toBeTruthy();
+  expect(screen.getByText("Shop")).toBeTruthy();
+  expect(screen.queryByRole("listbox", { name: "Context search" })).toBeNull();
+  await user.type(editor, "Fix the login");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", {
+    body: { text: "Fix the login", context: [{ project: "demo" }], attachmentIds: [] },
+  }));
+});
+
+it("moves the context menu with the arrow keys", async () => {
+  projects = [projectView("alpha", "Alpha"), projectView("beta", "Beta")];
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@");
+  await screen.findByText("Alpha");
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(editor.value).toBe("");
+  expect(screen.getByRole("list", { name: "Context" })).toBeTruthy();
+  expect(screen.getByText("Beta")).toBeTruthy();
+});
+
+it("searches jobs, shared recipes and shared templates with @", async () => {
+  projects = [shop];
+  jobs = [job];
+  definitions = {
+    "templates/recipes": [definition("templates/recipes/feature.json", "feature")],
+    "templates/nodes": [definition("templates/nodes/builder.json", "builder")],
+  };
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@");
+  expect(await screen.findByText("Fix login timeout")).toBeTruthy();
+  expect(await screen.findByText("feature")).toBeTruthy();
+  expect(await screen.findByText("builder")).toBeTruthy();
+  expect(await screen.findByText("Template recipe")).toBeTruthy();
+  expect(await screen.findByText("Template node")).toBeTruthy();
+});
+
+it("selects a job and sends its reference", async () => {
+  projects = [shop];
+  jobs = [job];
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@fix");
+  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Context search" });
+  await user.click(within(menu).getByRole("option", { name: /Fix login timeout/ }));
+  await user.type(editor, "Why?");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", {
+    body: { text: "Why?", context: [{ jobId: "job-1" }], attachmentIds: [] },
+  }));
+});
+
+it("selects a shared recipe as a template recipe and exposes the active option", async () => {
+  definitions = { "templates/recipes": [definition("templates/recipes/feature.json", "feature")] };
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@fea");
+  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Context search" });
+  const option: HTMLElement = within(menu).getByRole("option", { name: /feature/ });
+  expect(option.textContent).toContain("Template recipe");
+  expect(editor.getAttribute("aria-expanded")).toBe("true");
+  expect(editor.getAttribute("aria-controls")).toBe(menu.id);
+  expect(editor.getAttribute("aria-activedescendant")).toBe(option.id);
+  expect(option.getAttribute("aria-selected")).toBe("true");
+  await user.click(option);
+  expect(screen.getByTitle("Template recipe: feature")).toBeTruthy();
+  expect(editor.getAttribute("aria-expanded")).toBe("false");
+  await user.keyboard("Go{Enter}");
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", {
+    body: { text: "Go", context: [{ template: "feature" }], attachmentIds: [] },
+  }));
+});
+
+it("selects a shared node template and sends its reference", async () => {
+  definitions = { "templates/nodes": [definition("templates/nodes/builder.json", "builder")] };
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@bui");
+  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Context search" });
+  await user.click(within(menu).getByRole("option", { name: /builder/ }));
+  expect(screen.getByTitle("Template node: builder")).toBeTruthy();
+  await user.keyboard("Go{Enter}");
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", {
+    body: { text: "Go", context: [{ template: "builder" }], attachmentIds: [] },
+  }));
+});
+
+it("lists a project's selected recipe once and sends it with the project", async () => {
+  projects = [{ id: "demo", project: { name: "Shop", recipes: [] }, creating: null, errors: [] } as unknown as ProjectView];
+  definitions = {
+    "templates/recipes": [definition("templates/recipes/reviewed.json", "reviewed")],
+    "projects/demo/recipes": [definition("templates/recipes/reviewed.json", "reviewed")],
+  };
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@rev");
+  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Context search" });
+  const options: HTMLElement[] = within(menu).getAllByRole("option");
+  expect(options).toHaveLength(1);
+  expect(options[0]?.textContent).toContain("reviewed (project Shop)");
+  expect(api.call).not.toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/recipes" } });
+  await user.click(options[0]!);
+  expect(screen.getByTitle("Recipe: reviewed (project Shop)")).toBeTruthy();
+  await user.type(editor, "Check it");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendProjectChatMessage", {
+    params: { id: "demo" },
+    body: { text: "Check it", context: [{ project: "demo", recipe: "reviewed" }], attachmentIds: [] },
+  }));
+});
+
+it("uses the file name when a project definition has no name", async () => {
+  projects = [{ id: "demo", project: { name: "Shop", recipes: [] }, creating: null, errors: [] } as unknown as ProjectView];
+  definitions = { "projects/demo/recipes": [definition("templates/recipes/feature.json", null)] };
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@fea");
+  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Context search" });
+  expect(within(menu).getByRole("option", { name: /feature/ }).textContent).toContain("feature (project Shop)");
+});
+
+it("searches only the project's jobs in a project chat", async () => {
+  projects = [{ id: "demo", project: { name: "Shop", recipes: [] }, creating: null, errors: [] } as unknown as ProjectView, projectView("other", "Other")];
+  jobs = [job, { ...job, id: "job-2", projectId: "other", title: "Fix the other login" }];
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@fix");
+  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Context search" });
+  expect(within(menu).getByText("Fix login timeout")).toBeTruthy();
+  expect(within(menu).queryByText("Fix the other login")).toBeNull();
+  expect(within(menu).queryByText("Other")).toBeNull();
+});
+
+it("scrolls the highlighted row into view", async () => {
+  projects = [projectView("alpha", "Alpha"), projectView("beta", "Beta")];
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@");
+  await screen.findByText("Alpha");
+  scroll.mockClear();
+  await user.keyboard("{ArrowDown}");
+  expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+  scroll.mockRestore();
+});
+
+it("replaces the context chip when another mention is chosen", async () => {
+  projects = [shop, projectView("beta", "Beta")];
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@sho");
+  await user.click(await screen.findByRole("option", { name: /Shop/ }));
+  expect(screen.getByText("Shop")).toBeTruthy();
+  await user.type(editor, "@bet");
+  await user.click(await screen.findByRole("option", { name: /Beta/ }));
+  expect(screen.queryByText("Shop")).toBeNull();
+  expect(screen.getByText("Beta")).toBeTruthy();
+  await user.keyboard("Hello{Enter}");
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", {
+    body: { text: "Hello", context: [{ project: "beta" }], attachmentIds: [] },
+  }));
+});
+
+it("puts the caret where the mention was chosen", async () => {
+  projects = [shop];
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "Fix @sho login");
+  editor.setSelectionRange(8, 8);
+  fireEvent.select(editor);
+  await user.click(await screen.findByRole("option", { name: /Shop/ }));
+  expect(editor.value).toBe("Fix  login");
+  expect(editor.selectionStart).toBe(4);
+  await user.keyboard("the");
+  expect(editor.value).toBe("Fix the login");
+});
+
+it("shows a search failure instead of no matches", async () => {
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "listProjects") return [];
+    if (route === "listJobs" || route === "listDefinitions") throw new Error("The engine is unavailable");
+    if (route === "getChat") return chat;
+    if (route === "getChatAgentSettings") return { effectiveModel: { account: "test", model: "assistant" } };
+    if (route === "markChatRead") return { ok: true };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@");
+  expect(await screen.findByText("The engine is unavailable")).toBeTruthy();
+  expect(screen.queryByText("No matches")).toBeNull();
+});
+
+it("opens the menu above the message box", async () => {
+  projects = [shop];
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@");
+  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Context search" });
+  expect(menu.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("removes the context chip", async () => {
+  projects = [shop];
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@sho");
+  await screen.findByText("Shop");
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("list", { name: "Context" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Remove context" }));
+  expect(screen.queryByRole("list", { name: "Context" })).toBeNull();
+});
+
+it("keeps the typed text when Escape closes the context menu", async () => {
+  projects = [shop];
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@sho");
+  await screen.findByText("Shop");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("listbox", { name: "Context search" })).toBeNull());
+  expect(editor.value).toBe("@sho");
 });

@@ -264,6 +264,52 @@
   list-style: none;
 }
 
+.contextBar {
+  max-width: 780px;
+  margin: 0 auto 6px;
+}
+
+.contextScope {
+  color: var(--text-3);
+}
+
+.chipRemove {
+  flex: none;
+  margin-right: -4px;
+}
+
+.triggerMenu {
+  max-width: 780px;
+  max-height: 280px;
+  margin: 0 auto 6px;
+  padding: 4px;
+  overflow-y: auto;
+  box-shadow: 0 0 0 0.5px var(--separator), var(--popover-shadow);
+}
+
+.triggerDetail {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  font-size: var(--text-size-sm);
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.triggerMenu [aria-disabled="true"] {
+  opacity: 0.45;
+}
+
+.triggerStatus {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: var(--text-size-sm);
+  color: var(--text-3);
+}
+
 .thumb {
   position: relative;
   display: grid;
