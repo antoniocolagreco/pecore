@@ -14,6 +14,7 @@ import { shippedTemplates, tempDir } from "../../test/tmp";
 import { definitionOperations } from "../api/routes/definitions";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
+import { jobRequestHash } from "../jobs/request";
 import { Engine } from "../main";
 import { workdirOf } from "../workdir/worktrees";
 import { callNodeTool } from "./node-tools";
@@ -1275,7 +1276,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         const { jobIds }: { jobIds: { login: string } } = JSON.parse(created.result!.content![0]!.text);
         expect(ctx.db.db.prepare("SELECT id FROM jobs WHERE order_id = ?").pluck().all(order.id)).toEqual([jobIds.login]);
         const event = ctx.db.events(jobIds.login).find((event) => event.type === "job.created")!;
-        expect(event.payload).toMatchObject({ title: entry.title, request, ticketId });
+        expect(event.payload).toMatchObject({ title: entry.title, request: entry, requestHash: jobRequestHash(entry), ticketId });
         expect(event.payload.attachments).toHaveLength(8);
         await writeFile(join(t.root, "order-planned"), "");
         await until(() => existsSync(join(t.root, "spec-prompt.json")));

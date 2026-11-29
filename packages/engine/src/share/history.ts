@@ -1,6 +1,8 @@
 import Database from "better-sqlite3";
 import { monotonicFactory } from "ulid";
-import { EventBody, JobState, Recipe } from "@pecore/schemas";
+import { EventBody, JobRequest, JobState, Recipe, RequestHash } from "@pecore/schemas";
+import { jobRequestHash, storedJobRequest } from "../jobs/request";
+import type { JobRequestRow } from "../jobs/request";
 import { jobArtifacts } from "../jobs/stacked";
 import { subjectHash } from "../runners/human";
 import type { OutcomeLookup } from "../definitions/outcomes";
@@ -65,6 +67,15 @@ export function migrateHistory(path: string, includeLogs: boolean, archivedOutco
   }
 }
 
+function validJobRequest(request: string | null, hash: string | null): boolean {
+  if (request === null || hash === null || !RequestHash.safeParse(hash).success) return false;
+  try {
+    return jobRequestHash(JobRequest.parse(JSON.parse(request))) === hash;
+  } catch {
+    return false;
+  }
+}
+
 function remapHistory(db: ProjectDb["db"]): void {
   const ulidText = /(?<![0-9a-z])[0-7][0-9a-hjkmnp-tv-z]{25}(?![0-9a-z])/gi;
   const oldIds: Set<string> = new Set();
@@ -93,6 +104,15 @@ function remapHistory(db: ProjectDb["db"]): void {
       return `"${name}" = import_text("${name}")`;
     }).join(", ")}`);
   }
+  const jobs = db.prepare("SELECT id, title, request, recipe, ticket_id, order_key, base_branch, job_request, request_hash FROM jobs").all() as JobRequestRow[];
+  const saveRequest = db.prepare("UPDATE jobs SET job_request = @jobRequest, request_hash = @requestHash WHERE id = @id");
+  const saveEvent = db.prepare("UPDATE events SET payload = json_set(payload, '$.requestHash', @requestHash) WHERE job_id = @id AND type = 'job.created'");
+  for (const row of jobs) {
+    const request: JobRequest = storedJobRequest(row);
+    const requestHash: string = jobRequestHash(request);
+    saveRequest.run({ id: row.id, jobRequest: JSON.stringify(request), requestHash });
+    saveEvent.run({ id: row.id, requestHash });
+  }
   db.function("import_subject_hash", (json: string) => subjectHash(JSON.parse(json) as unknown));
   db.exec(`
     UPDATE human_queue SET subject_hash = import_subject_hash(subject);
@@ -104,13 +124,14 @@ export function resetHistory(project: ProjectDb): void {
   const db: ProjectDb["db"] = project.db;
   const count: number = activeJobCount(db);
   if (count > 0) throw new InvalidArchive(`pecore.db contains ${count} active ${count === 1 ? "job" : "jobs"}`);
-  const jobs = db.prepare("SELECT id, state, recipe, base, old_base FROM jobs").iterate() as Iterable<{ id: string; state: string; recipe: string; base: string | null; old_base: string | null }>;
+  const jobs = db.prepare("SELECT id, state, recipe, base, old_base, job_request, request_hash FROM jobs").iterate() as Iterable<JobRequestRow & { state: string; base: string | null; old_base: string | null }>;
   const validBase = (base: string | null): boolean => base === null || /^(?:[a-f\d]{40}|[a-f\d]{64})$/i.test(base);
   for (const job of jobs) {
     if (!/^[a-z\d][a-z\d_-]*$/i.test(job.id) || !JobState.safeParse(job.state).success || !validBase(job.base) || !validBase(job.old_base)) {
       throw new InvalidArchive("pecore.db contains an invalid job");
     }
     Recipe.parse(JSON.parse(job.recipe));
+    if (!validJobRequest(job.job_request ?? null, job.request_hash ?? null)) throw new InvalidArchive("pecore.db contains an invalid job request");
   }
   const events = project.events();
   const hasArtifact = db.prepare<[string, string, string, string]>("SELECT 1 FROM artifacts WHERE job_id = ? AND run = ? AND name = ? AND type = ?");

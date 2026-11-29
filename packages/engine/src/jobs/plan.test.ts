@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { apiProject } from "../../test/api-project";
 import { createJob } from "./create";
 import { planOrder, resumeOrders } from "./plan";
+import { jobRequestHash } from "./request";
 
 const plan = [
   { key: "api", title: "API", request: "add the endpoint", dependsOn: [] },
@@ -14,6 +15,12 @@ describe("orders (Phase 6 decision 1)", () => {
     const { ctx } = engine.project("demo");
     const first = await planOrder(ctx, "order-1", plan);
     expect(first.accepted).toBe(true);
+    for (const entry of first.plan) {
+      const event = ctx.db.events(first.jobIds[entry.key]).find((event) => event.type === "job.created")!;
+      expect(event.payload).toMatchObject({ request: entry, requestHash: jobRequestHash(entry) });
+    }
+    const project = engine.project("demo");
+    expect(project.executor.placeholderContext(project.executor.job(first.jobIds.api!)).job).toMatchObject({ title: "API", request: "add the endpoint" });
     const ui = ctx.db.db.prepare("SELECT parent_job_id, order_id, order_key FROM jobs WHERE id = ?").get(first.jobIds.ui);
     expect(ui).toEqual({ parent_job_id: first.jobIds.api, order_id: "order-1", order_key: "ui" });
     const again = await planOrder(ctx, "order-1", [{ key: "other", title: "Other", request: "x", dependsOn: [] }]);

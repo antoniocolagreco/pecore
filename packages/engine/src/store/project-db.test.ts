@@ -157,7 +157,7 @@ describe("pecore.db", () => {
     const migrated = new ProjectDb(path);
     const updated: Recipe = migrated.catalog.recipe(gate.name)!;
     const check: Node = migrated.catalog.node(updated.nodes["check-ci"]!.use)!;
-    expect(migrated.version()).toBe(47);
+    expect(migrated.version()).toBe(48);
     expect(migrated.catalog.chatNode("publish")).toMatchObject({ approved: true, node: { kind: "command", account: "project.account", probe: ["true"], mergedCheck: ["false"] } });
     expect(migrated.catalog.node("wait-for-ci")).toBeNull();
     const explicitMigrated: Recipe = migrated.catalog.recipe(explicit.name)!;
@@ -496,7 +496,7 @@ describe("pecore.db", () => {
     old.close();
     const db: ProjectDb = new ProjectDb(path);
     try {
-      expect(db.version()).toBe(47);
+      expect(db.version()).toBe(48);
       expect(db.catalog.recipe(current.name)).toEqual(current);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipes') WHERE name LIKE '%port%'").all()).toEqual([]);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipe_edges') WHERE name LIKE '%port%'").all()).toEqual([]);
@@ -514,7 +514,7 @@ describe("pecore.db", () => {
   it("applies the migrations once, in WAL mode", async () => {
     const path = join(await tempDir(), "pecore.db");
     const db = new ProjectDb(path);
-    expect(db.version()).toBe(47);
+    expect(db.version()).toBe(48);
     expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_nodes') WHERE name IN ('tracker_provider', 'tracker_script', 'tracker_account')").all()).toEqual([]);
     expect(db.db.prepare("SELECT name FROM sqlite_master WHERE name = 'catalog_tracker_arguments'").get()).toBeUndefined();
     expect(() => db.db.exec("INSERT INTO catalog_nodes (name, description, kind, shipped) VALUES ('legacy', 'Old tracker', 'tracker', 0)")).toThrow(/CHECK constraint failed/);
@@ -523,7 +523,7 @@ describe("pecore.db", () => {
     expect(db.db.pragma("journal_mode", { simple: true })).toBe("wal");
     db.close();
     const again = new ProjectDb(path);
-    expect(again.version()).toBe(47);
+    expect(again.version()).toBe(48);
     const tables = again.db.prepare<[], string>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'catalog_%' ORDER BY name").pluck().all();
     expect(tables).toEqual([
       "artifacts", "attempt_logs", "attempts", "events", "human_queue", "jobs", "node_runs",
