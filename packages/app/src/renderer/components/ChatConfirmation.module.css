@@ -8,10 +8,6 @@
   background: var(--surface);
 }
 
-.status {
-  font-size: var(--text-size-sm);
-}
-
 .actions {
   display: flex;
   justify-content: flex-end;

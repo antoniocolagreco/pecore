@@ -28,11 +28,11 @@ export function SetupBanner() {
   const modelAccounts = accounts.data.value.accounts.filter((account) => account.kind === "model");
   const disabled: Set<string> = new Set(modelAccounts.filter((account) => !accountEnabled(account)).map(({ connector }) => connector));
   const enabled: Set<string> = new Set(modelAccounts.filter(accountEnabled).map(({ connector }) => connector));
-  return <aside aria-label="Harness setup">
+  return <aside aria-label="Harness setup" className={ui.stack}>
     <Alert tone="accent" title="Connect an AI coding tool to start">
-      <span className={ui.stack}>
+      <div className={ui.stack}>
         <span>{appName} works through Claude Code, Codex, OpenCode or Pi. Install one, or log in to one you already have; {appName} sets up the rest.</span>
-        <span className={ui.row}>
+        <div className={ui.row}>
           {setup.data.harnesses.map(({ connector, installed }) => disabled.has(connector) && !enabled.has(connector)
             ? <Link key={connector} to="/settings?section=accounts">Enable {install[connector].name} in Accounts</Link>
             : installed
@@ -41,9 +41,9 @@ export function SetupBanner() {
               : connected
                 ? <a key={connector} href={install[connector].url} target="_blank" rel="noreferrer">Install {install[connector].name}</a>
                 : <span key={connector}>{install[connector].name}</span>)}
-        </span>
-        <HarnessLogin flow={login} compact />
-      </span>
+        </div>
+      </div>
     </Alert>
+    <HarnessLogin flow={login} compact />
   </aside>;
 }

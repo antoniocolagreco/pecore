@@ -539,6 +539,7 @@ export function Settings() {
   const [active, setActive] = useViewState("settings.active", sections.find(({ id }) => id === sectionId)?.id ?? sections[0]!.id);
   const actualProtected: boolean = settings.current?.protectedMode ?? false;
   const check = useAction(async () => setChecks(await call("checkPrerequisites")));
+  const failedChecks = checks?.filter(({ ok }) => !ok) ?? [];
   const toggleAccount = (account: Account, enabled: boolean): void => {
     accounts.update((value) => ({ accounts: value.accounts.map((entry) => entry.id === account.id ? { ...entry, enabled } : entry) }));
   };
@@ -577,7 +578,7 @@ export function Settings() {
               actions={<Button size="sm" icon={showUnavailable ? <EyeOffIcon /> : <EyeIcon />} aria-pressed={showUnavailable}
                 onClick={() => setShowUnavailable(!showUnavailable)}>{showUnavailable ? "Hide unavailable" : "Show unavailable"}</Button>}>
               {!showUnavailable && !accounts.value?.accounts.some(({ kind }) => kind === "model") && !pendingHarnesses.length && accounts.value && discovery.data &&
-                <p className={s.groupText}>No AI tools yet. The ones you log in to on this computer show up here on their own.</p>}
+                <Alert tone="accent">No AI tools yet. The ones you log in to on this computer show up here on their own.</Alert>}
               {!showUnavailable && <DiscoveringProviders providers={pendingHarnesses} />}
               {showUnavailable && <ComingSoonTools />}
             </LoginControls>
@@ -588,7 +589,7 @@ export function Settings() {
               onLoginComplete={() => void call("discoverAccounts").catch(() => undefined)}
               actions={<Button size="sm" icon={<PlusIcon />} disabled={!connected || !accounts.value || accounts.saving} onClick={() => setForgeDialog("new")}>Add account</Button>}>
               {!accounts.value?.accounts.some(({ kind }) => kind === "forge") && !pendingForges.length && accounts.value && discovery.data &&
-                <p className={s.groupText}>Add an account, on a public service or on your own server, to push branches and open pull requests.</p>}
+                <Alert tone="accent">Add an account, on a public service or on your own server, to push branches and open pull requests.</Alert>}
               <DiscoveringProviders providers={pendingForges} />
             </LoginControls>
             <LoginControls id="trackers" title="Trackers" description="The accounts used to read and update tickets." accounts={visibleTrackers} kind="tool" pendingTracker={trackerLogin}
@@ -603,7 +604,7 @@ export function Settings() {
                 onClick={() => setTrackerShowUnavailable(!trackerShowUnavailable)}>{trackerShowUnavailable ? "Hide unavailable" : "Show unavailable"}</Button>}>
               <ErrorText error={jira.error ?? startTracker.error} />
               {!visibleTrackers.length && !extras.length && !pendingTrackers.length && accounts.value && discovery.data && !jira.loading &&
-                <p className={s.groupText}>No tracker accounts yet. Log in to GitHub, GitLab, Jira or Linear on this computer; they show up here on their own. Use Show unavailable to see every provider.</p>}
+                <Alert tone="accent">No tracker accounts yet. Log in to GitHub, GitLab, Jira or Linear on this computer; they show up here on their own. Use Show unavailable to see every provider.</Alert>}
               <DiscoveringProviders providers={pendingTrackers} />
             </LoginControls>
         {forgeDialog && <ForgeAccountDialog account={forgeDialog === "new" ? undefined : forgeDialog} onClose={() => setForgeDialog(undefined)}
@@ -677,18 +678,21 @@ export function Settings() {
             <ErrorText error={check.error ?? status.error} />
             {checks && <ul className={s.checks}>{checks.map((item) => <li key={item.tool}>
               {item.ok ? <CheckCircleIcon className={s.ok} /> : <AlertIcon className={s.bad} />}
-              <span><strong>{item.tool}</strong>{item.version && " " + item.version} · {item.ok ? "Ready" : item.problem ?? "Check failed"}</span>
+              <span><strong>{item.tool}</strong>{item.version && " " + item.version} · {item.ok ? "Ready" : "Check failed"}</span>
               {item.setting && connected && <Link to={settingUrl(item.setting)}>Open setting</Link>}
             </li>)}</ul>}
+            {failedChecks.map((item) => <Alert key={item.tool} tone="danger" title={item.tool}>
+              {item.problem ?? "Check failed"}
+            </Alert>)}
             <div id="home">
-              {status.data?.homeFindings.length === 0 && <span className={s.dataFolder}><CheckCircleIcon className={s.ok} />Only you can read your {appName} data folder.</span>}
+              {status.data?.homeFindings.length === 0 && <Alert tone="success">Only you can read your {appName} data folder.</Alert>}
               {status.data?.homeFindings.map((finding) => <Alert key={finding.path} tone="warning" title={finding.path + " can be read by other users."}><pre className={s.log}>{finding.fix.join(" ")}</pre></Alert>)}
             </div>
           </div>
         </Section>
       </div>
     </div>
-    {(problems || settings.error) && <div className={s.problems} role="alert">
+    {(problems || settings.error) && <div className={s.problems}>
       <Issues issues={problems} />
       <ErrorText error={settings.error} />
     </div>}

@@ -195,8 +195,8 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
         <span className={s.metaItem}><FolderIcon />{job.projectId}</span>
         <span className={s.metaItem}><code>{job.branch}</code><ArrowRightIcon size="xs" /><code>{job.target}</code></span>
         {job.mergedAt !== null && <Badge tone="success">Merged</Badge>}
-        {mergeStatus && <span role="status" className={ui.muted}>{mergeStatus}</span>}
       </div>
+      {mergeStatus && <Alert tone="accent">{mergeStatus}</Alert>}
       <ErrorText error={error} />
       <ErrorText error={merge.error} />
       <ErrorText error={whyError} />

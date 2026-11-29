@@ -1,4 +1,6 @@
+import { errorMessage } from "@pecore/agents/error-message";
 import type { ReactNode } from "react";
+import { Alert } from "../ds/feedback";
 import { usePageScroll } from "./usePageScroll";
 import s from "./ui.module.css";
 
@@ -21,11 +23,7 @@ export function Page({ title, actions, width, fillHeight, scrollTo, scrollReady,
 
 export function ErrorText({ error }: { error: string | Error | null | undefined }) {
   if (!error) return null;
-  return (
-    <p className={s.error} role="alert">
-      {typeof error === "string" ? error : error.message}
-    </p>
-  );
+  return <Alert tone="danger">{errorMessage(typeof error === "string" ? error : error.message)}</Alert>;
 }
 
 export function duration(ms: number): string {

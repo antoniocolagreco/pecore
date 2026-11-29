@@ -189,7 +189,7 @@ export function useDefinitionDraft(existingPath: string, sidecar = false, creati
       {showLoading && !baseline && remote.loading && <p className={ui.muted}>Loading definition…</p>}
       {baseline?.sha256 === null && !creation && !sidecar && !dirty && <ErrorText error="Definition is missing." />}
       {changed && <Card padded>
-        <p>Changed elsewhere: reload, compare, keep mine</p>
+        <Alert tone="warning">Changed elsewhere: reload, compare, keep mine</Alert>
         <div className={ui.row}>
           <Button disabled={!connected || save.busy || reload.busy} onClick={() => void reload.run()}>Reload</Button>
           <Button disabled={!connected || save.busy || compare.busy} onClick={() => void compare.run()}>Compare</Button>

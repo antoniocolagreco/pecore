@@ -45,7 +45,7 @@ export function Alert({ tone = "accent", title, children, actions, onClose }: {
       {alertIcons[tone]}
       <div className={s.alertBody}>
         {title && <span className={s.alertTitle}>{title}</span>}
-        {children && <span className={title ? s.alertText : undefined}>{children}</span>}
+        {children && <div className={title ? s.alertText : undefined}>{children}</div>}
       </div>
       {actions && <div className={s.alertActions}>{actions}</div>}
       {onClose && <IconButton className={s.alertClose} size="sm" label="Dismiss alert" icon={<XIcon size="xs" />} onClick={onClose} />}

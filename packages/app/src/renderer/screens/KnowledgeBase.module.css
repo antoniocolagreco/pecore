@@ -92,11 +92,9 @@
   overflow: auto;
 }
 
-.warnings {
+.warningList {
   margin: 0;
   padding-left: 18px;
-  color: var(--status-warning);
-  font-size: var(--text-size-sm);
 }
 
 .drop {

@@ -3,8 +3,18 @@ import type { ReactNode } from "react";
 import type { ChatConfirmationRow } from "@pecore/schemas";
 import { Button } from "../ds/button";
 import { Details } from "../ds/data";
+import { Alert } from "../ds/feedback";
+import type { Tone } from "../ds/feedback";
 import { ErrorText } from "./ui";
 import s from "./ChatConfirmation.module.css";
+
+function statusTone(status: string): Tone {
+  if (status.includes("failed")) return "danger";
+  if (status.includes("interrupted")) return "warning";
+  if (status.endsWith("…")) return "accent";
+  if (status === "Awaiting confirmation" || status === "Rejected") return "neutral";
+  return "success";
+}
 
 export function ChatConfirmation({ title, rows, status, pending, disabled, busy, error, destructive, confirmLabel = "Confirm", confirmDisabled, onDecision, children }: {
   title: string;
@@ -26,7 +36,7 @@ export function ChatConfirmation({ title, rows, status, pending, disabled, busy,
       <Details label={`${title} details`}>
         {rows.map(({ label, value }) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}
       </Details>
-      {status && <span className={s.status} role="status">{status}</span>}
+      {status && <Alert tone={statusTone(status)}>{status}</Alert>}
       <ErrorText error={error} />
       {children}
       {pending && <div className={s.actions}>
