@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ui } from "../components/ui";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { Settings } from "./Settings";
+import css from "./Settings.module.css";
 
 const api = vi.hoisted(() => ({ call: vi.fn(), listeners: new Set<(message: LiveMessage) => void>() }));
 
@@ -36,14 +37,54 @@ it("shows the logged-in Jira account in Trackers and refreshes it with the group
   } : fallback(route));
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("header")!;
-  await screen.findByText("alice@example.test · first.atlassian.net");
+  await screen.findByText("alice@example.test");
   expect(screen.queryByRole("heading", { name: "Atlassian" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Jira" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Linear" })).toBeNull();
   expect(screen.queryByText(/Atlassian MCP server|Atlassian CLI/)).toBeNull();
   site = "second.atlassian.net";
   await userEvent.setup().click(within(trackers).getByRole("button", { name: "Check" }));
-  await screen.findByText("alice@example.test · second.atlassian.net");
+  await screen.findByText("second.atlassian.net");
+});
+
+it("shows a healthy dot, no status badge, the CodeCommit region and monospace account details", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+    { id: "aws-work", kind: "forge", forge: "codecommit", tool: "aws", host: "git-codecommit.eu-south-1.amazonaws.com", user: "ada", awsProfile: "work", author: { name: "", email: "" } },
+    { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
+  ] });
+  const logins: LoginView[] = [
+    { id: "claude:local", account: "claude", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: true, state: "logged_in", email: "ada@example.test", plan: "Pro", running: false },
+  ];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins;
+    if (route === "recheckLogin") return logins[0];
+    if (route === "recheckAccount") return { state: "logged_in" };
+    return fallback(route);
+  });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
+  const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
+  const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
+  expect(new Set([aiTools, forge, trackers]).size).toBe(3);
+
+  const claude: HTMLElement = within(aiTools).getByText("Claude Code").closest("li")!;
+  expect(within(claude).getByRole("img", { name: "Logged in" })).toBeTruthy();
+  expect(within(claude).queryByText("Logged in")).toBeNull();
+  expect(within(claude).queryByText(/Runs as/)).toBeNull();
+  expect(within(claude).getByText("ada@example.test").className).toContain(css.mono);
+  expect(within(claude).getByText("Pro").className).not.toContain(css.mono);
+
+  const aws: HTMLElement = within(forge).getByText("AWS CodeCommit").closest("li")!;
+  expect(within(aws).getByText("eu-south-1")).toBeTruthy();
+  expect(within(aws).getByText("eu-south-1").className).toContain(css.mono);
+  expect(within(aws).getByText("ada").className).toContain(css.mono);
+  expect(within(aws).queryByText(/git-codecommit/)).toBeNull();
+
+  const github: HTMLElement = within(forge).getByText("GitHub").closest("li")!;
+  expect(within(github).getByText("github.com").className).toContain(css.mono);
 });
 
 it("shows one Jira row with its site when the CLI login and the Jira account match", async () => {
@@ -64,7 +105,7 @@ it("shows one Jira row with its site when the CLI login and the Jira account mat
   await screen.findByText("first.atlassian.net");
   expect(within(trackers).getAllByText("Jira")).toHaveLength(1);
   expect(within(trackers).queryByText("Atlassian account")).toBeNull();
-  expect(within(trackers).queryByText("alice@example.test · first.atlassian.net")).toBeNull();
+  expect(within(trackers).queryByText("alice@example.test")).toBeNull();
 });
 
 it("lists Git hosting and MCP tracker accounts once, with the MCP badge before the state badge", async () => {
@@ -83,24 +124,28 @@ it("lists Git hosting and MCP tracker accounts once, with the MCP badge before t
   });
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
-  await within(trackers).findByText("GitHub · ada");
+  await within(trackers).findByText("GitHub");
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("discoverAccounts"));
-  expect(within(trackers).getByText("GitLab · lin")).toBeTruthy();
-  expect(within(trackers).getByText("github.com · From Git hosting")).toBeTruthy();
-  expect(within(trackers).getByText("gitlab.com · From Git hosting")).toBeTruthy();
+  expect(within(trackers).getByText("GitLab")).toBeTruthy();
+  expect(within(trackers).getByText("ada")).toBeTruthy();
+  expect(within(trackers).getByText("lin")).toBeTruthy();
+  expect(within(trackers).getByText("github.com")).toBeTruthy();
+  expect(within(trackers).getByText("gitlab.com")).toBeTruthy();
+  expect(within(trackers).getAllByText("From Git hosting")).toHaveLength(2);
   expect(within(trackers).queryByRole("button", { name: "Add account" })).toBeNull();
   const jira: HTMLElement = within(trackers).getByText("Jira").closest("li")!;
-  await waitFor(() => expect(within(jira).getByText("Logged in")).toBeTruthy());
+  await waitFor(() => expect(within(jira).getByRole("img", { name: "Logged in" })).toBeTruthy());
   const mcp: HTMLElement = within(jira).getByText("MCP");
-  const state: HTMLElement = within(jira).getByText("Logged in");
+  const state: HTMLElement = within(jira).getByRole("img", { name: "Logged in" });
   expect(mcp.nextElementSibling).toBe(state);
   expect(state.parentElement!.lastElementChild).toBe(state);
+  expect(within(jira).queryByText("Logged in")).toBeNull();
   expect(within(within(trackers).getByText("Linear").closest("li")!).getByText("MCP")).toBeTruthy();
   expect(within(jira).getByText("team.atlassian.net")).toBeTruthy();
   expect(jira.querySelector('[data-ai-logo="jira"]')).toBeTruthy();
   expect(within(trackers).getByText("Linear").closest("li")!.querySelector('[data-ai-logo="linear"]')).toBeTruthy();
-  expect(within(trackers).getByText("GitHub · ada").closest("li")!.querySelector('[data-ai-logo="github"]')).toBeTruthy();
-  expect(within(trackers).getByText("GitLab · lin").closest("li")!.querySelector('[data-ai-logo="gitlab"]')).toBeTruthy();
+  expect(within(trackers).getByText("GitHub").closest("li")!.querySelector('[data-ai-logo="github"]')).toBeTruthy();
+  expect(within(trackers).getByText("GitLab").closest("li")!.querySelector('[data-ai-logo="gitlab"]')).toBeTruthy();
 });
 
 it("persists Show unavailable in Trackers across visits", async () => {
@@ -175,12 +220,12 @@ it("offers Connect MCP on the CLI Jira row and shows no MCP badge until MCP is a
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
-  await within(trackers).findByText("alice@example.test · first.atlassian.net");
+  await within(trackers).findByText("alice@example.test");
   expect(within(trackers).queryByText("MCP")).toBeNull();
   api.call.mockClear();
   await user.click(within(trackers).getByRole("button", { name: "Check" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("recheckAccount", { params: { id: "atlassian" } }));
-  const checkedRow: HTMLElement = within(trackers).getByText("alice@example.test · first.atlassian.net").closest("li")!;
+  const checkedRow: HTMLElement = within(trackers).getByText("alice@example.test").closest("li")!;
   await user.click(within(checkedRow).getByRole("button", { name: "Connect MCP" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("startTrackerLogin", { params: { server: "atlassian" } }));
   expect(await screen.findByText("Signing in…")).toBeTruthy();
@@ -203,7 +248,7 @@ it("keeps a disabled Jira account visible with its switch while the CLI login is
   const user = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
-  const row: HTMLElement = (await within(trackers).findByText("alice@example.test · first.atlassian.net")).closest("li")!;
+  const row: HTMLElement = (await within(trackers).findByText("alice@example.test")).closest("li")!;
   await waitFor(() => expect(within(row).getByRole("button", { name: "Connect MCP" })).toBeTruthy());
 
   await user.click(within(row).getByRole("switch", { name: "Enable Jira" }));
@@ -240,7 +285,7 @@ it("refreshes Trackers when a Git hosting login completes", async () => {
       listener({ type: "login.progress", loginId: "tool:gh-ada", text: "Login ended", url: null, done: true, readsCode: false });
     }
   });
-  await waitFor(() => expect(within(trackers).getByText("Logged in")).toBeTruthy());
+  await waitFor(() => expect(within(trackers).getByRole("img", { name: "Logged in" })).toBeTruthy());
 });
 
 it("refreshes Git hosting when a Trackers login completes", async () => {
@@ -269,7 +314,7 @@ it("refreshes Git hosting when a Trackers login completes", async () => {
       listener({ type: "login.progress", loginId: "tool:gh-ada", text: "Login ended", url: null, done: true, readsCode: false });
     }
   });
-  await waitFor(() => expect(within(forge).getByText("Logged in")).toBeTruthy());
+  await waitFor(() => expect(within(forge).getByRole("img", { name: "Logged in" })).toBeTruthy());
 });
 
 it("finds a Jira CLI login with Trackers Check without reopening Settings", async () => {
@@ -284,7 +329,7 @@ it("finds a Jira CLI login with Trackers Check without reopening Settings", asyn
     site: "first.atlassian.net", account: { id: "jira-login", kind: "service", service: "Jira", tool: "acli", user: "alice@example.test" },
   };
   await userEvent.setup().click(check);
-  await screen.findByText("alice@example.test · first.atlassian.net");
+  await screen.findByText("alice@example.test");
 });
 
 it("shows a Trackers check error when no Jira account is listed", async () => {
@@ -345,7 +390,7 @@ it("turns an account off and on from its row and skips its login check", async (
   const forge: HTMLElement = screen.getByRole("heading", { name: "Git hosting" }).closest("section")!;
   const trackers: HTMLElement = screen.getByRole("heading", { name: "Trackers" }).closest("section")!;
   const aiRow: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
-  const forgeRow: HTMLElement = (await within(forge).findByText("GitHub · ada")).closest("li")!;
+  const forgeRow: HTMLElement = (await within(forge).findByText("GitHub")).closest("li")!;
   const jiraRow: HTMLElement = (await within(trackers).findByText("Jira")).closest("li")!;
   await waitFor(() => expect(within(aiRow).getByText("Logged out")).toBeTruthy());
 
@@ -482,7 +527,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
   expect(within(codex).getByRole("button", { name: "Log in" })).toBeTruthy();
   const opencode: HTMLElement = screen.getByText("OpenCode").closest("li")!;
   expect(within(opencode).getByText("No models")).toBeTruthy();
-  expect(within(opencode).queryByText("Logged in")).toBeNull();
+  expect(within(opencode).queryByRole("img", { name: "Logged in" })).toBeNull();
   const pi: HTMLElement = screen.getByText("Pi").closest("li")!;
   expect(within(pi).getByText("No models")).toBeTruthy();
   await user.click(within(aiTools).getByRole("button", { name: "Hide unavailable" }));
@@ -521,7 +566,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
       listener({ type: "configuration.changed", kind: "accounts" });
     }
   });
-  expect(within((await screen.findByText("Logged in")).closest("li")!).queryByLabelText("Login progress")).toBeNull();
+  expect(within((await screen.findByRole("img", { name: "Logged in" })).closest("li")!).queryByLabelText("Login progress")).toBeNull();
   const header: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("header")!;
   const check: HTMLButtonElement = within(header).getByRole("button", { name: "Check" });
   await waitFor(() => expect(check.disabled).toBe(false));
@@ -675,11 +720,14 @@ it("lists the AI tools in Accounts in protected mode and keeps them out of Prote
   const user = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
-  await within(aiTools).findByText("ada@example.test · Pro · Runs as pecore-agent");
+  await within(aiTools).findByText("ada@example.test");
+  expect(within(aiTools).getByText("Pro")).toBeTruthy();
+  expect(within(aiTools).getAllByText(/pecore-agent/)).toHaveLength(1);
+  expect(within(aiTools).getByText("Runs as pecore-agent")).toBeTruthy();
   expect(within(aiTools).getByText("Claude Code").closest("li")!.querySelector('[data-ai-logo="claude"]')).toBeTruthy();
   const codex: HTMLElement = within(aiTools).getByText("Codex").closest("li")!;
   expect(codex.querySelector('[data-ai-logo="openai"]')).toBeTruthy();
-  expect(within(codex).getByText("Runs as pecore-agent")).toBeTruthy();
+  expect(within(codex).queryByText(/Runs as/)).toBeNull();
   expect(within(codex).getByText("Logged out")).toBeTruthy();
   const protectedSection: HTMLElement = (await screen.findByRole("heading", { name: "Protected mode" })).closest("section")!;
   expect(within(protectedSection).queryByText("Claude Code")).toBeNull();
@@ -725,7 +773,7 @@ it("keeps the AI tools in Accounts when protected mode changes", async () => {
   });
   const user = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  await screen.findByText("ada@example.test · Pro");
+  await screen.findByText("ada@example.test");
   const aiTools = (): HTMLElement => screen.getByRole("heading", { name: "AI tools" }).closest("section")!;
   const protectedSection = (): HTMLElement => screen.getByRole("heading", { name: "Protected mode" }).closest("section")!;
   expect(within(aiTools()).getByText("Claude Code")).toBeTruthy();
@@ -776,9 +824,9 @@ it("keeps AI tool colours fixed and puts the state badge last", async () => {
 });
 
 it.each([
-  { final: "logged_in", badge: "Logged in" },
-  { final: "unknown", badge: "No models" },
-])("waits for the model check before showing $badge", async ({ final, badge }) => {
+  { final: "logged_in", badge: "Logged in", dot: true },
+  { final: "unknown", badge: "No models", dot: false },
+])("waits for the model check before showing $badge", async ({ final, badge, dot }) => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [{ id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" }] });
   let checked = false;
@@ -800,7 +848,7 @@ it.each([
   expect(within(pi).getByText("Checking…")).toBeTruthy();
   expect(within(pi).queryByText("No models")).toBeNull();
   act(() => release());
-  await waitFor(() => expect(within(pi).getByText(badge)).toBeTruthy());
+  await waitFor(() => dot ? expect(within(pi).getByRole("img", { name: "Logged in" })).toBeTruthy() : expect(within(pi).getByText(badge)).toBeTruthy());
 });
 
 it("checks only the accounts in the selected panel and keeps Check out of account rows", async () => {
@@ -893,8 +941,8 @@ it("shows checking only in the pending provider rows and keeps other settings us
       listener({ type: "accounts.discovery_changed" });
     }
   });
-  expect(await within(forgeSection).findByText("GitHub · ada")).toBeTruthy();
-  await waitFor(() => expect(within(forgeSection).queryByText("GitHub")).toBeNull());
+  expect(await within(forgeSection).findByText("ada")).toBeTruthy();
+  await waitFor(() => expect(within(pendingForge).queryByText("GitHub")).toBeNull());
   expect(within(pendingForge).getByText("AWS CodeCommit")).toBeTruthy();
 });
 
