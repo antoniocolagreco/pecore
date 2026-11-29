@@ -97,6 +97,32 @@ it("shows a healthy dot, no status badge, the CodeCommit region and monospace ac
   expect(within(github).getByText("github.com").className).toContain(css.mono);
 });
 
+it("shows the connected providers in the OpenCode and Pi rows", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" },
+    { id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+  ] });
+  const logins: LoginView[] = [
+    { id: "opencode:local", account: "opencode", osUser: "local", connector: "opencode", loginCheck: "models", defaultDir: true, state: "unknown", email: null, plan: null, providers: ["opencode-go", "openrouter"], running: false },
+    { id: "pi:local", account: "pi", osUser: "local", connector: "pi", loginCheck: "models", defaultDir: true, state: "logged_in", email: null, plan: null, providers: ["openai-codex"], running: false },
+  ];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins;
+    if (route === "recheckLogin") return logins[0];
+    return fallback(route);
+  });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
+  const opencode: HTMLElement = (await within(aiTools).findByText("OpenCode")).closest("li")!;
+  expect(within(opencode).getByText("opencode-go, openrouter")).toBeTruthy();
+  expect(within(opencode).getByText("No models")).toBeTruthy();
+  const pi: HTMLElement = within(aiTools).getByText("Pi").closest("li")!;
+  expect(within(pi).getByText("openai-codex")).toBeTruthy();
+  expect(within(pi).getByRole("img", { name: "Logged in" })).toBeTruthy();
+});
+
 it("draws AI tools, Git hosting and Trackers as sections with a description and a card with a footer", async () => {
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const panels = [

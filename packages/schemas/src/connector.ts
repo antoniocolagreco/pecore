@@ -22,6 +22,28 @@ export type ErrorRule = z.infer<typeof ErrorRule>;
 
 const SessionConfigEntry = z.tuple([z.string().min(1), z.string()]);
 
+export const ProviderSource = z
+  .object({
+    command: platformValue(Argv),
+    path: z.string().min(1).nullable().default(null),
+    defaultPath: z.string().min(1).nullable().default(null),
+    pattern: z.string().min(1).nullable().default(null),
+  })
+  .strict()
+  .superRefine((providers, ctx) => {
+    if ((providers.path === null) !== (providers.defaultPath === null)) {
+      ctx.addIssue({ code: "custom", path: [providers.path === null ? "path" : "defaultPath"], message: "required with the other path" });
+    }
+    if (providers.pattern !== null) {
+      try {
+        new RegExp(providers.pattern);
+      } catch {
+        ctx.addIssue({ code: "custom", path: ["pattern"], message: "invalid regular expression" });
+      }
+    }
+  });
+export type ProviderSource = z.infer<typeof ProviderSource>;
+
 export const LoginCheckKind = z.enum(["identity", "models"]);
 
 export const LoginCheck = z.discriminatedUnion("kind", [
@@ -77,6 +99,7 @@ export const Connector = z
     loginUrlPattern: z.string().nullable().default(null),
     loginReadsCode: z.boolean().default(false),
     loginProviders: z.object({ command: platformValue(Argv), pattern: z.string().min(1) }).strict().nullable().default(null),
+    providers: ProviderSource.nullable().default(null),
     loginCheck: LoginCheck.default({ kind: "identity" }),
     beforeLogin: platformValue(z.array(Argv)).optional(),
     beforeStart: platformValue(z.array(Argv)).optional(),

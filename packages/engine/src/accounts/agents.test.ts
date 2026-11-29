@@ -2,10 +2,13 @@ import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
+import { connectedProviders } from "@pecore/agents";
 import { Accounts, Settings } from "@pecore/schemas";
+import { fakeHarnesses } from "../../test/fake-harness";
 import { tempDir } from "../../test/tmp";
 import * as acl from "../osuser/acl";
 import { appUser } from "../runners/process";
+import * as processModule from "../runners/process";
 import * as fsAs from "../workdir/fs-as";
 import { AgentServices, protectedUser, spawnFor } from "./agents";
 import type { LoginInfo } from "./agents";
@@ -92,4 +95,92 @@ it("skips the protected config write when the file already has the content", asy
   expect(await agents.loadConnectors()).toEqual([]);
   await agents.ensureProbeDir(protectedLogin(home));
   expect(writeFileAs).not.toHaveBeenCalled();
+});
+
+async function opencodeAgents(authList: string, log: string): Promise<{ agents: AgentServices; login: LoginInfo }> {
+  const root: string = await tempDir();
+  const harnesses = await fakeHarnesses(root);
+  await harnesses.set("opencode", {
+    version: "2.4.0",
+    email: null,
+    defaultModel: "opencode/big-pickle",
+    cliModels: ["opencode/big-pickle"],
+    models: { "opencode/big-pickle": [] },
+    authList,
+    authListLog: log,
+  });
+  const home: string = join(root, "home");
+  const agents = new AgentServices({ connectorsDir: harnesses.connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Settings.parse({}), () => Accounts.parse({ accounts: [] }));
+  expect(await agents.loadConnectors()).toEqual([]);
+  const login: LoginInfo = {
+    id: `opencode:${appUser}`,
+    account: "opencode",
+    osUser: appUser,
+    connector: "opencode",
+    configDir: join(home, "harness", appUser, "opencode"),
+    defaultDir: true,
+    home: join(root, "user"),
+    state: { state: "unchecked" },
+  };
+  await mkdir(login.home, { recursive: true });
+  return { agents, login };
+}
+
+it("reads connected providers only when the login check asks for them", async () => {
+  const root: string = await tempDir();
+  const log: string = join(root, "providers.log");
+  const { agents, login } = await opencodeAgents("opencode-go  OpenCode Go                 stored\n", log);
+  expect(await agents.check(login)).toMatchObject({ state: "logged_in", email: "" });
+  expect(await readFile(log, "utf8").catch(() => "")).toBe("");
+  expect(await agents.check(login, { providers: true })).toMatchObject({ state: "logged_in", providers: ["opencode-go"] });
+  expect(await readFile(log, "utf8")).toBe("auth\n");
+  expect(await agents.check(login)).toMatchObject({ state: "logged_in", providers: ["opencode-go"] });
+  expect(await readFile(log, "utf8")).toBe("auth\n");
+});
+
+it("keeps connected providers on a login that lists no models", async () => {
+  const root: string = await tempDir();
+  const harnesses = await fakeHarnesses(root);
+  await harnesses.set("opencode", {
+    version: "2.4.0",
+    email: null,
+    defaultModel: "opencode/big-pickle",
+    models: { "opencode/big-pickle": [] },
+    authList: "opencode-go  OpenCode Go                 stored\nopenrouter  API key                      stored\n",
+  });
+  const home: string = join(root, "home");
+  const agents = new AgentServices({ connectorsDir: harnesses.connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Settings.parse({}), () => Accounts.parse({ accounts: [] }));
+  expect(await agents.loadConnectors()).toEqual([]);
+  const login: LoginInfo = {
+    id: `opencode:${appUser}`,
+    account: "opencode",
+    osUser: appUser,
+    connector: "opencode",
+    configDir: join(home, "harness", appUser, "opencode"),
+    defaultDir: true,
+    home: join(root, "user"),
+    state: { state: "unchecked" },
+  };
+  await mkdir(login.home, { recursive: true });
+  expect(await agents.check(login, { providers: true })).toEqual({ state: "unknown", providers: ["opencode-go", "openrouter"] });
+});
+
+it("falls back to no providers when the login's environment cannot be read", async () => {
+  vi.spyOn(processModule, "baseEnv").mockRejectedValue(new Error("no such user"));
+  const root: string = await tempDir();
+  const harnesses = await fakeHarnesses(root);
+  const agents = new AgentServices({ connectorsDir: harnesses.connectorsDir, adaptersDir: "/adapters", adapters: {} }, join(root, "home"), () => Settings.parse({}), () => Accounts.parse({ accounts: [] }));
+  expect(await agents.loadConnectors()).toEqual([]);
+  const connector = await agents.resolve("opencode");
+  const login: LoginInfo = {
+    id: `opencode:${appUser}`,
+    account: "opencode",
+    osUser: appUser,
+    connector: "opencode",
+    configDir: join(root, "config"),
+    defaultDir: true,
+    home: root,
+    state: { state: "unchecked" },
+  };
+  expect(await connectedProviders({ connector, login, spawn: spawnFor(appUser) })).toEqual([]);
 });

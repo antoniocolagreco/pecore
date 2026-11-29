@@ -19,6 +19,11 @@
   },
   "loginUrlPattern": "https://\\S+",
   "loginReadsCode": true,
+  "providers": {
+    "command": ["jq", "-r", "keys[]", "{path}"],
+    "path": "auth.json",
+    "defaultPath": ".pi/agent/auth.json"
+  },
   "loginCheck": { "kind": "models", "source": "session" },
   "loginProviders": {
     "command": {

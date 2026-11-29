@@ -37,7 +37,49 @@ export function parseLoginProviders(output: string, pattern: string): string[] {
   return list ? [...new Set(list.split(",").map((provider) => provider.trim()).filter(Boolean))] : [];
 }
 
-export type LoginState = { state: "logged_in"; email: string; plan?: string; models?: string[] } | { state: "logged_out" } | { state: "unknown" };
+function parseProviderNames(output: string, pattern: string | null = null): string[] {
+  const regex: RegExp | null = pattern === null ? null : new RegExp(pattern);
+  const names: string[] = output.split(/\r?\n/).flatMap((line) => {
+    const name: string | undefined = regex ? regex.exec(line)?.[1]?.trim() : line.trim() || undefined;
+    return name ? [name] : [];
+  });
+  return [...new Set(names)];
+}
+
+function providerCommand({ connector: c, login }: { connector: ResolvedConnector; login: Login }): { argv: string[]; env: Record<string, string> } | null {
+  const providers = c.providers;
+  if (!providers) return null;
+  const command = forPlatform(providers.command, c.platform);
+  if (!command) return null;
+  const file: string | null = providers.path === null ? null : join(login.defaultDir ? login.home : login.configDir, login.defaultDir ? providers.defaultPath! : providers.path);
+  const { env } = connectorProcess(c, login);
+  return { argv: command.map((arg) => fill(arg, c, { home: login.home, ...(file === null ? {} : { path: file }) })), env };
+}
+
+export async function connectedProviders(p: LoginProbeParams): Promise<string[]> {
+  try {
+    const plan = providerCommand(p);
+    if (!plan) return [];
+    const proc = await p.spawn({ argv: plan.argv, env: plan.env, cwd: p.login.home });
+    let stdout = "";
+    proc.stdout.on("data", (chunk: Buffer | string) => (stdout += chunk));
+    proc.stderr.on("data", () => undefined);
+    proc.stdin.on("error", () => undefined);
+    proc.stdin.end();
+    const timeout: AbortController = new AbortController();
+    try {
+      const exit = await Promise.race([proc.exited, delay(requestTimeoutMs, null, { signal: timeout.signal })]);
+      if (exit === null) await proc.stop();
+      return exit?.code === 0 ? parseProviderNames(stdout, p.connector.providers?.pattern ?? null) : [];
+    } finally {
+      timeout.abort();
+    }
+  } catch {
+    return [];
+  }
+}
+
+export type LoginState = { state: "logged_in"; email: string; plan?: string; models?: string[]; providers?: string[] } | { state: "logged_out"; providers?: string[] } | { state: "unknown"; providers?: string[] };
 
 type ConfigOption = { id: string; category?: string; currentValue?: unknown; options?: { value: string; name?: string }[] };
 type SessionOptions = { sessionId?: string; configOptions?: ConfigOption[]; models?: { availableModels?: unknown; currentModelId?: unknown } };
