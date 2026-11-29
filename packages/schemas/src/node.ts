@@ -79,8 +79,7 @@ export const CommandNode = z
     kind: z.literal("command"),
     inputs: z.array(ArtifactType).default([]),
     optionalInputs: z.array(ArtifactType).default([]),
-    command: Argv.optional(),
-    script: z.string().regex(/^[A-Za-z0-9._-]+\.sh$/).optional(),
+    script: z.string().trim().min(1, "Enter a command script."),
     outcomeRules: z.array(OutcomeRule).min(1),
     outputRules: z.record(Outcome, OutputRule).default({}),
   })
@@ -178,10 +177,17 @@ export function upgradeLegacyNode(value: unknown, sidecars: Readonly<Record<stri
     node.account = account ?? "project.account";
     node.changesFiles = false;
     node.script = typeof node.script === "string" ? sidecars[node.script]
-      : Array.isArray(node.command) && node.command.every((arg) => typeof arg === "string") ? argvShellScript(node.command) : undefined;
+      : Array.isArray(node.command) && node.command.length > 0 && node.command.every((arg) => typeof arg === "string") ? argvShellScript(node.command) : undefined;
     delete node.command;
   } else {
     for (const key of ["probe", "probeRules", "mergedCheck", "mergedCheckRules"]) delete node[key];
+    if (Array.isArray(node.command) && node.command.length > 0 && node.command.every((arg) => typeof arg === "string")) {
+      node.script = argvShellScript(node.command as string[]);
+    } else if (typeof node.script === "string" && /^[A-Za-z0-9._-]+\.sh$/.test(node.script) && Object.hasOwn(sidecars, node.script)) {
+      node.script = sidecars[node.script];
+    }
+    delete node.command;
+    delete node.cleanCheckout;
   }
   delete node.runsAs;
   delete node.credentials;
@@ -189,11 +195,6 @@ export function upgradeLegacyNode(value: unknown, sidecars: Readonly<Record<stri
 }
 
 type Issue = { path: (string | number)[]; message: string };
-
-function argvPlaceholders(argv: string[] | undefined, path: (string | number)[]): Issue[] {
-  if (!argv) return [];
-  return argv.flatMap((arg, i) => unknownPlaceholders(arg).map((p) => ({ path: [...path, i], message: `unknown placeholder ${p}` })));
-}
 
 function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
   const issues: Issue[] = [];
@@ -206,10 +207,6 @@ function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
   if (new Set(node.outcomes).size !== node.outcomes.length) issues.push({ path: ["outcomes"], message: "duplicate outcome" });
   for (const outcome of Object.keys(node.outputs)) {
     if (!node.outcomes.includes(outcome)) issues.push({ path: ["outputs", outcome], message: `${outcome} is not in outcomes` });
-  }
-  if (node.kind === "command") {
-    if ((node.command === undefined) === (node.script === undefined)) issues.push({ path: ["command"], message: "exactly one of command and script" });
-    issues.push(...argvPlaceholders(node.command, ["command"]));
   }
   if (node.kind !== "agent" && node.kind !== "human") {
     for (const [i, r] of node.outcomeRules.entries()) {
@@ -247,12 +244,21 @@ const NodeShape = z.discriminatedUnion("kind", [CommandNode, AgentNode, HumanNod
 const NodeDefinition = NodeShape.superRefine((node, ctx) => {
   for (const issue of checkNode(node)) ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
 });
-export const Node = z.preprocess((input: z.input<typeof NodeDefinition> & { resume?: unknown; agentContext?: unknown; cleanCheckout?: unknown }) => {
+export const Node = z.preprocess((input: z.input<typeof NodeDefinition> & { resume?: unknown; agentContext?: unknown; cleanCheckout?: unknown; command?: unknown }) => {
   if (!input || typeof input !== "object") return input;
-  if (input.kind === "command" && Object.hasOwn(input, "cleanCheckout")) {
-    const current = { ...input };
-    delete current.cleanCheckout;
-    return current;
+  if (input.kind === "command") {
+    const current: Record<string, unknown> = { ...input };
+    let changed: boolean = false;
+    if (Object.hasOwn(current, "cleanCheckout")) {
+      delete current.cleanCheckout;
+      changed = true;
+    }
+    if (Array.isArray(current.command) && current.command.length > 0 && current.command.every((arg) => typeof arg === "string")) {
+      current.script = argvShellScript(current.command as string[]);
+      delete current.command;
+      changed = true;
+    }
+    if (changed) return current;
   }
   if (input.kind !== "agent") return input;
   const session: AgentSession | undefined = legacyAgentSession(input.agentContext);

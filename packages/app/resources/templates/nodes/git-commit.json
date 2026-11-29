@@ -3,7 +3,7 @@
   "tags": ["source control"],
   "description": "Commit every change in the workdir to the job branch; done also when there is nothing new to commit",
   "kind": "command",
-  "script": "git-commit.sh",
+  "script": "set -e\ngit add -A\nif ! git diff --cached --quiet; then\n  git commit -q --no-verify -m \"$PECORE_JOB_TITLE\"\nfi\ngit rev-parse HEAD\n",
   "outcomes": ["success", "failure"],
   "outputs": { "success": "sha" },
   "failOutcomes": ["failure"],

@@ -3,7 +3,7 @@
   "tags": ["check"],
   "description": "Run the TypeScript type checker on the project (tsc --noEmit)",
   "kind": "command",
-  "command": ["npx", "--no-install", "tsc", "--noEmit"],
+  "script": "npx --no-install tsc --noEmit",
   "outcomes": ["success", "failure"],
   "failOutcomes": ["failure"],
   "changesFiles": false,

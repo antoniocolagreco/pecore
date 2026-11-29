@@ -29,7 +29,7 @@ const writeHello = {
   name: "write-hello",
   description: "writes hello.txt",
   kind: "command",
-  command: ["/bin/sh", "-c", "echo hello > hello.txt"],
+  script: "echo hello > hello.txt",
   outcomes: ["done"],
   changesFiles: true,
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
@@ -39,7 +39,7 @@ const bigOut = {
   name: "big-out",
   description: "prints 300 KB",
   kind: "command",
-  command: ["/bin/sh", "-c", "printf HEAD; head -c 300000 /dev/zero | tr '\\0' x; printf END"],
+  script: "printf HEAD; head -c 300000 /dev/zero | tr '\\0' x; printf END",
   outcomes: ["done"],
   changesFiles: false,
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
@@ -1222,7 +1222,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const { ctx } = t.engine.project(project);
       const recipes: string[] = ["check-request"];
       t.engine.catalog.saveNode(Node.parse({
-        name: "echo-request", description: "Echo the request", kind: "command", command: ["jq", "-r", ".job.request"],
+        name: "echo-request", description: "Echo the request", kind: "command", script: "jq -r '.job.request'",
         timeoutSec: 30, changesFiles: false,
         outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
       }));

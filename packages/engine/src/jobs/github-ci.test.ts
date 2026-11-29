@@ -31,7 +31,7 @@ it("restarts a pending CI wait and runs a correction on the same pull request", 
     engine.catalog.saveRecipe(Recipe.parse(recipe));
     engine.catalog.saveNode(Node.parse({
       name: "fix-tests", description: "Make a new commit", kind: "command",
-      command: ["/bin/sh", "-c", "jq -ej '.log' > ci-log.txt && echo fixed >> hello.txt"], inputs: ["log"],
+      script: "jq -ej '.log' > ci-log.txt && echo fixed >> hello.txt", inputs: ["log"],
       changesFiles: true, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }], timeoutSec: 10,
     }));
     ctx.db.definition.write({ ...ctx.project, recipes: ["with-ci"] });

@@ -54,7 +54,7 @@ const writeFileNode = {
   name: "write-job-file",
   description: "writes a file named after the job and drafts a pull request",
   kind: "command",
-  command: ["/bin/sh", "-c", 'echo "$PECORE_JOB_ID" > "e2e-$PECORE_JOB_ID.txt" && mkdir -p .pecore && printf \'{"title":"PeCore e2e","body":"Delivery fixture"}\' > .pecore/spec.json'],
+  script: 'echo "$PECORE_JOB_ID" > "e2e-$PECORE_JOB_ID.txt" && mkdir -p .pecore && printf \'{"title":"PeCore e2e","body":"Delivery fixture"}\' > .pecore/spec.json',
   outcomes: ["done"],
   outputs: { done: "pull_request" },
   changesFiles: true,

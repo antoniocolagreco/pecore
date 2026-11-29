@@ -47,7 +47,6 @@ async function parseFile<S extends z.ZodType>(file: string, schema: S, prepare?:
 export function nodeSidecars(node: Node): [string, string][] {
   const sidecars: [string, string][] = [];
   if (node.kind === "agent") sidecars.push(["prompt", node.prompt]);
-  if (node.kind === "command" && node.script) sidecars.push(["script", node.script]);
   if (node.kind === "repository") {
     if (node.probe && !Array.isArray(node.probe)) sidecars.push(["repeat check", node.probe.script]);
     if (node.mergedCheck && !Array.isArray(node.mergedCheck)) sidecars.push(["merge check", node.mergedCheck.script]);
@@ -59,7 +58,7 @@ export async function loadNodeFile(file: string): Promise<Loaded<Node>> {
   const { value, error } = await readJson(file);
   if (error) return { value: null, errors: [error] };
   const sidecars: Record<string, string> = {};
-  if (value && typeof value === "object" && "runsAs" in value && value.runsAs === "engine" &&
+  if (value && typeof value === "object" && "kind" in value && value.kind === "command" &&
       "script" in value && typeof value.script === "string" && /^[A-Za-z0-9._-]+\.sh$/.test(value.script)) {
     const body: string | undefined = await readFile(join(dirname(file), value.script), "utf8").catch(() => undefined);
     if (body !== undefined) sidecars[value.script] = body;

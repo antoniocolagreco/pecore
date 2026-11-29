@@ -129,7 +129,7 @@ async function fakeNpm(root: string, body: string): Promise<void> {
 
 const command = (extra: object = {}) => Node.parse({
   name: "write", description: "Write a file", kind: "command",
-  command: ["/bin/sh", "-c", "printf 'changed\n' > hello.txt"],
+  script: "printf 'changed\n' > hello.txt",
   outcomes: ["success"], changesFiles: true, timeoutSec: 30,
   outcomeRules: [{ exitCode: 0, outcome: "success" }],
   ...extra,
@@ -160,7 +160,7 @@ describe("node tests", () => {
       expect(result.view).toBe("raw");
       expect(result.view === "raw" && result.lines.some((line) => JSON.stringify(line).includes("exit: 0"))).toBe(true);
 
-      const second = await call("runNodeTest", { body: { node: command({ name: "read", command: ["/bin/cat", "hello.txt"] }), inputs: {}, sidecars: {} } });
+      const second = await call("runNodeTest", { body: { node: command({ name: "read", script: "cat hello.txt" }), inputs: {}, sidecars: {} } });
       const view = await finished(call, second.id);
       const log = await call("getLog", { params: { id: second.id }, query: { view: "events" } });
       expect(view.state).toBe("completed");
@@ -169,11 +169,56 @@ describe("node tests", () => {
       await call("resetNodeTests");
       expect(await readFile(join(source, "hello.txt"), "utf8")).toBe("hello\n");
       await expect(call("getNodeTest", { params: { id } })).rejects.toMatchObject({ status: 404 });
-      const restored = await call("runNodeTest", { body: { node: command({ name: "read", command: ["/bin/cat", "hello.txt"] }), inputs: {}, sidecars: {} } });
+      const restored = await call("runNodeTest", { body: { node: command({ name: "read", script: "cat hello.txt" }), inputs: {}, sidecars: {} } });
       await finished(call, restored.id);
       const restoredLog = await call("getLog", { params: { id: restored.id }, query: { view: "events" } });
       expect(restoredLog).toMatchObject({ view: "events", events: [{ type: "output", text: expect.stringContaining("hello") }] });
     } finally {
+      await close();
+    }
+  });
+
+  it("runs a new Command node written as one script", async () => {
+    const { root, home, call, close } = await setup();
+    const bin = join(root, "bin");
+    await mkdir(bin);
+    await writeFile(join(bin, "npx"), '#!/bin/sh\nprintf "%s" "$*" > npx.txt\n', { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+    try {
+      const node = Node.parse({
+        name: "lint", description: "Run ESLint", kind: "command", script: "npx eslint .", changesFiles: true, timeoutSec: 30,
+        outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      expect(await finished(call, id)).toMatchObject({ state: "completed", outcome: "success" });
+      expect(await readFile(join(home, "test", "repo", "npx.txt"), "utf8")).toBe("eslint .");
+    } finally {
+      vi.unstubAllEnvs();
+      await close();
+    }
+  });
+
+  it("runs a shipped Command node with its parameter passed as data", async () => {
+    const { root, home, call, close } = await setup();
+    const args: string = join(root, "npx-args.txt");
+    const bin: string = join(root, "bin");
+    await mkdir(bin);
+    await writeFile(join(bin, "npx"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${args}'\n`, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+    try {
+      const plant = await call("runNodeTest", { body: { node: command({ name: "plant", script: "printf 'keep' > x" }), inputs: {}, sidecars: {} } });
+      expect((await finished(call, plant.id)).state).toBe("completed");
+      const vitest: Node = await shippedNode("vitest");
+      const node = Node.parse({
+        ...vitest,
+        params: { type: "object", properties: { suite: { type: "string", default: "unit; rm -rf x" } } },
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      expect(await finished(call, id)).toMatchObject({ state: "completed", outcome: "success" });
+      expect((await readFile(args, "utf8")).trimEnd().split("\n")).toEqual(["--no-install", "vitest", "run", "--project", "unit; rm -rf x"]);
+      expect(await readFile(join(home, "test", "repo", "x"), "utf8")).toBe("keep");
+    } finally {
+      vi.unstubAllEnvs();
       await close();
     }
   });
@@ -183,12 +228,12 @@ describe("node tests", () => {
     try {
       const node = command({
         name: "commit", changesFiles: true,
-        command: ["/bin/sh", "-c", "printf 'changed\n' > hello.txt && git add -A && git commit -q -m change && rm README.md"],
+        script: "printf 'changed\n' > hello.txt && git add -A && git commit -q -m change && rm README.md",
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
       expect((await finished(call, id)).state).toBe("completed");
       await call("resetNodeTests");
-      const { id: read } = await call("runNodeTest", { body: { node: command({ name: "read", command: ["/bin/cat", "README.md"] }), inputs: {}, sidecars: {} } });
+      const { id: read } = await call("runNodeTest", { body: { node: command({ name: "read", script: "cat README.md" }), inputs: {}, sidecars: {} } });
       const view = await finished(call, read);
       const log = await call("getLog", { params: { id: read }, query: { view: "events" } });
       expect(view.state).toBe("completed");
@@ -201,7 +246,7 @@ describe("node tests", () => {
   it("rejects an input that is not of its artifact type and passes a valid one", async () => {
     const { call, close } = await setup();
     try {
-      const node = command({ name: "read-spec", command: ["/bin/cat"], inputs: ["spec"] });
+      const node = command({ name: "read-spec", script: "cat", inputs: ["spec"] });
       await expect(call("runNodeTest", { body: { node, inputs: { spec: "not json" }, sidecars: {} } })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("spec input is not valid") });
       const spec = JSON.stringify({ feature: "Demo", scenarios: [{ name: "One", given: ["a"], when: "b", then: ["c"] }] });
       const { id } = await call("runNodeTest", { body: { node, inputs: { spec }, sidecars: {} } });
@@ -216,7 +261,7 @@ describe("node tests", () => {
   it("stops a running command", async () => {
     const { call, close } = await setup();
     try {
-      const node = command({ name: "wait", command: ["/bin/sh", "-c", "sleep 30"] });
+      const node = command({ name: "wait", script: "sleep 30" });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
       await until(() => call("getNodeTest", { params: { id } }).then((view) => view.state === "running"));
       await call("stopNodeTest", { params: { id } });
@@ -286,7 +331,7 @@ describe("node tests", () => {
       const firstLog = await call("getLog", { params: { id: first.id }, query: { view: "events" } });
       expect(firstLog.view).toBe("events");
 
-      const second = await call("runNodeTest", { body: { node: command({ name: "slow", command: ["/bin/sh", "-c", "sleep 30"] }), inputs: {}, sidecars: {} } });
+      const second = await call("runNodeTest", { body: { node: command({ name: "slow", script: "sleep 30" }), inputs: {}, sidecars: {} } });
       expect((await call("getNodeTest", { params: { id: first.id } })).state).toBe("completed");
       await call("stopNodeTest", { params: { id: second.id } });
       expect((await finished(call, second.id)).state).toBe("stopped");
@@ -470,7 +515,7 @@ describe("node tests", () => {
   it("runs one test at a time", async () => {
     const { call, close } = await setup();
     try {
-      const node = command({ name: "slow", command: ["/bin/sh", "-c", "sleep 30"] });
+      const node = command({ name: "slow", script: "sleep 30" });
       const results = await Promise.allSettled([
         call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } }),
         call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } }),
@@ -495,7 +540,7 @@ describe("node tests", () => {
     try {
       const node = command({
         name: "read-only", changesFiles: false,
-        command: ["/bin/sh", "-c", "printf 'not-a-sha'; printf 'x' > new.txt"],
+        script: "printf 'not-a-sha'; printf 'x' > new.txt",
         outputs: { success: "sha" }, outputRules: { success: { stdoutLastLine: "sha" } },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
@@ -512,7 +557,7 @@ describe("node tests", () => {
     const { call, close } = await setup();
     try {
       const node = command({
-        name: "invalid-output", changesFiles: false, command: ["/bin/sh", "-c", "printf 'not-a-sha'"],
+        name: "invalid-output", changesFiles: false, script: "printf 'not-a-sha'",
         outputs: { success: "sha" }, outputRules: { success: { stdoutLastLine: "sha" } },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
@@ -530,7 +575,7 @@ describe("node tests", () => {
     try {
       const node = command({
         name: "break-scratch", changesFiles: true, scratchPaths: ["tmp/**"],
-        command: ["/bin/sh", "-c", "rm -rf .git; printf 'note'"],
+        script: "rm -rf .git; printf 'note'",
         outputs: { success: "feedback" }, outputRules: { success: { stdoutLastLine: "note" } },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
@@ -546,7 +591,7 @@ describe("node tests", () => {
     const { call, close } = await setup();
     try {
       const node = command({
-        name: "break-git", changesFiles: false, command: ["/bin/sh", "-c", "rm -rf .git; printf 'note'"],
+        name: "break-git", changesFiles: false, script: "rm -rf .git; printf 'note'",
         outputs: { success: "feedback" }, outputRules: { success: { stdoutLastLine: "note" } },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
@@ -563,7 +608,7 @@ describe("node tests", () => {
     try {
       const node = command({
         name: "scratch", changesFiles: false, scratchPaths: ["coverage/**"],
-        command: ["/bin/sh", "-c", "mkdir -p coverage && printf 'x' > coverage/report.txt && printf 'ok'"],
+        script: "mkdir -p coverage && printf 'x' > coverage/report.txt && printf 'ok'",
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
       expect(await finished(call, id)).toMatchObject({ state: "completed", outcome: "success", diff: "", files: [] });
@@ -576,7 +621,7 @@ describe("node tests", () => {
   it.skipIf(process.platform !== "linux")("stops a detached process that carries the test id", async () => {
     const { call, close, home } = await setup();
     try {
-      const node = command({ name: "detached", command: ["/bin/sh", "-c", "setsid sleep 30 & echo $! > detached.pid; wait"] });
+      const node = command({ name: "detached", script: "setsid sleep 30 & echo $! > detached.pid; wait" });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
       const pid = await until(async () => {
         const text = await readFile(join(home, "test", "repo", "detached.pid"), "utf8").catch(() => "");
@@ -631,7 +676,7 @@ describe("node tests", () => {
 
       await call("resetNodeTests");
       expect(await readFile(join(home, "test", "repo", "greeting.txt"), "utf8")).toBe("Hello\n");
-      const edit = await call("runNodeTest", { body: { node: command({ name: "edit", command: ["/bin/sh", "-c", "printf 'Howdy\\n' > greeting.txt"] }), inputs: {}, sidecars: {} } });
+      const edit = await call("runNodeTest", { body: { node: command({ name: "edit", script: "printf 'Howdy\\n' > greeting.txt" }), inputs: {}, sidecars: {} } });
       expect((await finished(call, edit.id)).state).toBe("completed");
       const conflict = await call("runNodeTest", { body: { node: rebase, inputs: {}, sidecars: {} } });
       expect(await finished(call, conflict.id)).toMatchObject({ state: "completed", outcome: "rebase_conflict", files: [] });
@@ -649,7 +694,7 @@ describe("node tests", () => {
       const commit = await call("runNodeTest", { body: { node: await shippedNode("git-commit"), inputs: {}, sidecars: {} } });
       const view = await finished(call, commit.id);
       expect(view).toMatchObject({ state: "completed", outcome: "success", outputs: [{ type: "sha", content: expect.stringMatching(/^[0-9a-f]{40}$/) }] });
-      const head = await call("runNodeTest", { body: { node: command({ name: "head", changesFiles: false, command: ["git", "rev-parse", "HEAD"] }), inputs: {}, sidecars: {} } });
+      const head = await call("runNodeTest", { body: { node: command({ name: "head", changesFiles: false, script: "git rev-parse HEAD" }), inputs: {}, sidecars: {} } });
       await finished(call, head.id);
       const log = await call("getLog", { params: { id: head.id }, query: { view: "events" } });
       expect(log).toMatchObject({ view: "events", events: [{ type: "output", text: expect.stringContaining(view.outputs[0]!.content) }] });

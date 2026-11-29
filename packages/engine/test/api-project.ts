@@ -12,7 +12,7 @@ const writeHello = {
   name: "write-hello",
   description: "writes hello.txt",
   kind: "command",
-  command: ["/bin/sh", "-c", "echo hello > hello.txt && echo wrote hello"],
+  script: "echo hello > hello.txt && echo wrote hello",
   outcomes: ["done"],
   changesFiles: true,
   outcomeRules: [{ exitCode: 0, outcome: "done" }],

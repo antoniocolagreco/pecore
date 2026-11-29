@@ -20,7 +20,7 @@ const whoami = {
   name: "whoami",
   description: "writes the name of the user that runs the node",
   kind: "command",
-  command: ["/bin/sh", "-c", "id -un > who.txt"],
+  script: "id -un > who.txt",
   outcomes: ["done"],
   changesFiles: true,
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
@@ -91,7 +91,7 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
 
       const testNode = Node.parse({
         name: "whoami-test", description: "writes the test user", kind: "command",
-        command: ["/bin/sh", "-c", "id -un > who.txt"], outcomes: ["success"], changesFiles: true,
+        script: "id -un > who.txt", outcomes: ["success"], changesFiles: true,
         outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 60,
       });
       const testFolder: string = join(homePaths(home).test, "repo");
@@ -99,7 +99,7 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
       await until(() => engine.nodeTests.get(normalId).state === "completed");
       expect(await readFile(join(testFolder, "who.txt"), "utf8")).toBe(`${appUser}\n`);
       const slow = Node.parse({
-        name: "slow-test", description: "waits", kind: "command", command: ["/bin/sh", "-c", "sleep 30"],
+        name: "slow-test", description: "waits", kind: "command", script: "sleep 30",
         outcomes: ["success"], changesFiles: false, outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 60,
       });
       const slowId: string = await engine.nodeTests.run({ node: slow, inputs: {}, sidecars: {} });
@@ -135,7 +135,7 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
 
       const nestedNode = Node.parse({
         name: "nested-test", description: "creates nested files", kind: "command",
-        command: ["/bin/sh", "-c", "mkdir -p src/generated && printf 'nested\\n' > src/generated/file"],
+        script: "mkdir -p src/generated && printf 'nested\\n' > src/generated/file",
         outcomes: ["success"], changesFiles: true,
         outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 60,
       });

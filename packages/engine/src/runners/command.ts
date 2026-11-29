@@ -16,7 +16,7 @@ import type { ProbeResult } from "./probe";
 export type CommandInput = { type: ArtifactType; content: string };
 
 export type CommandRun<Output extends string = ArtifactType> = {
-  node: Pick<CommandNode, "name" | "timeoutSec" | "command" | "script" | "outcomeRules"> & Pick<RepositoryNode, "probe" | "probeRules" | "mergedCheck" | "mergedCheckRules">;
+  node: Pick<CommandNode, "name" | "timeoutSec" | "script" | "outcomeRules"> & Pick<RepositoryNode, "probe" | "probeRules" | "mergedCheck" | "mergedCheckRules">;
   outputs: (outcome: string) => [Output, OutputRule][];
   nodeDir: string;
   sidecars?: Readonly<Record<string, string>> | undefined;
@@ -78,9 +78,9 @@ async function readOutput(type: string, rule: OutputRule, stdout: string, read: 
   return read(rule.file);
 }
 
-async function argvOf(spec: string[] | { script: string } | undefined, inline: string | undefined, source: Pick<CommandRun, "nodeDir" | "sidecars">, label: string, values: Record<string, string>): Promise<string[]> {
+async function argvOf(spec: string[] | { script: string } | undefined, source: Pick<CommandRun, "nodeDir" | "sidecars">, label: string, values: Record<string, string>): Promise<string[]> {
   if (Array.isArray(spec)) return substituteArgv(spec, values);
-  const file = spec?.script ?? inline;
+  const file = spec?.script;
   if (!file) throw new Error(`${label}: no command`);
   const body: string | undefined = source.sidecars ? source.sidecars[file] : await readFile(join(source.nodeDir, file), "utf8");
   if (body === undefined) throw new Error(`${label}: missing saved script ${file}`);
@@ -110,7 +110,7 @@ export async function runMergedCheck(c: Pick<CommandRun, "node" | "nodeDir" | "s
   try {
     const values = placeholderValues({ ...c.context, params: c.params, workdir: cwd });
     const env = { ...(await baseEnv(appUser)), ...placeholderEnv(values), ...c.extraEnv };
-    const argv = await argvOf(c.node.mergedCheck, undefined, c, `${c.node.name}-merged`, values);
+    const argv = await argvOf(c.node.mergedCheck, c, `${c.node.name}-merged`, values);
     return (await runProbe({ argv, user: appUser, cwd, env, input: commandInput(c.inputs, c.context.job), timeoutMs: c.node.timeoutSec * 1000 }, c.node.mergedCheckRules)).result;
   } finally {
     await rm(cwd, { recursive: true, force: true });
@@ -139,7 +139,7 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
 
     if (c.node.probe || c.repeatCheck) {
       const label: string = `${c.node.name}-probe`;
-      const argv: string[] = c.repeatCheck ? ["/bin/sh", "-c", c.inlineScript!, label] : await argvOf(c.node.probe, undefined, c, label, values);
+      const argv: string[] = c.repeatCheck ? ["/bin/sh", "-c", c.inlineScript!, label] : await argvOf(c.node.probe, c, label, values);
       const p = await runProbe({ argv, user, cwd, env, input, timeoutMs, onStart: (pgid) => c.onStart?.(pgid, user) }, c.node.probeRules);
       env.PECORE_PROBE_STDOUT = p.stdout;
       const check: string = "Repeat check";
@@ -162,7 +162,9 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
     }
 
     if (c.stopping?.()) return { kind: "failed", reason: "PROCESS_KILLED", log };
-    const argv: string[] = c.inlineScript === undefined ? await argvOf(c.node.command, c.node.script, c, c.node.name, values) : ["/bin/sh", "-c", c.inlineScript, c.node.name];
+    const script: string = c.inlineScript ?? c.node.script;
+    const argv: string[] = ["/bin/sh", "-c", script, c.node.name];
+    const label: string = c.inlineScript === undefined ? script : c.node.name;
     const hash = commandHash(argv);
     if (remote) c.effect?.requested(hash);
     let r: RunResult;
@@ -173,7 +175,7 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
       if (e instanceof SpawnError && e.code === "not_found") return { kind: "failed", reason: "COMMAND_NOT_FOUND", log: log + `${argv[0]}: not found\n` };
       throw e;
     }
-    log += redact(`$ ${c.inlineScript === undefined ? c.node.script ?? argv.join(" ") : c.node.name}\n${r.stdout}${r.stderr}exit: ${r.code ?? r.signal}\n`);
+    log += redact(`$ ${label}\n${r.stdout}${r.stderr}exit: ${r.code ?? r.signal}\n`);
     if (remote) c.effect?.done(r.code === 0, { code: r.code });
     if (r.timedOut) return { kind: "failed", reason: "TIMEOUT", log };
     if (r.code === null) return { kind: "failed", reason: "PROCESS_KILLED", log };

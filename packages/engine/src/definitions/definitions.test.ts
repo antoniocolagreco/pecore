@@ -13,7 +13,7 @@ const check = (name: string, outcomes: string[], extra: object = {}) =>
     name,
     description: name,
     kind: "command",
-    command: ["true"],
+    script: "true",
     outcomes,
     failOutcomes: outcomes.includes("failed") ? ["failed"] : [],
     changesFiles: false,
@@ -136,7 +136,7 @@ describe("recipe check", () => {
   });
 
   it("rejects reading a node that produces nothing", () => {
-    const silent = new Map<string, Node>([...nodes, ["lint", check("lint", ["passed", "failed"], { command: ["true"] })], ["quiet", Node.parse({ ...writer, name: "quiet", outputs: {} })]]);
+    const silent = new Map<string, Node>([...nodes, ["lint", check("lint", ["passed", "failed"], { script: "true" })], ["quiet", Node.parse({ ...writer, name: "quiet", outputs: {} })]]);
     const r = recipe({ ...local, nodes: { ...local.nodes, code: { use: "builder", reads: ["spec"] }, spec: { use: "quiet" } } });
     expect(checkRecipe(r, silent, true)).toContainEqual({ path: "nodes.code.reads", message: "Quiet produces no output for Builder to read. Remove it from Reads from." });
   });
@@ -287,6 +287,15 @@ describe("phase 1 gate: shipped templates", () => {
     expect([...outcomeRenames("custom-question", ["ok", "no"], "decision")]).toEqual([]);
   });
 
+  it("ships Command scripts with their node definitions and reads parameters from the environment", async () => {
+    const { nodes } = await loadTemplates(shippedTemplates);
+    const commands: Extract<Node, { kind: "command" }>[] = [...nodes.values()].filter((node): node is Extract<Node, { kind: "command" }> => node.kind === "command");
+    expect(commands.length).toBeGreaterThan(0);
+    expect(commands.every((node) => node.script.trim() !== "")).toBe(true);
+    expect(nodes.get("vitest")).toMatchObject({ kind: "command", script: expect.stringContaining("$PECORE_PARAMS_SUITE") });
+    expect(nodes.get("vitest")).not.toHaveProperty("command");
+  });
+
   it("ships independent sessions for reviewers and shared sessions for the other agents", async () => {
     const { nodes } = await loadTemplates(shippedTemplates);
     const sessions: [string, string][] = [...nodes.values()].flatMap((node): [string, string][] =>
@@ -306,9 +315,10 @@ describe("instantiate", () => {
       await engine.reloadProject("demo");
       const body: { kind: "node"; name: string; project: string } = { kind: "node", name: "git-commit", project: "demo" };
       expect(await call("instantiate", { body })).toMatchObject({
-        created: ["projects/demo/nodes/git-commit.json", "projects/demo/nodes/git-commit.sh"], kept: [],
+        created: ["projects/demo/nodes/git-commit.json"], kept: [],
       });
-      expect(ctx.db.catalog.content("git-commit.sh")).toBe(engine.catalog.content("git-commit.sh"));
+      const scriptOf = (node: Node | null): string | undefined => node?.kind === "command" ? node.script : undefined;
+      expect(scriptOf(ctx.db.catalog.node("git-commit"))).toBe(scriptOf(engine.catalog.node("git-commit")));
       const node: Node = ctx.db.catalog.node("git-commit")!;
       ctx.db.catalog.saveNode({ ...node, description: "My commit" });
       expect(await call("instantiate", { body })).toMatchObject({ created: [], kept: ["projects/demo/nodes/git-commit.json"] });

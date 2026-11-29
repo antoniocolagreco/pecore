@@ -352,8 +352,8 @@ export function Sidecar({ content, disabled, change, isMarkdown, errors = noIssu
 type SidecarStatus = { path: string; ready: boolean; dirty: boolean; missing: boolean; canCommit: boolean; content: string };
 type SidecarHandle = { commit(): Promise<boolean> };
 
-function SidecarFile({ path, name, isMarkdown, disabled, onStatus, ref }: {
-  path: string; name: string; isMarkdown: boolean; disabled: boolean;
+function SidecarFile({ path, disabled, onStatus, ref }: {
+  path: string; disabled: boolean;
   onStatus(status: SidecarStatus): void; ref: Ref<SidecarHandle>;
 }) {
   const file = useDefinitionDraft(path, true);
@@ -361,35 +361,11 @@ function SidecarFile({ path, name, isMarkdown, disabled, onStatus, ref }: {
   useEffect(() => onStatus({ path, ready: file.ready, dirty: file.dirty, missing: file.sha256 === null, canCommit: file.canWrite, content: file.content }),
     [path, file.ready, file.dirty, file.sha256, file.canWrite, file.content, onStatus]);
   return <section className={s.sidecar}>
-    <h2>{isMarkdown ? "Node Context" : <>Script <code>{name}</code></>}</h2>
+    <h2>Node Context</h2>
     {file.feedback}
     {file.ready && <Sidecar content={file.content} change={file.update} disabled={disabled || !file.editable}
-      isMarkdown={isMarkdown} paper={isMarkdown} className={isMarkdown ? s.prompt : undefined} />}
+      isMarkdown paper className={s.prompt} />}
   </section>;
-}
-
-function parseCommand(text: string): string[] {
-  return [...text.matchAll(/"([^"]*)"|'([^']*)'|([^\s"']+)/g)].map((match) => match[1] ?? match[2] ?? match[3] ?? "");
-}
-
-function formatCommand(argv: string[]): string {
-  return argv.map((arg) => /^[^\s"']+$/.test(arg) ? arg : arg.includes("\"") ? `'${arg}'` : `"${arg}"`).join(" ");
-}
-
-function CommandInput({ label, labelAction, description = "Write it as in a terminal, for example npx eslint . Put an argument with spaces in quotes.", value, onChange }: {
-  label: string; labelAction: ReactNode; description?: string; value: string[]; onChange(command: string[] | undefined): void;
-}) {
-  const [text, setText] = useState<string>(() => formatCommand(value));
-  useEffect(() => {
-    if (JSON.stringify(parseCommand(text)) !== JSON.stringify(value)) setText(formatCommand(value));
-  }, [value]);
-  return <TextField label={label} labelAction={labelAction} mono value={text}
-    description={description}
-    onValueChange={(next) => {
-      setText(next);
-      const argv: string[] = parseCommand(next);
-      onChange(argv.length ? argv : undefined);
-    }} />;
 }
 
 const nodeKinds: { value: Node["kind"]; label: string }[] = [
@@ -422,7 +398,7 @@ const ruleHints: Record<string, string> = {
 const initialNodeFields: Record<Node["kind"], Record<string, unknown>> = {
   agent: { outcomes: ["success"], changesFiles: false, timeoutSec: 120, agent: { tier: "standard" } },
   command: {
-    outcomes: ["success", "failure"], failOutcomes: ["failure"], changesFiles: false, timeoutSec: 120,
+    script: "", outcomes: ["success", "failure"], failOutcomes: ["failure"], changesFiles: false, timeoutSec: 120,
     outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
   },
   human: humanFields.decision,
@@ -559,8 +535,8 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const tags: string[] = Array.isArray(draft?.tags) ? draft.tags.map(string) : [];
   const descriptiveTags: string[] = tags.filter((tag) => !isNodeKindTag(tag));
   const definitionPath: string = creation ? creation.path(file.content) : path;
-  const reference: string = string(draft?.[kind === "agent" ? "prompt" : "script"]);
-  const validSidecar: string = (kind === "agent" && /^[\w.-]+\.md$/.test(reference)) || (kind === "command" && /^[\w.-]+\.sh$/.test(reference)) ? reference : "";
+  const reference: string = string(draft?.prompt);
+  const validSidecar: string = kind === "agent" && /^[\w.-]+\.md$/.test(reference) ? reference : "";
   useEffect(() => { if (!sidecarDirty) setSidecarName(validSidecar); }, [validSidecar, sidecarDirty]);
   const sidecarPath: string = definitionPath && sidecarName ? definitionPath.slice(0, definitionPath.lastIndexOf("/") + 1) + sidecarName : "";
   const needsContext: boolean = newTemplate && kind === "agent";
@@ -576,7 +552,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const parsedNode = Node.safeParse(draft);
   const testNode: Node | null = parsedNode.success ? parsedNode.data : null;
   const testSidecars: Record<string, string> = sidecarStatus?.path === sidecarPath && sidecarName ? { [sidecarName]: sidecarStatus.content } : {};
-  const testNeedsSidecar: boolean = testNode?.kind === "agent" || (testNode?.kind === "command" && Boolean(testNode.script));
+  const testNeedsSidecar: boolean = testNode?.kind === "agent";
   const testSidecarReady: boolean = !testNeedsSidecar || (sidecarStatus?.path === sidecarPath && sidecarStatus.ready && sidecarStatus.content.trim() !== "");
   const update = (key: string, value: unknown): void => file.update(JSON.stringify({
     ...draft, ...(descriptiveTags.length !== tags.length ? { tags: descriptiveTags } : {}), [key]: value,
@@ -586,7 +562,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
     "outcomes", "outputs", "changesFiles",
     ...(remote ? ["account", "script", "inputs", "optionalInputs", "outputRules"] : []),
     ...(kind === "agent" ? ["prompt", "agentSession", "knowledge"] : []),
-    ...(kind === "command" ? ["command", "script", "inputs", "optionalInputs", "outputRules"] : []),
+    ...(kind === "command" ? ["script", "inputs", "optionalInputs", "outputRules"] : []),
     ...(human ? ["interface"] : []),
   ];
   const updateFields = (fields: Record<string, unknown>): void => file.update(JSON.stringify({
@@ -600,8 +576,6 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
     {cloneElement(input, { label, labelAction: help(label, text) })}
     {fieldErrors(key)}
   </div>;
-  const textField = (key: string, label: string, text: string): ReactNode => field(key, label,
-    <TextField label={label} value={string(draft?.[key])} disabled={sidecarDirty} onValueChange={(value) => update(key, value || undefined)} />, text);
   const check = (key: string, label: string, text: string, checked: boolean, onChange: (checked: boolean) => void): ReactNode => <div>
     <div className={s.fieldHeading}>
       <Checkbox label={label} checked={checked} disabled={!file.editable} onCheckedChange={onChange} />
@@ -610,10 +584,11 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
     {fieldErrors(key, label)}
   </div>;
   const flag = (key: string, label: string, text: string): ReactNode => check(key, label, text, draft?.[key] === true, (checked) => update(key, checked));
-  const commandField = (label: string, value: unknown, onChange: (command: string[] | undefined) => void): ReactNode => (
-    <CommandInput label={label} labelAction={help(label, "Run an executable directly. Use a script when the command needs pipes or redirection.")}
-      value={Array.isArray(value) ? value.map(string) : []} onChange={onChange} />
-  );
+  const scriptEditor = (groupLabel: string): ReactNode => <div role="group" aria-label={groupLabel}>
+    <div className={s.fieldHeading}><span>Script</span></div>
+    <Sidecar content={string(draft?.script)} disabled={!editable} change={(value) => update("script", value)} isMarkdown={false} />
+    {fieldErrors("script", "Script")}
+  </div>;
   const title: string = templateTitle(string(draft?.name) || path.split("/").at(-1)?.replace(/\.json$/, "") || "");
   return <Page title={creation ? "New Node" : title || "Node editor"} actions={<>
     {!creation && !builtin && path.startsWith("templates/nodes/") && <DeleteTemplateButton path={path} sha256={file.sha256} title={title}
@@ -733,26 +708,19 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                     {trackerAccess !== "none" && <Select label="Tracker account" value={selectedAccount || null} options={options}
                       onValueChange={(account) => update("tracker", { access: trackerAccess, account: account ?? "" })} />}
                   </>}
-                  {kind === "command" && <>
-                    {!draft.script && <>{commandField("Command", draft.command, (command) => update("command", command))}{fieldErrors("command")}</>}
-                    {!draft.command && textField("script", "Script name", "Enter the name of the saved .sh script. Choose either a command or a script.")}
-                  </>}
+                  {kind === "command" && scriptEditor("Script")}
                   {remote && <>
                     {check("readOnly", "Reads only", "Run this node from chat without asking for confirmation. Protected mode still requires script approval.",
                       draft.readOnly === true, (checked) => update("readOnly", checked ? true : undefined))}
                     <Select label="Account" value={string(draft.account) || null} options={options} onValueChange={(value) => update("account", value ?? undefined)} />
                     {fieldErrors("account", "Account")}
-                    <div role="group" aria-label="Repository script">
-                      <div className={s.fieldHeading}><span>Script</span></div>
-                      <Sidecar content={string(draft.script)} disabled={!editable} change={(value) => update("script", value)} isMarkdown={false} />
-                      {fieldErrors("script", "Script")}
-                    </div>
+                    {scriptEditor("Repository script")}
                   </>}
                 </fieldset>
               ) : <ErrorText error="Unable to read the node definition." />}
               <DefinitionErrors errors={draft ? file.errors?.filter(({ path }) => !inlineKeys.includes(path.split(".")[0] ?? "")) : file.errors} />
               {sidecarDirty && sidecarName !== validSidecar && <Alert tone="warning">Save the open file before switching.</Alert>}
-              {sidecarPath && <SidecarFile key={sidecarPath} ref={sidecar} path={sidecarPath} name={sidecarName} isMarkdown={sidecarName.endsWith(".md")}
+              {sidecarPath && <SidecarFile key={sidecarPath} ref={sidecar} path={sidecarPath}
                 disabled={!editable} onStatus={setSidecarStatus} />}
             </Card>}
           </>,

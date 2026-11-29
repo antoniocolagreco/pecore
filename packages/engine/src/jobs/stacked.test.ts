@@ -14,7 +14,7 @@ const nodes = (marker: string): Record<string, object> => ({
     name: "write-own",
     description: "writes a file named after the job",
     kind: "command",
-    command: ["/bin/sh", "-c", 'echo "$PECORE_JOB_TITLE" > "$PECORE_JOB_TITLE.txt"'],
+    script: 'echo "$PECORE_JOB_TITLE" > "$PECORE_JOB_TITLE.txt"',
     outcomes: ["done"],
     changesFiles: true,
     outcomeRules: [{ exitCode: 0, outcome: "done" }],

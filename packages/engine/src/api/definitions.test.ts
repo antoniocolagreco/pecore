@@ -22,7 +22,8 @@ describe("definition routes", () => {
     await expect(call("getDefinition", { params: { path: "templates/nodes/create-repo.json" } })).rejects.toMatchObject({ status: 404 });
     await expect(call("instantiate", { body: { kind: "node", name: "create-repo", project: "demo" } })).rejects.toMatchObject({ status: 404 });
     expect(nodes.find((n) => n.path === "templates/nodes/human-review.json")).toMatchObject({ value: { kind: "human", interface: "code-review" }, errors: [] });
-    expect(nodes.some((n) => n.path === "templates/nodes/git-commit.sh")).toBe(true);
+    expect(nodes.some((n) => n.path === "templates/nodes/git-commit.json")).toBe(true);
+    expect(nodes.some((n) => n.path === "templates/nodes/git-commit.sh")).toBe(false);
     expect((await call("listDefinitions", { query: { dir: "projects/demo/recipes" } })).map((r) => r.path)).toEqual(["templates/recipes/reviewed.json"]);
 
     const file = await call("getDefinition", { params: { path: "projects/demo/project.json" } });
