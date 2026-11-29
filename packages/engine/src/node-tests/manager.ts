@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { cp, lstat, readdir, readFile, rm, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { errorMessage as harnessErrorMessage } from "@pecore/agents";
 import { monotonicFactory } from "ulid";
 import { accountEnabled, artifactContentProblem, defaultAgentId } from "@pecore/schemas";
-import type { AgentNode, ArtifactType, CommandNode, FailureReason, LiveMessage, Node, NodeAgent, NodeTestAnswerBody, NodeTestFile, NodeTestOutput, NodeTestRunBody, NodeTestView } from "@pecore/schemas";
+import type { AccountOptions, AgentNode, ArtifactType, CommandNode, FailureReason, LiveMessage, Node, NodeAgent, NodeTestAnswerBody, NodeTestFile, NodeTestOutput, NodeTestRunBody, NodeTestView } from "@pecore/schemas";
 import type { AgentQuestion } from "../runners/agent";
 import type { AgentServices } from "../accounts/agents";
 import { spawnFor } from "../accounts/agents";
@@ -42,6 +43,7 @@ export type NodeTestManagerOptions = {
   sampleProject: string;
   nodeDir: string;
   agents: () => AgentServices | null;
+  accountOptions: (id: string) => Promise<AccountOptions | null>;
   agentCard: (id: string) => NodeAgent | undefined;
   agentContext: (id: string) => string;
   user: () => string;
@@ -366,6 +368,10 @@ export class NodeTestManager {
     const login = await agents.login(account.id);
     test.user = login.osUser;
     test.pgid = null;
+    const options = await this.opts.accountOptions(account.id).catch(() => null);
+    if (!options?.models.includes(model.model)) {
+      return this.fail(test, "AGENT_UNAVAILABLE", `The ${account.connector} account ${account.id} does not offer ${model.model} to ${login.osUser}. Log in to ${account.connector} for ${login.osUser} in Settings > Accounts, or choose a model that account offers.`);
+    }
     const result = await runAgentNode({
       node,
       nodeDir: this.opts.nodeDir,
@@ -410,8 +416,8 @@ export class NodeTestManager {
       this.changed(test);
       return;
     }
-    if (result.kind === "waiting") return this.fail(test, result.reason === "auth" ? "AGENT_UNAVAILABLE" : "HARNESS_ERROR", result.detail);
-    await this.fail(test, result.reason, result.detail);
+    if (result.kind === "waiting") return this.fail(test, result.reason === "auth" ? "AGENT_UNAVAILABLE" : "HARNESS_ERROR", harnessErrorMessage(result.detail));
+    await this.fail(test, result.reason, harnessErrorMessage(result.detail));
   }
 
   private async fail(test: TestState, reason: FailureReason, error: string): Promise<void> {
