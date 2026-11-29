@@ -5,7 +5,7 @@ import type { Global } from "../definitions/load";
 
 type SettingsRow = {
   user_name: string | null;
-  job_limit: number | null;
+  job_limit: number;
   agent_limit: number;
   services_runtime: Settings["servicesRuntime"];
   min_free_disk_gb: number;

@@ -7,7 +7,7 @@ import { join, relative } from "node:path";
 import { removeAs } from "./workdir/fs-as";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
-import { appName, assistantAgentId, BuiltInHarness, CommitAuthor, defaultAgentId, defaultJobLimit, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
+import { appName, assistantAgentId, BuiltInHarness, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
 import { listOptions, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
 import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, Tiers, WhyView } from "@pecore/schemas";
@@ -151,7 +151,7 @@ export class Engine extends EventEmitter {
       for (const e of await this.agents.loadConnectors()) console.error(e);
     }
     this.pools = new Pools((pool) => {
-      if (pool === "jobs") return this.settings.limits.jobs ?? defaultJobLimit(cpus().length);
+      if (pool === "jobs") return Math.min(this.settings.limits.jobs, maxJobLimit(cpus().length));
       if (pool === "agents") return this.settings.limits.agents;
       return null;
     });

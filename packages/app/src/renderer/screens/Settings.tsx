@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { appName, accountEnabled, atlassianAccount, ForgeAccount, forgeServices, harnessLogo, harnesses, linearAccount, Settings as SettingsSchema } from "@pecore/schemas";
+import { appName, accountEnabled, atlassianAccount, ForgeAccount, forgeServices, harnessLogo, harnesses, linearAccount, maxJobLimit, Settings as SettingsSchema } from "@pecore/schemas";
 import type { AiLogo as AiLogoName, ServiceAccount } from "@pecore/schemas";
 import type { Account, HarnessInfo, LiveMessage, LoginView, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
 import { call } from "../api/client";
@@ -577,7 +577,7 @@ export function Settings() {
 
           <Section id="limits" title="Limits" description={`How much ${appName} runs at the same time.`}>
             <Columns>
-              <NumberField label="Concurrent jobs" fullWidth value={value.limits.jobs} min={1} onValueChange={(jobs) => update({ ...value, limits: { ...value.limits, jobs } })} description="Blank for automatic." />
+              <NumberField label="Concurrent jobs" fullWidth value={Math.min(value.limits.jobs, maxJobLimit(navigator.hardwareConcurrency))} min={1} max={maxJobLimit(navigator.hardwareConcurrency)} onValueChange={(jobs) => update({ ...value, limits: { ...value.limits, jobs: jobs ?? 0 } })} />
               <NumberField label="Concurrent agents" fullWidth value={value.limits.agents} min={1} onValueChange={(agents) => update({ ...value, limits: { ...value.limits, agents: agents ?? 0 } })} />
               <NumberField label="Minimum free disk" fullWidth unit="GB" value={value.minFreeDiskGb} min={0} step={0.5} onValueChange={(gb) => update({ ...value, minFreeDiskGb: gb ?? 0 })} />
               <div id="mergeCheckSec">

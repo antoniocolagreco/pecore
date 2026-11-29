@@ -634,7 +634,7 @@ A job waiting for a human, a quota, a login or a periodic check releases its poo
 #### 4.7 Scheduler and limits
 
 *   Limits are counters held in memory, organised in pools: `jobs` (global), `agents` (global), `account:<id>` (from `maxParallel`). A node run takes one unit from every pool that applies, all at once, or waits with reason `concurrency`.
-*   The job limit is global. There are no per-project job pools or budget waits.
+*   The job limit is global. There are no per-project job pools or budget waits. It counts running nodes, defaults to 4 and never goes above half the CPU cores, so a small machine is not overloaded.
 *   After an app restart the counters start at zero, after the leftover-process sweep of section 1.
 *   The first attempt of a node with `wait` sets its deadline. Every `pending` result schedules the next check after `intervalSec` and frees the execution units. The scheduler wakes at the next check time or the deadline, whichever comes first. At the deadline it completes the node with `timeout` and follows the recipe. The deadline, the next check time and the attempts are stored in the project database.
 *   When a connector reports a quota or rate limit error (section 5), the engine marks the account as cooling down until the reset time the connector reported, or for a backoff of 1, 2, 4, then 8 minutes if no time is known. Agent nodes using that account wait with reason `quota` or `rate_limit`.

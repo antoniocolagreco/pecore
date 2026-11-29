@@ -1411,7 +1411,7 @@ describe("chats.db", () => {
     old.exec(`CREATE TABLE schema_version (version INTEGER PRIMARY KEY);
       INSERT INTO schema_version VALUES (39);
       INSERT INTO harness_colors (harness, color) VALUES ('codex', '#14B8A6');
-      INSERT INTO settings VALUES (1, NULL, NULL, 4, NULL, 10, 300, '~', 0, NULL, 131072, 262144, NULL, 131072, 262144);`);
+      INSERT INTO settings VALUES (1, NULL, 4, 4, NULL, 10, 300, '~', 0, NULL, 131072, 262144, NULL, 131072, 262144);`);
     old.close();
     const db = new ChatsDb(file);
     try {
