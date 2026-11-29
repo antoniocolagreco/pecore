@@ -68,9 +68,11 @@ describe("system routes", () => {
     await forge.set({ tokenValid: false });
     await until(() => p.executor.job(id).waiting_reason === "auth");
     expect(await call("recheckAccount", { params: { id: "gh-test" } })).toEqual({ state: "logged_out" });
+    expect(await call("getAccountStates")).toEqual({ "gh-test": "logged_out" });
     expect(p.executor.job(id).waiting_reason).toBe("auth");
     await forge.set({ tokenValid: true });
     expect(await call("recheckAccount", { params: { id: "gh-test" } })).toEqual({ state: "logged_in" });
+    expect(await call("getAccountStates")).toEqual({ "gh-test": "logged_in" });
     await until(() => p.executor.job(id).state === "succeeded");
 
     const messages: LiveMessage[] = [];

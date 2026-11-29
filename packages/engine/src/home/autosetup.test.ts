@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LoginState } from "@pecore/agents";
 import { Accounts, Settings, apiClient } from "@pecore/schemas";
 import type { LiveMessage, LoginView, NodeAgent } from "@pecore/schemas";
 import { setTestConfiguration, testConfiguration } from "../../test/configuration";
@@ -261,6 +262,38 @@ describe("auto-setup", () => {
       await vi.waitFor(async () => expect((await app.call("getSetup")).workingAccounts).toEqual(["claude-code"]), { timeout: 5000 });
     } finally {
       check.mockRestore();
+      await app.close();
+    }
+  });
+
+  it("reports a model login as unchecked while it is checked after being enabled", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", claude);
+    const account = { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription", enabled: false } as const;
+    await setTestConfiguration(s.home, "accounts", { accounts: [account] });
+    const app = await s.start(true, false);
+    const agents = (app.engine as unknown as { agents: AgentServices }).agents;
+    try {
+      const login = (await agents.logins())[0]!;
+      await agents.check(login);
+      expect((await app.call("listLogins"))[0]?.state).toBe("logged_in");
+
+      let release: (() => void) | undefined;
+      const check = vi.spyOn(AgentServices.prototype, "check").mockImplementation(() => new Promise<LoginState>((resolve) => {
+        release = () => resolve({ state: "logged_in", email: "dev@example.test" });
+      }));
+      try {
+        const file = await app.call("getAccounts");
+        await app.call("putAccounts", { body: { value: { accounts: [{ ...account, enabled: true }] }, baseSha256: file.sha256 } });
+        await vi.waitFor(() => expect(check).toHaveBeenCalled());
+        expect(await app.call("listLogins")).toEqual([expect.objectContaining({ account: "claude-code", state: "unchecked" })]);
+        release!();
+        agents.loginStates.set(login.id, { state: "logged_in", email: "dev@example.test" });
+        await until(async () => (await app.call("listLogins"))[0]?.state === "logged_in");
+      } finally {
+        check.mockRestore();
+      }
+    } finally {
       await app.close();
     }
   });
