@@ -43,8 +43,8 @@ type ProjectEntry = { name: string; pm: ProjectManagerIdentity | null };
 type ChatPeople = { projects: Map<string, ProjectEntry> };
 type Trigger = { kind: "command"; query: string } | { kind: "mention"; query: string; start: number; end: number };
 type MentionItem = { id: string; label: string; scope: string; detail: string; reference: ChatReference };
-type MentionDefinition = { name: string; project: string | null };
-type MentionCatalog = { jobs: JobView[]; recipes: MentionDefinition[]; templates: MentionDefinition[] };
+type MentionDefinition = { name: string; project: string };
+type MentionCatalog = { jobs: JobView[]; recipes: MentionDefinition[] };
 type MenuItem = { id: string; label: string; detail: string; disabled?: boolean; run(): void };
 const chatCommands: { name: string; description: string }[] = [{ name: chatCompactCommand, description: "Compact the conversation" }];
 
@@ -670,44 +670,34 @@ function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTar
   }, [dropTarget]);
 
   const mentioning: boolean = trigger?.kind === "mention";
-  const sharesTemplates: boolean = project !== null && projects.find(({ id }) => id === project)?.project?.recipes !== undefined;
   useEffect(() => {
     if (!mentioning) return;
     let live: boolean = true;
     setCatalogLoading(true);
     setCatalogError(null);
-    const dirs: { dir: string; project: string | null }[] = project === null
-      ? [{ dir: "templates/recipes", project: null }, { dir: "templates/nodes", project: null }]
-      : sharesTemplates
-        ? [{ dir: `projects/${project}/recipes`, project }, { dir: "templates/nodes", project: null }]
-        : [{ dir: `projects/${project}/recipes`, project }, { dir: `projects/${project}/nodes`, project }];
-    const load = async ({ dir, project: owner }: { dir: string; project: string | null }): Promise<{ recipes: MentionDefinition[]; templates: MentionDefinition[] }> => {
-      const entries: DefinitionEntry[] = await call("listDefinitions", { query: { dir } });
-      const items: MentionDefinition[] = entries.filter(({ path }) => path.endsWith(".json")).map(({ path, value }) => ({
-        name: string(object(value).name) || (path.split("/").at(-1) ?? path).replace(/\.json$/, ""),
-        project: owner,
-      }));
-      return dir.endsWith("/recipes") ? { recipes: items, templates: [] } : { recipes: [], templates: items };
-    };
-    const jobsRequest: Promise<{ value: JobView[]; error: unknown }> = call("listJobs", { query: project === null ? {} : { project } })
+    const owner: string | null = project;
+    const recipesRequest: Promise<{ value: MentionDefinition[]; error: unknown }> = owner === null
+      ? Promise.resolve({ value: [], error: null })
+      : call("listDefinitions", { query: { dir: `projects/${owner}/recipes` } }).then((entries: DefinitionEntry[]) => ({
+        value: entries.filter(({ path }) => path.endsWith(".json")).map(({ path, value }) => ({
+          name: string(object(value).name) || (path.split("/").at(-1) ?? path).replace(/\.json$/, ""),
+          project: owner,
+        })),
+        error: null,
+      }), (error: unknown) => ({ value: [] as MentionDefinition[], error }));
+    const jobsRequest: Promise<{ value: JobView[]; error: unknown }> = call("listJobs", { query: owner === null ? {} : { project: owner } })
       .then((value) => ({ value, error: null }), (error: unknown) => ({ value: [] as JobView[], error }));
-    void Promise.all([jobsRequest, Promise.allSettled(dirs.map(load))]).then(([jobsResult, definitionResults]) => {
+    void Promise.all([jobsRequest, recipesRequest]).then(([jobsResult, recipesResult]) => {
       if (!live) return;
-      setCatalog({
-        jobs: jobsResult.value,
-        recipes: definitionResults.flatMap((result) => result.status === "fulfilled" ? result.value.recipes : []),
-        templates: definitionResults.flatMap((result) => result.status === "fulfilled" ? result.value.templates : []),
-      });
-      const failure: unknown = jobsResult.error !== null ? jobsResult.error
-        : definitionResults.length > 0 && definitionResults.every((result) => result.status === "rejected") ? definitionResults[0]?.reason
-        : null;
-      setCatalogError(failure === null || failure === undefined ? null : errorText(failure));
+      setCatalog({ jobs: jobsResult.value, recipes: recipesResult.value });
+      const failure: unknown = jobsResult.error ?? recipesResult.error ?? null;
+      setCatalogError(failure === null ? null : errorText(failure));
       setCatalogLoading(false);
     });
     return () => {
       live = false;
     };
-  }, [mentioning, project, sharesTemplates]);
+  }, [mentioning, project]);
 
   const projectNames: Map<string, string> = new Map(projects.map(({ id, project: value }) => [id, value?.name ?? id]));
   const mentionItems: MentionItem[] = [
@@ -717,18 +707,10 @@ function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTar
     ...(catalog?.jobs ?? []).filter(({ projectId }) => project === null || projectId === project).map((job): MentionItem => ({
       id: `job:${job.id}`, label: job.title, scope: "Job", detail: `Job · ${projectNames.get(job.projectId) ?? job.projectId}`, reference: { jobId: job.id },
     })),
-    ...(catalog?.recipes ?? []).map((entry): MentionItem => entry.project === null
-      ? { id: `template-recipe:${entry.name}`, label: entry.name, scope: "Template recipe", detail: "Template recipe", reference: { template: entry.name } }
-      : {
-        id: `recipe:${entry.project}:${entry.name}`, label: `${entry.name} (project ${projectNames.get(entry.project) ?? entry.project})`, scope: "Recipe",
-        detail: "Recipe", reference: { project: entry.project, recipe: entry.name },
-      }),
-    ...(catalog?.templates ?? []).map((entry): MentionItem => entry.project === null
-      ? { id: `template-node:${entry.name}`, label: entry.name, scope: "Template node", detail: "Template node", reference: { template: entry.name } }
-      : {
-        id: `node:${entry.project}:${entry.name}`, label: `${entry.name} (project ${projectNames.get(entry.project) ?? entry.project})`, scope: "Node",
-        detail: "Node", reference: { project: entry.project, node: entry.name },
-      }),
+    ...(catalog?.recipes ?? []).map((entry): MentionItem => ({
+      id: `recipe:${entry.project}:${entry.name}`, label: `${entry.name} (project ${projectNames.get(entry.project) ?? entry.project})`, scope: "Recipe",
+      detail: "Recipe", reference: { project: entry.project, recipe: entry.name },
+    })),
   ];
   const query: string = trigger?.query.trim().toLowerCase() ?? "";
   const menuItems: MenuItem[] = trigger?.kind === "command"

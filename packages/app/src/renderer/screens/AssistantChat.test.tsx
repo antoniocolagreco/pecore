@@ -685,7 +685,7 @@ it("moves the context menu with the arrow keys", async () => {
   expect(screen.getByText("Beta")).toBeTruthy();
 });
 
-it("searches jobs, shared recipes and shared templates with @", async () => {
+it("searches projects and jobs with @ without listing shared templates", async () => {
   projects = [shop];
   jobs = [job];
   definitions = {
@@ -696,11 +696,37 @@ it("searches jobs, shared recipes and shared templates with @", async () => {
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);
   const editor: HTMLTextAreaElement = await messageBox();
   await user.type(editor, "@");
+  expect(await screen.findByText("Shop")).toBeTruthy();
   expect(await screen.findByText("Fix login timeout")).toBeTruthy();
-  expect(await screen.findByText("feature")).toBeTruthy();
-  expect(await screen.findByText("builder")).toBeTruthy();
-  expect(await screen.findByText("Template recipe")).toBeTruthy();
-  expect(await screen.findByText("Template node")).toBeTruthy();
+  expect(screen.queryByText("feature")).toBeNull();
+  expect(screen.queryByText("builder")).toBeNull();
+  expect(screen.queryByText("Template recipe")).toBeNull();
+  expect(screen.queryByText("Template node")).toBeNull();
+  expect(api.call).not.toHaveBeenCalledWith("listDefinitions", expect.anything());
+});
+
+it("does not list the Approver node template with @", async () => {
+  definitions = { "templates/nodes": [definition("templates/nodes/approver.json", "approver")] };
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@appr");
+  expect(await screen.findByText("No matches")).toBeTruthy();
+  expect(screen.queryByText("approver")).toBeNull();
+  expect(screen.queryByText("Template node")).toBeNull();
+});
+
+it("does not list a project's node template with @", async () => {
+  projects = [{ id: "demo", project: { name: "Shop", recipes: [] }, creating: null, errors: [] } as unknown as ProjectView];
+  definitions = { "projects/demo/nodes": [definition("projects/demo/nodes/approver.json", "approver")] };
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
+  const editor: HTMLTextAreaElement = await messageBox();
+  await user.type(editor, "@appr");
+  expect(await screen.findByText("No matches")).toBeTruthy();
+  expect(screen.queryByText("approver")).toBeNull();
+  expect(screen.queryByText("Node")).toBeNull();
+  expect(api.call).not.toHaveBeenCalledWith("listDefinitions", { query: { dir: "projects/demo/nodes" } });
 });
 
 it("selects a job and sends its reference", async () => {
@@ -719,44 +745,7 @@ it("selects a job and sends its reference", async () => {
   }));
 });
 
-it("selects a shared recipe as a template recipe and exposes the active option", async () => {
-  definitions = { "templates/recipes": [definition("templates/recipes/feature.json", "feature")] };
-  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
-  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
-  const editor: HTMLTextAreaElement = await messageBox();
-  await user.type(editor, "@fea");
-  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Context search" });
-  const option: HTMLElement = within(menu).getByRole("option", { name: /feature/ });
-  expect(option.textContent).toContain("Template recipe");
-  expect(editor.getAttribute("aria-expanded")).toBe("true");
-  expect(editor.getAttribute("aria-controls")).toBe(menu.id);
-  expect(editor.getAttribute("aria-activedescendant")).toBe(option.id);
-  expect(option.getAttribute("aria-selected")).toBe("true");
-  await user.click(option);
-  expect(screen.getByTitle("Template recipe: feature")).toBeTruthy();
-  expect(editor.getAttribute("aria-expanded")).toBe("false");
-  await user.keyboard("Go{Enter}");
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", {
-    body: { text: "Go", context: [{ template: "feature" }], attachmentIds: [] },
-  }));
-});
-
-it("selects a shared node template and sends its reference", async () => {
-  definitions = { "templates/nodes": [definition("templates/nodes/builder.json", "builder")] };
-  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
-  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
-  const editor: HTMLTextAreaElement = await messageBox();
-  await user.type(editor, "@bui");
-  const menu: HTMLElement = await screen.findByRole("listbox", { name: "Context search" });
-  await user.click(within(menu).getByRole("option", { name: /builder/ }));
-  expect(screen.getByTitle("Template node: builder")).toBeTruthy();
-  await user.keyboard("Go{Enter}");
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", {
-    body: { text: "Go", context: [{ template: "builder" }], attachmentIds: [] },
-  }));
-});
-
-it("lists a project's selected recipe once and sends it with the project", async () => {
+it("lists a project's recipe once, exposes the active option and sends it with the project", async () => {
   projects = [{ id: "demo", project: { name: "Shop", recipes: [] }, creating: null, errors: [] } as unknown as ProjectView];
   definitions = {
     "templates/recipes": [definition("templates/recipes/reviewed.json", "reviewed")],
@@ -770,9 +759,15 @@ it("lists a project's selected recipe once and sends it with the project", async
   const options: HTMLElement[] = within(menu).getAllByRole("option");
   expect(options).toHaveLength(1);
   expect(options[0]?.textContent).toContain("reviewed (project Shop)");
+  expect(editor.getAttribute("aria-expanded")).toBe("true");
+  expect(editor.getAttribute("aria-controls")).toBe(menu.id);
+  expect(editor.getAttribute("aria-activedescendant")).toBe(options[0]?.id);
+  expect(options[0]?.getAttribute("aria-selected")).toBe("true");
   expect(api.call).not.toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/recipes" } });
+  expect(api.call).not.toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/nodes" } });
   await user.click(options[0]!);
   expect(screen.getByTitle("Recipe: reviewed (project Shop)")).toBeTruthy();
+  expect(editor.getAttribute("aria-expanded")).toBe("false");
   await user.type(editor, "Check it");
   await user.keyboard("{Enter}");
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendProjectChatMessage", {
