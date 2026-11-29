@@ -84,6 +84,32 @@ function savedHumanReview(file: string): void {
   old.close();
 }
 
+const legacyTrackerNames: readonly string[] = [
+  "github-ticket-search",
+  "github-ticket-read",
+  "github-issue-comment",
+  "gitlab-ticket-search",
+  "gitlab-ticket-read",
+  "gitlab-issue-comment",
+  "jira-ticket-search",
+  "jira-ticket-read",
+  "jira-issue-comment",
+  "jira-mcp-ticket-search",
+  "jira-mcp-ticket-read",
+  "jira-mcp-issue-comment",
+];
+
+function legacyTrackerNode(name: string): Node {
+  return Node.parse({
+    name, description: `Legacy ${name}`, kind: "agent", prompt: `${name}-tracker-agent.md`,
+    outcomes: ["success", "failure"], failOutcomes: ["failure"], changesFiles: false, timeoutSec: 120,
+    agent: { tier: "standard" },
+    tracker: { access: name.endsWith("-issue-comment") ? "read-write" : "read", account: "project.account" },
+    params: { properties: { query: { type: "string" } } },
+    wait: { intervalSec: 600, timeoutSec: 3600 },
+  });
+}
+
 describe("pecore.db", () => {
   it("migrates saved account commands, CI routes, waiting jobs and captured definitions once", async () => {
     const path: string = join(await tempDir(), "pecore.db");
@@ -157,7 +183,7 @@ describe("pecore.db", () => {
     const migrated = new ProjectDb(path);
     const updated: Recipe = migrated.catalog.recipe(gate.name)!;
     const check: Node = migrated.catalog.node(updated.nodes["check-ci"]!.use)!;
-    expect(migrated.version()).toBe(47);
+    expect(migrated.version()).toBe(48);
     expect(migrated.catalog.chatNode("publish")).toMatchObject({ approved: true, node: { kind: "command", account: "project.account", probe: ["true"], mergedCheck: ["false"] } });
     expect(migrated.catalog.node("wait-for-ci")).toBeNull();
     const explicitMigrated: Recipe = migrated.catalog.recipe(explicit.name)!;
@@ -496,7 +522,7 @@ describe("pecore.db", () => {
     old.close();
     const db: ProjectDb = new ProjectDb(path);
     try {
-      expect(db.version()).toBe(47);
+      expect(db.version()).toBe(48);
       expect(db.catalog.recipe(current.name)).toEqual(current);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipes') WHERE name LIKE '%port%'").all()).toEqual([]);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipe_edges') WHERE name LIKE '%port%'").all()).toEqual([]);
@@ -514,7 +540,7 @@ describe("pecore.db", () => {
   it("applies the migrations once, in WAL mode", async () => {
     const path = join(await tempDir(), "pecore.db");
     const db = new ProjectDb(path);
-    expect(db.version()).toBe(47);
+    expect(db.version()).toBe(48);
     expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_nodes') WHERE name IN ('tracker_provider', 'tracker_script', 'tracker_account')").all()).toEqual([]);
     expect(db.db.prepare("SELECT name FROM sqlite_master WHERE name = 'catalog_tracker_arguments'").get()).toBeUndefined();
     expect(() => db.db.exec("INSERT INTO catalog_nodes (name, description, kind, shipped) VALUES ('legacy', 'Old tracker', 'tracker', 0)")).toThrow(/CHECK constraint failed/);
@@ -523,7 +549,7 @@ describe("pecore.db", () => {
     expect(db.db.pragma("journal_mode", { simple: true })).toBe("wal");
     db.close();
     const again = new ProjectDb(path);
-    expect(again.version()).toBe(47);
+    expect(again.version()).toBe(48);
     const tables = again.db.prepare<[], string>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'catalog_%' ORDER BY name").pluck().all();
     expect(tables).toEqual([
       "artifacts", "attempt_logs", "attempts", "events", "human_queue", "jobs", "node_runs",
@@ -972,9 +998,7 @@ describe("pecore.db", () => {
     const db: ProjectDb = new ProjectDb(path);
     try {
       expect(db.catalog.node("github-issues")).toBeNull();
-      expect(db.catalog.node("github-issue-comment")).toMatchObject({
-        kind: "agent", tracker: { access: "read", account: "gh-alice" },
-      });
+      expect(db.catalog.node("github-issue-comment")).toBeNull();
       expect(db.definition.read()?.tracker).toEqual({ provider: "github", account: "gh-alice" });
       expect(db.catalog.node("builder")).toHaveProperty("agentSession", "job");
       expect(db.catalog.node("reviewer")).toHaveProperty("agentSession", "new");
@@ -1302,6 +1326,89 @@ describe("chats.db", () => {
     }
   });
 
+  it("removes unused legacy tracker nodes from the global catalog", async () => {
+    const file: string = join(await tempDir(), "chats.db");
+    const old: ChatsDb = new ChatsDb(file);
+    const catalog: Catalog = new Catalog(old.db);
+    for (const name of legacyTrackerNames) {
+      const node: Node = legacyTrackerNode(name);
+      catalog.saveNode(node);
+      if (node.kind === "agent") catalog.saveContent(node.prompt, `${name} prompt\n`);
+    }
+    catalog.saveNode(Node.parse({
+      name: "post-delivery-to-ticket", description: "Post the delivery to the ticket", kind: "agent", prompt: "post-delivery-to-ticket.md",
+      outcomes: ["success", "failure"], failOutcomes: ["failure"], changesFiles: false, timeoutSec: 120,
+      agent: { tier: "standard" }, tracker: { access: "read-write", account: "project.account" },
+    }));
+    catalog.saveContent("post-delivery-to-ticket.md", "Post the delivery to the ticket.\n");
+    catalog.saveRecipe(Recipe.parse({
+      name: "read-ticket", description: "Read a ticket", start: "read",
+      nodes: { read: { use: "github-ticket-read" } },
+      ends: [{ from: "read", on: "success", result: "succeeded" }, { from: "read", on: "failure", result: "failed" }],
+    }));
+    old.db.prepare("UPDATE schema_version SET version = 47").run();
+    old.close();
+
+    const db: ChatsDb = new ChatsDb(file);
+    try {
+      const migrated: Catalog = new Catalog(db.db);
+      expect(db.version()).toBe(48);
+      expect(migrated.node("github-ticket-read")).toMatchObject({ kind: "agent", prompt: "github-ticket-read-tracker-agent.md" });
+      expect(migrated.content("github-ticket-read-tracker-agent.md")).toBe("github-ticket-read prompt\n");
+      expect(migrated.node("post-delivery-to-ticket")).toMatchObject({ kind: "agent", prompt: "post-delivery-to-ticket.md" });
+      expect(migrated.content("post-delivery-to-ticket.md")).toBe("Post the delivery to the ticket.\n");
+      for (const name of legacyTrackerNames.filter((candidate) => candidate !== "github-ticket-read")) {
+        expect(migrated.node(name)).toBeNull();
+        expect(migrated.content(`${name}-tracker-agent.md`)).toBeNull();
+        expect(db.db.prepare("SELECT count(*) FROM catalog_node_lists WHERE node = ?").pluck().get(name)).toBe(0);
+        expect(db.db.prepare("SELECT count(*) FROM catalog_node_params WHERE node = ?").pluck().get(name)).toBe(0);
+        expect(db.db.prepare("SELECT count(*) FROM catalog_node_waits WHERE node = ?").pluck().get(name)).toBe(0);
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it("removes unused legacy tracker nodes from a project catalog and keeps job history", async () => {
+    const path: string = join(await tempDir(), "pecore.db");
+    const old: ProjectDb = new ProjectDb(path);
+    const catalog: Catalog = new Catalog(old.db);
+    const read: Node = legacyTrackerNode("gitlab-ticket-read");
+    const search: Node = legacyTrackerNode("gitlab-ticket-search");
+    for (const node of [read, search]) {
+      catalog.saveNode(node);
+      if (node.kind === "agent") catalog.saveContent(node.prompt, `${node.name} prompt\n`);
+    }
+    const recipe: Recipe = Recipe.parse({
+      name: "read-ticket", description: "Read a ticket", start: "read",
+      nodes: { read: { use: read.name } },
+      ends: [{ from: "read", on: "success", result: "succeeded" }, { from: "read", on: "failure", result: "failed" }],
+    });
+    catalog.saveRecipe(recipe);
+    const definitions = await snapshotDefinitions(recipe, new Map([[read.name, read]]), "", {
+      "gitlab-ticket-read-tracker-agent.md": "gitlab-ticket-read prompt\n",
+    });
+    const sidecars: Record<string, string> = { "gitlab-ticket-search-tracker-agent.md": "gitlab-ticket-search prompt\n" };
+    definitions.nodes[search.name] = { definition: search, sidecars, hash: definitionHash({ definition: search, sidecars }) };
+    old.append([{ ...created, payload: { ...created.payload, recipe, definitions } }]);
+    old.db.prepare("UPDATE schema_version SET version = 47").run();
+    old.close();
+
+    const db: ProjectDb = new ProjectDb(path);
+    try {
+      expect(db.version()).toBe(48);
+      expect(db.catalog.node("gitlab-ticket-read")).not.toBeNull();
+      expect(db.catalog.content("gitlab-ticket-read-tracker-agent.md")).toBe("gitlab-ticket-read prompt\n");
+      expect(db.catalog.node("gitlab-ticket-search")).toBeNull();
+      expect(db.catalog.content("gitlab-ticket-search-tracker-agent.md")).toBeNull();
+      expect(jobDefinitions(db, job)?.nodes["gitlab-ticket-search"]).toMatchObject({
+        definition: { name: "gitlab-ticket-search", kind: "agent" },
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   it("drops the AI tool colours saved by an older database", async () => {
     const file: string = join(await tempDir(), "chats.db");
     const old: Database.Database = new Database(file);
@@ -1313,7 +1420,7 @@ describe("chats.db", () => {
     old.close();
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(47);
+      expect(db.version()).toBe(48);
       expect(db.db.prepare("SELECT count(*) FROM sqlite_schema WHERE name = 'harness_colors'").pluck().get()).toBe(0);
       expect(new Configuration(db.db).settings()).not.toHaveProperty("harnessColors");
     } finally {
@@ -1332,7 +1439,7 @@ describe("chats.db", () => {
 
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(47);
+      expect(db.version()).toBe(48);
       expect(new Configuration(db.db).accounts().accounts).toEqual([
         { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription", email: null, maxParallel: 2, enabled: true },
       ]);
@@ -1356,7 +1463,7 @@ describe("chats.db", () => {
 
   it("applies its migrations and keeps the last notifications", async () => {
     const db = new ChatsDb(join(await tempDir(), "chats.db"));
-    expect(db.version()).toBe(47);
+    expect(db.version()).toBe(48);
     expect(db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'catalog_node_waits'").get()).toEqual({ name: "catalog_node_waits" });
     for (let i = 0; i < notificationsKept + 3; i++) db.addNotification({ kind: "job", title: `n${i}`, body: "" }, 1000 + i);
     const kept = db.notifications();
@@ -1379,7 +1486,7 @@ describe("chats.db", () => {
       UPDATE schema_version SET version = 5`);
     old.close();
     const db = new ChatsDb(file);
-    expect(db.version()).toBe(47);
+    expect(db.version()).toBe(48);
     expect(db.messages(assistantChat)).toEqual([]);
     db.close();
   });

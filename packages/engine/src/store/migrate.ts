@@ -11,6 +11,7 @@ import { migrateForgeOperations } from "./migrate-forge-operations";
 import { migrateSpecReviewer } from "./migrate-spec-reviewer";
 import { migrateHumanCodeReview } from "./migrate-human-code-review";
 import { migrateAccountCommands } from "./migrate-account-commands";
+import { migrateLegacyTrackerNodes } from "./migrate-legacy-tracker-nodes";
 
 const migrationsDir = fileURLToPath(new URL("./migrations/", import.meta.url));
 
@@ -38,6 +39,7 @@ export function migrate(db: Database.Database, prefix: string, options?: { inher
       else if (file === "shared-045-spec-reviewer.sql") migrateSpecReviewer(db, sql, prefix === "", options?.inherited);
       else if (file === "shared-046-command-accounts.sql") migrateAccountCommands(db, sql, prefix === "");
       else if (file === "shared-047-human-code-review.sql") migrateHumanCodeReview(db, sql, prefix === "", options?.inherited);
+      else if (file === "shared-048-remove-legacy-tracker-nodes.sql") migrateLegacyTrackerNodes(db, sql);
       else db.exec(sql);
       db.prepare("DELETE FROM schema_version").run();
       db.prepare("INSERT INTO schema_version (version) VALUES (?)").run(version);
