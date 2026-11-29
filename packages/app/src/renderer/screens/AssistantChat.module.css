@@ -223,7 +223,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .assistant .bubble[data-streaming] > * {
-    transition: opacity 400ms ease-out;
+    transition: opacity 700ms ease-out;
 
     @starting-style {
       opacity: 0;

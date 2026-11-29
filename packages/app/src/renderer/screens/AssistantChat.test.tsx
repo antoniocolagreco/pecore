@@ -375,7 +375,7 @@ it("uses the reply text colours and keeps the user bubble text", () => {
 });
 
 it("fades each new streaming block over 400 ms unless reduced motion is requested", () => {
-  expect(chatStyles).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*\.assistant \.bubble\[data-streaming\] > \* \{\s*transition: opacity 400ms ease-out;\s*@starting-style \{\s*opacity: 0;\s*\}\s*\}\s*\}/s);
+  expect(chatStyles).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*\.assistant \.bubble\[data-streaming\] > \* \{\s*transition: opacity 700ms ease-out;\s*@starting-style \{\s*opacity: 0;\s*\}\s*\}\s*\}/s);
 });
 
 it("keeps the user bubble borderless and the Assistant reply full width", () => {
