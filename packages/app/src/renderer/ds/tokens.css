@@ -70,9 +70,7 @@
   --popover-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 12px 32px -6px rgb(0 0 0 / 0.22), 0 4px 10px -4px rgb(0 0 0 / 0.1);
   --blur: blur(28px) saturate(190%);
 
-  --bubble-user: linear-gradient(135deg, color-mix(in srgb, var(--accent-fill) 80%, white), var(--accent-fill));
-  --bubble-user-text: var(--on-accent);
-  --bubble-user-border: transparent;
+  --bubble-user: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 :root[data-theme="dark"] {
@@ -108,7 +106,6 @@
   --material: rgb(38 38 42 / 0.78);
   --material-border: rgb(255 255 255 / 0.1);
   --material-highlight: inset 0 0.5px 0 rgb(255 255 255 / 0.12);
-  --bubble-user: linear-gradient(135deg, color-mix(in srgb, var(--accent-fill) 75%, black), var(--accent-fill));
   --popover-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.5), 0 16px 40px -8px rgb(0 0 0 / 0.6), 0 4px 12px -4px rgb(0 0 0 / 0.4);
 }
 
@@ -226,7 +223,6 @@
   --accent-fill: #1e7047;
   --accent-fill-hover: #185e3a;
   --on-accent: #ffffff;
-  --bubble-user: linear-gradient(135deg, color-mix(in srgb, var(--accent-fill) 90%, white), var(--accent-fill));
   --danger: #c4372f;
   --warning: #8f6200;
   --success: #5f7300;
@@ -281,7 +277,6 @@
   --accent-fill: #1673cc;
   --accent-fill-hover: #1567bd;
   --on-accent: #ffffff;
-  --bubble-user: linear-gradient(135deg, #1673cc, #0f5fae);
   --danger: #c4372f;
   --warning: #8f6200;
   --success: #2f7d4f;
