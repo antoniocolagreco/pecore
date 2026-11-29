@@ -116,13 +116,14 @@ export function Slider({
 }
 
 export function Segmented({
-  options, value, defaultValue, onValueChange, label,
+  options, value, defaultValue, onValueChange, label, disabled,
 }: {
   options: { value: string; label: ReactNode }[];
   value?: string;
   defaultValue?: string;
   onValueChange?: (value: string) => void;
   label?: string;
+  disabled?: boolean;
 }) {
   const [own, setOwn] = useState(defaultValue ?? options[0]?.value ?? "");
   const current = value ?? own;
@@ -149,6 +150,7 @@ export function Segmented({
       className={s.segmented}
       value={[current]}
       aria-label={label}
+      disabled={disabled}
       onValueChange={(next) => {
         const picked = next[0];
         if (!picked) return;

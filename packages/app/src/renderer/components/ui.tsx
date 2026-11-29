@@ -16,13 +16,16 @@ export function PageContent({ children }: { children: ReactNode }) {
   return <PageInner width={pageWidth}>{children}</PageInner>;
 }
 
-export function Page({ title, actions, width, fillHeight, scrollTo, scrollReady, children }: { title: string; actions?: ReactNode; width?: number; fillHeight?: boolean; scrollTo?: string | null; scrollReady?: boolean; children: ReactNode }) {
+export function Page({ title, titleExtra, actions, width, fillHeight, scrollTo, scrollReady, children }: { title: string; titleExtra?: ReactNode; actions?: ReactNode; width?: number; fillHeight?: boolean; scrollTo?: string | null; scrollReady?: boolean; children: ReactNode }) {
   const { page, content } = usePageScroll("page", scrollTo, scrollReady);
   return (
     <div ref={page} className={s.page} data-page="" data-fill-height={fillHeight || undefined}>
       <PageInner ref={content} width={width}>
         <header className={s.pageHeader}>
-          <h1 className={s.title}>{title}</h1>
+          <div className={s.heading}>
+            <h1 className={s.title}>{title}</h1>
+            {titleExtra}
+          </div>
           <div className={s.row}>{actions}</div>
         </header>
         <div className={s.stack}>{children}</div>

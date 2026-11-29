@@ -5,31 +5,12 @@
   padding-bottom: 80px;
 }
 
-.section {
-  scroll-margin-top: 12px;
-}
-
-.sectionTitle {
-  margin: 0 0 4px;
-  font-size: var(--text-size-lg);
-  font-weight: 650;
-}
-
-.sectionText {
-  margin: 0 0 10px;
-  color: var(--text-2);
-}
-
 .sectionActions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
-}
-
-.label {
-  font-weight: 500;
 }
 
 .grid,

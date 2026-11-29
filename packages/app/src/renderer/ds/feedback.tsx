@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { CSSProperties, ReactNode, Ref } from "react";
 import { IconButton } from "./button";
 import s from "./feedback.module.css";
@@ -78,6 +79,31 @@ export function Card({ title, description, actions, footer, padded, className, c
       )}
       {title !== undefined || footer ? <div ref={bodyRef} className={padded === false ? undefined : s.cardBody}>{children}</div> : children}
       {footer && <footer className={s.cardFooter}>{footer}</footer>}
+    </section>
+  );
+}
+
+export function Section({ id, title, description, actions, plain, separated, tone, children }: {
+  id?: string;
+  title: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+  plain?: boolean;
+  separated?: boolean;
+  tone?: "danger";
+  children: ReactNode;
+}) {
+  const headingId = useId();
+  return (
+    <section id={id} className={`${s.section} ${tone === "danger" ? s.sectionDanger : ""}`} aria-labelledby={headingId}>
+      <header className={s.sectionHeader} data-separated={separated || undefined}>
+        <div className={s.sectionHeading}>
+          <h2 id={headingId} className={s.sectionTitle}>{title}</h2>
+          {description && <p className={s.sectionDescription}>{description}</p>}
+        </div>
+        {actions && <div className={s.sectionActions}>{actions}</div>}
+      </header>
+      {plain ? children : <Card padded className={tone === "danger" ? s.sectionCardDanger : undefined}>{children}</Card>}
     </section>
   );
 }

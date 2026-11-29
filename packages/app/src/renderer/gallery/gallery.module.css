@@ -59,6 +59,11 @@
   gap: 8px;
 }
 
+.dangerActions {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .inline {
   display: inline-flex;
   align-items: center;

@@ -12,13 +12,14 @@ import { PageActions, PageActionsSlot } from "../components/PageActions";
 import { ErrorText, Page, PageContent, ui } from "../components/ui";
 import { useViewState } from "../components/useViewState";
 import { Button, IconButton } from "../ds/button";
-import { RadioGroup } from "../ds/choice";
-import { Details, Table, Tabs } from "../ds/data";
-import { Alert, Badge, Card, EmptyState, Spinner } from "../ds/feedback";
-import { TextArea, TextField } from "../ds/field";
-import { PlusIcon, TrashIcon } from "../ds/icons";
+import { CopyChip } from "../ds/choice";
+import { Table, Tabs } from "../ds/data";
+import { Alert, Badge, Card, EmptyState, Section, Spinner } from "../ds/feedback";
+import { FieldLabel, TextArea, TextField } from "../ds/field";
+import { BranchIcon, FolderIcon, LinkIcon, PlusIcon, TrashIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
+import { Segmented } from "../ds/values";
 import { JobTable, useJobs } from "./Jobs";
 import { KnowledgeBase } from "./KnowledgeBase";
 import { object, string } from "./NodeEditor";
@@ -108,7 +109,9 @@ function useProjectDefinition(id: string) {
   return { path, file, raw };
 }
 
-function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: string; onSaved(): void; projectActions: ReactNode; deleteNotice: ReactNode }) {
+function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete, deleteNotice }: {
+  id: string; onSaved(): void; headerActions: ReactNode; deleteDisabled: boolean; onDelete(): void; deleteNotice: ReactNode;
+}) {
   const connected: boolean = useConnected();
   const { path, file, raw } = useProjectDefinition(id);
   const accounts = useData(() => call("getAccounts"), [], (m) => m.type === "configuration.changed" && m.kind === "accounts");
@@ -184,43 +187,58 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
     else set({ services: picked.slice(folder.length + 1) });
   };
   return (
-    <form id="project-settings" className={s.form} onSubmit={(e) => { e.preventDefault(); if (dirty && valid && !disabled) void save.run(); }}>
-      <Details className={s.details}>
-        <dt>Project ID</dt><dd>{id}</dd>
-      </Details>
-      <div className={s.pair}>
-        <TextField label="Name" value={value.name} onValueChange={(name) => set({ name })} disabled={disabled} error={value.name.trim() ? undefined : "Give the project a name."} />
-        <TextField label="Base branch" mono value={value.baseBranch} onValueChange={(baseBranch) => set({ baseBranch })} disabled={disabled} description="New jobs start from here." />
-      </div>
-      <RadioGroup label="Repository" value={value.remote ? "remote" : "local"} disabled={disabled}
-        options={[{ value: "local", label: "Local only" }, { value: "remote", label: "Existing remote repository" }]}
-        onValueChange={(mode) => set({ remote: mode === "remote", account: value.account || (forgeAccounts.length === 1 ? forgeAccounts[0]!.id : "") })} />
-      <Select label="Tracker account" value={value.tracker} disabled={disabled}
-        description="Used by the Project Manager and by Agent nodes set to Project account."
-        options={[{ value: "project.account", label: "Use repository account" }, ...trackerAccounts,
-          ...(value.tracker !== "project.account" && !trackerAccounts.some(({ value: id }) => id === value.tracker) ? [{ value: value.tracker, label: "Account unavailable" }] : [])]}
-        onValueChange={(tracker) => set({ tracker: tracker ?? "project.account" })} />
-      {value.remote && <div className={s.pair}>
-        <Select label="Forge account" value={account?.id ?? null} disabled={disabled || forgeAccounts.length === 0}
-          options={forgeAccounts.map((entry) => ({ value: entry.id, label: accountLabel(entry) }))} placeholder="Select an account"
-          onValueChange={(id) => set({ account: id ?? "", url: forgeAccounts.find((entry) => entry.id === id)?.host === account?.host ? value.url : "" })} />
-        <TextField label="Repository URL" mono value={value.url} onValueChange={(url) => set({ url })} disabled={disabled || !account}
-          placeholder={account ? `https://${account.host}/owner/name.git` : undefined} />
-      </div>}
-      {value.remote && <ErrorText error={accounts.error} />}
-      {value.remote && accounts.data && forgeAccounts.length === 0 && <Alert tone="warning">Add a forge account in <Link to="/settings">Settings</Link>.</Alert>}
-      {repo && (value.remote ? value.url.trim() !== repo.url : true) && <Alert tone="accent">Changing the remote keeps your local files and the old repository. Review the project's recipes for the new setup.</Alert>}
-      <TextField label="Folder" mono value={value.folder} onValueChange={(folder) => set({ folder })} disabled={disabled}
-        description={folder ? "Enter a new path or choose an empty folder to move your copy of the code." : "Choose an existing checkout or an empty folder to create a local copy."}
-        action={<Button disabled={disabled} onClick={() => void window.pecore.pickFolder().then((picked) => picked && set({ folder: picked }))}>Choose…</Button>} />
-      <TextField label="Services compose file" mono value={value.services} onValueChange={(services) => { setPickError(null); set({ services }); }} disabled={disabled}
-        placeholder="Automatic" error={pickError ?? undefined} description="Empty: a compose file at the repository root, if there is one."
-        action={<Button disabled={disabled} onClick={() => void pickCompose()}>Choose…</Button>} />
+    <form id="project-settings" className={`${s.form} ${s.settingsForm}`} onSubmit={(e) => { e.preventDefault(); if (dirty && valid && !disabled) void save.run(); }}>
+      <Section separated title="General" description="The project's name and the branch new jobs start from." actions={<CopyChip label="ID" value={id} />}>
+        <div className={s.pair}>
+          <TextField label="Name" value={value.name} onValueChange={(name) => set({ name })} disabled={disabled} error={value.name.trim() ? undefined : "Give the project a name."} />
+          <TextField label="Base branch" mono value={value.baseBranch} onValueChange={(baseBranch) => set({ baseBranch })} disabled={disabled} description="New jobs start from here." />
+        </div>
+      </Section>
+      <Section separated title="Source & Tracker" description="Where the code lives and the accounts that deliver and read its work.">
+        <div className={s.group}>
+          <div className={s.field}>
+            <FieldLabel disabled={disabled}>Repository</FieldLabel>
+            <Segmented label="Repository" value={value.remote ? "remote" : "local"} disabled={disabled}
+              options={[{ value: "local", label: <><FolderIcon />Local only</> }, { value: "remote", label: <><LinkIcon />Existing remote repository</> }]}
+              onValueChange={(mode) => set({ remote: mode === "remote", account: value.account || (forgeAccounts.length === 1 ? forgeAccounts[0]!.id : "") })} />
+          </div>
+          {value.remote && <div className={s.pair}>
+            <Select label="Forge account" value={account?.id ?? null} disabled={disabled || forgeAccounts.length === 0}
+              options={forgeAccounts.map((entry) => ({ value: entry.id, label: accountLabel(entry) }))} placeholder="Select an account"
+              onValueChange={(id) => set({ account: id ?? "", url: forgeAccounts.find((entry) => entry.id === id)?.host === account?.host ? value.url : "" })} />
+            <TextField label="Repository URL" mono value={value.url} onValueChange={(url) => set({ url })} disabled={disabled || !account}
+              placeholder={account ? `https://${account.host}/owner/name.git` : undefined} />
+          </div>}
+          {value.remote && <ErrorText error={accounts.error} />}
+          {value.remote && accounts.data && forgeAccounts.length === 0 && <Alert tone="warning">Add a forge account in <Link to="/settings">Settings</Link>.</Alert>}
+          {repo && (value.remote ? value.url.trim() !== repo.url : true) && <Alert tone="accent">Changing the remote keeps your local files and the old repository. Review the project's recipes for the new setup.</Alert>}
+          <Select label="Tracker account" value={value.tracker} disabled={disabled}
+            description="Used by the Project Manager and by Agent nodes set to Project account."
+            options={[{ value: "project.account", label: "Use repository account" }, ...trackerAccounts,
+              ...(value.tracker !== "project.account" && !trackerAccounts.some(({ value: id }) => id === value.tracker) ? [{ value: value.tracker, label: "Account unavailable" }] : [])]}
+            onValueChange={(tracker) => set({ tracker: tracker ?? "project.account" })} />
+        </div>
+      </Section>
+      <Section separated title="Paths & Runtime" description="The local checkout and the Compose file that starts the project's services.">
+        <div className={s.group}>
+          <TextField label="Folder" mono value={value.folder} onValueChange={(folder) => set({ folder })} disabled={disabled}
+            description={folder ? "Enter a new path or choose an empty folder to move your copy of the code." : "Choose an existing checkout or an empty folder to create a local copy."}
+            action={<Button disabled={disabled} onClick={() => void window.pecore.pickFolder().then((picked) => picked && set({ folder: picked }))}>Choose…</Button>} />
+          <TextField label="Services compose file" mono value={value.services} onValueChange={(services) => { setPickError(null); set({ services }); }} disabled={disabled}
+            placeholder="Automatic" error={pickError ?? undefined} description="Empty: a compose file at the repository root, if there is one."
+            action={<Button disabled={disabled} onClick={() => void pickCompose()}>Choose…</Button>} />
+        </div>
+      </Section>
+      <Section separated title="Danger Zone" tone="danger" description={`Remove ${current.name || id} from ${appName}. Local repository files on disk will remain intact.`}>
+        <div className={s.dangerActions}>
+          <Button variant="danger" disabled={deleteDisabled} onClick={onDelete}>Delete project</Button>
+        </div>
+        {deleteNotice}
+      </Section>
       <ErrorText error={save.error} />
       {savedAt && !dirty && <Alert tone="success">Saved</Alert>}
-      {deleteNotice}
       <PageActions>
-        {projectActions}
+        {headerActions}
         <Button disabled={!dirty || disabled} onClick={() => setDraft(null)}>Discard</Button>
         <Button type="submit" form="project-settings" variant="primary" disabled={!dirty || !valid || disabled} loading={save.busy}>Save</Button>
       </PageActions>
@@ -413,6 +431,7 @@ function ProjectDetails({ id }: { id: string }) {
   );
   const jobs = useJobs("false", id);
   const running: boolean = jobs.data?.some((job) => job.state === "running") ?? false;
+  const deleteDisabled: boolean = !connected || !jobs.data || !!jobs.error || running;
   const remove = useAction(async () => {
     await call("deleteProject", { params: { id } });
     await navigate("/projects");
@@ -420,7 +439,7 @@ function ProjectDetails({ id }: { id: string }) {
   const view: ProjectView | undefined = data.data;
   const project: ProjectView["project"] | undefined = view?.project;
   return (
-    <Page title={project?.name ?? id} fillHeight={activeTab === "knowledge"} actions={project && !view?.creating && <>
+    <Page title={project?.name ?? id} titleExtra={project?.baseBranch ? <Badge><BranchIcon />{project.baseBranch}</Badge> : undefined} fillHeight={activeTab === "knowledge"} actions={project && !view?.creating && <>
       <span ref={setActionSlot} className={ui.row} />
       {activeTab === "jobs" && <Button variant="primary" icon={<PlusIcon />} disabled={!connected} onClick={() => setCreatingJob(true)}>New job</Button>}
     </>}>
@@ -446,20 +465,17 @@ function ProjectDetails({ id }: { id: string }) {
                 label: "Settings",
                 content: (
                   <PageContent>
-                    <Card padded>
-                      <ProjectSettings
-                        id={id}
-                        onSaved={data.reload}
-                        projectActions={<>
-                          <Button variant="danger" disabled={!connected || !jobs.data || !!jobs.error || running} onClick={() => setDeleting(true)}>Delete project</Button>
-                          <Button disabled={!connected} onClick={() => setExporting(true)}>Export</Button>
-                        </>}
-                        deleteNotice={<>
-                          <ErrorText error={jobs.error} />
-                          {running && <Alert tone="warning">Stop the running jobs, in the Jobs tab, before deleting this project.</Alert>}
-                        </>}
-                      />
-                    </Card>
+                    <ProjectSettings
+                      id={id}
+                      onSaved={data.reload}
+                      headerActions={<Button disabled={!connected} onClick={() => setExporting(true)}>Export</Button>}
+                      deleteDisabled={deleteDisabled}
+                      onDelete={() => setDeleting(true)}
+                      deleteNotice={<>
+                        <ErrorText error={jobs.error} />
+                        {running && <Alert tone="warning">Stop the running jobs, in the Jobs tab, before deleting this project.</Alert>}
+                      </>}
+                    />
                   </PageContent>
                 ),
               },
@@ -477,7 +493,7 @@ function ProjectDetails({ id }: { id: string }) {
             width={460}
             footer={<>
               <Button disabled={!connected || remove.busy} onClick={() => setDeleting(false)}>Cancel</Button>
-              <Button variant="dangerSolid" loading={remove.busy} disabled={!connected || !jobs.data || !!jobs.error || running} onClick={() => void remove.run()}>Delete project</Button>
+              <Button variant="dangerSolid" loading={remove.busy} disabled={deleteDisabled} onClick={() => void remove.run()}>Delete project</Button>
             </>}
           >
             {running && <span>Stop the running jobs first.</span>}

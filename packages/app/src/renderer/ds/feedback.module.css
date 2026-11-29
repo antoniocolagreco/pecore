@@ -283,6 +283,57 @@
   border-top: 1px solid var(--separator);
 }
 
+.section {
+  scroll-margin-top: 12px;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.sectionHeader[data-separated] {
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--separator);
+}
+
+.sectionHeading {
+  min-width: 0;
+}
+
+.sectionTitle {
+  margin: 0 0 4px;
+  font-size: var(--text-size-lg);
+  font-weight: 650;
+}
+
+.sectionDescription {
+  margin: 0 0 10px;
+  color: var(--text-2);
+}
+
+.sectionActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.sectionDanger .sectionTitle {
+  color: var(--danger);
+}
+
+.sectionDanger .sectionHeader[data-separated] {
+  border-bottom-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+
+.sectionCardDanger {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent), 0 1px 2px rgb(0 0 0 / 0.04);
+}
+
 .kbd {
   display: inline-flex;
   align-items: center;
