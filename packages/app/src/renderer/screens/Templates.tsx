@@ -13,7 +13,7 @@ import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { Card, EmptyState, Spinner } from "../ds/feedback";
 import { AlertIcon, PlusIcon } from "../ds/icons";
 import { definitionUrl, object, string } from "./NodeEditor";
-import { NodeCard, nodeKindLabels, recipeNodeKind, useDefaultNodeAgent } from "../components/NodeCard";
+import { NodeCard, nodeKindLabels, nodeWait, recipeNodeKind, useDefaultNodeAgent } from "../components/NodeCard";
 import type { RecipeNodeKind } from "../components/NodeCard";
 import { templateTitle } from "../components/templateTitle";
 import { useViewState } from "../components/useViewState";
@@ -57,7 +57,7 @@ function TemplateList({ type, icons, search }: { type: DefinitionType; icons: Re
           const icon = <DefinitionIcon icons={icons} type={type} name={name} selected={string(definition.icon)} size={type === "node" ? "lg" : "md"} />;
           const contents = <>
             {type === "node"
-              ? <NodeCard icon={icon} title={title} kind={kind} agent={defaultAgent} />
+              ? <NodeCard icon={icon} title={title} kind={kind} agent={defaultAgent} wait={nodeWait(definition.wait)} />
               : <Card className={s.card}>
                 <span className={s.glyph}>{icon}</span>
                 <strong title={title}><span>{title}</span></strong>

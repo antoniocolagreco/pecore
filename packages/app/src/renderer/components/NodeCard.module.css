@@ -32,6 +32,23 @@
   color: var(--accent);
 }
 
+.wait {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+}
+
+.wait:focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 3.5px var(--ring);
+}
+
 .card strong {
   display: grid;
   align-items: center;

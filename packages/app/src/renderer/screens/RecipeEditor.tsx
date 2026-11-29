@@ -24,7 +24,7 @@ import { DefinitionErrors, DeleteTemplateButton, definitionUrl, object, parseDra
 import type { NewDefinition } from "./NodeEditor";
 import { RecipeGraph } from "./RecipeGraph";
 import type { RecipeCanvas, RecipeGraphLink, RecipeGraphNode } from "./RecipeGraph";
-import { BoundaryCard, NodeCard, RecipeNodeKindBadge, recipeNodeKind, useNodeAgents } from "../components/NodeCard";
+import { BoundaryCard, NodeCard, RecipeNodeKindBadge, nodeWait, recipeNodeKind, useNodeAgents } from "../components/NodeCard";
 import { RecipePalette } from "./RecipePalette";
 import type { PaletteNode } from "./RecipePalette";
 import { arrangeRecipe, freeRecipeSlot, recipeEnd, recipeLayout, recipeStart, snapRecipePosition, withRecipeBoundaries } from "./recipeLayout";
@@ -160,6 +160,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       tags: Array.isArray(node.tags) ? node.tags.map(string).filter(Boolean) : [],
       icon: <DefinitionIcon icons={icons.data} type="node" name={name} selected={string(node.icon)} size="lg" />,
       kind,
+      wait: nodeWait(node.wait),
     }];
   });
   const stepOptions: Option[] = entries.map(([value, step]) => {
@@ -198,13 +199,14 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     const title: string = templateTitle(name) || stepTitle;
     const definitionValue = object(nodeDefinitions.get(name)?.value);
     const kind = recipeNodeKind(definitionValue.kind);
+    const wait = nodeWait(definitionValue.wait);
     const agentId: string = string(object(value).agentId) || defaultAgentId;
     const showStepTitle: boolean = stepTitle !== title && stepTitle.toLowerCase() !== kind;
     return {
       id,
       caption: showStepTitle ? stepTitle : undefined,
       label: <>
-        <NodeCard icon={<DefinitionIcon icons={icons.data} type="node" name={name} selected={string(definitionValue.icon)} size="lg" />} title={title} kind={kind} agent={agents?.find(({ id }) => id === agentId)} />
+        <NodeCard icon={<DefinitionIcon icons={icons.data} type="node" name={name} selected={string(definitionValue.icon)} size="lg" />} title={title} kind={kind} agent={agents?.find(({ id }) => id === agentId)} wait={wait} />
         {showStepTitle && <small className={s.stepCaption} title={stepTitle}>{stepTitle}</small>}
       </>,
       invalid: highlight("nodes." + id),
