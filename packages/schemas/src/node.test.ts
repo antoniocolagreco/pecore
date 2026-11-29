@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { JobDefinitions } from "./job-definitions";
 import type { NodeInput } from "./node";
-import { AgentNode, automaticOutputs, Node, placeholderEnvName, unknownPlaceholders } from "./node";
+import { AgentNode, automaticOutputs, Node, placeholderEnvName, unknownPlaceholders, upgradeLegacyNode } from "./node";
 
 const githubPr = {
   name: "github-pr",
@@ -103,15 +103,29 @@ describe("node schema", () => {
     expect(issues({ ...githubPr, probe: undefined })).toEqual([]);
   });
 
-  it("requires exactly one command or script file and rejects credentials on Command nodes", () => {
-    const command: NodeInput = { name: "check", description: "Run a check", kind: "command",
+  it("requires a script and rejects credentials on Command nodes", () => {
+    const command: NodeInput = { name: "check", description: "Run a check", kind: "command", script: "true",
       changesFiles: false, timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }] };
-    expect(issues({ ...command, command: ["true"], script: "check.sh" })).toContain("command: exactly one of command and script");
-    expect(issues(command)).toContain("command: exactly one of command and script");
-    expect(issues({ ...command, command: ["true"] })).toEqual([]);
+    expect(issues({ ...command, script: "" })).toContain("script: Enter a command script.");
+    expect(issues(command)).toEqual([]);
+    expect(Node.parse({ ...command, command: ["true"] })).toMatchObject({ script: "exec 'true'" });
     for (const removed of [{ account: "gh-user" }, { credentials: ["gh-user"] }, { runsAs: "engine" }, { probe: ["true"] }]) {
-      expect(Node.safeParse({ ...command, command: ["true"], ...removed }).success).toBe(false);
+      expect(Node.safeParse({ ...command, ...removed }).success).toBe(false);
     }
+  });
+
+  it("converts old Command argument arrays and saved script names", () => {
+    const legacy = {
+      name: "check", description: "Run a check", kind: "command",
+      changesFiles: false, timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
+    };
+    expect(upgradeLegacyNode({ ...legacy, command: ["echo", "{params.dir}"] }, {})).toMatchObject({
+      script: 'exec \'echo\' \'\'"${PECORE_PARAMS_DIR}"\'\'',
+    });
+    expect(upgradeLegacyNode({ ...legacy, command: ["echo", "{params.dir}"] }, {})).not.toHaveProperty("command");
+    expect(upgradeLegacyNode({ ...legacy, script: "check.sh" }, { "check.sh": "echo checked\n" })).toMatchObject({
+      script: "echo checked\n",
+    });
   });
 
   it("rejects failOutcomes and rule outcomes not in outcomes", () => {
@@ -121,11 +135,6 @@ describe("node schema", () => {
 
   it("pairs each command output with an output rule on the same outcome", () => {
     expect(issues({ ...githubPr, outputRules: { failed: { file: "x" } } })).toEqual(expect.arrayContaining(["outputRules.failed: failed has no output", "outputs.opened: opened needs an output rule"]));
-  });
-
-  it("rejects unknown placeholders in argument arrays", () => {
-    expect(issues({ name: "check", description: "Run a check", kind: "command", command: ["gh", "{job.secret}"],
-      changesFiles: false, timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }] })).toContain("command.1: unknown placeholder {job.secret}");
   });
 
   it("requires exactly one of tier and profiles on agent nodes", () => {

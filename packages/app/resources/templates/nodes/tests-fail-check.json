@@ -7,7 +7,7 @@
     "type": "object",
     "properties": { "suite": { "type": "string", "default": "" } }
   },
-  "script": "tests-fail-check.sh",
+  "script": "set -e\nnpx --no-install vitest --version >/dev/null\n\nset -- run\nif [ -n \"$PECORE_PARAMS_SUITE\" ]; then\n  set -- \"$@\" --project \"$PECORE_PARAMS_SUITE\"\nfi\nif npx --no-install vitest \"$@\"; then\n  exit 1\nelse\n  [ \"$?\" -eq 1 ]\nfi\n",
   "outcomes": ["success", "failure"],
   "changesFiles": false,
   "scratchPaths": ["coverage/**"],

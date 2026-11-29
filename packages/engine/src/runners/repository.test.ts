@@ -68,7 +68,7 @@ it("requires a Repository account and passes its credentials only to the Reposit
     });
     const check: Node = Node.parse({
       name: "check", kind: "command", description: "Check the worktree", timeoutSec: 30, changesFiles: false,
-      command: ["/bin/sh", "-c", 'test -z "$GH_TOKEN$GITLAB_TOKEN$AWS_PROFILE$PECORE_JIRA_SITE" && test -e .git'],
+      script: 'test -z "$GH_TOKEN$GITLAB_TOKEN$AWS_PROFILE$PECORE_JIRA_SITE" && test -e .git',
       outcomes: ["passed"], outcomeRules: [{ exitCode: 0, outcome: "passed" }],
     });
     ctx.defs.nodes.set(publish.name, publish);

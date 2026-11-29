@@ -174,7 +174,7 @@ describe("pecore.db", () => {
     old.close();
     const db: ProjectDb = new ProjectDb(path);
     try {
-      expect(db.version()).toBe(39);
+      expect(db.version()).toBe(42);
       expect(db.catalog.recipe(current.name)).toEqual(current);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipes') WHERE name LIKE '%port%'").all()).toEqual([]);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipe_edges') WHERE name LIKE '%port%'").all()).toEqual([]);
@@ -192,7 +192,7 @@ describe("pecore.db", () => {
   it("applies the migrations once, in WAL mode", async () => {
     const path = join(await tempDir(), "pecore.db");
     const db = new ProjectDb(path);
-    expect(db.version()).toBe(39);
+    expect(db.version()).toBe(42);
     expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_nodes') WHERE name IN ('tracker_provider', 'tracker_script', 'tracker_account')").all()).toEqual([]);
     expect(db.db.prepare("SELECT name FROM sqlite_master WHERE name = 'catalog_tracker_arguments'").get()).toBeUndefined();
     expect(() => db.db.exec("INSERT INTO catalog_nodes (name, description, kind, shipped) VALUES ('legacy', 'Old tracker', 'tracker', 0)")).toThrow(/CHECK constraint failed/);
@@ -200,7 +200,7 @@ describe("pecore.db", () => {
     expect(db.db.pragma("journal_mode", { simple: true })).toBe("wal");
     db.close();
     const again = new ProjectDb(path);
-    expect(again.version()).toBe(39);
+    expect(again.version()).toBe(42);
     const tables = again.db.prepare<[], string>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'catalog_%' ORDER BY name").pluck().all();
     expect(tables).toEqual([
       "artifacts", "attempt_logs", "attempts", "events", "human_queue", "jobs", "node_runs",
@@ -258,7 +258,7 @@ describe("pecore.db", () => {
       outputs: { success: "code_review" }, outputRules: { success: { stdoutJson: "" } },
     };
     const next: Node = Node.parse({
-      name: "consume", description: "Consume the ticket", kind: "command", command: ["cat"], changesFiles: false, timeoutSec: 30,
+      name: "consume", description: "Consume the ticket", kind: "command", script: "cat", changesFiles: false, timeoutSec: 30,
       inputs: ["code_review"], outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     });
     const recipe: Recipe = Recipe.parse({
@@ -323,7 +323,7 @@ describe("pecore.db", () => {
       name: "check", description: "Run a check", kind: "command", outcomes: ["passed", "failed"],
       failOutcomes: ["failed"], outputs: { passed: "log" }, outputRules: { passed: { stdoutLastLine: "report" } },
       outcomeRules: [{ exitCode: 0, outcome: "passed" }, { exitCode: "other", outcome: "failed" }],
-      command: ["true"], changesFiles: false, timeoutSec: 5,
+      script: "true", changesFiles: false, timeoutSec: 5,
     });
     const review: Node = Node.parse({
       name: "review", description: "Review", kind: "human", interface: "code-review",
@@ -428,7 +428,7 @@ describe("pecore.db", () => {
     const db: ProjectDb = new ProjectDb(path);
     try {
       expect(db.catalog.node("publish")).toMatchObject({ kind: "repository", account: "gh-user", script: "gh repo view", probe: ["true"] });
-      expect(db.catalog.node("check")).toMatchObject({ kind: "command", command: ["true"] });
+      expect(db.catalog.node("check")).toMatchObject({ kind: "command", script: "exec 'true'" });
       expect(db.catalog.node("check")).not.toHaveProperty("probe");
       expect(db.catalog.node("inspect")).toMatchObject({
         kind: "repository", account: "project.account", script: expect.stringContaining("PECORE_PROJECT_REPO_OWNER"),
@@ -458,6 +458,85 @@ describe("pecore.db", () => {
       });
       expect(db.catalog.content("read-previous-tracker.md")).toContain('"script": "echo ticket"');
       expect(db.catalog.content("read-tracker-agent.md")).toContain("Ask the user");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("converts saved Command argument arrays and script files to one inline script", async () => {
+    const path: string = join(await tempDir(), "pecore.db");
+    const old: ProjectDb = new ProjectDb(path);
+    const legacy = {
+      name: "suite-check", description: "Run a suite", kind: "command", changesFiles: false, timeoutSec: 60,
+      outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    };
+    const recipe: Recipe = Recipe.parse({
+      name: "suite-recipe", description: "Run a saved suite", start: "suite",
+      nodes: { suite: { use: "suite-check" } }, successOutcomes: ["suite:success"],
+    });
+    const definitions = {
+      recipeHash: definitionHash(recipe),
+      nodes: { "suite-check": { definition: { ...legacy, command: ["npx", "--no-install", "vitest", "run", "--project", "{params.suite}"] }, sidecars: {}, hash: "a".repeat(64) } },
+    };
+    const scripted = {
+      recipeHash: definitionHash(recipe),
+      nodes: {
+        "script-check": { definition: { ...legacy, name: "script-check", script: "check.sh" }, sidecars: { "check.sh": "echo from file\n" }, hash: "b".repeat(64) },
+      },
+    };
+    old.db.exec(`INSERT INTO catalog_nodes (name, description, kind, shipped, timeout_sec, changes_files, retry)
+        VALUES ('suite-check', 'Run a suite', 'command', 1, 60, 0, 1),
+               ('named-check', 'Named script', 'command', 0, 60, 0, 1),
+               ('other-check', 'Other named script', 'command', 0, 60, 0, 1),
+               ('publish', 'Publish', 'repository', 0, 60, 0, 1);
+      INSERT INTO catalog_node_lists (node, field, position, value)
+        VALUES ('suite-check', 'outcomes', 0, 'success'), ('named-check', 'outcomes', 0, 'success'),
+               ('other-check', 'outcomes', 0, 'success'), ('publish', 'outcomes', 0, 'success');
+      INSERT INTO catalog_commands (node, action, script)
+        VALUES ('suite-check', 'command', NULL), ('named-check', 'command', 'named-check.sh'),
+               ('other-check', 'command', 'shared-check.sh'), ('publish', 'probe', 'shared-check.sh');
+      INSERT INTO catalog_command_args (node, action, position, argument)
+        VALUES ('suite-check', 'command', 0, 'npx'), ('suite-check', 'command', 1, '--no-install'),
+               ('suite-check', 'command', 2, 'vitest'), ('suite-check', 'command', 3, 'run'),
+               ('suite-check', 'command', 4, '--project'), ('suite-check', 'command', 5, '{params.suite}');
+      INSERT INTO catalog_outcome_rules (node, position, outcome, exit_code)
+        VALUES ('suite-check', 0, 'success', 0), ('named-check', 0, 'success', 0),
+               ('other-check', 0, 'success', 0), ('publish', 0, 'success', 0);
+      INSERT INTO catalog_node_content VALUES ('named-check.sh', 'shell', 'echo named\n', 0),
+        ('shared-check.sh', 'shell', 'echo shared\n', 0);
+      INSERT INTO events (id, job_id, type, payload, at)
+        VALUES ('01MIGRATESCRIPT0000000000', '${job}', 'job.created', '${JSON.stringify({ ...created.payload, recipe, definitions }).replaceAll("'", "''")}', 0),
+               ('01MIGRATESCRIPT0000000001', '01JOB2', 'job.definitions_saved', '${JSON.stringify(scripted).replaceAll("'", "''")}', 0);
+      UPDATE schema_version SET version = 41;`);
+    old.close();
+    const db: ProjectDb = new ProjectDb(path);
+    try {
+      expect(db.catalog.node("suite-check")).toMatchObject({
+        script: expect.stringContaining("PECORE_PARAMS_SUITE"),
+      });
+      expect(db.catalog.node("suite-check")).toMatchObject({ script: expect.not.stringContaining("{params.suite}") });
+      expect(db.catalog.node("named-check")).toMatchObject({ script: "echo named" });
+      expect(db.catalog.content("named-check.sh")).toBeNull();
+      expect(db.catalog.content("shared-check.sh")).toBe("echo shared\n");
+      expect(db.db.prepare("SELECT count(*) AS n FROM catalog_command_args").get()).toEqual({ n: 0 });
+      const snapshot = jobDefinitions(db, job)!;
+      expect(snapshot.nodes["suite-check"]?.definition).toMatchObject({
+        kind: "command", script: expect.stringContaining("PECORE_PARAMS_SUITE"),
+      });
+      expect(snapshot.nodes["suite-check"]?.hash).not.toBe("a".repeat(64));
+      expect(snapshot.nodes["suite-check"]?.definition).not.toHaveProperty("command");
+      const stored = JSON.parse(db.db.prepare<[], string>("SELECT payload FROM events WHERE id = '01MIGRATESCRIPT0000000000'").pluck().get()!);
+      expect(stored.definitions.nodes["suite-check"].definition).toMatchObject({ kind: "command", script: expect.stringContaining("PECORE_PARAMS_SUITE") });
+      expect(stored.definitions.nodes["suite-check"].hash).toBe(snapshot.nodes["suite-check"]?.hash);
+
+      const storedScript = JSON.parse(db.db.prepare<[], string>("SELECT payload FROM events WHERE id = '01MIGRATESCRIPT0000000001'").pluck().get()!);
+      const scriptEntry = storedScript.nodes["script-check"];
+      expect(scriptEntry.sidecars).toEqual({ "check.sh": "echo from file\n" });
+      expect(scriptEntry.definition).toMatchObject({ kind: "command", script: "echo from file" });
+      expect(scriptEntry.definition).not.toHaveProperty("command");
+      expect(scriptEntry.hash).not.toBe("b".repeat(64));
+      expect(scriptEntry.hash).toBe(definitionHash({ definition: scriptEntry.definition, sidecars: scriptEntry.sidecars }));
+      expect(jobDefinitions(db, "01JOB2")?.nodes["script-check"]?.definition).toMatchObject({ kind: "command", script: "echo from file" });
     } finally {
       db.close();
     }
@@ -584,8 +663,12 @@ describe("pecore.db", () => {
       expect(event?.payload).toMatchObject({ agentId: "agent-default", agentSession: "job" });
       expect(event?.payload).not.toHaveProperty("agentContext");
       const saved = jobDefinitions(db, job);
+      const testsDefinition: Node = Node.parse(snapshot.nodes.tests.definition);
       expect(saved?.nodes.reviewer).toMatchObject({ definition: { agentSession: "new" }, hash });
-      expect(saved?.nodes.tests).toMatchObject({ definition: { kind: "command", command: ["true"] }, hash });
+      expect(saved?.nodes.tests).toMatchObject({
+        definition: { kind: "command", script: "exec 'true'" },
+        hash: definitionHash({ definition: testsDefinition, sidecars: {} }),
+      });
       expect(saved?.nodes.tests?.definition).not.toHaveProperty("cleanCheckout");
     } finally {
       db.close();
@@ -743,7 +826,7 @@ describe("chats.db", () => {
     old.close();
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(41);
+      expect(db.version()).toBe(42);
       expect(db.db.prepare("SELECT count(*) FROM sqlite_schema WHERE name = 'harness_colors'").pluck().get()).toBe(0);
       expect(new Configuration(db.db).settings()).not.toHaveProperty("harnessColors");
     } finally {
@@ -761,7 +844,7 @@ describe("chats.db", () => {
 
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(41);
+      expect(db.version()).toBe(42);
       expect(new Configuration(db.db).accounts().accounts).toEqual([
         { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription", email: null, maxParallel: 2, enabled: true },
       ]);
@@ -785,7 +868,7 @@ describe("chats.db", () => {
 
   it("applies its migrations and keeps the last notifications", async () => {
     const db = new ChatsDb(join(await tempDir(), "chats.db"));
-    expect(db.version()).toBe(41);
+    expect(db.version()).toBe(42);
     for (let i = 0; i < notificationsKept + 3; i++) db.addNotification({ kind: "job", title: `n${i}`, body: "" }, 1000 + i);
     const kept = db.notifications();
     expect(kept).toHaveLength(notificationsKept);
@@ -807,7 +890,7 @@ describe("chats.db", () => {
       UPDATE schema_version SET version = 5`);
     old.close();
     const db = new ChatsDb(file);
-    expect(db.version()).toBe(41);
+    expect(db.version()).toBe(42);
     expect(db.messages(assistantChat)).toEqual([]);
     db.close();
   });

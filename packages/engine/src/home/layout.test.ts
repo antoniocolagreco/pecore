@@ -23,8 +23,8 @@ describe("PECORE_HOME layout", () => {
     const catalog: Catalog = new Catalog(db.db);
     try {
       await seedTemplates(catalog, shippedTemplates);
-      expect(catalog.node("git-commit")).toMatchObject({ kind: "command", script: "git-commit.sh" });
-      expect(catalog.content("git-commit.sh")).toContain("git commit");
+      expect(catalog.node("git-commit")).toMatchObject({ kind: "command", script: expect.stringContaining("git commit") });
+      expect(catalog.content("git-commit.sh")).toBeNull();
       expect(catalog.recipe("feature-to-pr")).toMatchObject({ name: "feature-to-pr", start: "spec", nodes: { spec: { reads: [] } } });
       const node: Node = Node.parse({ name: "builder", kind: "human", interface: "decision", description: "Mine", outcomes: ["accept"] });
       catalog.saveNode(node);
@@ -42,6 +42,30 @@ describe("PECORE_HOME layout", () => {
       expect(catalog.recipe("old-shipped")).toBeNull();
       expect(catalog.recipe("my-recipe")).toMatchObject({ description: "Kept" });
       expect(catalog.content("spec-writer.md")).toContain("Open relevant attachments");
+      expect(db.db.prepare("SELECT format FROM catalog_version").pluck().get()).toBe(templatesFormat);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps a user-edited shipped Command script when the catalog format changes", async () => {
+    const path: string = join(await tempDir(), "chats.db");
+    const before: ChatsDb = new ChatsDb(path);
+    try {
+      await seedTemplates(new Catalog(before.db), shippedTemplates);
+      before.db.exec(`UPDATE catalog_version SET format = '17';
+        UPDATE catalog_commands SET script = 'git-commit.sh' WHERE node = 'git-commit' AND action = 'command';
+        INSERT INTO catalog_node_content (name, language, body, shipped) VALUES ('git-commit.sh', 'shell', 'echo mine\n', 0);
+        UPDATE schema_version SET version = 41`);
+    } finally {
+      before.close();
+    }
+    const db: ChatsDb = new ChatsDb(path);
+    const catalog: Catalog = new Catalog(db.db);
+    try {
+      await seedTemplates(catalog, shippedTemplates);
+      expect(catalog.node("git-commit")).toMatchObject({ kind: "command", script: "echo mine" });
+      expect(catalog.content("git-commit.sh")).toBeNull();
       expect(db.db.prepare("SELECT format FROM catalog_version").pluck().get()).toBe(templatesFormat);
     } finally {
       db.close();

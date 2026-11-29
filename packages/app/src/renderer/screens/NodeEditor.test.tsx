@@ -129,7 +129,7 @@ it("shows the saved script before approving it for chat in protected mode", asyn
 
 it("edits a Command without showing account or check controls", async () => {
   const node: Node = Node.parse({
-    name: "publish", description: "Publish a result", kind: "command", command: ["fixture-cli", "publish"],
+    name: "publish", description: "Publish a result", kind: "command", script: "fixture-cli publish",
     changesFiles: true, timeoutSec: 60, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
   });
   const path: string = "templates/nodes/publish.json";
@@ -157,7 +157,7 @@ it("edits a Command without showing account or check controls", async () => {
   await user.click(save);
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
   expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({
-    kind: "command", changesFiles: false, command: ["fixture-cli", "publish"],
+    kind: "command", changesFiles: false, script: "fixture-cli publish",
   });
 });
 
@@ -209,9 +209,43 @@ it("creates a Repository node with a shell script and requires its account", asy
   });
 });
 
+it("creates a Command with one script editor and no script name", async () => {
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition"> | RouteInput<"saveDefinition">) => {
+    if (route === "listDefinitions") return [];
+    if (route === "validateDefinition") {
+      const parsed = Node.safeParse(JSON.parse(input?.body.content ?? ""));
+      return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
+    }
+    if (route === "saveDefinition") return { sha256: "command-v1" };
+    if (route === "getActiveNodeTest") return null;
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([
+    { path: "/templates/nodes/new", element: <NodeEditor newTemplate /> },
+    { path: "/edit/node/*", element: <span>Saved node</span> },
+  ], { initialEntries: ["/templates/nodes/new"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.type(await screen.findByRole("textbox", { name: "Name" }), "lint");
+  await user.click(screen.getByRole("combobox", { name: "Kind" }));
+  await user.click(await screen.findByRole("option", { name: "Command" }));
+  await user.type(screen.getByRole("textbox", { name: "Description" }), "Run ESLint");
+  expect(screen.queryByRole("textbox", { name: "Script name" })).toBeNull();
+  expect(screen.queryByRole("group", { name: "Repository script" })).toBeNull();
+  const script = screen.getByRole("group", { name: "Script" }).querySelector<HTMLElement>(".cm-content")!;
+  await user.click(script);
+  await user.paste("npx eslint .");
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  await user.click(save);
+  await screen.findByText("Saved node");
+  const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
+  expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({ kind: "command", script: "npx eslint ." });
+});
+
 it("checks a test input against its artifact type", async () => {
   const node: Node = Node.parse({
-    name: "read-spec", description: "Read a spec", kind: "command", command: ["/bin/cat"], inputs: ["spec"],
+    name: "read-spec", description: "Read a spec", kind: "command", script: "cat", inputs: ["spec"],
     changesFiles: false, timeoutSec: 60, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
   });
   const path: string = "templates/nodes/read-spec.json";
@@ -288,7 +322,7 @@ it("hides a Human test question after the answer", async () => {
 
 it("shows a test that is running when the editor opens", async () => {
   const node: Node = Node.parse({
-    name: "read", description: "Read a file", kind: "command", command: ["/bin/cat", "hello.txt"],
+    name: "read", description: "Read a file", kind: "command", script: "cat hello.txt",
     changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
   });
   const running = {
@@ -317,7 +351,7 @@ it("shows a test that is running when the editor opens", async () => {
 
 it("keeps an unsaved edit when switching tabs and tests the draft", async () => {
   const node: Node = Node.parse({
-    name: "read", description: "Read a file", kind: "command", command: ["/bin/cat", "hello.txt"],
+    name: "read", description: "Read a file", kind: "command", script: "cat hello.txt",
     changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
   });
   const completed = {
@@ -354,7 +388,7 @@ it("keeps an unsaved edit when switching tabs and tests the draft", async () => 
 
 it("restores the selected tab on Back and Forward", async () => {
   const node: Node = Node.parse({
-    name: "read", description: "Read a file", kind: "command", command: ["/bin/cat", "hello.txt"],
+    name: "read", description: "Read a file", kind: "command", script: "cat hello.txt",
     changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
   });
   api.call.mockImplementation(async (route: string) => {

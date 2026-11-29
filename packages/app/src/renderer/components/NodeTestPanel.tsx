@@ -124,7 +124,7 @@ export function NodeTestPanel({ node, sidecars, sidecarReady, disabled, onStateC
             })}
           </div>}
         {missing.length > 0 && <ErrorText error={`Fill the ${missing.map((type) => artifactTypeLabels[type]).join(", ")} ${missing.length === 1 ? "input" : "inputs"}.`} />}
-        {!sidecarReady && <ErrorText error="Write the node's prompt or script file before running a test." />}
+        {!sidecarReady && <ErrorText error="Write the node's prompt before running a test." />}
         <div className={ui.row}>
           <Button variant="primary" disabled={!canRun || start.busy} loading={start.busy} onClick={() => void start.run()}>Run</Button>
           {running && <Button disabled={!connected || stop.busy} loading={stop.busy} onClick={() => void stop.run()}>Stop</Button>}

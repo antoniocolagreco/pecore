@@ -3,7 +3,7 @@
   "tags": ["lint"],
   "description": "Run ESLint on the whole project",
   "kind": "command",
-  "command": ["npx", "--no-install", "eslint", "."],
+  "script": "npx --no-install eslint .",
   "outcomes": ["success", "failure"],
   "failOutcomes": ["failure"],
   "changesFiles": false,

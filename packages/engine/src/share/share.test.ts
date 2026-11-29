@@ -97,7 +97,7 @@ function reviewedDefinitions(dir: string): RawEntry[] {
   try {
     return [
       { name: "project.json", body: JSON.stringify(db.definition.read()) },
-      ...files(templates, ["nodes/write-hello.json", "nodes/human-review.json", "nodes/git-commit.json", "nodes/git-commit.sh", "recipes/reviewed.json"]),
+      ...files(templates, ["nodes/write-hello.json", "nodes/human-review.json", "nodes/git-commit.json", "recipes/reviewed.json"]),
     ];
   } finally {
     db.close();

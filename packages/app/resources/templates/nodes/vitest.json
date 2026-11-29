@@ -7,7 +7,7 @@
     "type": "object",
     "properties": { "suite": { "type": "string", "default": "" } }
   },
-  "script": "vitest.sh",
+  "script": "if [ -n \"$PECORE_PARAMS_SUITE\" ]; then\n  exec npx --no-install vitest run --project \"$PECORE_PARAMS_SUITE\"\nfi\nexec npx --no-install vitest run\n",
   "outcomes": ["success", "failure"],
   "failOutcomes": ["failure"],
   "changesFiles": false,

@@ -3,7 +3,7 @@
   "tags": ["test"],
   "description": "Run the Rust tests with cargo test",
   "kind": "command",
-  "command": ["cargo", "test"],
+  "script": "cargo test",
   "outcomes": ["success", "failure"],
   "failOutcomes": ["failure"],
   "changesFiles": false,

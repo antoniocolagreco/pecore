@@ -53,7 +53,7 @@ const writer = (name: string, script: string) => ({
   name,
   description: `writes the ${name} fixture`,
   kind: "command",
-  command: ["/bin/sh", "-c", script],
+  script,
   outcomes: ["done"],
   changesFiles: true,
   outcomeRules: [{ exitCode: 0, outcome: "done" }],

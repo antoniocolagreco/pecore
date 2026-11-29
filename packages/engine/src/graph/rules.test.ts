@@ -6,7 +6,7 @@ import { endOf, nextStep, reenterOnBaseChange } from "./rules";
 import type { RunRecord } from "./rules";
 
 const mkNode = (name: string, outcomes: string[], failOutcomes: string[] = []) =>
-  Node.parse({ name, description: name, kind: "command", command: ["true"], outcomes, failOutcomes, changesFiles: false, outcomeRules: [{ exitCode: "other", outcome: outcomes[0] }], timeoutSec: 1 });
+  Node.parse({ name, description: name, kind: "command", script: "true", outcomes, failOutcomes, changesFiles: false, outcomeRules: [{ exitCode: "other", outcome: outcomes[0] }], timeoutSec: 1 });
 
 const outcomeNames = ["a", "b", "c"];
 

@@ -3,7 +3,7 @@
   "tags": ["rust", "check"],
   "description": "Type-check a Rust project with cargo check, tests included",
   "kind": "command",
-  "command": ["cargo", "check", "--all-targets"],
+  "script": "cargo check --all-targets",
   "outcomes": ["success", "failure"],
   "failOutcomes": ["failure"],
   "changesFiles": false,

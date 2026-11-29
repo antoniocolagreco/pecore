@@ -1,7 +1,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CommandNode } from "@pecore/schemas";
+import { CommandNode, upgradeLegacyNode } from "@pecore/schemas";
 import { tempDir } from "../../test/tmp";
 import { createLocalRepo } from "../workdir/repo";
 import { addWorktree } from "../workdir/worktrees";
@@ -130,15 +130,14 @@ describe("command nodes", () => {
   it("runs a command in the workdir and maps the exit code", async () => {
     const { wd, ctx } = await setup();
     await writeFile(join(wd, "ok"), "");
-    expect(await runCommandNode(ctx(node({ command: ["test", "-f", "ok"] })))).toMatchObject({ kind: "completed", outcome: "passed" });
-    expect(await runCommandNode(ctx(node({ command: ["test", "-f", "nope"] })))).toMatchObject({ kind: "completed", outcome: "failed" });
+    expect(await runCommandNode(ctx(node({ script: "test -f ok" })))).toMatchObject({ kind: "completed", outcome: "passed" });
+    expect(await runCommandNode(ctx(node({ script: "test -f nope" })))).toMatchObject({ kind: "completed", outcome: "failed" });
   });
 
   it("feeds declared inputs as JSON to the probe and command without creating input files", async () => {
-    const { nodeDir, ctx, wd } = await setup();
-    await writeFile(join(nodeDir, "s.sh"), 'set -e; test -z "${PECORE_INPUTS_SPEC_PATH:-}"; printf "%s" "$PECORE_JOB_TITLE" > title.txt; cat');
+    const { ctx, wd } = await setup();
     const n: CommandNode = node({
-      script: "s.sh",
+      script: 'set -e; test -z "${PECORE_INPUTS_SPEC_PATH:-}"; printf "%s" "$PECORE_JOB_TITLE" > title.txt; cat',
       inputs: ["spec", "log", "diff"], optionalInputs: ["pull_request"], outputs: { passed: "log" }, outputRules: { passed: { file: "title.txt" } },
     });
     const input: CommandRun["inputs"] = [
@@ -154,25 +153,54 @@ describe("command nodes", () => {
     await expect(stat(join(wd, ".pecore", "inputs"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("runs a converted Command argument array with its parameter as data", async () => {
+    const { ctx, wd } = await setup();
+    await writeFile(join(wd, "x"), "");
+    const legacy = {
+      name: "check", description: "check", kind: "command", changesFiles: false, timeoutSec: 30,
+      outcomes: ["passed", "failed"], failOutcomes: ["failed"],
+      outputs: { passed: "log" }, outputRules: { passed: { stdoutLastLine: "log" } },
+      outcomeRules: [{ exitCode: 0, outcome: "passed" }, { exitCode: "other", outcome: "failed" }],
+      command: ["printf", "%s", "{params.suite}"],
+    };
+    const n: CommandNode = CommandNode.parse(upgradeLegacyNode(legacy, {}));
+    expect(n.script).toContain("PECORE_PARAMS_SUITE");
+    expect(n.script).not.toContain("{params.suite}");
+    const r = await runCommandNode(ctx(n, { params: { suite: "; rm -rf x" } }));
+    expect(r).toMatchObject({ kind: "completed", outcome: "passed", outputs: [{ type: "log", content: "; rm -rf x" }] });
+    expect(await readFile(join(wd, "x"), "utf8")).toBe("");
+  });
+
+  it("passes placeholder values as environment data, never as script text", async () => {
+    const { ctx, wd } = await setup();
+    await writeFile(join(wd, "x"), "");
+    const n = node({
+      script: 'printf "%s" "$PECORE_PARAMS_DIR"',
+      outputs: { passed: "log" }, outputRules: { passed: { stdoutLastLine: "log" } },
+    });
+    const r = await runCommandNode(ctx(n, { params: { dir: "; rm -rf x" } }));
+    expect(r).toMatchObject({ kind: "completed", outcome: "passed", outputs: [{ type: "log", content: "; rm -rf x" }] });
+    expect(await readFile(join(wd, "x"), "utf8")).toBe("");
+  });
+
   it("reads only the output of the outcome it reached", async () => {
-    const { nodeDir, ctx } = await setup();
-    await writeFile(join(nodeDir, "s.sh"), 'echo "https://x/pr/1"; exit "$PECORE_PARAMS_CODE"');
-    const n = node({ script: "s.sh", outputs: { passed: "pull_request" }, outputRules: { passed: { stdoutLastLine: "url" } } });
+    const { ctx } = await setup();
+    const n = node({ script: 'echo "https://x/pr/1"; exit "$PECORE_PARAMS_CODE"', outputs: { passed: "pull_request" }, outputRules: { passed: { stdoutLastLine: "url" } } });
     expect(await runCommandNode(ctx(n, { params: { code: "0" } }))).toMatchObject({ outcome: "passed", outputs: [{ type: "pull_request", content: '{"url":"https://x/pr/1"}' }] });
     expect(await runCommandNode(ctx(n, { params: { code: "1" } }))).toMatchObject({ outcome: "failed", outputs: [] });
   });
 
   it("reports timeout and a missing command", async () => {
     const { ctx } = await setup();
-    expect(await runCommandNode(ctx(node({ command: ["sleep", "5"], timeoutSec: 1 })))).toMatchObject({ kind: "failed", reason: "TIMEOUT" });
-    expect(await runCommandNode(ctx(node({ command: ["pecore-no-such-command"] })))).toMatchObject({ kind: "failed", reason: "COMMAND_NOT_FOUND" });
+    expect(await runCommandNode(ctx(node({ script: "sleep 5", timeoutSec: 1 })))).toMatchObject({ kind: "failed", reason: "TIMEOUT" });
+    expect(await runCommandNode(ctx(node({ script: "pecore-no-such-command" })))).toMatchObject({ kind: "failed", reason: "COMMAND_NOT_FOUND" });
   });
 
   it("skips the command when the probe says done, waits when it cannot tell", async () => {
     const { project, ctx } = await setup();
     const marker = join(project, "ran");
     const n = (probe: string[]): CommandRun["node"] & Pick<CommandNode, "outputs" | "outputRules"> => ({
-      ...node({ command: ["touch", marker], outputs: { passed: "pull_request" }, outputRules: { passed: { stdoutLastLine: "url" } } }), probe,
+      ...node({ script: `touch '${marker}'`, outputs: { passed: "pull_request" }, outputRules: { passed: { stdoutLastLine: "url" } } }), probe,
     });
     expect(await runCommandNode(ctx(n(["echo", "https://x/pr/1"])))).toMatchObject({ kind: "completed", outcome: "passed", fromProbe: true, outputs: [{ type: "pull_request", content: '{"url":"https://x/pr/1"}' }] });
     expect(await runCommandNode(ctx(n(["false"])))).toMatchObject({ kind: "waiting", reason: "network" });
@@ -183,7 +211,7 @@ describe("command nodes", () => {
 
   it("distinguishes missing tools, expired login, network loss and permanent repository errors", async () => {
     const { ctx } = await setup();
-    const template: CommandNode = node({ command: ["true"] });
+    const template: CommandNode = node({ script: "true" });
     const missing: CommandRun = ctx({ ...template, probe: ["pecore-no-such-command"] }, { remote: true });
     await expect(runCommandNode(missing)).resolves.toMatchObject({ kind: "failed", reason: "COMMAND_NOT_FOUND" });
     const denied: CommandRun = ctx({ ...template, probe: ["/bin/sh", "-c", "echo 'HTTP 403: Forbidden' >&2; exit 1"] }, { remote: true });
@@ -199,7 +227,7 @@ describe("command nodes", () => {
     const { ctx } = await setup();
     const token: string = "fixture-github-token";
     const effects: unknown[] = [];
-    const template: CommandNode = node({ command: ["true"], outputs: { passed: "log" }, outputRules: { passed: { stdoutLastLine: "log" } } });
+    const template: CommandNode = node({ script: "true", outputs: { passed: "log" }, outputRules: { passed: { stdoutLastLine: "log" } } });
     const run: CommandRun = ctx({ ...template, probe: ["/bin/sh", "-c", 'printf "%s\\n" "$GH_TOKEN" >&2'] }, {
       remote: true, extraEnv: { GH_TOKEN: token }, inlineScript: 'printf "%s\\n" "$GH_TOKEN"',
       effect: { requested: (hash) => effects.push(hash), done: (_ok, result) => effects.push(result) },
@@ -214,7 +242,7 @@ describe("command nodes", () => {
   it("registers the repository probe for cancellation and skips the action after Stop", async () => {
     const { ctx } = await setup();
     const processes: number[] = [];
-    const template: CommandNode = node({ command: ["true"] });
+    const template: CommandNode = node({ script: "true" });
     const run: CommandRun = ctx({ ...template, probe: ["true"] }, {
       remote: true, inlineScript: "exit 91", onStart: (pid) => processes.push(pid), stopping: () => processes.length > 0,
     });

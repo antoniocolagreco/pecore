@@ -59,7 +59,7 @@ describe.skipIf(!ready())("job services (4.9)", () => {
         name: "read-port",
         description: "writes the service address",
         kind: "command",
-        command: ["/bin/sh", "-c", `printf %s "$PECORE_SERVICE_WEB_8080" > ${marker}`],
+        script: `printf %s "$PECORE_SERVICE_WEB_8080" > ${marker}`,
         outcomes: ["done"],
         changesFiles: false,
         outcomeRules: [{ exitCode: 0, outcome: "done" }],
@@ -91,7 +91,7 @@ describe.skipIf(!ready())("job services (4.9)", () => {
     const lib = join(root, "templates");
     await cp(shippedTemplates, lib, { recursive: true });
     await writeFile(join(lib, "nodes", "noop.json"), JSON.stringify({
-      name: "noop", description: "does nothing", kind: "command", command: ["true"], outcomes: ["done"], changesFiles: false, outcomeRules: [{ exitCode: 0, outcome: "done" }], timeoutSec: 30,
+      name: "noop", description: "does nothing", kind: "command", script: "true", outcomes: ["done"], changesFiles: false, outcomeRules: [{ exitCode: 0, outcome: "done" }], timeoutSec: 30,
     }));
     await writeFile(join(lib, "recipes", "noop.json"), JSON.stringify({ name: "noop", description: "one node", start: "n", successOutcomes: ["n:done"], nodes: { n: { use: "noop" } } }));
     await mkdir(home, { recursive: true });
