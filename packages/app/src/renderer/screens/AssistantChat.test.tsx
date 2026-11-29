@@ -98,7 +98,7 @@ afterEach(() => {
 it("uploads a selected attachment and sends the draft when Enter is pressed", async () => {
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);
-  expect(await screen.findByText("What can I help you with?")).toBeTruthy();
+  expect(await screen.findByText("What would you like to work on?")).toBeTruthy();
   const upload: HTMLElement = screen.getByLabelText("Attach files");
   await user.upload(upload, new File(["png"], "image.png", { type: "image/png" }));
   expect(await screen.findByText(/cannot read images/)).toBeTruthy();
@@ -112,6 +112,32 @@ it("uploads a selected attachment and sends the draft when Enter is pressed", as
   expect(api.call).toHaveBeenCalledWith("uploadChatAttachment", { body: { name: "notes.txt", mime: "text/plain", data: "bm90ZQ==" } });
   expect(editor.value).toBe("");
   expect(await screen.findByText("Review this")).toBeTruthy();
+});
+
+const assistantWelcome: string[] = ["Create a new project", "Show running jobs", "Review notifications"];
+
+it("shows the Assistant welcome with its avatar and suggestions", async () => {
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  expect(await screen.findByRole("heading", { name: "Welcome" })).toBeTruthy();
+  expect(screen.getByText("What would you like to work on?")).toBeTruthy();
+  const heading: HTMLElement = screen.getByRole("heading", { name: "Assistant" });
+  const avatar: HTMLElement = heading.previousElementSibling as HTMLElement;
+  expect(avatar.querySelector("svg")).not.toBeNull();
+  expect(avatar.style.getPropertyValue("--pm")).toBe("var(--accent)");
+  for (const text of assistantWelcome) expect(screen.getByRole("button", { name: text })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Inspect repository structure" })).toBeNull();
+});
+
+it("sends an Assistant suggestion and hides the welcome", async () => {
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByRole("heading", { name: "Welcome" });
+  await user.click(screen.getByRole("button", { name: "Show running jobs" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", {
+    body: { text: "Show running jobs", attachmentIds: [] },
+  }));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Welcome" })).toBeNull());
+  expect(screen.getByText("Show running jobs")).toBeTruthy();
 });
 
 it("retries an interrupted turn, displays the reply as a table, and clears the conversation", async () => {
@@ -128,7 +154,7 @@ it("retries an interrupted turn, displays the reply as a table, and clears the c
   expect(screen.getByRole("cell", { name: "Passed" })).toBeTruthy();
   expect(api.call).toHaveBeenCalledWith("retryChatMessage", { params: { id: "interrupted" } });
   await user.click(screen.getByRole("button", { name: "Clear conversation" }));
-  expect(await screen.findByText("What can I help you with?")).toBeTruthy();
+  expect(await screen.findByText("What would you like to work on?")).toBeTruthy();
 });
 
 const emit = (message: LiveMessage): void => act(() => {
@@ -138,7 +164,7 @@ const emit = (message: LiveMessage): void => act(() => {
 it("shows the Assistant as unavailable when its account is disabled", async () => {
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);
-  expect(await screen.findByText("What can I help you with?")).toBeTruthy();
+  expect(await screen.findByText("What would you like to work on?")).toBeTruthy();
   await user.type(screen.getByPlaceholderText("Ask the Assistant…"), "hello");
   const send: HTMLElement = screen.getByRole("button", { name: "Send" });
   expect(send.hasAttribute("disabled")).toBe(false);
@@ -577,6 +603,36 @@ it("shows the Project Manager's initial in its colour in the chat header", async
   expect(avatar.textContent).toBe("A");
   expect(avatar.style.getPropertyValue("--pm")).toBe("#FBBF24");
   expect(avatar.querySelector("svg")).toBeNull();
+});
+
+const managerWelcome: string[] = ["Inspect repository structure", "Create a new recipe", "Check recent jobs"];
+
+it("shows the Project Manager welcome with its avatar, project name and suggestions", async () => {
+  projects = [shop];
+  render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
+  expect(await screen.findByRole("heading", { name: "Welcome" })).toBeTruthy();
+  expect(screen.getByText("Shop", { selector: "code" })).toBeTruthy();
+  expect(screen.getByText(/What would you like to work on in/)).toBeTruthy();
+  const heading: HTMLElement = screen.getByRole("heading", { name: "Aura" });
+  const avatar: HTMLElement = heading.previousElementSibling as HTMLElement;
+  expect(avatar.textContent).toBe("A");
+  expect(avatar.style.getPropertyValue("--pm")).toBe("#FBBF24");
+  for (const text of managerWelcome) expect(screen.getByRole("button", { name: text })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Create a new project" })).toBeNull();
+});
+
+it("sends a Project Manager suggestion and hides the welcome", async () => {
+  projects = [shop];
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
+  render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
+  await screen.findByRole("heading", { name: "Welcome" });
+  await user.click(screen.getByRole("button", { name: "Check recent jobs" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendProjectChatMessage", {
+    params: { id: "demo" },
+    body: { text: "Check recent jobs", attachmentIds: [] },
+  }));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Welcome" })).toBeNull());
+  expect(screen.getByText("Check recent jobs")).toBeTruthy();
 });
 
 it("shows the Assistant's spark icon in the shared avatar in the chat header", async () => {

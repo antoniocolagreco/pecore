@@ -50,6 +50,72 @@
   overflow-wrap: anywhere;
 }
 
+.welcomeContent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 360px);
+  padding: 24px;
+  text-align: center;
+}
+
+.welcomeTitle {
+  margin: 0;
+  font-size: var(--text-size-lg);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.welcomeText {
+  margin: 0 0 8px;
+  font-size: var(--text-size-sm);
+  color: var(--text-2);
+}
+
+.welcomeText code {
+  color: var(--text);
+}
+
+.welcomeSuggestions {
+  width: 100%;
+  overflow: hidden;
+}
+
+.welcomeSuggestions ul {
+  gap: 0;
+}
+
+.welcomeSuggestions li + li button {
+  border-top: 1px solid var(--separator);
+  border-radius: 0;
+}
+
+.welcomeSuggestions button {
+  height: var(--row-h-lg);
+  color: var(--text-2);
+}
+
+.welcomeSuggestions button > svg {
+  color: var(--text-3);
+}
+
+.suggestion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.suggestion svg {
+  color: var(--text-3);
+}
+
+.welcomeSuggestions button:hover:not(:disabled) > svg,
+.welcomeSuggestions button:hover:not(:disabled) .suggestion svg {
+  color: var(--accent);
+}
+
 .thread {
   display: flex;
   flex-direction: column;
