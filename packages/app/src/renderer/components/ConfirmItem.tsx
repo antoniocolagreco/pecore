@@ -7,7 +7,7 @@ import type { CodeReviewArtifact, QueueItemView } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { artifactKey, ArtifactView } from "./ArtifactView";
+import { artifactKey, ArtifactLoader } from "./ArtifactView";
 import { CodeSnapshot } from "./CodeSnapshot";
 import { Button } from "../ds/button";
 import { CodeBlock, Details, Item, ItemList } from "../ds/data";
@@ -53,7 +53,7 @@ function Shown({ artifacts }: { artifacts: Artifact[] }) {
   const sorted: Artifact[] = [...artifacts].sort((a, b) => (reportOrder.indexOf(a.type) + 99) % 99 - (reportOrder.indexOf(b.type) + 99) % 99);
   return (
     <Stack>
-      {sorted.map((a) => <FieldGroup key={artifactKey(a)} label={artifactLabel[a.type]}><ArtifactView artifact={a} /></FieldGroup>)}
+      {sorted.map((a) => <FieldGroup key={artifactKey(a)} label={artifactLabel[a.type]}><ArtifactLoader artifact={a} /></FieldGroup>)}
     </Stack>
   );
 }
@@ -66,7 +66,7 @@ function CodeReview({ artifacts, onComment }: { artifacts: Artifact[]; onComment
   const reports: Artifact[] = artifacts.filter((a) => a.type === "code_analysis" || a.type === "code_review");
   return (
     <Stack>
-      <FieldGroup label="Changes"><ArtifactView artifact={diff} analysis={reports.find(({ type }) => type === "code_analysis")} onComment={onComment} /></FieldGroup>
+      <FieldGroup label="Changes"><ArtifactLoader artifact={diff} analysis={reports.find(({ type }) => type === "code_analysis")} onComment={onComment} /></FieldGroup>
       {reports.length > 0 && <Shown artifacts={reports} />}
     </Stack>
   );

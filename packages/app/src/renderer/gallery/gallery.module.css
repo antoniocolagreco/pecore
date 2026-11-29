@@ -204,6 +204,20 @@
   font-weight: 650;
 }
 
+.sidebarFrame {
+  width: 220px;
+  min-height: 260px;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+
+.sidebarFrameCollapsed {
+  width: 56px;
+  min-height: 260px;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+
 @media (max-width: 640px) {
   .typeRow {
     grid-template-columns: 1fr;

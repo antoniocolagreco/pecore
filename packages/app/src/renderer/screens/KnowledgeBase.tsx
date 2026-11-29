@@ -14,11 +14,11 @@ import { Button } from "../ds/button";
 import { List, ListItem } from "../ds/data";
 import { Alert, Card, DropOverlay, EmptyState, Spinner } from "../ds/feedback";
 import { BulletList, Text } from "../ds/text";
-import { TextField } from "../ds/field";
+import { FileInput, TextField } from "../ds/field";
 import { Dialog } from "../ds/overlay";
-import { DefinitionErrors, object, Sidecar, useDefinitionDraft } from "./NodeEditor";
+import { DefinitionErrors, object, useDefinitionDraft } from "./NodeEditor";
 import type { NewDefinition } from "./NodeEditor";
-import editorStyles from "./Editors.module.css";
+import { Editor, EditorSurface } from "../ds/editor";
 import s from "./KnowledgeBase.module.css";
 
 type Selection = { name: string; creating: boolean };
@@ -54,8 +54,8 @@ function KnowledgeFile({ path, name, creating, names, busy, onCreated, onDirty, 
     <PageActions>{file.saveButton(busy)}</PageActions>
     {file.feedback}
     <div className={s.desk}>
-      {file.ready ? <Sidecar paper className={s.sheet} content={file.content} change={file.update} disabled={busy || !file.editable} isMarkdown
-        errors={file.errors} warnings={file.warnings} /> : <div className={`${editorStyles.paperSurface} ${s.sheet}`} aria-hidden />}
+      {file.ready ? <Editor paper className={s.sheet} content={file.content} change={file.update} disabled={busy || !file.editable} isMarkdown
+        errors={file.errors} warnings={file.warnings} /> : <EditorSurface hidden className={s.sheet} />}
     </div>
     {(!!file.errors?.length || !!file.warnings?.length) && <div className={s.issues}>
       <DefinitionErrors errors={file.errors} />
@@ -182,7 +182,7 @@ export function KnowledgeBase({ id }: { id: string }) {
           <Button variant="danger" disabled={!connected || busy || remove.busy} onClick={() => open("delete")}>Delete file</Button>
         </>}
       </PageActions>
-      <input ref={input} type="file" accept=".md,text/markdown" multiple hidden onChange={(event) => {
+      <FileInput ref={input} accept=".md,text/markdown" multiple hidden onChange={(event) => {
         const chosen: File[] = [...(event.target.files ?? [])];
         event.target.value = "";
         receiveFiles(chosen);
@@ -203,11 +203,11 @@ export function KnowledgeBase({ id }: { id: string }) {
         : <div className={s.editor}>
           <div className={s.editorHeader} aria-hidden />
           <div className={s.desk}>
-            <div className={`${editorStyles.paperSurface} ${s.sheet}`}>
+            <EditorSurface className={s.sheet}>
               <EmptyState title="Select a file, create one, or upload or drop Markdown files here.">
                 A node gives its agent the files assigned to it and the files they link to. Link another file by its name, for example [naming](naming.md).
               </EmptyState>
-            </div>
+            </EditorSurface>
           </div>
         </div>}
     </Card>

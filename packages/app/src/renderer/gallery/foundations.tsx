@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import type { ModelAccount, NodeAgent } from "@pecore/schemas";
-import { AgentCard } from "../components/AgentCard";
+import { AgentCard } from "../ds/agent-card";
 import { BoundaryCard, NodeCard } from "../components/NodeCard";
 import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
+import { AiLogo } from "../ds/ai-logo";
+import { DefinitionIcon } from "../components/DefinitionIcon";
 import { Button, IconButton } from "../ds/button";
 import { FieldHelp } from "../ds/overlay";
 import { Switch } from "../ds/choice";
@@ -443,6 +445,17 @@ export function Surfaces() {
             <NodeCard icon={<icons.PlayIcon size="md" />} title="Run the tests" kind="command" wait={{ intervalSec: 30, timeoutSec: 1800 }} />
             <NodeCard icon={<icons.CheckCircleIcon size="md" />} title="Review the change" kind="human" />
             <BoundaryCard boundary="end" />
+          </div>
+        </Example>
+        <Example caption="Definition icons and AI tool logos">
+          <div className={g.row}>
+            {["node-default", "app-folder", "app-spark", "app-lock"].map((icon) => (
+              <DefinitionIcon key={icon} icons={undefined} type="node" name="example" selected={icon} size="lg" />
+            ))}
+            <AiLogo logo="claude" size="md" />
+            <AiLogo logo="github" size="md" />
+            <AiLogo logo="openai" size="md" />
+            <AiLogo logo="jira" size="md" />
           </div>
         </Example>
       </div>

@@ -3,14 +3,13 @@ import type { ChatActionView, ChatAttachmentView, ChatDetail, ChatFormAnswer, Ch
 import { errorMessage } from "@pecore/agents/error-message";
 import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
 import { Fragment, Children, createContext, forwardRef, memo, useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import type { ComponentProps, CSSProperties, ReactNode, RefObject } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
 import ReactMarkdown from "react-markdown";
 import { Link, useLocation, useSearchParams } from "react-router";
 import remarkGfm from "remark-gfm";
 import { call } from "../api/client";
 import { errorText, useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { ChatConfirmation } from "../components/ChatConfirmation";
 import { HighlightedCode, codeLanguage, codeLanguageName } from "../components/codeHighlight";
 import { ExportFindings, ImportSelectionFields, ProjectSecurityReview, useImportSelection } from "../components/ProjectShare";
 import { StateLabel } from "../components/states";
@@ -18,15 +17,22 @@ import type { StateInfo } from "../components/states";
 import { ErrorText } from "../components/ui";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, RadioGroup } from "../ds/choice";
-import { CodeBlock, List, ListItem, TextTable, dataStyles, listItemClass } from "../ds/data";
-import { Alert, Badge, Card, DropOverlay, Spinner } from "../ds/feedback";
+import { CodeBlock, TextTable } from "../ds/data";
+import { Alert, Badge, DropOverlay, Spinner } from "../ds/feedback";
+import {
+  ChatActionCard, ChatActionHead, ChatActionMeta, ChatAttachmentImage, ChatAttachmentList, ChatAttachmentName, ChatAttachmentTile,
+  ChatAuthor, ChatBody, ChatBubble, ChatColorSwatch, ChatCompaction, ChatComposerArea, ChatComposerBar, ChatComposerForm,
+  ChatComposerInput, ChatConfirmation, ChatContextBar, ChatContextChip, ChatDelegation, ChatFileChip, ChatFileInput, ChatFootnote,
+  ChatAnswers, ChatFormCard, ChatQuestion, ChatHistory, ChatLink, ChatLinkList, ChatMenuStatus, ChatMenuItem, ChatMessage,
+  ChatMeta, ChatMore, ChatPane, ChatProject, ChatReads, ChatRegion, ChatSendButton, ChatSpeaker, ChatSuggestion, ChatSuggestions,
+  ChatThinking, ChatThread, ChatTitle, ChatTool, ChatToolbar, ChatTriggerMenu, ChatWelcome,
+} from "../ds/chat";
 import { Inline } from "../ds/layout";
 import { TextField } from "../ds/field";
-import { ArrowRightIcon, ArrowUpIcon, BellIcon, BookIcon, BranchIcon, ClipIcon, ClockIcon, CompactIcon, FolderIcon, PlayIcon, SparkIcon, TrashIcon, XIcon } from "../ds/icons";
+import { BellIcon, BookIcon, BranchIcon, ClipIcon, ClockIcon, CompactIcon, FolderIcon, PlayIcon, SparkIcon, TrashIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { splitMarkdownBlocks } from "./markdownBlocks";
 import { definitionUrl, object, string } from "./NodeEditor";
-import s from "./AssistantChat.module.css";
 
 type SelectedFile = { key: number; file: File; image: boolean; attachmentId?: string };
 type ActionLink = { to: string; label: string };
@@ -142,13 +148,13 @@ function Thumbnail({ file }: { file: File }) {
     void dataUrl(file).then((url) => { if (live) setSrc(url); }, () => undefined);
     return () => { live = false; };
   }, [file]);
-  return src ? <img className={s.thumbImage} src={src} alt={file.name} /> : <Spinner size="xs" />;
+  return src ? <ChatAttachmentImage src={src} alt={file.name} /> : <Spinner size="xs" />;
 }
 
 function SentImage({ id, name }: { id: string; name: string }) {
   const { api } = useContext(ChatContext);
   const image = useData(() => api.attachment(id), [api, id]);
-  return image.data ? <img className={s.thumbImage} src={`data:${image.data.mime};base64,${image.data.data}`} alt={name} /> : <Spinner size="xs" />;
+  return image.data ? <ChatAttachmentImage src={`data:${image.data.mime};base64,${image.data.data}`} alt={name} /> : <Spinner size="xs" />;
 }
 
 function strings(value: unknown): string[] {
@@ -281,21 +287,20 @@ function FormQuestion({ question, draft, disabled, onChange }: { question: ChatF
       onValueChange={(text) => onChange({ ...draft, text })} />;
   }
   if (question.kind === "single") {
-    return <div className={s.formQuestion}>
+    return <ChatQuestion label={question.prompt} prompt={false}>
       <RadioGroup label={question.prompt} disabled={disabled} value={draft.other ? otherValue : draft.choices[0] ?? ""}
         options={[...question.options.map((option) => ({ value: option.label, label: label(option), detail: option.description })), { value: otherValue, label: "Other" }]}
         onValueChange={(value) => onChange(value === otherValue ? { choices: [], other: true, text: draft.text } : { choices: [value], other: false, text: "" })} />
       {other}
-    </div>;
+    </ChatQuestion>;
   }
-  return <div className={s.formQuestion} role="group" aria-label={question.prompt}>
-    <span className={s.formPrompt}>{question.prompt}</span>
+  return <ChatQuestion label={question.prompt}>
     {question.options.map((option) => <Checkbox key={option.label} label={label(option)} detail={option.description} disabled={disabled}
       checked={draft.choices.includes(option.label)}
       onCheckedChange={(checked) => onChange({ ...draft, choices: checked ? [...draft.choices, option.label] : draft.choices.filter((choice) => choice !== option.label) })} />)}
     <Checkbox label="Other" disabled={disabled} checked={draft.other} onCheckedChange={(checked) => onChange({ ...draft, other: checked, text: checked ? draft.text : "" })} />
     {other}
-  </div>;
+  </ChatQuestion>;
 }
 
 function FormCard({ action, form, connected }: { action: ChatActionView; form: ChatForm; connected: boolean }) {
@@ -310,39 +315,39 @@ function FormCard({ action, form, connected }: { action: ChatActionView; form: C
   const submit = useAction((decision?: "Approve" | "Reject") => api.answerForm(action.id, decision ? { answers: { decision: { choices: [decision], text: "" } } } : { answers }));
   if (state !== "awaiting_answer") {
     const given: Record<string, ChatFormAnswer> = object(target.answers) as Record<string, ChatFormAnswer>;
-    return <section className={s.action} aria-label={form.title ?? "Questions"}>
-      <div className={s.actionHead}><SparkIcon /><strong>{form.title ?? "Questions"}</strong><span className={s.actionMeta}>{state === "answered" ? "Answered" : state === "approved" ? "Completed" : state === "cancelled" ? "Rejected" : state === "running" ? "Running" : state === "failed" ? "Failed" : state === "interrupted" ? "Interrupted" : "Not answered"}</span></div>
+    return <ChatActionCard label={form.title ?? "Questions"}>
+      <ChatActionHead><SparkIcon /><strong>{form.title ?? "Questions"}</strong><ChatActionMeta>{state === "answered" ? "Answered" : state === "approved" ? "Completed" : state === "cancelled" ? "Rejected" : state === "running" ? "Running" : state === "failed" ? "Failed" : state === "interrupted" ? "Interrupted" : "Not answered"}</ChatActionMeta></ChatActionHead>
       {typeof target.details === "string" && <CodeBlock>{target.details}</CodeBlock>}
       <ErrorText error={string(target.error)} />
       {target.loginNeeded === true && <Link to="/settings?section=accounts">Open Accounts to sign in</Link>}
-      {state === "answered" && <ul className={s.formAnswers}>{form.questions.map(({ id, prompt }) => <li key={id}>
-        <span className={s.actionMeta}>{prompt}</span> {[...(given[id]?.choices ?? []), ...(given[id]?.text ? [given[id].text] : [])].join(", ")}
-      </li>)}</ul>}
-    </section>;
+      {state === "answered" && <ChatAnswers>{form.questions.map(({ id, prompt }) => <li key={id}>
+        <ChatActionMeta>{prompt}</ChatActionMeta> {[...(given[id]?.choices ?? []), ...(given[id]?.text ? [given[id].text] : [])].join(", ")}
+      </li>)}</ChatAnswers>}
+    </ChatActionCard>;
   }
-  if (target.nodeProposal) return <section className={s.action} aria-label={form.title}>
-    <div className={s.actionHead}><SparkIcon /><strong>{form.title}</strong></div>
+  if (target.nodeProposal) return <ChatActionCard label={form.title}>
+    <ChatActionHead><SparkIcon /><strong>{form.title}</strong></ChatActionHead>
     <CodeBlock>{string(target.details)}</CodeBlock>
     <ErrorText error={submit.error} />
     <Inline>
       <Button variant="primary" size="sm" disabled={!connected || submit.busy} onClick={() => void submit.run("Approve")}>Approve</Button>
       <Button variant="secondary" size="sm" disabled={!connected || submit.busy} onClick={() => void submit.run("Reject")}>Reject</Button>
     </Inline>
-  </section>;
+  </ChatActionCard>;
   const problem: string | null = chatFormProblem(form, answers);
   const busy: boolean = submit.busy || !connected;
   return (
-    <form className={`${s.action} ${s.form}`} aria-label={form.title ?? "Questions"} onSubmit={(event) => {
+    <ChatFormCard label={form.title ?? "Questions"} onSubmit={(event) => {
       event.preventDefault();
       if (!busy && problem === null) void submit.run();
     }}>
-      <div className={s.actionHead}><SparkIcon /><strong>{form.title ?? "Questions"}</strong></div>
+      <ChatActionHead><SparkIcon /><strong>{form.title ?? "Questions"}</strong></ChatActionHead>
       {form.questions.map((question) => <FormQuestion key={question.id} question={question} disabled={busy}
         draft={drafts[question.id] ?? { choices: [], other: false, text: "" }}
         onChange={(draft) => setDrafts((old) => ({ ...old, [question.id]: draft }))} />)}
       <ErrorText error={submit.error} />
       <Inline><Button type="submit" variant="primary" size="sm" disabled={busy || problem !== null} loading={submit.busy}>Send</Button></Inline>
-    </form>
+    </ChatFormCard>
   );
 }
 
@@ -350,16 +355,16 @@ function DelegationCard({ project, error, connected }: { project: string; error:
   const entry: ProjectEntry | undefined = useContext(ChatContext).projects.get(project);
   const name: string = entry?.pm?.name ?? "the Project Manager";
   return (
-    <div className={s.action}>
-      <div className={s.delegation}>
+    <ChatActionCard>
+      <ChatDelegation>
         <strong>Order sent to {name}</strong>
-        <span className={s.actionMeta}>
+        <ChatActionMeta>
           {entry?.name ?? project}
           {connected && <> · <Link to={`/projects/${encodeURIComponent(project)}`}>{entry?.pm ? `Open ${entry.pm.name}'s chat` : "Open chat"}</Link></>}
-        </span>
-      </div>
+        </ChatActionMeta>
+      </ChatDelegation>
       <ErrorText error={error} />
-    </div>
+    </ChatActionCard>
   );
 }
 
@@ -387,15 +392,15 @@ function ActionCard({ action, connected }: { action: ChatActionView; connected: 
     if (rows.success && typeof target.totalFindings === "number" && typeof target.unreadFiles === "number") {
       const state: string = string(target.model);
       const model: string = state === "complete" ? "Model review complete" : state === "partial" ? "Model reviewed part of the text" : state === "failed" ? "Model review failed" : "Static review only";
-      return <section className={s.action} aria-label="Project security review">
-        <div className={s.actionHead}><SparkIcon /><strong>Project security review</strong></div>
+      return <ChatActionCard label="Project security review">
+        <ChatActionHead><SparkIcon /><strong>Project security review</strong></ChatActionHead>
         <span>{target.totalFindings} findings · {model}</span>
         {target.unreadFiles > 0 && <span>{target.unreadFiles} binary or very large files could not be analyzed</span>}
         {rows.data.length > 0 && <details>
           <summary>{rows.data.length < target.totalFindings ? `First ${rows.data.length} findings` : "Finding locations"}</summary>
-          <ul className={s.links}>{rows.data.map(({ label, value }, index) => <li key={index}>{label} <code>{value}</code></li>)}</ul>
+          <ChatLinkList>{rows.data.map(({ label, value }, index) => <ChatLink key={index}>{label} <code>{value}</code></ChatLink>)}</ChatLinkList>
         </details>}
-      </section>;
+      </ChatActionCard>;
     }
   }
   const links: ActionLink[] = actionLinks(target);
@@ -408,20 +413,20 @@ function ActionCard({ action, connected }: { action: ChatActionView; connected: 
     links.push({ to: target.creating === true ? `/projects/new?resume=${id}` : `/projects/${id}`, label: project });
   }
   return (
-    <div className={s.action}>
-      <div className={s.actionHead}>
+    <ChatActionCard>
+      <ChatActionHead>
         <SparkIcon />
-        <span className={s.tool}>{action.tool.replaceAll("_", " ")}</span>
-        {project && action.tool !== "create_project" && <span className={s.actionMeta}>{project}</span>}
-        {state && <span className={s.actionMeta}>{state === "login_needed" ? "Sign-in needed" : state}</span>}
-        {ticket && <span className={s.actionMeta}>Ticket {ticket}</span>}
-      </div>
+        <ChatTool>{action.tool.replaceAll("_", " ")}</ChatTool>
+        {project && action.tool !== "create_project" && <ChatActionMeta>{project}</ChatActionMeta>}
+        {state && <ChatActionMeta>{state === "login_needed" ? "Sign-in needed" : state}</ChatActionMeta>}
+        {ticket && <ChatActionMeta>Ticket {ticket}</ChatActionMeta>}
+      </ChatActionHead>
       <ErrorText error={error} />
       {state === "login_needed" && <Link to="/settings?section=accounts">Open Accounts to sign in</Link>}
-      {links.length > 0 && <ul className={s.links}>
-        {links.map(({ to, label }) => <li key={to}>{connected ? <Link to={to}>{label}</Link> : <span>{label}</span>}</li>)}
-      </ul>}
-    </div>
+      {links.length > 0 && <ChatLinkList>
+        {links.map(({ to, label }) => <ChatLink key={to}>{connected ? <Link to={to}>{label}</Link> : <span>{label}</span>}</ChatLink>)}
+      </ChatLinkList>}
+    </ChatActionCard>
   );
 }
 
@@ -453,7 +458,7 @@ function Actions({ actions: all, connected }: { actions: ChatActionView[]; conne
   return (
     <>
       {actions.filter(({ tool }) => !Object.hasOwn(readTools, tool)).map((action) => <ActionCard key={action.id} action={action} connected={connected} />)}
-      {reads.length > 0 && <div className={s.reads}>Read: {reads.join(", ")}</div>}
+      {reads.length > 0 && <ChatReads>{reads.join(", ")}</ChatReads>}
     </>
   );
 }
@@ -483,7 +488,7 @@ const markdownComponents: NonNullable<ComponentProps<typeof ReactMarkdown>["comp
       return <code className={className} data-language={language}><HighlightedCode code={codeText(children)} language={language} /></code>;
     }
     return typeof children === "string" && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(children)
-      ? <code className={className}><span className={s.colorSwatch} style={{ background: children }} aria-hidden />{children}</code>
+      ? <code className={className}><ChatColorSwatch color={children} />{children}</code>
       : <code className={className}>{children}</code>;
   },
 };
@@ -546,34 +551,33 @@ function Message({ message, attachments, actions, connected, reload, working = f
   const shown: string = long && !open ? `${text.slice(0, cut > previewLength / 2 ? cut : previewLength).trimEnd()}…` : text;
   const streaming: boolean = message?.role === "assistant" && message.state === "running";
   const fading: boolean = useStreamingFade(shown, streaming, message?.id);
-  const bubble = text && <div className={s.bubble} data-streaming={fading ? "" : undefined}>
+  const bubble = text && <ChatBubble streaming={fading}>
     <MarkdownBody text={shown} blocks={streaming ? splitMarkdownBlocks(shown) ?? [shown] : null} connected={connected} />
-  </div>;
+  </ChatBubble>;
   return (
-    <article className={`${s.message} ${user ? s.user : s.assistant} ${tint ? s.tinted : ""} ${sender === "job" ? s.forwarded : ""}`}
-      style={tint ? { "--bubble-tint": tint } as CSSProperties : undefined}>
-      <div className={s.body}>
-        {label && <div className={s.meta}>
-          <span className={tint ? s.speaker : s.author}>{label.name}</span>
-          {label.detail && <span className={s.project}>{label.detail}</span>}
-        </div>}
+    <ChatMessage side={user ? "end" : "start"} tint={tint} forwarded={sender === "job"}>
+      <ChatBody align={user ? "end" : "start"}>
+        {label && <ChatMeta>
+          {tint ? <ChatSpeaker>{label.name}</ChatSpeaker> : <ChatAuthor>{label.name}</ChatAuthor>}
+          {label.detail && <ChatProject>{label.detail}</ChatProject>}
+        </ChatMeta>}
         {job && (connected ? <Link to={`/jobs/${encodeURIComponent(job)}`}>Open job {job}</Link> : <span>Job {job}</span>)}
         {ticket === undefined && sender !== "job" && bubble}
         {state && <StateLabel info={state} />}
-        {ticket === undefined && sender !== "job" && long && <Button size="sm" variant="ghost" className={s.more} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show more"}</Button>}
-        {attachments.length > 0 && <ul className={s.chips} aria-label="Message attachments">
+        {ticket === undefined && sender !== "job" && long && <ChatMore><Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show more"}</Button></ChatMore>}
+        {attachments.length > 0 && <ChatAttachmentList label="Message attachments">
           {attachments.map(({ id, name, mime, size }) => ChatImageMime.safeParse(mime).success
-            ? <li className={s.thumb} key={id} title={`${name} · ${fileSize(size)}`}><SentImage id={id} name={name} /></li>
-            : <li className={s.chip} key={id} title={`${size} bytes`}>{name} · {fileSize(size)}</li>)}
-        </ul>}
+            ? <ChatAttachmentTile key={id} title={`${name} · ${fileSize(size)}`}><SentImage id={id} name={name} /></ChatAttachmentTile>
+            : <ChatFileChip key={id} title={`${size} bytes`}>{name} · {fileSize(size)}</ChatFileChip>)}
+        </ChatAttachmentList>}
         <ErrorText error={message?.error} />
         {message?.state === "interrupted" && <div><Button size="sm" disabled={!connected || retry.busy} loading={retry.busy} onClick={() => void retry.run()}>Retry</Button></div>}
         <ErrorText error={retry.error} />
         <Actions actions={actions} connected={connected} />
         {((working && !message) || streaming) &&
-          <div className={s.thinking} role="status" aria-label={`The ${agent} is working on a reply`}><span /><span /><span /></div>}
-      </div>
-    </article>
+          <ChatThinking label={`The ${agent} is working on a reply`} />}
+      </ChatBody>
+    </ChatMessage>
   );
 }
 
@@ -587,10 +591,9 @@ function Compaction({ message }: { message: ChatMessageView }) {
     : message.state === "completed" ? "Conversation compacted"
       : message.state === "failed" ? "Compaction failed" : "Compaction interrupted";
   return (
-    <div className={s.compaction} role="status">
-      <span className={s.compactionLabel}>{pending && <Spinner size="xs" />}{label}</span>
-      <ErrorText error={message.error} />
-    </div>
+    <ChatCompaction pending={pending} error={<ErrorText error={message.error} />}>
+      {label}
+    </ChatCompaction>
   );
 }
 
@@ -809,42 +812,32 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ s
   useImperativeHandle(ref, () => ({ send: (text) => void send.run(text) }));
 
   return (
-    <div className={s.composerWrap}>
+    <ChatComposerArea>
       {dragging && <DropOverlay>{disabled ? "The chat is not available" : "Drop files to attach"}</DropOverlay>}
-      {context && <ul className={`${s.chips} ${s.contextBar}`} aria-label="Context">
-        <li className={s.chip} title={`${context.scope}: ${context.label}`}>
-          <span className={s.contextScope}>{context.scope}:</span>{" "}
-          <span>{context.label}</span>
-          <IconButton size="sm" className={s.chipRemove} label="Remove context" icon={<XIcon size="xs" />} disabled={disabled} onClick={() => setContext(null)} />
-        </li>
-      </ul>}
-      {trigger && <div onMouseDown={(event) => event.preventDefault()}>
-        <Card className={s.triggerMenu}>
-          <ul id={menuId} className={dataStyles.list} role="listbox" aria-label={trigger.kind === "command" ? "Chat commands" : "Context search"}>
-            {menuItems.map((item, index) => <li key={item.id} id={`${menuId}-option-${index}`} role="option"
-              aria-selected={index === current} aria-disabled={item.disabled || undefined} className={listItemClass(index === current)}
-              ref={index === current ? activeOption : undefined}
-              onClick={() => { if (!item.disabled) item.run(); }}>
-              <span className={dataStyles.listLabel}>{item.label}</span>
-              <span className={s.triggerDetail}>{item.detail}</span>
-            </li>)}
-          </ul>
-          {menuLoading && <div className={s.triggerStatus} role="status"><Spinner size="xs" /> Searching…</div>}
-          {!menuLoading && menuError && <div className={s.triggerStatus}><ErrorText error={menuError} /></div>}
-          {!menuLoading && !menuError && menuItems.length === 0 && <div className={s.triggerStatus} role="status">No matches</div>}
-        </Card>
-      </div>}
-      <form className={s.composer} onSubmit={(event) => {
+      {context && <ChatContextBar>
+        <ChatContextChip title={`${context.scope}: ${context.label}`} scope={context.scope} label={context.label}
+          removeLabel="Remove context" disabled={disabled} onRemove={() => setContext(null)} />
+      </ChatContextBar>}
+      {trigger && <ChatTriggerMenu id={menuId} label={trigger.kind === "command" ? "Chat commands" : "Context search"}
+        onMouseDown={(event) => event.preventDefault()} status={<>
+          {menuLoading && <ChatMenuStatus role="status"><Spinner size="xs" /> Searching…</ChatMenuStatus>}
+          {!menuLoading && menuError && <ChatMenuStatus><ErrorText error={menuError} /></ChatMenuStatus>}
+          {!menuLoading && !menuError && menuItems.length === 0 && <ChatMenuStatus role="status">No matches</ChatMenuStatus>}
+        </>}>
+        {menuItems.map((item, index) => <ChatMenuItem key={item.id} id={`${menuId}-option-${index}`} selected={index === current} disabled={item.disabled}
+          label={item.label} detail={item.detail} ref={index === current ? activeOption : undefined} onSelect={item.run} />)}
+      </ChatTriggerMenu>}
+      <ChatComposerForm onSubmit={(event) => {
         event.preventDefault();
         if (canSend) void send.run();
       }}>
-        {files.length > 0 && <ul className={s.chips} aria-label="Selected files">
-          {files.map(({ key, file, image }) => <li key={key} className={s.thumb}>
-            {image ? <Thumbnail file={file} /> : <span className={s.thumbName}>{file.name}</span>}
-            <IconButton size="sm" className={s.thumbRemove} label={`Remove ${file.name}`} icon={<XIcon />} disabled={disabled} onClick={() => setFiles((pending) => pending.filter((entry) => entry.key !== key))} />
-          </li>)}
-        </ul>}
-        <textarea
+        {files.length > 0 && <ChatAttachmentList label="Selected files">
+          {files.map(({ key, file, image }) => <ChatAttachmentTile key={key} removeLabel={`Remove ${file.name}`} disabled={disabled}
+            onRemove={() => setFiles((pending) => pending.filter((entry) => entry.key !== key))}>
+            {image ? <Thumbnail file={file} /> : <ChatAttachmentName>{file.name}</ChatAttachmentName>}
+          </ChatAttachmentTile>)}
+        </ChatAttachmentList>}
+        <ChatComposerInput
           ref={input}
           role="combobox"
           aria-label="Message"
@@ -894,11 +887,9 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ s
             }
           }}
         />
-        <div className={s.composerBar}>
-          <input
+        <ChatComposerBar>
+          <ChatFileInput
             ref={fileInput}
-            className={s.hiddenInput}
-            type="file"
             multiple
             aria-label="Attach files"
             disabled={disabled}
@@ -909,11 +900,11 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ s
             }}
           />
           <IconButton label="Attach files, up to 10 MB each" icon={<ClipIcon />} disabled={disabled} onClick={() => fileInput.current?.click()} />
-          <Button type="submit" variant="primary" className={s.composerAction} aria-label="Send" disabled={!canSend} icon={send.busy ? <Spinner /> : <ArrowUpIcon bold />} />
-        </div>
-      </form>
-      {(fileError || send.error) && <div className={s.footnote}><ErrorText error={fileError ?? send.error} /></div>}
-    </div>
+          <ChatSendButton busy={send.busy} disabled={!canSend} />
+        </ChatComposerBar>
+      </ChatComposerForm>
+      {(fileError || send.error) && <ChatFootnote><ErrorText error={fileError ?? send.error} /></ChatFootnote>}
+    </ChatComposerArea>
   );
 });
 
@@ -926,24 +917,17 @@ function Welcome({ project, pm, projectName, disabled, onSelect }: {
 }) {
   const suggestions: Suggestion[] = project === null ? welcomeSuggestions.assistant : welcomeSuggestions.pm;
   return (
-    <div className={s.welcome}>
-      <div className={s.welcomeContent}>
-        {project === null ? <AssistantAvatar /> : pm && <ProjectManagerAvatar pm={pm} />}
-        <h3 className={s.welcomeTitle}>Welcome</h3>
-        <p className={s.welcomeText}>
-          {projectName === null ? "What would you like to work on?" : <>What would you like to work on in <code>{projectName}</code>?</>}
-        </p>
-        <Card className={s.welcomeSuggestions}>
-          <List>
-            {suggestions.map(({ text, icon }) => (
-              <ListItem key={text} disabled={disabled} trailing={<ArrowRightIcon />} onClick={() => onSelect(text)}>
-                <span className={s.suggestion}>{icon}{text}</span>
-              </ListItem>
-            ))}
-          </List>
-        </Card>
-      </div>
-    </div>
+    <ChatWelcome
+      avatar={project === null ? <AssistantAvatar /> : pm ? <ProjectManagerAvatar pm={pm} /> : undefined}
+      text={projectName === null ? "What would you like to work on?" : <>What would you like to work on in <code>{projectName}</code>?</>}
+      suggestions={
+        <ChatSuggestions>
+          {suggestions.map(({ text, icon }) => (
+            <ChatSuggestion key={text} icon={icon} disabled={disabled} onClick={() => onSelect(text)}>{text}</ChatSuggestion>
+          ))}
+        </ChatSuggestions>
+      }
+    />
   );
 }
 
@@ -1103,28 +1087,28 @@ function Chat({ project }: { project: string | null }) {
   }
   return (
     <ChatContext.Provider value={people}>
-    <aside className={s.panel} aria-label={agent}><section ref={pane} className={s.pane}>
-      <div className={s.toolbar} role="group" aria-label="Conversation controls">
+    <ChatRegion label={agent}><ChatPane>
+      <ChatToolbar>
         {(pm || project === null) && (pm
           ? <ProjectManagerAvatar pm={pm} />
           : <AssistantAvatar />)}
-        <h2 className={s.title}>{title}</h2>
+        <ChatTitle>{title}</ChatTitle>
         <IconButton label="Compact conversation" icon={<CompactIcon />} disabled={!canCompact} loading={compact.busy} onClick={() => void compact.run()} />
         <IconButton label="Clear conversation" icon={<TrashIcon />} disabled={!canManage || !chat?.messages.length} loading={clear.busy} onClick={() => {
           if (window.confirm(`Delete this conversation and start a new ${agent} session?`)) void clear.run();
         }} />
-      </div>
-      {(compact.error || clear.error) && <div className={s.footnote}><ErrorText error={compact.error ?? clear.error} /></div>}
-      {detail.error && <div className={s.footnote}><ErrorText error={detail.error} /></div>}
-      {markRead.error && <div className={s.footnote}><Alert tone="danger" actions={<Button size="sm" disabled={!connected || markRead.busy} onClick={() => void markRead.run()}>Mark as read</Button>}>{errorMessage(markRead.error)}</Alert></div>}
-      <div ref={history} className={s.history} role="log" aria-label="Conversation messages" tabIndex={0} onScroll={(event) => {
+      </ChatToolbar>
+      {(compact.error || clear.error) && <ChatFootnote><ErrorText error={compact.error ?? clear.error} /></ChatFootnote>}
+      {detail.error && <ChatFootnote><ErrorText error={detail.error} /></ChatFootnote>}
+      {markRead.error && <ChatFootnote><Alert tone="danger" actions={<Button size="sm" disabled={!connected || markRead.busy} onClick={() => void markRead.run()}>Mark as read</Button>}>{errorMessage(markRead.error)}</Alert></ChatFootnote>}
+      <ChatHistory ref={history} onScroll={(event) => {
         const pane: HTMLDivElement = event.currentTarget;
         if (followWritten.current !== null && Math.abs(pane.scrollTop - followWritten.current) <= 1) return;
         stopFollowScroll();
         followHistory.current = pane.scrollHeight - pane.clientHeight - pane.scrollTop <= followThreshold;
       }}>
         {empty ? <Welcome project={project} pm={pm} projectName={projectName} disabled={!connected || ready !== true}
-          onSelect={(text) => void composer.current?.send(text)} /> : <div className={s.thread}>
+          onSelect={(text) => void composer.current?.send(text)} /> : <ChatThread>
           {detail.loading && !chat && <Spinner />}
           {chat?.messages.map((message) => {
             if (isCompaction(message)) return <Compaction key={message.id} message={message} />;
@@ -1140,19 +1124,19 @@ function Chat({ project }: { project: string | null }) {
                   reload={detail.reload} working={working} />}
             </Fragment>;
           })}
-        </div>}
-      </div>
+        </ChatThread>}
+      </ChatHistory>
       {ready === false && connected && (
-        <div className={s.footnote}>
+        <ChatFootnote>
           <Alert tone="warning" title={`No model for ${agent}`} actions={<Link to={project === null ? "/agents/edit/assistant" : `/agents/edit/${encodeURIComponent(configured?.kind === "pm" ? configured.cardId : "agent-default")}`}>Open agent card</Link>}>
             Choose a provider and model.
           </Alert>
-        </div>
+        </ChatFootnote>
       )}
       {chat && <Composer ref={composer} connected={connected} ready={ready === true && !clear.busy} supportsImages={chat.supportsImages} reload={detail.reload} autoFocus={project === null}
         dropTarget={pane} project={project} projects={projectList.data ?? []} compactBusy={compact.busy} onCompact={() => void compact.run()} />}
       {definition && <DefinitionPreview key={definition} path={definition} onClose={() => setQuery({}, { replace: true })} />}
-    </section></aside>
+    </ChatPane></ChatRegion>
     </ChatContext.Provider>
   );
 }

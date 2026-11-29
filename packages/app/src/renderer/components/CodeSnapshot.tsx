@@ -2,8 +2,8 @@ import { useEffect, useRef } from "react";
 import { lineNumbers } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "codemirror";
+import { CodeBlock } from "../ds/data";
 import { codeLanguage, highlight } from "./codeHighlight";
-import s from "./CodeSnapshot.module.css";
 
 const theme = EditorView.theme({
   ".cm-scroller": { maxHeight: "30rem", overflow: "auto", fontFamily: "var(--mono)" },
@@ -30,5 +30,5 @@ export function CodeSnapshot({ content, language, label, numbered = false }: {
     return () => editor.destroy();
   }, [content, language, label, numbered]);
 
-  return <div ref={parent} className={s.snapshot} />;
+  return <CodeBlock ref={parent} label={label} />;
 }

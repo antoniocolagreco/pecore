@@ -9,7 +9,7 @@ import { PageActions } from "../components/PageActions";
 import { ErrorText, Page, pageWidth } from "../components/ui";
 import { restorePageScroll } from "../components/usePageScroll";
 import { ModelPicker } from "../components/AgentFields";
-import { AgentCard } from "../components/AgentCard";
+import { AgentCard } from "../ds/agent-card";
 import { Button } from "../ds/button";
 import { Alert, Card, EmptyState, Skeleton, Spinner } from "../ds/feedback";
 import { FieldGroup, TextArea, TextField } from "../ds/field";
@@ -19,8 +19,8 @@ import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
 import type { Option } from "../ds/select";
 import { ColorPicker } from "../ds/values";
-import { Sidecar, useUnsaved } from "./NodeEditor";
-import s from "./Agents.module.css";
+import { Editor } from "../ds/editor";
+import { useUnsaved } from "./NodeEditor";
 
 function sizeOptions(sizes: readonly number[]): { value: string; label: string }[] {
   return sizes.map((size) => ({ value: String(size), label: `${size / 1024}K tokens` }));
@@ -219,7 +219,7 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
         {project && <TextArea label="Custom context" rows={10} value={content} onValueChange={changeContent}
           disabled={!contextEditable} error={contextError} />}
         {!project && <FieldGroup label="Custom context" error={contextError}>
-          <Sidecar isMarkdown paper content={content} disabled={!contextEditable} change={changeContent} className={s.markdown} />
+          <Editor isMarkdown paper size="markdown" content={content} disabled={!contextEditable} change={changeContent} />
         </FieldGroup>}
         <ErrorText error={save.error} />
     </Card>

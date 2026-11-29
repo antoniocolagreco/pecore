@@ -1,14 +1,16 @@
 import { appName } from "@pecore/schemas";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { NavLink, Outlet } from "react-router";
+import { Outlet } from "react-router";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { ErrorText } from "../components/ui";
 import { Button, IconButton } from "../ds/button";
-import { Alert, Count } from "../ds/feedback";
+import { CodeBlock } from "../ds/data";
+import { Alert } from "../ds/feedback";
 import { BellIcon, BookIcon, BoxIcon, FactoryIcon, FolderIcon, GearIcon, ListIcon, PauseIcon, PlayIcon, SidebarIcon, SparkIcon } from "../ds/icons";
+import { AppAlerts, AppContent, AppToolbar, Sidebar, SidebarBrand, SidebarExtra, SidebarGroup, SidebarLink } from "../ds/nav";
 import { ChatPanel } from "../screens/AssistantChat";
 import { CommandPalette } from "./CommandPalette";
 import { SetupBanner } from "./SetupBanner";
@@ -58,38 +60,32 @@ export function Layout() {
 
   return (
     <div className={s.shell} data-menu-collapsed={menu ? undefined : ""} style={chatWidth === undefined ? undefined : { "--chat-width": `${chatWidth}px` } as CSSProperties}>
-      <nav className={s.sidebar} aria-label="Main" data-collapsed={menu ? undefined : ""}>
-        <div className={s.brand}>
-          <IconButton label={menu ? "Hide menu" : "Show menu"} aria-expanded={menu} icon={<SidebarIcon />} onClick={() => setMenu((open) => !open)} />
-          <span className={s.brandName}>{appName}</span>
-        </div>
+      <Sidebar label="Main" collapsed={!menu}>
+        <SidebarBrand action={<IconButton label={menu ? "Hide menu" : "Show menu"} aria-expanded={menu} icon={<SidebarIcon />} onClick={() => setMenu((open) => !open)} />}>
+          {appName}
+        </SidebarBrand>
         {nav.map((g) => (
-          <div key={g.group ?? "main"} className={s.group}>
-            {g.group && <div className={s.groupTitle}>{g.group}</div>}
+          <SidebarGroup key={g.group ?? "main"} title={g.group ?? undefined}>
             {g.items.map((i) => (
-              <NavLink key={i.to} to={i.to} end={i.to === "/"} draggable={false} aria-label={menu ? undefined : i.label} title={menu ? undefined : i.label}
-                className={({ isActive }) => [s.link, isActive ? s.active : ""].join(" ")}>
-                {i.icon}
-                <span className={s.linkLabel}>{i.label}</span>
-                {i.badge && counts[i.badge].value > 0 && <span className={s.badge}><Count value={counts[i.badge].value} label={counts[i.badge].label} /></span>}
-              </NavLink>
+              <SidebarLink key={i.to} to={i.to} end={i.to === "/"} collapsed={!menu} icon={i.icon} label={i.label}
+                count={i.badge ? counts[i.badge] : undefined} />
             ))}
-          </div>
+          </SidebarGroup>
         ))}
-        <div ref={setSlot} className={s.slot} />
-      </nav>
+        <SidebarExtra ref={setSlot} />
+      </Sidebar>
       <div className={s.main}>
-        <header className={s.toolbar}>
+        <AppToolbar>
           <CommandPalette />
           <IconButton
             label={st?.globalPause ? "Play all" : "Pause all"}
-            className={st?.globalPause ? s.pausedButton : undefined}
+            data-tone={st?.globalPause ? "warning" : undefined}
             icon={st?.globalPause ? <PlayIcon /> : <PauseIcon />}
             onClick={() => void pause.run()}
             disabled={!connected || pause.busy}
           />
-        </header>
-        <div className={s.alerts}>
+        </AppToolbar>
+        <AppAlerts>
           {!connected && <Alert tone="danger" title="Disconnected from the engine">Reconnecting… Controls are disabled and data may be stale.</Alert>}
           <SetupBanner />
           {st?.globalPause && (
@@ -101,15 +97,15 @@ export function Layout() {
           {st && st.homeFindings.length > 0 && (
             <Alert tone="warning" title="Login files can be read by other users">
               {st.homeFindings.map((f) => f.path).join(", ")}
-              <pre className={s.fixes}>{st.homeFindings.map((f) => f.fix.join(" ")).join("\n")}</pre>
+              <CodeBlock>{st.homeFindings.map((f) => f.fix.join(" ")).join("\n")}</CodeBlock>
             </Alert>
           )}
-        </div>
-        <main className={s.content} aria-disabled={!connected}>
+        </AppAlerts>
+        <AppContent disabled={!connected}>
           <SidebarSlot.Provider value={slot}>
             <Outlet />
           </SidebarSlot.Provider>
-        </main>
+        </AppContent>
       </div>
       <div
         className={s.chatResize}

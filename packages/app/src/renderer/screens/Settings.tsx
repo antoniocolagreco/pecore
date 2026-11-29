@@ -11,7 +11,7 @@ import { ErrorText, Page, pageWidth, ui } from "../components/ui";
 import { useOpenLoginUrl } from "../components/useOpenLoginUrl";
 import { scrollToSection } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
-import { AiLogo } from "../components/AiLogo";
+import { AiLogo } from "../ds/ai-logo";
 import { harnessName } from "../components/AgentFields";
 import { HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
 import { Button, IconButton } from "../ds/button";
@@ -76,9 +76,11 @@ function LoginOutput({ id, progress, running, openUrl = false }: { id: string; p
   return <>
     {url && connected && <a href={url} target="_blank" rel="noreferrer">Open login URL</a>}
     {!!progress?.lines.length && <CodeBlock label="Login progress">{progress.lines.join("\n")}</CodeBlock>}
-    {running && <form className={ui.row} onSubmit={(event) => { event.preventDefault(); if (connected && !send.busy && code.trim()) void send.run(); }}>
-      <PasswordField label="Login code" disabled={!connected || send.busy} value={code} onValueChange={setCode} />
-      <Button type="submit" size="sm" disabled={!connected || send.busy || !code.trim()}>Send code</Button>
+    {running && <form onSubmit={(event) => { event.preventDefault(); if (connected && !send.busy && code.trim()) void send.run(); }}>
+      <Inline>
+        <PasswordField label="Login code" disabled={!connected || send.busy} value={code} onValueChange={setCode} />
+        <Button type="submit" size="sm" disabled={!connected || send.busy || !code.trim()}>Send code</Button>
+      </Inline>
     </form>}
     <ErrorText error={send.error} />
   </>;

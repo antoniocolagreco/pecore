@@ -1,6 +1,6 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import { AiLogo } from "./AiLogo";
+import { AiLogo } from "./ai-logo";
 
 afterEach(cleanup);
 

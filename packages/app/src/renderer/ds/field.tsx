@@ -1,6 +1,6 @@
 import { Field } from "@base-ui/react/field";
-import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import { forwardRef, useEffect, useId, useRef, useState } from "react";
+import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 import s from "./field.module.css";
 import { AlertIcon, EyeIcon, EyeOffIcon, SearchIcon, XIcon } from "./icons";
 
@@ -180,8 +180,7 @@ export function PasswordField({ label, description, error, disabled, className, 
   );
 }
 
-export function SearchField({ label, description, error, disabled, className, shortcut, size = "md", ...input }: TextProps & { shortcut?: string }) {
-  const [value, setValue] = useText(input);
+export function SearchField({ label, description, error, disabled, className, shortcut, size = "md", ...input }: TextProps & { shortcut?: string }) {  const [value, setValue] = useText(input);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!shortcut) return;
@@ -237,3 +236,17 @@ export function SearchField({ label, description, error, disabled, className, sh
     </FieldFrame>
   );
 }
+
+export function SearchTrigger({ label = "Search", shortcut, disabled, onClick }: {
+  label?: string; shortcut?: string; disabled?: boolean; onClick?(): void;
+}) {
+  return <button type="button" className={s.searchTrigger} disabled={disabled} onClick={onClick} aria-keyshortcuts="Control+k Meta+k">
+    <SearchIcon />
+    <span className={s.searchLabel}>{label}</span>
+    {shortcut && <kbd className={s.kbd}>{shortcut}</kbd>}
+  </button>;
+}
+
+export const FileInput = forwardRef<HTMLInputElement, ComponentProps<"input">>(function FileInput({ className, ...props }, ref) {
+  return <input ref={ref} type="file" className={[s.fileInput, className].filter(Boolean).join(" ")} {...props} />;
+});

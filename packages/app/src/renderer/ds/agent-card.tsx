@@ -2,10 +2,10 @@ import { agentKindColor, builtInAgentNames, defaultAgentId, displayName, harness
 import type { ModelAccount, NodeAgent } from "@pecore/schemas";
 import type { CSSProperties } from "react";
 import { Link } from "react-router";
-import { Card, Badge } from "../ds/feedback";
-import { LockIcon, SparkIcon } from "../ds/icons";
-import { AiLogo } from "./AiLogo";
-import s from "./AgentCard.module.css";
+import { Card, Badge } from "./feedback";
+import { LockIcon, SparkIcon } from "./icons";
+import { AiLogo } from "./ai-logo";
+import s from "./agent-card.module.css";
 
 export function AgentCard({ agent, account, names, to, unavailable = false }: {
   agent: NodeAgent;

@@ -1,0 +1,40 @@
+.editorSurface {
+  --paper-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 2px 4px rgb(0 0 0 / 0.06), 0 12px 28px -12px rgb(0 0 0 / 0.14);
+  overflow: hidden;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: linear-gradient(var(--control-bg), var(--control-bg)) var(--surface);
+  box-shadow: var(--paper-shadow), 0 0 0 0 transparent;
+}
+
+.editorPaper {
+  --paper-ink: var(--text);
+  transition: border-color var(--fast) ease, box-shadow var(--medium) var(--ease-out);
+}
+
+.editorPaper:hover {
+  border-color: var(--control-border-hover);
+}
+
+.editorPaper:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--paper-shadow), 0 0 0 3.5px var(--ring);
+}
+
+.prompt {
+  height: clamp(16rem, 50vh, 34rem);
+}
+
+.markdown {
+  padding-block: var(--space-inline);
+}
+
+.markdown :global(.cm-editor .cm-scroller) {
+  height: 10lh;
+  font-size: var(--text-size);
+  line-height: 1.5;
+}
+
+.markdown :global(.cm-editor .cm-content) {
+  padding: 0 var(--gap);
+}

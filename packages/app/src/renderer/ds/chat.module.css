@@ -1,4 +1,4 @@
-.panel {
+.region {
   grid-area: 1 / 3;
   display: flex;
   flex-direction: column;
@@ -19,11 +19,11 @@
 
 .toolbar {
   display: flex;
-  flex: 0 0 52px;
+  flex: 0 0 calc(var(--row-h-lg) + var(--space-inline));
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 0 12px;
+  gap: var(--space-inline);
+  padding: 0 var(--gap);
 }
 
 .title {
@@ -54,9 +54,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-inline);
   width: min(100%, 360px);
-  padding: 24px;
+  padding: var(--space-panel);
   text-align: center;
 }
 
@@ -68,7 +68,7 @@
 }
 
 .welcomeText {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-inline);
   font-size: var(--text-size-sm);
   color: var(--text-2);
 }
@@ -77,33 +77,33 @@
   color: var(--text);
 }
 
-.welcomeSuggestions {
+.suggestions {
   width: 100%;
   overflow: hidden;
 }
 
-.welcomeSuggestions ul {
+.suggestions ul {
   gap: 0;
 }
 
-.welcomeSuggestions li + li button {
+.suggestions li + li button {
   border-top: 1px solid var(--separator);
   border-radius: 0;
 }
 
-.welcomeSuggestions button {
+.suggestions button {
   height: var(--row-h-lg);
   color: var(--text-2);
 }
 
-.welcomeSuggestions button > svg {
+.suggestions button > svg {
   color: var(--text-3);
 }
 
 .suggestion {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-inline);
   min-width: 0;
 }
 
@@ -111,16 +111,16 @@
   color: var(--text-3);
 }
 
-.welcomeSuggestions button:hover:not(:disabled) > svg,
-.welcomeSuggestions button:hover:not(:disabled) .suggestion svg {
+.suggestions button:hover:not(:disabled) > svg,
+.suggestions button:hover:not(:disabled) .suggestion svg {
   color: var(--accent);
 }
 
 .thread {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px 14px 12px;
+  gap: var(--space-field);
+  padding: var(--space-field) var(--space-field) var(--gap);
 }
 
 .message {
@@ -143,22 +143,26 @@
 .body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-label);
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
 
-.user .body {
+.bodyEnd {
   align-items: flex-end;
   max-width: 85%;
+}
+
+.more {
+  align-self: flex-start;
 }
 
 .meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 3px 8px;
+  gap: var(--space-label) var(--space-inline);
   font-size: var(--text-size-sm);
   color: var(--text-3);
 }
@@ -232,7 +236,7 @@
 .compactionLabel {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-inline);
   width: 100%;
 }
 
@@ -244,6 +248,10 @@
   background: var(--separator);
 }
 
+.compactionError {
+  width: 100%;
+}
+
 .bubble {
   padding: 9px 13px;
   border-radius: 16px;
@@ -253,7 +261,7 @@
 }
 
 .user .bubble {
-  border-bottom-right-radius: 6px;
+  border-bottom-right-radius: var(--radius-sm);
   background: var(--fill);
   color: var(--text);
 }
@@ -283,7 +291,7 @@
 }
 
 .forwarded .bubble {
-  padding: 2px 0 2px 12px;
+  padding: 2px 0 2px var(--gap);
   box-shadow: inset 2px 0 0 var(--separator);
 }
 
@@ -307,10 +315,6 @@
   text-decoration: underline;
 }
 
-.more {
-  align-self: flex-start;
-}
-
 .bubble > :first-child {
   margin-top: 0;
 }
@@ -320,8 +324,8 @@
 }
 
 .bubble pre {
-  padding: 10px 12px;
-  border-radius: 8px;
+  padding: var(--space-inline) var(--gap);
+  border-radius: var(--radius);
   background: var(--fill);
   overflow-x: auto;
 }
@@ -336,7 +340,7 @@
   width: 0.8em;
   height: 0.8em;
   margin-right: 0.35em;
-  border: 1px solid var(--border);
+  border: 1px solid var(--separator);
   border-radius: 50%;
   vertical-align: -0.05em;
 }
@@ -344,7 +348,7 @@
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-label);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -352,7 +356,7 @@
 
 .contextBar {
   max-width: 780px;
-  margin: 0 auto 6px;
+  margin: 0 auto var(--space-label);
 }
 
 .contextScope {
@@ -367,9 +371,11 @@
 .triggerMenu {
   max-width: 780px;
   max-height: 280px;
-  margin: 0 auto 6px;
+  margin: 0 auto var(--space-label);
   padding: 4px;
   overflow-y: auto;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
   box-shadow: 0 0 0 0.5px var(--separator), var(--popover-shadow);
 }
 
@@ -390,8 +396,8 @@
 .triggerStatus {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: var(--space-label);
+  padding: var(--space-label) var(--space-inline);
   font-size: var(--text-size-sm);
   color: var(--text-3);
 }
@@ -411,7 +417,7 @@
 
 .thumbName {
   max-width: 100%;
-  padding: 0 24px 0 8px;
+  padding: 0 var(--space-panel) 0 var(--space-inline);
   overflow: hidden;
   font-size: var(--text-size-sm);
   text-overflow: ellipsis;
@@ -465,8 +471,8 @@
   align-items: center;
   gap: 4px 10px;
   min-width: 0;
-  padding: 6px 10px;
-  border-radius: 10px;
+  padding: var(--space-label) 10px;
+  border-radius: var(--radius);
   background: var(--surface);
   box-shadow: 0 0 0 0.5px var(--separator), 0 1px 3px rgb(0 0 0 / 0.05);
 }
@@ -475,7 +481,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: 4px var(--space-label);
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: var(--text-size-sm);
@@ -484,14 +490,14 @@
 .form {
   flex-direction: column;
   align-items: stretch;
-  gap: 12px;
-  padding: 10px 12px 12px;
+  gap: var(--gap);
+  padding: var(--space-inline) var(--gap) var(--gap);
 }
 
 .formQuestion {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-label);
 }
 
 .formPrompt {
@@ -557,9 +563,9 @@
 .links span {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 6px;
-  border-radius: 6px;
+  gap: var(--space-label);
+  padding: 3px var(--space-label);
+  border-radius: var(--radius-sm);
   font-family: var(--mono);
   font-size: var(--text-size-sm);
   overflow-wrap: anywhere;
@@ -571,16 +577,16 @@
 }
 
 .composerWrap {
-  padding: 8px 12px 12px;
+  padding: var(--space-inline) var(--gap) var(--gap);
 }
 
 .composer {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-label);
   max-width: 780px;
   margin: 0 auto;
-  padding: 10px 10px 8px 14px;
+  padding: var(--space-inline) var(--space-inline) var(--space-inline) var(--space-field);
   border: 1px solid var(--control-border);
   border-radius: 16px;
   background: var(--control-bg);
@@ -595,9 +601,10 @@
   box-shadow: var(--control-shadow), 0 0 0 3.5px var(--ring), 0 6px 20px -8px rgb(0 0 0 / 0.12);
 }
 
-.composer textarea {
+.input {
   min-height: 24px;
   max-height: 220px;
+  margin: 0;
   padding: 4px 0;
   border: 0;
   border-radius: 0;
@@ -607,10 +614,11 @@
   line-height: 1.45;
   resize: none;
   field-sizing: content;
+  outline: 0;
 }
 
-.composer textarea:focus-visible,
-.composer textarea:hover {
+.input:focus-visible,
+.input:hover {
   border: 0;
   box-shadow: none;
 }
@@ -618,7 +626,7 @@
 .composerBar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-label);
 }
 
 .composerAction {
@@ -635,6 +643,22 @@
 }
 
 .footnote {
-  padding: 6px 12px 0;
+  padding: var(--space-label) var(--gap) 0;
   font-size: var(--text-size-sm);
+}
+
+.confirmation {
+  display: grid;
+  gap: var(--space-inline);
+  min-width: 0;
+  padding: var(--gap);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.confirmationActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-inline);
 }

@@ -1,13 +1,13 @@
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-inline);
 }
 
 .step {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--space-inline);
 }
 
 .stepNumber {
@@ -27,7 +27,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-label);
   min-width: 0;
 }
 
@@ -38,7 +38,7 @@
 .codeRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-inline);
 }
 
 .codeRow > :first-child {

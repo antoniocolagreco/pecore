@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { List, ListItem, ListLabel, listItemClass } from "../ds/data";
-import s from "./Layout.module.css";
+import { SidebarSections } from "../ds/nav";
 
 export const SidebarSlot = createContext<HTMLElement | null>(null);
 
@@ -11,13 +11,9 @@ export function SidebarSection({ title, action, label, children }: { title: stri
   const slot: HTMLElement | null = useContext(SidebarSlot);
   if (!slot) return null;
   return createPortal(
-    <nav className={s.section} aria-label={label ?? title}>
-      <div className={s.sectionHead}>
-        <span className={s.groupTitle}>{title}</span>
-        {action}
-      </div>
+    <SidebarSections title={title} action={action} label={label ?? title}>
       <List>{children}</List>
-    </nav>,
+    </SidebarSections>,
     slot,
   );
 }

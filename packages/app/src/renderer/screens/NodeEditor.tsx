@@ -3,19 +3,10 @@ import type { ReactNode, Ref } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "react-router";
 import { accountEnabled, accountLabel, activeJiraAccountLabel, AgentSession, ApiError, ArtifactType, HumanInterface, humanInterfaces, isNodeKindTag, minimumWaitIntervalSec, Name, Node, NodeOutputType } from "@pecore/schemas";
 import type { DefinitionFile, NodeTestView, RouteResult } from "@pecore/schemas";
-import { basicSetup, EditorView, minimalSetup } from "codemirror";
-import { Compartment, EditorState } from "@codemirror/state";
-import { lineNumbers } from "@codemirror/view";
-import { setDiagnostics } from "@codemirror/lint";
-import type { Diagnostic } from "@codemirror/lint";
-import { highlight } from "../components/codeHighlight";
 import { AgentSessionField } from "../components/AgentFields";
 import { artifactTypeExamples as typeExamples, artifactTypeLabels as typeLabels } from "../components/artifactLabels";
 import { NodeTestPanel } from "../components/NodeTestPanel";
 import { templateTitle } from "../components/templateTitle";
-import { markdown } from "@codemirror/lang-markdown";
-import { StreamLanguage } from "@codemirror/language";
-import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { call } from "../api/client";
 import { errorText, useAction, useData } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
@@ -28,6 +19,7 @@ import { CodeBlock, Tabs } from "../ds/data";
 import { Alert, Badge, Card } from "../ds/feedback";
 import { Chip, Chips, Switch } from "../ds/choice";
 import { FieldFrame, FieldGroup, FieldLabel, ReadOnlyField, TextArea, TextField } from "../ds/field";
+import { Editor } from "../ds/editor";
 import { Text } from "../ds/text";
 import { NumberField } from "../ds/values";
 import { Columns, FieldRow, Inline, Stack } from "../ds/layout";
@@ -35,7 +27,6 @@ import { Dialog, FieldHelp } from "../ds/overlay";
 import { Select } from "../ds/select";
 import { PlusIcon, TrashIcon } from "../ds/icons";
 import { nodeKindLabels } from "../components/NodeCard";
-import s from "./Editors.module.css";
 
 export function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -295,87 +286,6 @@ export function DefinitionErrors({ errors, showPath = true }: { errors: RouteRes
   return <>{errors?.map((error, index) => <ErrorText key={index} error={(showPath && error.path ? error.path + ": " : "") + plainMessage(error.message)} />)}</>;
 }
 
-const editorTheme = EditorView.theme({
-  "&": { backgroundColor: "var(--surface)", color: "var(--text)" },
-  ".cm-gutters": { backgroundColor: "var(--surface-raised)", color: "var(--text-muted)" },
-  ".cm-content": { caretColor: "var(--text)", fontFamily: "var(--mono)" },
-  ".cm-scroller": { maxHeight: "55vh", minHeight: "12rem" },
-  ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "color-mix(in srgb, var(--text) 6%, transparent)" },
-  ".cm-activeLineGutter": { color: "var(--text)" },
-  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "color-mix(in srgb, var(--accent) 30%, transparent)" },
-});
-
-const paddedLineNumbers = lineNumbers({ formatNumber: (line, state) => String(line).padStart(String(state.doc.lines).length, "0") });
-
-const paperTheme = EditorView.theme({
-  "&": { height: "100%", backgroundColor: "transparent", color: "var(--paper-ink)" },
-  "&.cm-focused": { outline: "none" },
-  ".cm-scroller": {
-    fontFamily: "var(--font)", fontSize: "16px", lineHeight: "28px", overflow: "auto",
-  },
-  ".cm-content": { padding: "20px 40px 48px", caretColor: "var(--paper-ink)" },
-  ".cm-line": { padding: "0" },
-  ".cm-cursor, .cm-dropCursor": { borderLeftWidth: "3px", borderLeftColor: "var(--paper-ink)", marginLeft: "-1px" },
-  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "color-mix(in srgb, var(--accent) 25%, transparent)" },
-});
-
-type EditorIssue = { line?: number; column?: number; length?: number; message: string };
-const noIssues: EditorIssue[] = [];
-
-export function Sidecar({ content, disabled, change, isMarkdown, errors = noIssues, warnings = noIssues, paper = false, className }: {
-  content: string; disabled: boolean; change(value: string): void; isMarkdown: boolean; errors?: EditorIssue[]; warnings?: EditorIssue[];
-  paper?: boolean; className?: string;
-}) {
-  const parent = useRef<HTMLDivElement>(null);
-  const view = useRef<EditorView>(null);
-  const binding = useRef({ content, disabled, change });
-  const readOnly = useRef(new Compartment());
-  const syncing = useRef(false);
-  useEffect(() => { binding.current = { content, disabled, change }; });
-  useEffect(() => {
-    if (!parent.current) return;
-    const config: Compartment = readOnly.current;
-    const editor = new EditorView({
-      parent: parent.current,
-      doc: binding.current.content,
-      extensions: [
-        ...(paper ? [minimalSetup, paperTheme, EditorView.lineWrapping] : [basicSetup, editorTheme, paddedLineNumbers]),
-        highlight, isMarkdown ? markdown() : StreamLanguage.define(shell),
-        config.of([EditorState.readOnly.of(binding.current.disabled), EditorView.editable.of(!binding.current.disabled)]),
-        EditorView.updateListener.of((event) => {
-          if (event.docChanged && !syncing.current && !binding.current.disabled) binding.current.change(event.state.doc.toString());
-        }),
-      ],
-    });
-    view.current = editor;
-    return () => { view.current = null; editor.destroy(); };
-  }, [isMarkdown, paper]);
-  useEffect(() => {
-    const editor: EditorView | null = view.current;
-    if (!editor) return;
-    syncing.current = true;
-    const current: string = editor.state.doc.toString();
-    editor.dispatch({
-      changes: current === content ? undefined : { from: 0, to: current.length, insert: content },
-      effects: readOnly.current.reconfigure([EditorState.readOnly.of(disabled), EditorView.editable.of(!disabled)]),
-    });
-    syncing.current = false;
-  }, [content, disabled]);
-  useEffect(() => {
-    const editor: EditorView | null = view.current;
-    if (!editor) return;
-    const doc = editor.state.doc;
-    const place = (issue: EditorIssue, severity: Diagnostic["severity"]): Diagnostic[] => {
-      if (!issue.line || issue.line > doc.lines) return [];
-      const line = doc.line(issue.line);
-      const from: number = Math.min(line.from + (issue.column ?? 1) - 1, line.to);
-      const to: number = issue.length ? Math.min(from + issue.length, line.to) : line.to;
-      return [{ from, to: Math.max(from, to), severity, message: issue.message }];
-    };
-    editor.dispatch(setDiagnostics(editor.state, [...errors.flatMap((issue) => place(issue, "error")), ...warnings.flatMap((issue) => place(issue, "warning"))]));
-  }, [content, errors, warnings]);
-  return <div ref={parent} className={[paper && s.paperEditor, className].filter(Boolean).join(" ")} />;
-}
 
 type SidecarStatus = { path: string; ready: boolean; dirty: boolean; missing: boolean; canCommit: boolean; content: string };
 type SidecarHandle = { commit(): Promise<boolean> };
@@ -391,8 +301,8 @@ function SidecarFile({ path, disabled, onStatus, ref }: {
   return <Stack>
     <FieldLabel>Node Context</FieldLabel>
     {file.feedback}
-    {file.ready && <Sidecar content={file.content} change={file.update} disabled={disabled || !file.editable}
-      isMarkdown paper className={s.prompt} />}
+    {file.ready && <Editor content={file.content} change={file.update} disabled={disabled || !file.editable}
+      isMarkdown paper size="prompt" />}
   </Stack>;
 }
 
@@ -922,7 +832,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   };
   const scriptEditor = (): ReactNode => <FieldFrame label="Script" error={scriptError}>
     <div role="group" aria-label="Script">
-      <Sidecar content={string(draft?.script)} disabled={!editable} change={(value) => update("script", value)} isMarkdown={false} />
+      <Editor content={string(draft?.script)} disabled={!editable} change={(value) => update("script", value)} isMarkdown={false} />
     </div>
   </FieldFrame>;
   const resultTitle: string = human && iface === "decision" ? "Choices" : "Results";
@@ -951,7 +861,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
       </>}>
       <Stack>
       <Text>The Project Manager can run this script with the node’s account. Review the code before approving it.</Text>
-      <Sidecar content={string(draft?.script)} disabled change={() => undefined} isMarkdown={false} />
+      <Editor content={string(draft?.script)} disabled change={() => undefined} isMarkdown={false} />
       {Object.entries(approval.checks).map(([name, body]) => <FieldGroup key={name} label="Saved check"><CodeBlock>{body}</CodeBlock></FieldGroup>)}
       {Array.isArray(draft?.probe) && <FieldGroup label="Repeat check"><CodeBlock>{JSON.stringify(draft.probe)}</CodeBlock></FieldGroup>}
       {Array.isArray(draft?.mergedCheck) && <FieldGroup label="Merge check"><CodeBlock>{JSON.stringify(draft.mergedCheck)}</CodeBlock></FieldGroup>}
@@ -978,7 +888,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
             {!builtin && <Card padded>
               {draft ? (
                 <Stack disabled={!editable}>
-                    {creation ? <>
+                  {creation ? <>
                       <TextField label="Name" required value={string(draft.name)} disabled={sidecarDirty} error={nameError}
                         labelAction={help("Name", "Recipes use this name to refer to the node template.")}
                         description="Lowercase letters, digits and dashes. Start with a letter." onValueChange={(name) => update("name", name)} />
@@ -1061,6 +971,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                           </Columns>
                           {command && (pendingRules.length === 0 || (pendingRules.length === 1 && typeof pendingExitCode === "number")) &&
                             <NumberField label="Pending exit code" fullWidth min={1} max={255} placeholder="e.g. 75"
+                              labelAction={<Text tone="muted" size="sm">1-255</Text>}
                               description="The command returns this exit code to schedule another check."
                               value={typeof pendingExitCode === "number" ? pendingExitCode : null}
                               onValueChange={(value) => update("outcomeRules", [
@@ -1071,11 +982,10 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                         </Stack>}
 
                   {command && <Inputs inputs={draft.inputs} optional={draft.optionalInputs} inputsError={inputsError} optionalInputsError={optionalInputsError}
-                    disabled={!editable}
-                    onChange={(commandInputs, optionalInputs) => updateFields({ inputs: commandInputs.length ? commandInputs : undefined, optionalInputs: optionalInputs.length ? optionalInputs : undefined })} />}
+                      disabled={!editable}
+                      onChange={(commandInputs, optionalInputs) => updateFields({ inputs: commandInputs.length ? commandInputs : undefined, optionalInputs: optionalInputs.length ? optionalInputs : undefined })} />}
 
-                  {kind && <Stack>
-                    <FieldLabel action={<FieldHelp title={resultTitle}>{resultsHelp}</FieldHelp>}>{resultTitle}</FieldLabel>
+                  {kind && <FieldGroup label={resultTitle} action={<FieldHelp title={resultTitle}>{resultsHelp}</FieldHelp>}><Stack>
                       {editableOutcomes.map((outcome, index) => {
                         const row = resultRows.find((entry) => entry.outcome === outcome);
                         const type: ArtifactType | undefined = typedOutputs[outcome];
@@ -1092,13 +1002,12 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                               ? iface === "decision"
                                 ? <TextField label="Choice" value={outcome} disabled={!editable} error={row?.nameError}
                                   onValueChange={(value) => changeOutcome(outcome, value)} />
-                                : <ReadOnlyField label="Result" error={row?.nameError}>{outcome}</ReadOnlyField>
+                                : <ReadOnlyField label="Result" error={[row?.nameError, row?.outputError].filter(Boolean).join(" ") || undefined}>{outcome}</ReadOnlyField>
                               : <TextField label="Result" value={outcome} disabled={!editable} error={row?.nameError}
                                 onValueChange={(value) => changeOutcome(outcome, value)} />}
                             {!human && <Select label="Hands on" options={typeOptions} value={type ?? ""} disabled={!editable} error={row?.outputError}
                                 onValueChange={(value) => setType(outcome, NodeOutputType.safeParse(value).data)} />}
                           </FieldRow>
-                          {human && row?.outputError && <ErrorText error={row.outputError} />}
                           {!human && command && type && <Columns>
                             <Select label="Read it from" options={ruleKinds} value={ruleKind || null} disabled={!editable}
                               onValueChange={(value) => value && setRule(outcome, { [value]: rule[ruleKind] ?? "" })} />
@@ -1109,7 +1018,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                       })}
                     <DefinitionErrors errors={resultsGroupErrors} showPath={false} />
                     {(!human || iface === "decision") && <Inline><Button size="sm" icon={<PlusIcon />} disabled={!editable} onClick={addOutcome}>{human ? "Add choice" : "Add result"}</Button></Inline>}
-                  </Stack>}
+                  </Stack></FieldGroup>}
 
                   {command && scriptEditor()}
                 </Stack>

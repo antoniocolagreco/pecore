@@ -1,7 +1,8 @@
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import { cloneElement } from "react";
-import type { ReactElement, ReactNode, Ref } from "react";
+import type { ComponentProps, CSSProperties, ReactElement, ReactNode, Ref } from "react";
 import s from "./data.module.css";
+import type { IconSize } from "./icons";
 import { Tooltip } from "./overlay";
 
 export function Tabs({
@@ -161,17 +162,32 @@ export function Entry({ link, media, children }: { link: ReactElement<{ classNam
   return link ? cloneElement(link, { className: `${s.entry} ${s.entryLink}` }, body) : <div className={s.entry}>{body}</div>;
 }
 
-export function CodeBlock({ label, children, ref }: { label?: string; children: ReactNode; ref?: Ref<HTMLDivElement> }) {
+export function CodeBlock({ label, children, ref }: { label?: string; children?: ReactNode; ref?: Ref<HTMLDivElement> }) {
   return <div ref={ref} className={s.code} aria-label={label}>{children}</div>;
 }
 
-export function Avatar({ children }: { children: ReactNode }) {
-  return <span className={s.avatar} aria-hidden>{children}</span>;
+export function Avatar({ color, compact, light, children }: {
+  color?: string; compact?: boolean; light?: boolean; children: ReactNode;
+}) {
+  const className: string = [s.avatar, compact ? s.avatarCompact : "", light ? s.avatarLight : ""].filter(Boolean).join(" ");
+  return <span className={className} style={color ? { "--pm": color } as CSSProperties : undefined} aria-hidden>{children}</span>;
 }
 
 export function ListLabel({ leading, children }: { leading?: ReactNode; children: ReactNode }) {
   if (leading) return <span className={s.listLeading}>{leading}<span className={s.listLabel}>{children}</span></span>;
   return <span className={s.listLabel}>{children}</span>;
+}
+
+export function IconTile({ size = "md", children }: { size?: IconSize | "lg"; children: ReactNode }) {
+  return <span aria-hidden="true" className={s.iconTile} data-icon-tile={size}>{children}</span>;
+}
+
+export function MaskIcon({ image, size = "sm" }: { image: string; size?: IconSize }) {
+  return <span aria-hidden="true" className={s.maskIcon} data-mask-icon={size} style={{ "--icon-image": image } as CSSProperties} />;
+}
+
+export function RowActions({ compact, error, className, ...props }: ComponentProps<"div"> & { compact?: boolean; error?: boolean }) {
+  return <div {...props} className={[compact ? s.rowActionsCompact : s.rowActions, className].filter(Boolean).join(" ")} data-error={error ? "true" : undefined} />;
 }
 
 export function Stats({ children }: { children: ReactNode }) {

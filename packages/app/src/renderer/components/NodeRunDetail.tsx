@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { builtInAgentNames } from "@pecore/schemas";
 import type { Artifact, AttemptView, JobDetail, NodeRunView } from "@pecore/schemas";
 import { useConnected } from "../api/live";
-import { artifactKey, ArtifactView, latestAnalysis } from "./ArtifactView";
+import { artifactKey, ArtifactLoader, latestAnalysis } from "./ArtifactView";
 import { DefinitionIcon, useDefinitionIcons } from "./DefinitionIcon";
 import { LogView } from "./LogView";
 import { duration } from "./ui";
@@ -94,7 +94,7 @@ export function NodeRunDetail({ detail, run, nodeName, icon, onSelect }: {
               })}
             </Inline>
             <Pages page={artifactPage} count={artifacts.length} onChange={setArtifactPage} />
-            {artifact && <ArtifactView key={artifactKey(artifact)} artifact={artifact} analysis={risk} />}
+            {artifact && <ArtifactLoader key={artifactKey(artifact)} artifact={artifact} analysis={risk} />}
           </FieldGroup>
         )}
         {latest && <LogView key={latest.id} attemptId={latest.id} running={run.state === "running" && latest.endedAt === null} />}

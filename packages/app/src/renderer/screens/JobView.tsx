@@ -5,7 +5,7 @@ import { useNavigate, useParams } from "react-router";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { artifactKey, ArtifactView, diffFiles, latestAnalysis, readArtifact, PullRequestLink, useDelivery } from "../components/ArtifactView";
+import { artifactKey, ArtifactLoader, diffFiles, latestAnalysis, readArtifact, PullRequestLink, useDelivery } from "../components/ArtifactView";
 import { isFinal, JobControls } from "../components/JobControls";
 import { JobGraph, latestRuns, useRecipe } from "../components/JobGraph";
 import { NodeRunDetail } from "../components/NodeRunDetail";
@@ -82,13 +82,13 @@ function Result({ detail, definitions }: { detail: JobDetail; definitions: Retur
               {!!files.data && files.data.length > fileLimit && <Button disabled={!connected} onClick={() => setFileLimit(fileLimit + 40)}>Show more</Button>}
               <Button disabled={!connected} onClick={() => setPatchOpen(!patchOpen)} aria-expanded={patchOpen}>Diff</Button>
             </Inline>
-            {patchOpen && <ArtifactView scope="result" artifact={diff} analysis={risk} />}
+            {patchOpen && <ArtifactLoader scope="result" artifact={diff} analysis={risk} />}
           </FieldGroup>
         )}
         {!!checks.length && <FieldGroup label="Checks">
           <ItemList label="Checks">{checks.map((run) => <Item key={run.node} title={run.node} detail={run.outcome ?? run.failureReason ?? run.state} />)}</ItemList>
         </FieldGroup>}
-        {review && <FieldGroup label="Latest code review"><ArtifactView scope="result" artifact={review} /></FieldGroup>}
+        {review && <FieldGroup label="Latest code review"><ArtifactLoader scope="result" artifact={review} /></FieldGroup>}
         {(delivered.data || branchDelivered) && <FieldGroup label="Delivery">{delivered.data ? <PullRequestLink url={delivered.data} /> : <Text mono>{job.branch}</Text>}</FieldGroup>}
         <ErrorText error={delivered.error} />
     </Section>

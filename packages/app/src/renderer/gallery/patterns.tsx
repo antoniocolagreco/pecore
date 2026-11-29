@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { Button, IconButton } from "../ds/button";
 import { Switch } from "../ds/choice";
-import { Avatar, CodeBlock, Entry, Item, ItemList, NavItem, NavList, NavMarker } from "../ds/data";
+import { Avatar, CodeBlock, Entry, Item, ItemList, ListLabel, NavItem, NavList, NavMarker } from "../ds/data";
 import { Badge, Card, DropOverlay, LinkCard, StatusDot, StatusIcon, StickyBar } from "../ds/feedback";
 import { FieldGroup, TextField } from "../ds/field";
-import { BranchIcon, LinkIcon, PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";
+import { BellIcon, BranchIcon, FactoryIcon, FolderIcon, LinkIcon, ListIcon, PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";
 import { CardGrid, Columns, Disclosure, FieldRow, Inline, Split, Stack, Toolbar } from "../ds/layout";
 import { SearchField } from "../ds/field";
 import { Select } from "../ds/select";
+import { Sidebar, SidebarBrand, SidebarGroup, SidebarLink } from "../ds/nav";
 import { BulletList, IconText, Text } from "../ds/text";
 import { NodeCard } from "../components/NodeCard";
 import { Example, Section } from "./foundations";
@@ -58,6 +59,32 @@ export function Layouts() {
             <Select ariaLabel="State" value="all" options={[{ value: "all", label: "All states" }]} />
           </Toolbar>
         </Stack>
+      </Example>
+      <Example caption="Sidebar, expanded and collapsed">
+        <div className={g.row}>
+          <div className={g.sidebarFrame}>
+            <Sidebar label="Menu preview">
+              <SidebarBrand>PE/CORE</SidebarBrand>
+              <SidebarGroup>
+                <SidebarLink to="/" end icon={<FactoryIcon size="md" />} label="Factory" />
+                <SidebarLink to="/projects" icon={<FolderIcon size="md" />} label="Projects" />
+                <SidebarLink to="/jobs" icon={<ListIcon size="md" />} label="Jobs" />
+                <SidebarLink to="/notifications" icon={<BellIcon size="md" />} label="Notifications" count={{ value: 3, label: "3 new" }} />
+              </SidebarGroup>
+            </Sidebar>
+          </div>
+          <div className={g.sidebarFrameCollapsed}>
+            <Sidebar label="Menu preview" collapsed>
+              <SidebarBrand>PE/CORE</SidebarBrand>
+              <SidebarGroup>
+                <SidebarLink to="/" end collapsed icon={<FactoryIcon size="md" />} label="Factory" />
+                <SidebarLink to="/projects" collapsed icon={<FolderIcon size="md" />} label="Projects" />
+                <SidebarLink to="/jobs" collapsed icon={<ListIcon size="md" />} label="Jobs" />
+                <SidebarLink to="/notifications" collapsed icon={<BellIcon size="md" />} label="Notifications" count={{ value: 3, label: "3 new" }} />
+              </SidebarGroup>
+            </Sidebar>
+          </div>
+        </div>
       </Example>
       <Example caption="Disclosure">
         <Card padded>
@@ -128,6 +155,12 @@ export function Lists() {
           <Text mono>feat/dark-mode</Text>
           <IconText icon={<BranchIcon size="xs" />} tone="muted" size="sm" mono>main</IconText>
           <BulletList><li>naming.md: [old link]</li><li>setup.md: [api]</li></BulletList>
+        </Stack>
+      </Example>
+      <Example caption="ListLabel with a leading avatar">
+        <Stack>
+          <ListLabel>Files</ListLabel>
+          <ListLabel leading={<Avatar>MD</Avatar>}>architecture.md</ListLabel>
         </Stack>
       </Example>
       <Example caption="CodeBlock">

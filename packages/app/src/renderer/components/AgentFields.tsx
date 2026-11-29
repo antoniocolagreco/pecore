@@ -11,7 +11,7 @@ import { FieldHelp } from "../ds/overlay";
 import { Combobox, Select } from "../ds/select";
 import { install } from "../shell/SetupBanner";
 import { Columns, FieldRow } from "../ds/layout";
-import { AiLogo } from "./AiLogo";
+import { AiLogo } from "../ds/ai-logo";
 
 export function AgentSessionField({ value, disabled, description, error, onChange }: {
   value: AgentSession;

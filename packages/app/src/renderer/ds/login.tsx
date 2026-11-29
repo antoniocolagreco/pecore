@@ -1,12 +1,13 @@
-import { Button, IconButton } from "../ds/button";
-import { CodeBlock, Details } from "../ds/data";
-import { TextField } from "../ds/field";
-import { Alert } from "../ds/feedback";
-import { LinkIcon } from "../ds/icons";
-import { ui } from "./ui";
-import s from "./HarnessLogin.module.css";
+import { Button, IconButton } from "./button";
+import { CodeBlock, Details } from "./data";
+import { TextField } from "./field";
+import { Alert } from "./feedback";
+import { Inline } from "./layout";
+import { LinkIcon } from "./icons";
+import { Text } from "./text";
+import s from "./login.module.css";
 
-export function HarnessLoginPanel({ show, active, checking, failure, lines, readsCode, url, code, onCodeChange, onSend, onOpen, onCopy, onCancel, connected = true, busy = false, sending = false }: {
+export function LoginPanel({ show, active, checking, failure, lines, readsCode, url, code, onCodeChange, onSend, onOpen, onCopy, onCancel, connected = true, busy = false, sending = false }: {
   show: boolean;
   active: boolean;
   checking: boolean;
@@ -31,10 +32,10 @@ export function HarnessLoginPanel({ show, active, checking, failure, lines, read
           <span className={s.stepNumber} aria-hidden>1</span>
           <div className={s.stepBody}>
             <p className={s.stepText}>Sign in in your browser.</p>
-            <div className={ui.row}>
+            <Inline>
               <Button size="sm" variant="primary" disabled={!connected || !url} onClick={onOpen}>Open login page</Button>
               <IconButton size="sm" label="Copy login link" icon={<LinkIcon />} disabled={!connected || !url} onClick={onCopy} />
-            </div>
+            </Inline>
           </div>
         </div>
         {readsCode && <div className={s.step}>
@@ -47,7 +48,7 @@ export function HarnessLoginPanel({ show, active, checking, failure, lines, read
             </form>
           </div>
         </div>}
-      </> : checking ? <span role="status" className={ui.muted}>Checking the login…</span> : null}
+      </> : checking ? <span role="status"><Text tone="muted">Checking the login…</Text></span> : null}
       {failure && <Alert tone="danger">{failure}</Alert>}
       {!!lines.length && <details className={s.details}>
         <summary>Details</summary>

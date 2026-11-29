@@ -213,16 +213,32 @@
 }
 
 .avatar {
+  --pm: var(--accent);
   display: grid;
   flex: none;
   place-items: center;
   width: var(--avatar-size);
   height: var(--avatar-size);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent-ink, var(--accent));
+  background: color-mix(in srgb, var(--pm) 14%, transparent);
+  color: var(--pm);
   font-size: var(--text-size-sm);
   font-weight: 650;
+}
+
+.avatarCompact {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-size-sm);
+}
+
+.avatarLight {
+  color: color-mix(in srgb, var(--pm) 30%, black);
+}
+
+:root[data-theme="dark"] .avatar {
+  color: color-mix(in srgb, var(--pm) 70%, white);
 }
 
 .avatar [data-ai-logo] {
@@ -546,4 +562,79 @@ button.stat:active {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.iconTile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--control-h);
+  height: var(--control-h);
+  vertical-align: middle;
+  border-radius: 22%;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+.iconTile[data-icon-tile="xs"] {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
+.iconTile[data-icon-tile="sm"] {
+  width: var(--tag-h);
+  height: var(--tag-h);
+}
+
+.iconTile[data-icon-tile="lg"] {
+  width: var(--control-h-lg);
+  height: var(--control-h-lg);
+}
+
+.iconTile > [data-icon],
+.iconTile > [data-mask-icon] {
+  width: 62.5%;
+  height: 62.5%;
+}
+
+.maskIcon {
+  display: inline-block;
+  flex-shrink: 0;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+  vertical-align: middle;
+  background: currentColor;
+  mask: var(--icon-image) center / contain no-repeat;
+}
+
+.maskIcon[data-mask-icon="md"] {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+.maskIcon[data-mask-icon="xs"] {
+  width: var(--icon-size-xs);
+  height: var(--icon-size-xs);
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-label);
+}
+
+.rowActionsCompact {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--fast) ease;
+}
+
+tr:hover .rowActionsCompact,
+tr:focus-within .rowActionsCompact,
+.rowActionsCompact:has([data-popup-open]),
+.rowActionsCompact[data-error="true"] {
+  opacity: 1;
 }
