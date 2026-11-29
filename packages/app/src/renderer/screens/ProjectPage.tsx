@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { accountEnabled, accountLabel, activeJiraAccountLabel, appName } from "@pecore/schemas";
@@ -126,6 +126,11 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
   if (jira.data) trackerAccounts.push({ value: "active-jira", label: activeJiraAccountLabel(jira.data.site), provider: "jira" });
   const [draft, setDraft] = useViewState<{ values: SettingsForm; sha256: string } | null>("project.settings.draft", null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (savedAt === null) return;
+    const timer = window.setTimeout(() => setSavedAt(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [savedAt]);
   const [pickError, setPickError] = useState<string | null>(null);
   const repo: Project["repo"] = raw?.repo as Project["repo"] | undefined ?? null;
   const tracker: Project["tracker"] = raw?.tracker as Project["tracker"] | undefined ?? null;
@@ -316,6 +321,11 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
   const { path, file, raw } = useProjectDefinition(id);
   const [draft, setDraft] = useViewState<{ rows: VariableRow[]; sha256: string } | null>("project.variables.draft", null);
   const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
   const current: VariableRow[] | null = raw && Object.entries(object(raw.variables))
     .map(([name, value], index) => ({ id: String(index), name, value: variableValue(value) }));
   const rows: VariableRow[] | null = draft?.rows ?? current;

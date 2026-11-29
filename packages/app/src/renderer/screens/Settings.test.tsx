@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Accounts, Settings as SettingsSchema } from "@pecore/schemas";
+import { Accounts, appName, Settings as SettingsSchema } from "@pecore/schemas";
 import type { LiveMessage, LoginView, RouteInput, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -582,6 +582,28 @@ it("opens a failed diagnostic's setting by scrolling the page and not the docume
   expect(document.body.scrollTop).toBe(0);
   expect(viewport.scrollTop).toBe(1200);
   expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
+it("shows a private data folder as a check row without a success alert", async () => {
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const diagnostics: HTMLElement = (await screen.findByRole("heading", { name: "Diagnostics" })).closest("section")!;
+  const row: HTMLElement = (await within(diagnostics).findByText(`Only you can read your ${appName} data folder.`)).closest("li")!;
+  expect(row.closest("ul")?.className).toBe(css.checks);
+  expect(row.querySelector(`.${css.ok}`)).toBeTruthy();
+  expect(within(diagnostics).queryByRole("status")).toBeNull();
+});
+
+it("warns with an alert when the data folder can be read by other users", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getStatus") return { homeFindings: [{ path: "~/.pecore", fix: ["chmod 700 ~/.pecore"] }], globalPause: false, notifications: 0, interrupted: 0, version: "test" };
+    return fallback(route);
+  });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const diagnostics: HTMLElement = (await screen.findByRole("heading", { name: "Diagnostics" })).closest("section")!;
+  expect(await within(diagnostics).findByText("~/.pecore can be read by other users.")).toBeTruthy();
+  expect(within(diagnostics).getByText("chmod 700 ~/.pecore")).toBeTruthy();
+  expect(within(diagnostics).queryByText(`Only you can read your ${appName} data folder.`)).toBeNull();
 });
 
 it.each([

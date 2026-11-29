@@ -677,18 +677,21 @@ export function Settings() {
               <Button disabled={!connected || status.loading} onClick={status.reload}>Recheck permissions</Button>
             </div>
             <ErrorText error={check.error ?? status.error} />
-            {checks && <ul className={s.checks}>{checks.map((item) => <li key={item.tool}>
-              {item.ok ? <CheckCircleIcon className={s.ok} /> : <AlertIcon className={s.bad} />}
-              <span><strong>{item.tool}</strong>{item.version && " " + item.version} · {item.ok ? "Ready" : "Check failed"}</span>
-              {item.setting && connected && <Link to={settingUrl(item.setting)}>Open setting</Link>}
-            </li>)}</ul>}
+            {(!!checks?.length || status.data?.homeFindings.length === 0) && <ul className={s.checks}>
+              {checks?.map((item) => <li key={item.tool}>
+                {item.ok ? <CheckCircleIcon className={s.ok} /> : <AlertIcon className={s.bad} />}
+                <span><strong>{item.tool}</strong>{item.version && " " + item.version} · {item.ok ? "Ready" : "Check failed"}</span>
+                {item.setting && connected && <Link to={settingUrl(item.setting)}>Open setting</Link>}
+              </li>)}
+              {status.data?.homeFindings.length === 0 && <li>
+                <CheckCircleIcon className={s.ok} />
+                <span>Only you can read your {appName} data folder.</span>
+              </li>}
+            </ul>}
             {failedChecks.map((item) => <Alert key={item.tool} tone="danger" title={item.tool}>
               {item.problem ?? "Check failed"}
             </Alert>)}
-            <div id="home">
-              {status.data?.homeFindings.length === 0 && <Alert tone="success">Only you can read your {appName} data folder.</Alert>}
-              {status.data?.homeFindings.map((finding) => <Alert key={finding.path} tone="warning" title={finding.path + " can be read by other users."}><pre className={s.log}>{finding.fix.join(" ")}</pre></Alert>)}
-            </div>
+            {status.data?.homeFindings.map((finding) => <Alert key={finding.path} tone="warning" title={finding.path + " can be read by other users."}><pre className={s.log}>{finding.fix.join(" ")}</pre></Alert>)}
           </div>
         </Section>
       </div>

@@ -159,3 +159,42 @@ it("offers the active Jira login only when the CLI is logged in", async () => {
     "Account unavailable",
   ]);
 });
+
+it("hides the Saved alert three seconds after saving project settings", async () => {
+  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const view = { id: "garden", project, creating: false, errors: [] };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
+    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
+    if (route === "getActiveJira") return null;
+    if (route === "saveDefinition") return { sha256: "project-saved" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const timers: (() => void)[] = [];
+  const original = window.setTimeout;
+  const timeout = vi.spyOn(window, "setTimeout").mockImplementation((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
+    if (delay === 3000 && typeof handler === "function") {
+      timers.push(() => handler(...args));
+      return 0;
+    }
+    return original(handler, delay, ...args);
+  });
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+  ], { initialEntries: ["/projects/garden"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "Settings" }));
+  const name = await screen.findByRole("textbox", { name: "Name" });
+  await user.clear(name);
+  await user.type(name, "Garden 2");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Saved")).toBeTruthy();
+  expect(timers).toHaveLength(1);
+  act(() => timers[0]!());
+  expect(screen.queryByText("Saved")).toBeNull();
+  timeout.mockRestore();
+});
