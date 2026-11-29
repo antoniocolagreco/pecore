@@ -150,6 +150,11 @@
   min-width: 88px;
 }
 
+.visuallyHidden {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
 .rowExtra {
   display: flex;
   flex-direction: column;

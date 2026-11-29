@@ -187,6 +187,33 @@ it("offers Connect MCP on the CLI Jira row and shows no MCP badge until MCP is a
   expect(within(trackers).queryByText("MCP")).toBeNull();
 });
 
+it("keeps a disabled Jira account visible with its switch while the CLI login is active", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [{
+    id: "atlassian", kind: "service", service: "Atlassian", tool: "atlassian", user: "Atlassian account", site: "first.atlassian.net", enabled: true,
+  }] });
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getActiveJira") return {
+      site: "first.atlassian.net", account: { id: "jira-login", kind: "service", service: "Jira", tool: "acli", user: "alice@example.test" },
+    };
+    if (route === "recheckAccount") return { state: "logged_out" };
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
+  const row: HTMLElement = (await within(trackers).findByText("alice@example.test · first.atlassian.net")).closest("li")!;
+  await waitFor(() => expect(within(row).getByRole("button", { name: "Connect MCP" })).toBeTruthy());
+
+  await user.click(within(row).getByRole("switch", { name: "Enable Jira" }));
+  expect(await within(row).findByText("Disabled")).toBeTruthy();
+  expect(within(trackers).getAllByText("Jira")).toHaveLength(1);
+  expect(within(row).getByRole("switch", { name: "Enable Jira" })).toBeTruthy();
+  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
+  expect(within(row).queryByRole("button", { name: "Connect MCP" })).toBeNull();
+});
+
 it("refreshes Trackers when a Git hosting login completes", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [
@@ -293,6 +320,67 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+it("turns an account off and on from its row and skips its login check", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription", enabled: true },
+    { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "Ada", email: "ada@example.test" }, enabled: true },
+    { id: "atlassian", kind: "service", service: "Atlassian", tool: "atlassian", user: "ada@example.test", site: "team.atlassian.net", enabled: true },
+  ] });
+  const logins: LoginView[] = [
+    { id: "claude-code:local", account: "claude-code", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
+  ];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins;
+    if (route === "recheckAccount") return { state: "logged_out" };
+    if (route === "recheckLogin") return logins[0];
+    if (route === "putAccounts") return { sha256: "accounts-v2" };
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
+  const forge: HTMLElement = screen.getByRole("heading", { name: "Git hosting" }).closest("section")!;
+  const trackers: HTMLElement = screen.getByRole("heading", { name: "Trackers" }).closest("section")!;
+  const aiRow: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
+  const forgeRow: HTMLElement = (await within(forge).findByText("GitHub · ada")).closest("li")!;
+  const jiraRow: HTMLElement = (await within(trackers).findByText("Jira")).closest("li")!;
+  await waitFor(() => expect(within(aiRow).getByText("Logged out")).toBeTruthy());
+
+  await user.click(within(aiRow).getByRole("switch", { name: "Enable Claude Code" }));
+  expect(await within(aiRow).findByText("Disabled")).toBeTruthy();
+  expect(within(aiRow).queryByRole("button", { name: "Log in" })).toBeNull();
+  expect(within(aiTools).getByRole("button", { name: "Check" }).matches(":disabled")).toBe(true);
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("putAccounts", {
+    body: { value: { accounts: expect.arrayContaining([expect.objectContaining({ id: "claude-code", enabled: false })]) }, baseSha256: "accounts-v1" },
+  }));
+
+  await waitFor(() => expect(within(forgeRow).getByRole("switch", { name: "Enable GitHub · ada" }).matches(":disabled")).toBe(false));
+  await user.click(within(forgeRow).getByRole("switch", { name: "Enable GitHub · ada" }));
+  expect(await within(forgeRow).findByText("Disabled")).toBeTruthy();
+  expect(within(forgeRow).queryByRole("button", { name: "Log in" })).toBeNull();
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("putAccounts", {
+    body: { value: { accounts: expect.arrayContaining([expect.objectContaining({ id: "gh-ada", enabled: false })]) }, baseSha256: "accounts-v2" },
+  }));
+
+  await waitFor(() => expect(within(jiraRow).getByRole("switch", { name: "Enable Jira" }).matches(":disabled")).toBe(false));
+  await user.click(within(jiraRow).getByRole("switch", { name: "Enable Jira" }));
+  expect(await within(jiraRow).findByText("Disabled")).toBeTruthy();
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("putAccounts", {
+    body: { value: { accounts: expect.arrayContaining([expect.objectContaining({ id: "atlassian", enabled: false })]) }, baseSha256: "accounts-v2" },
+  }));
+
+  api.call.mockClear();
+  await waitFor(() => expect(within(aiRow).getByRole("switch", { name: "Enable Claude Code" }).matches(":disabled")).toBe(false));
+  await user.click(within(aiRow).getByRole("switch", { name: "Enable Claude Code" }));
+  expect(await within(aiRow).findByText("Logged out")).toBeTruthy();
+  expect(within(aiRow).getByRole("button", { name: "Log in" })).toBeTruthy();
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("putAccounts", {
+    body: { value: { accounts: expect.arrayContaining([expect.objectContaining({ id: "claude-code", enabled: true })]) }, baseSha256: "accounts-v2" },
+  }));
+});
 
 it("shows the AI tool logo and fixed colour on a pending AI tool row", async () => {
   const fallback = api.call.getMockImplementation()!;

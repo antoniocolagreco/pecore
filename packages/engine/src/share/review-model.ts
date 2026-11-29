@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startSession } from "@pecore/agents";
 import type { ResolvedConnector, Session, TurnResult } from "@pecore/agents";
-import { ArchiveRisk } from "@pecore/schemas";
+import { ArchiveRisk, accountEnabled } from "@pecore/schemas";
 import { z } from "zod";
 import type { Engine } from "../main";
 
@@ -24,7 +24,7 @@ export async function reviewWithModel(engine: Engine, files: ReviewInput[]): Pro
   const profile = engine.chatAgent()?.model;
   const account = profile && agents?.account(profile.account);
   const configured = account && agents?.connector(account.connector);
-  if (!agents || !profile || !account || configured?.name !== "claude-code" || configured.harness.program !== "claude" || !Object.hasOwn(agents.paths.adapters, adapter) || files.length === 0) return { status: "unavailable" };
+  if (!agents || !profile || !account || !accountEnabled(account) || configured?.name !== "claude-code" || configured.harness.program !== "claude" || !Object.hasOwn(agents.paths.adapters, adapter) || files.length === 0) return { status: "unavailable" };
   let cwd: string | undefined;
   let session: Session | undefined;
   let timer: NodeJS.Timeout | undefined;

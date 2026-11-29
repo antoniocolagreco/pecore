@@ -11,7 +11,7 @@ import { shippedTemplates, tempDir } from "../../test/tmp";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
 import { Engine } from "../main";
-import type { AgentServices } from "../accounts/agents";
+import { AgentServices } from "../accounts/agents";
 
 type Notice = { kind: string; title: string; body: string };
 
@@ -120,6 +120,7 @@ describe("auto-setup", () => {
 
     const { accounts } = (await s.records()).accounts;
     expect(accounts).toHaveLength(3);
+    expect(accounts.every(({ enabled }) => enabled === true)).toBe(true);
     expect(accounts).toEqual(expect.arrayContaining([
         expect.objectContaining({ id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }),
         expect.objectContaining({ id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" }),
@@ -177,6 +178,68 @@ describe("auto-setup", () => {
     await (await s.start()).close();
     expect(await s.records()).toEqual(before);
     expect(s.notices).toHaveLength(1);
+  });
+
+  it("keeps a disabled account, skips its checks and does not use it for the Assistant or the provider list", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", claude);
+    await (await s.start()).close();
+    const accounts = (await s.records()).accounts.accounts.map((account) => ({ ...account, enabled: false }));
+    await setTestConfiguration(s.home, "accounts", { accounts });
+    const check = vi.spyOn(AgentServices.prototype, "check");
+    const app = await s.start();
+    try {
+      expect((await s.records()).accounts.accounts).toEqual(accounts);
+      expect((await app.call("getAccounts")).value.accounts).toEqual(accounts);
+      expect((await app.call("getSetup")).workingAccounts).toEqual([]);
+      expect((await app.call("getSetup")).harnesses.find(({ connector }) => connector === "claude-code")).toMatchObject({ installed: true, loggedIn: false });
+      expect((await app.call("getChatAgentSettings", { query: { role: "assistant" } })).effectiveModel).toBeNull();
+      const login = (await app.call("listLogins"))[0]!;
+      expect(await app.call("recheckLogin", { params: { id: login.id } })).toMatchObject({ account: "claude-code", state: "unchecked" });
+      expect(await app.call("recheckAccount", { params: { id: "claude-code" } })).toEqual({ state: "unknown" });
+      expect(check).not.toHaveBeenCalled();
+
+      const file = await app.call("getAccounts");
+      await app.call("putAccounts", { body: { value: { accounts: accounts.map((account) => ({ ...account, enabled: true })) }, baseSha256: file.sha256 } });
+      await vi.waitFor(async () => expect((await app.call("getSetup")).workingAccounts).toEqual(["claude-code"]), { timeout: 5000 });
+    } finally {
+      check.mockRestore();
+      await app.close();
+    }
+  });
+
+  it("prefers an enabled harness login and refuses a disabled one", async () => {
+    const s = await setup();
+    await s.harnesses.set("codex", codex);
+    await setTestConfiguration(s.home, "accounts", { accounts: [
+      { id: "work1", kind: "model", provider: "openai", connector: "codex", login: "subscription", enabled: false },
+      { id: "work2", kind: "model", provider: "openai", connector: "codex", login: "subscription", enabled: true },
+    ] });
+    const app = await s.start();
+    try {
+      const logins = await app.call("listLogins");
+      const disabled = logins.find(({ account }) => account === "work1")!;
+      const enabled = logins.find(({ account }) => account === "work2")!;
+      await expect(app.call("startHarnessLogin", { params: { connector: "codex" }, body: { loginId: disabled.id } }))
+        .rejects.toMatchObject({ status: 409, message: "Enable the account before logging in." });
+      expect(await app.call("startHarnessLogin", { params: { connector: "codex" }, body: {} })).toEqual({ loginId: enabled.id });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("refuses to start a tracker login for a disabled account", async () => {
+    const s = await setup();
+    await setTestConfiguration(s.home, "accounts", { accounts: [
+      { id: "atlassian", kind: "service", service: "Atlassian", tool: "atlassian", user: "ann", site: "team.atlassian.net", enabled: false },
+    ] });
+    const app = await s.start();
+    try {
+      await expect(app.call("startTrackerLogin", { params: { server: "atlassian" } }))
+        .rejects.toMatchObject({ status: 409, message: "Enable the account before logging in." });
+    } finally {
+      await app.close();
+    }
   });
 
   it("creates and protects both cards, then preserves edits across restarts", async () => {
@@ -370,7 +433,7 @@ describe("auto-setup", () => {
     await setTestConfiguration(s.home, "agents", { agents: [{ id: "assistant", kind: "agent", name: "Assistant", color: "#FFFFFF", model: { account: "work", model: "gpt-9", effort: null }, compaction: { auto: 131_072, max: 262_144 } }] });
     const app = await s.start();
 
-    expect((await s.records()).accounts).toEqual({ accounts: [{ id: "work", kind: "model", provider: "openai", connector: "codex", login: "subscription", email: null, maxParallel: 2 }] });
+    expect((await s.records()).accounts).toEqual({ accounts: [{ id: "work", kind: "model", provider: "openai", connector: "codex", login: "subscription", email: null, maxParallel: 2, enabled: true }] });
     expect((await s.records()).profiles).toEqual({
       profiles: [
         { id: "mine", account: "work", model: "gpt-9", effort: null },

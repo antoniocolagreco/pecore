@@ -27,6 +27,13 @@ describe("prerequisites (decision 12)", () => {
     expect(found.map((p) => p.tool).sort()).toEqual(["git", "glab", "setfacl", "sudo"]);
   });
 
+  it("skips the tools of disabled accounts", async () => {
+    const found = await checkPrerequisites({
+      accounts: [{ id: "work", kind: "forge", forge: "gitlab", tool: "glab", host: "gitlab.example.com", user: "ann", author: { name: "Ann", email: "ann@example.com" }, enabled: false }],
+    });
+    expect(found.map((p) => p.tool)).toEqual(["git"]);
+  });
+
   it("reports Compose without a runtime as a problem", async () => {
     expect(await checkCompose(null)).toMatchObject({ tool: "compose", ok: false, problem: "Set servicesRuntime before using Compose" });
   });

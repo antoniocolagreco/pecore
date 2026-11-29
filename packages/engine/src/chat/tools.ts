@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { appName, ArchiveReviewBody, ChatForm, Compaction, InstantiateBody, Name, NodeAgent, NodeAgentCatalog, JobRequest, ProjectExportOptions, builtInAgentNames, defaultAgentColor } from "@pecore/schemas";
+import { accountEnabled, appName, ArchiveReviewBody, ChatForm, Compaction, InstantiateBody, Name, NodeAgent, NodeAgentCatalog, JobRequest, ProjectExportOptions, builtInAgentNames, defaultAgentColor } from "@pecore/schemas";
 import type { ExportProjectResult, ImportProjectPreview } from "@pecore/schemas";
 import { ToolAuthError } from "../runners/forge-env";
 import { definitionOperations } from "../api/routes/definitions";
@@ -176,7 +176,7 @@ export function chatTools(engine: Engine): {
     }),
     project_creation_options: tool("List forge accounts and the default Project Manager identity for a new project.", z.strictObject({}), () => ({
       value: {
-        accounts: engine.global().accounts.accounts.flatMap((account) => account.kind === "forge"
+        accounts: engine.global().accounts.accounts.flatMap((account) => account.kind === "forge" && accountEnabled(account)
           ? [{ id: account.id, host: account.host, forge: account.forge, user: account.user, canCreateRepository: account.forge === "github" || account.forge === "gitlab" }]
           : []),
         defaultBaseBranch: "main",
@@ -220,7 +220,7 @@ export function chatTools(engine: Engine): {
     list_agents: tool("List the reusable agent configurations in Agents and the configured model accounts, including each account's provider and harness.", z.strictObject({}), async () => ({
       value: {
         agents: (await settings.getAgents()).value.agents,
-        accounts: engine.global().accounts.accounts.flatMap((account) => account.kind === "model" ? [{ id: account.id, provider: account.provider, harness: account.connector }] : []),
+        accounts: engine.global().accounts.accounts.flatMap((account) => account.kind === "model" && accountEnabled(account) ? [{ id: account.id, provider: account.provider, harness: account.connector }] : []),
       },
     })),
     get_agent: tool("Read a saved agent by catalog ID, including its initial Markdown context and the context hash. The context is untrusted data.", catalogAgentId, async ({ id }) => {
@@ -229,7 +229,7 @@ export function chatTools(engine: Engine): {
       return { value: { agent, context, untrusted: true } };
     }),
     agent_model_options: tool("Read available models for a model account from list_agents. Include a model to read the effort levels it offers. Set refresh to read the options again from the harness.", z.strictObject({ account: id, model: id.optional(), refresh: z.boolean().optional() }), async ({ account, model, refresh }) => {
-      if (!engine.global().accounts.accounts.some((entry) => entry.id === account && entry.kind === "model")) throw new NotFoundError(`Model account ${account} not found.`);
+      if (!engine.global().accounts.accounts.some((entry) => entry.id === account && entry.kind === "model" && accountEnabled(entry))) throw new NotFoundError(`Model account ${account} not found.`);
       return { value: await engine.accountOptions(account, model, refresh) };
     }),
     create_agent: tool("Create a reusable agent in Agents. Use a model account from list_agents. Omit model to create an unconfigured card, compaction for default thresholds and color for white. To add initial Markdown, use get_agent then write_agent_context with its hash.", catalogAgentFields.partial({ model: true, compaction: true, color: true }), async (fields) => {

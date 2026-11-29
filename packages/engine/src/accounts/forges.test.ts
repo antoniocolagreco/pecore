@@ -79,9 +79,9 @@ it("adds missing accounts on engine startup, preserves matches and uses the conf
   await writeFile(join(home, ".gitconfig"), "[user]\n name = Local Author\n email = local@example.com\n");
   const author: ForgeAccount["author"] = { name: "Edited Author", email: "edited@example.com" };
   const existing: ForgeAccount[] = [
-    { id: "github-existing", kind: "forge", forge: "github", host: "github.com", user: "Ada", tool: "gh", author },
-    { id: "gitlab-existing", kind: "forge", forge: "gitlab", host: "gitlab.com", user: "lin", tool: "glab", author },
-    { id: "aws-existing", kind: "forge", forge: "codecommit", host: "git-codecommit.eu-west-1.amazonaws.com", user: "work", tool: "aws", author },
+    { id: "github-existing", kind: "forge", forge: "github", host: "github.com", user: "Ada", tool: "gh", author, enabled: true },
+    { id: "gitlab-existing", kind: "forge", forge: "gitlab", host: "gitlab.com", user: "lin", tool: "glab", author, enabled: true },
+    { id: "aws-existing", kind: "forge", forge: "codecommit", host: "git-codecommit.eu-west-1.amazonaws.com", user: "work", tool: "aws", author, enabled: true },
   ];
   await setTestConfiguration(home, "accounts", { accounts: existing });
   const options = { home, templates: shippedTemplates, discoverForges: true };
@@ -92,9 +92,9 @@ it("adds missing accounts on engine startup, preserves matches and uses the conf
     expect(accounts.slice(0, 3)).toEqual(existing);
     expect(accounts).toHaveLength(6);
     expect(accounts.slice(3)).toEqual(expect.arrayContaining([
-      { id: "gh-grace", kind: "forge", forge: "github", host: "github.com", tool: "gh", user: "grace", author: { name: "Local Author", email: "local@example.com" } },
-      { id: "gh-enterprise", kind: "forge", forge: "github", host: "github.example.com", tool: "gh", user: "enterprise", author: { name: "Local Author", email: "local@example.com" } },
-      { id: "glab-sam", kind: "forge", forge: "gitlab", host: "gitlab.example.com", tool: "glab", user: "sam", author: { name: "Local Author", email: "local@example.com" } },
+      { id: "gh-grace", kind: "forge", forge: "github", host: "github.com", tool: "gh", user: "grace", author: { name: "Local Author", email: "local@example.com" }, enabled: true },
+      { id: "gh-enterprise", kind: "forge", forge: "github", host: "github.example.com", tool: "gh", user: "enterprise", author: { name: "Local Author", email: "local@example.com" }, enabled: true },
+      { id: "glab-sam", kind: "forge", forge: "gitlab", host: "gitlab.example.com", tool: "glab", user: "sam", author: { name: "Local Author", email: "local@example.com" }, enabled: true },
     ]));
   } finally {
     await engine.shutdown();
@@ -105,6 +105,28 @@ it("adds missing accounts on engine startup, preserves matches and uses the conf
     expect(reopened.global().accounts.accounts).toHaveLength(6);
   } finally {
     await reopened.shutdown();
+  }
+});
+
+it("keeps a disabled forge account disabled while discovering new logins", async () => {
+  const home: string = await cliFixture({ gh: github, glab: gitlab, aws });
+  const disabled: ForgeAccount = {
+    id: "gh-ada", kind: "forge", forge: "github", host: "github.com", user: "ada", tool: "gh",
+    author: { name: "Ada", email: "ada@example.test" }, enabled: false,
+  };
+  await setTestConfiguration(home, "accounts", { accounts: [disabled] });
+  const engine: Engine = await Engine.start({ home, templates: shippedTemplates, discoverForges: true });
+  await engine.setupDone;
+  try {
+    const accounts: ForgeAccount[] = engine.global().accounts.accounts.filter((account): account is ForgeAccount => account.kind === "forge" && account.forge === "github");
+    expect(accounts).toEqual([
+      disabled,
+      expect.objectContaining({ id: "gh-grace", user: "grace", enabled: true }),
+      expect.objectContaining({ id: "gh-enterprise", user: "enterprise", enabled: true }),
+    ]);
+    expect(await engine.recheckAccount("gh-ada")).toBe("unknown");
+  } finally {
+    await engine.shutdown();
   }
 });
 

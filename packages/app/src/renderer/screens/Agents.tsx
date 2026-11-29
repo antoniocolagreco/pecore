@@ -44,6 +44,8 @@ function useModelNames(accountIds: string[]): Record<string, Record<string, stri
 export function Agents() {
   const navigate = useNavigate();
   const { catalog, modelAccounts, configurationError } = useAgentCatalog();
+  const setup = useData(() => call("getSetup"), [], (event) => (event.type === "login.progress" && event.done)
+    || (event.type === "configuration.changed" && ["accounts", "agents"].includes(event.kind)));
   const connected: boolean = useConnected();
   const agents: NodeAgent[] = catalog.data?.value.agents ?? [];
   const names = useModelNames([...new Set(agents.flatMap((agent) => agent.model ? [agent.model.account] : []))]);
@@ -61,8 +63,9 @@ export function Agents() {
         : <ul className={s.list} aria-label="Agents">
           {agents.map((agent) => {
             const account = modelAccounts.find(({ id }) => id === agent.model?.account);
+            const unavailable: boolean = !!agent.model && !!setup.data && !setup.data.workingAccounts.includes(agent.model.account);
             return <li key={agent.id}>
-              <AgentCard agent={agent} account={account} names={names[account?.id ?? ""]}
+              <AgentCard agent={agent} account={account} names={names[account?.id ?? ""]} unavailable={unavailable}
                 to={connected ? `/agents/edit/${encodeURIComponent(agent.id)}` : undefined} />
             </li>;
           })}
@@ -99,7 +102,7 @@ function CatalogNavigation({ dirty, completed }: { dirty: boolean; completed: bo
 
 export function ProjectManagerSettings({ project }: { project: string }) {
   const settings = useData(() => call("getChatAgentSettings", { query: { role: "pm", project } }), [project],
-    (event) => event.type === "configuration.changed" && event.kind === "agents");
+    (event) => event.type === "configuration.changed" && ["accounts", "agents"].includes(event.kind));
   const cards = useData(() => call("getAgents"), [], (event) => event.type === "configuration.changed" && event.kind === "agents");
   const connected: boolean = useConnected();
   const data = settings.data;

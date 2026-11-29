@@ -7,7 +7,7 @@ import { isAbsolute, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createZstdDecompress } from "node:zlib";
 import { Unpack } from "tar";
-import { accountLabel, appName, ImportProjectBody, projectIdCandidate } from "@pecore/schemas";
+import { accountEnabled, accountLabel, appName, ImportProjectBody, projectIdCandidate } from "@pecore/schemas";
 import type { Accounts, ImportProjectPreview, ImportProjectResult, Project } from "@pecore/schemas";
 import { loadProject, nodeSidecars } from "../definitions/load";
 import { legacyForgeOperations, migrateForgeRecipe } from "../definitions/forge-operations";
@@ -214,11 +214,11 @@ async function accountChoices(ids: Map<string, RequiredAccount>, project: Projec
     id,
     choices: kind === "tracker" ? [
         ...accounts.accounts.flatMap((account) => ((account.kind === "service" && (account.tool === "atlassian" || account.tool === "linear"))
-          || (account.kind === "forge" && (account.forge === "github" || account.forge === "gitlab")))
+          || (account.kind === "forge" && (account.forge === "github" || account.forge === "gitlab"))) && accountEnabled(account)
           ? [{ id: account.id, label: accountLabel(account) }] : []),
         ...(jira ? [{ id: jira.account.id, label: accountLabel({ ...jira.account, site: jira.site }) }] : []),
       ]
-      : accounts.accounts.flatMap((account) => account.kind === "forge" && (repoAccount !== id || account.host === host)
+      : accounts.accounts.flatMap((account) => account.kind === "forge" && accountEnabled(account) && (repoAccount !== id || account.host === host)
         ? [{ id: account.id, label: accountLabel(account) }] : []),
   }));
 }
@@ -274,7 +274,7 @@ export async function beginImport(home: string, input: ImportProjectBody, option
       const target: string = accounts[id]!;
       if (kind === "tracker") {
         if (!(await accountChoices(new Map([[id, kind]]), project, options.accounts))[0]?.choices.some((choice) => choice.id === target)) throw new InvalidArchive("Choose a tracker account in Settings → Accounts.");
-      } else if (!options.accounts.accounts.some((account) => account.id === target && account.kind === "forge")) {
+      } else if (!options.accounts.accounts.some((account) => account.id === target && account.kind === "forge" && accountEnabled(account))) {
         throw new InvalidArchive(`forge account ${target} not found`);
       }
     }

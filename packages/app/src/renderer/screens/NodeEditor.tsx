@@ -1,7 +1,7 @@
 import { cloneElement, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "react-router";
-import { accountLabel, activeJiraAccountLabel, AgentSession, ApiError, ArtifactType, HumanInterface, humanInterfaces, isNodeKindTag, Name, Node, NodeOutputType } from "@pecore/schemas";
+import { accountEnabled, accountLabel, activeJiraAccountLabel, AgentSession, ApiError, ArtifactType, HumanInterface, humanInterfaces, isNodeKindTag, Name, Node, NodeOutputType } from "@pecore/schemas";
 import type { DefinitionFile, NodeTestView, RouteResult } from "@pecore/schemas";
 import { basicSetup, EditorView, minimalSetup } from "codemirror";
 import { Compartment, EditorState } from "@codemirror/state";
@@ -541,10 +541,10 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const jira = useData(() => agent && trackerAccess !== "none" ? call("getActiveJira") : Promise.resolve(null), [agent, trackerAccess]);
   const options: { value: string; label: string }[] = [{ value: "project.account", label: "Project account" }];
   for (const account of accounts.data?.value.accounts ?? []) {
-    if (account.kind === "forge" && (repository || account.forge === "github" || account.forge === "gitlab")) {
+    if (account.kind === "forge" && accountEnabled(account) && (repository || account.forge === "github" || account.forge === "gitlab")) {
       options.push({ value: account.id, label: accountLabel(account) });
     }
-    if (agent && account.kind === "service" && (account.tool === "atlassian" || account.tool === "linear")) {
+    if (agent && account.kind === "service" && accountEnabled(account) && (account.tool === "atlassian" || account.tool === "linear")) {
       options.push({ value: account.id, label: accountLabel(account) });
     }
   }

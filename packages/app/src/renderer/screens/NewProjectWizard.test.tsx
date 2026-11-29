@@ -15,6 +15,7 @@ afterEach(cleanup);
 it("labels the forge account like the other account pickers", async () => {
   const accounts: Accounts = { accounts: [
     { id: "gh-alice", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "alice", author: { name: "Alice", email: "alice@example.test" } },
+    { id: "gh-bob", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "bob", author: { name: "Bob", email: "bob@example.test" }, enabled: false },
   ] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };

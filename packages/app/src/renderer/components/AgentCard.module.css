@@ -58,6 +58,13 @@ a.entry:is(:hover, :focus-visible) .card {
   color: var(--text-2);
 }
 
+.marks {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
 .art {
   --grid-ink: color-mix(in srgb, var(--agent-color) 13%, transparent);
 

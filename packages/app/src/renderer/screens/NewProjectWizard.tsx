@@ -1,5 +1,5 @@
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
-import { accountLabel, appName, projectIdCandidate } from "@pecore/schemas";
+import { accountEnabled, accountLabel, appName, projectIdCandidate } from "@pecore/schemas";
 import type { CreationView, CreateProjectBody, ForgeAccount, ProjectManagerIdentity } from "@pecore/schemas";
 import { call } from "../api/client";
 import { errorText, useAction, useData } from "../api/hooks";
@@ -76,7 +76,7 @@ export function NewProjectWizard() {
     [creationId],
     (m) => !!creationId && (m.type === "project.updated" || m.type === "queue.updated" || m.type === "job.updated") && m.projectId === creationId,
   );
-  const forgeAccounts: ForgeAccount[] = (accounts.data?.value.accounts ?? []).filter((account) => account.kind === "forge");
+  const forgeAccounts: ForgeAccount[] = (accounts.data?.value.accounts ?? []).filter((account): account is ForgeAccount => account.kind === "forge" && accountEnabled(account));
   const available: ForgeAccount[] = forgeAccounts.filter((account) => inputs.mode !== "new" || account.forge === "github" || account.forge === "gitlab");
   const account: ForgeAccount | undefined = available.find((entry) => entry.id === inputs.account);
   const branchDelivery: boolean = account?.forge === "git" || account?.forge === "codecommit";

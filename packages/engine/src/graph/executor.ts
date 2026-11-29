@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { monotonicFactory } from "ulid";
 import type { Usage } from "@pecore/agents";
 import type { AgentSession, AgentNode, Artifact, ArtifactType, CodeReviewArtifact, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
-import { artifactContentProblem, artifactTypes, defaultAgentId, isHumanNode, Recipe } from "@pecore/schemas";
+import { artifactContentProblem, artifactTypes, accountEnabled, defaultAgentId, isHumanNode, Recipe } from "@pecore/schemas";
 import { spawnFor } from "../accounts/agents";
 import type { AgentServices } from "../accounts/agents";
 import { knowledgeClosure } from "../definitions/knowledge";
@@ -797,6 +797,11 @@ export class JobExecutor {
         const detail: string = !agents ? "No harness service is available."
           : !card ? `Agent card ${agentId} is unavailable.` : `Choose a provider and model on the ${card.name} card.`;
         this.fail(job, run.id, "AGENT_UNAVAILABLE", detail);
+        return false;
+      }
+      const account = agents.account(profile.account);
+      if (account && !accountEnabled(account)) {
+        this.fail(job, run.id, "AGENT_UNAVAILABLE", `The ${card?.name ?? agentId} agent card uses the disabled ${account.connector} account ${account.id}.`);
         return false;
       }
       const cooling = agents.cooling(profile.account);

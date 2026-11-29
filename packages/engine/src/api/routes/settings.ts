@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { assistantAgentId, builtInAgentNames, defaultAgentId } from "@pecore/schemas";
+import { accountEnabled, assistantAgentId, builtInAgentNames, defaultAgentId } from "@pecore/schemas";
 import type { ChatAgent, ProjectManagerAgent } from "@pecore/schemas";
 import { validateGlobal } from "../../definitions/load";
 import type { DefinitionError, Global } from "../../definitions/load";
@@ -67,7 +67,9 @@ export function globalFileHandlers(engine: Engine) {
     }),
     getChatAgentSettings: ({ query }) => engine.withConfiguration(async () => {
       const value: ChatAgent = chatSettings(query);
-      return { value, effectiveModel: value.model, sha256: sha256(JSON.stringify(value)) };
+      const account = value.model && engine.global().accounts.accounts.find(({ id }) => id === value.model?.account);
+      const effectiveModel = account && account.kind === "model" && accountEnabled(account) ? value.model : null;
+      return { value, effectiveModel, sha256: sha256(JSON.stringify(value)) };
     }),
     putChatAgentSettings: ({ query, body }) => put("agents", engine.global().agents, body.baseSha256, () => {
       const current: ChatAgent = chatSettings({ ...query, role: "pm" });

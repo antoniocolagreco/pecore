@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { checkLogin, loginConfigFiles, parseConnector } from "@pecore/agents";
 import type { Login, LoginState, ResolvedConnector, Spawn } from "@pecore/agents";
 import type { Accounts, Connector, ModelAccount, Settings } from "@pecore/schemas";
+import { accountEnabled } from "@pecore/schemas";
 import { appUser, baseEnv, spawnAs } from "../runners/process";
 
 const execFileP = promisify(execFile);
@@ -143,7 +144,10 @@ export class AgentServices {
   }
 
   async setupLogin(connector: string): Promise<LoginInfo> {
-    const existing: LoginInfo | undefined = (await this.logins()).find((login) => login.connector === connector);
+    const existing: LoginInfo | undefined = (await this.logins()).find((login) => {
+      const account = this.account(login.account);
+      return login.connector === connector && account !== undefined && accountEnabled(account);
+    });
     if (existing) return existing;
     const user: string = this.osUser();
     const home: string = (await baseEnv(user)).HOME!;
@@ -199,7 +203,10 @@ export class AgentServices {
   }
 
   async checkAll(): Promise<void> {
-    for (const l of await this.logins()) await this.check(l);
+    for (const l of await this.logins()) {
+      const account = this.account(l.account);
+      if (!account || accountEnabled(account)) await this.check(l);
+    }
   }
 
   coolDown(account: string, kind: "quota" | "rate_limit", resetAt: number | undefined, now = Date.now()): number {

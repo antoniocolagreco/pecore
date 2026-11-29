@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { monotonicFactory } from "ulid";
 import { errorMessage, probeImageSupport, startSession } from "@pecore/agents";
 import type { McpServer, PromptContent, Session, Spawn, SpawnedProcess } from "@pecore/agents";
-import { appName, ChatConfirmationRow, ChatForm, ChatImageMime, ExportFinding, NodeAgent, defaultAgentId, chatFormProblem, ImportProjectPreview, ProjectExportOptions, ProjectId, chatAttachmentMaxBytes, chatCompactCommand } from "@pecore/schemas";
+import { appName, ChatConfirmationRow, ChatForm, ChatImageMime, ExportFinding, NodeAgent, accountEnabled, defaultAgentId, chatFormProblem, ImportProjectPreview, ProjectExportOptions, ProjectId, chatAttachmentMaxBytes, chatCompactCommand } from "@pecore/schemas";
 import type { ChatAttachmentView, ChatDetail, ChatFormAnswer, ChatFormAnswers, ChatMessageView, ExportProjectResult, ImportProjectSelection, LiveMessage, Role, SendChatMessageBody } from "@pecore/schemas";
 import { z } from "zod";
 import { protectedUser, spawnFor } from "../accounts/agents";
@@ -361,7 +361,7 @@ export class AgentChats {
     const agent = this.engine.chatAgent(project);
     const profile = agent?.model;
     const account = profile && agents?.account(profile.account);
-    if (!agent || !profile || !account || !agents) return null;
+    if (!agent || !profile || !account || !accountEnabled(account) || !agents) return null;
     const user: string = agents.osUser();
     const key: string = JSON.stringify([user, account.connector, agents.connector(account.connector)]);
     const sessionKey: string = JSON.stringify([

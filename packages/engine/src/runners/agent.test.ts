@@ -35,7 +35,7 @@ const agentNode = (extra: object = {}) => ({
 });
 
 async function setup(scripts: object[][], node: object = agentNode(), recipeExtra: object = {}, knowledge: Record<string, string> = {},
-  recipeKnowledge?: Project["recipeKnowledge"], configureAgent: boolean = true) {
+  recipeKnowledge?: Project["recipeKnowledge"], configureAgent: boolean = true, accountDisabled: boolean = false) {
   const root = await tempDir();
   const home = join(root, "home");
   const lib = join(root, "templates");
@@ -60,7 +60,7 @@ async function setup(scripts: object[][], node: object = agentNode(), recipeExtr
   );
   await mkdir(home, { recursive: true });
   await setTestConfiguration(home, "accounts", { accounts: [
-    { id: "fake", kind: "model", provider: "fakeco", connector: "fake", login: "subscription" },
+    { id: "fake", kind: "model", provider: "fakeco", connector: "fake", login: "subscription", ...(accountDisabled ? { enabled: false } : {}) },
     { id: "fake-alt", kind: "model", provider: "fakeco", connector: "fake", login: "subscription" },
   ] });
   if (configureAgent) {
@@ -114,6 +114,19 @@ describe("agent nodes with the fake agent (5.4)", () => {
       expect(p.executor.job(id).state).toBe("stopped");
       await p.executor.resume(id);
       expect(await until(final(p, id))).toMatchObject({ state: "succeeded", failure_reason: null });
+    } finally {
+      await engine.shutdown();
+    }
+  });
+
+  it("stops when the agent card's account is disabled", async () => {
+    const { engine, p, id } = await setup([], agentNode(), {}, {}, undefined, true, true);
+    try {
+      expect(await until(final(p, id))).toMatchObject({ state: "stopped", failure_reason: "AGENT_UNAVAILABLE" });
+      expect(engine.why(id).reasons).toContainEqual(expect.objectContaining({
+        reason: "AGENT_UNAVAILABLE", text: "The Default Agent agent card uses the disabled fake account fake.",
+      }));
+      expect(p.ctx.db.db.prepare("SELECT count(*) FROM attempts").pluck().get()).toBe(0);
     } finally {
       await engine.shutdown();
     }

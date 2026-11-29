@@ -48,10 +48,10 @@ it("offers only the providers that are logged in and keeps the saved one visible
     ] }, sha256: "agents-v1" };
     if (route === "getAccounts") return { value: { accounts: [
       { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
-      { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+      { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription", enabled: false },
       { id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
     ] } };
-    if (route === "getSetup") return { workingAccounts: ["claude-code"] };
+    if (route === "getSetup") return { workingAccounts: ["claude-code", "codex"] };
     if (route === "getAgentContext") return { content: "", sha256: "context-v1" };
     if (route === "accountOptions") return { models: ["opencode-go/kimi-k3"], efforts: [] };
     throw new Error(`Unexpected route ${route}`);
@@ -68,6 +68,47 @@ it("offers only the providers that are logged in and keeps the saved one visible
   const notLoggedIn = screen.getByRole("option", { name: "Pi · Not logged in" });
   expect(notLoggedIn.getAttribute("aria-disabled")).toBe("true");
   expect(notLoggedIn.querySelector('[data-ai-logo="pi"]')).toBeTruthy();
+});
+
+it("shows a card whose account is disabled as unavailable", async () => {
+  api.call.mockReset();
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAgents") return { value: { agents: [
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "pi", model: "opencode-go/kimi-k3", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+    ] }, sha256: "agents-v1" };
+    if (route === "getAccounts") return { value: { accounts: [
+      { id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription", enabled: false },
+    ] } };
+    if (route === "getSetup") return { workingAccounts: [] };
+    if (route === "accountOptions") return { models: ["opencode-go/kimi-k3"], efforts: [] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/agents", element: <Agents /> }], { initialEntries: ["/agents"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  expect(await screen.findByText("Unavailable")).toBeTruthy();
+});
+
+it("shows a disabled saved provider as unavailable in the agent editor", async () => {
+  api.call.mockReset();
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAgents") return { value: { agents: [
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#DC2626", model: { account: "pi", model: "opencode-go/kimi-k3", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+    ] }, sha256: "agents-v1" };
+    if (route === "getAccounts") return { value: { accounts: [
+      { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+      { id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription", enabled: false },
+    ] } };
+    if (route === "getSetup") return { workingAccounts: ["claude-code"] };
+    if (route === "getAgentContext") return { content: "", sha256: "context-v1" };
+    if (route === "accountOptions") return { models: ["opencode-go/kimi-k3"], efforts: [] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/agents/edit/:id", element: <AgentCatalogEditor /> }], { initialEntries: ["/agents/edit/reviewer"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const provider: HTMLElement = await screen.findByRole("combobox", { name: "Provider" });
+  await waitFor(() => expect(provider.textContent).toContain("Pi · Unavailable"));
+  await userEvent.setup().click(provider);
+  expect((await screen.findByRole("option", { name: "Pi · Unavailable" })).getAttribute("aria-disabled")).toBe("true");
 });
 
 it("lists models with readable names, latest versions first and no duplicates", async () => {

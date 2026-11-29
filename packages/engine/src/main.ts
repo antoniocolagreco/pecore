@@ -7,7 +7,7 @@ import { join, relative } from "node:path";
 import { removeAs } from "./workdir/fs-as";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
-import { appName, assistantAgentId, BuiltInHarness, defaultAgentId, defaultJobLimit, ForgeDiscovery, freeProjectManager, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts } from "@pecore/schemas";
+import { appName, assistantAgentId, BuiltInHarness, defaultAgentId, defaultJobLimit, ForgeDiscovery, freeProjectManager, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
 import { listOptions, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
 import type { Account, AccountOptions, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, Tiers, WhyView } from "@pecore/schemas";
@@ -37,7 +37,7 @@ import { resumeOrders } from "./jobs/plan";
 import type { CreateJob } from "./jobs/create";
 import { homePaths, initHome } from "./home/layout";
 import { closeHome, moveLegacyFolders } from "./home/legacy";
-import { ensureBuiltInAgents, findHarness, registerHarnessAccount, saveHarnessProfiles } from "./home/autosetup";
+import { detectHarness, ensureBuiltInAgents, findHarness, registerHarnessAccount, saveHarnessProfiles } from "./home/autosetup";
 import { takeLock } from "./home/lock";
 import { beginProject, cancelCreation, finishProject, prepareRepo, readCreation, repoCreated, setupJobId } from "./projects/create";
 import type { CreateOptions } from "./projects/create";
@@ -295,18 +295,25 @@ export class Engine extends EventEmitter {
   private async setupModels(providers: readonly BuiltInHarness[]): Promise<void> {
     const agents: AgentServices | null = this.agents;
     if (this.shuttingDown) return;
+    const enabled = (connector: BuiltInHarness): boolean => this.accounts.accounts.some((account) => account.kind === "model" && account.connector === connector && accountEnabled(account));
+    const skipped = new Set(providers.filter((provider) => this.accounts.accounts.some((account) => account.kind === "model" && account.connector === provider) && !enabled(provider)));
     const added = new Set<BuiltInHarness>();
-    const findings = agents && this.opts.checkLogins !== false ? await Promise.all(providers.map((provider) => this.discoverAccount(provider, async () => {
-      const result = await findHarness(agents, provider);
-      this.setupHarnesses = this.setupHarnesses.map((harness) => harness.connector === provider ? result.harness : harness);
-      if (!this.shuttingDown) await this.withConfiguration(async () => {
-        if (!registerHarnessAccount(this.configuration, result)) return;
-        added.add(provider);
-        this.accounts = withForgeHosts(this.configuration.accounts());
-        this.configurationChanged("accounts");
-      });
-      return result;
-    }))) : [];
+    const findings = agents && this.opts.checkLogins !== false ? await Promise.all(providers.map((provider) => skipped.has(provider)
+      ? detectHarness(agents, provider).then((harness) => {
+        this.setupHarnesses = this.setupHarnesses.map((item) => item.connector === provider ? harness : item);
+        return undefined;
+      })
+      : this.discoverAccount(provider, async () => {
+        const result = await findHarness(agents, provider);
+        this.setupHarnesses = this.setupHarnesses.map((harness) => harness.connector === provider ? result.harness : harness);
+        if (!this.shuttingDown) await this.withConfiguration(async () => {
+          if (!registerHarnessAccount(this.configuration, result)) return;
+          added.add(provider);
+          this.accounts = withForgeHosts(this.configuration.accounts());
+          this.configurationChanged("accounts");
+        });
+        return result;
+      }))) : [];
     if (this.shuttingDown) return;
     await this.withConfiguration(async () => {
       const changes = saveHarnessProfiles(this.configuration, findings.filter((result) => result !== undefined), added);
@@ -345,6 +352,7 @@ export class Engine extends EventEmitter {
       const existing = this.accounts.accounts.find((account): account is ServiceAccount => account.kind === "service" && account.tool === server);
       if (this.shuttingDown) return 0;
       if (!await hasTrackerTokens(server)) return 0;
+      if (existing && !accountEnabled(existing)) return 0;
       try {
         const id: string = existing?.id ?? this.trackerAccountId(server);
         const options = { timeoutMs: trackerTimeoutMs };
@@ -376,7 +384,9 @@ export class Engine extends EventEmitter {
   async setupView(): Promise<SetupView> {
     await this.modelSetupDone;
     const logins: LoginView[] = await this.loginViews().catch(() => []);
+    const enabled: Set<string> = new Set(this.accounts.accounts.filter(accountEnabled).map(({ id }) => id));
     const working: LoginView[] = logins.filter((login) => {
+      if (!enabled.has(login.account)) return false;
       const harness: SetupView["harnesses"][number] | undefined = this.setupHarnesses.find((item) => item.connector === login.connector);
       if (!harness) return login.state === "logged_in";
       if (login.loginCheck === "models") return login.state === "logged_in" && harness.loggedIn;
@@ -414,7 +424,17 @@ export class Engine extends EventEmitter {
     const value: Global = this.configuration.read();
     const errors: DefinitionError[] = validateGlobal(value);
     if (errors.length) return errors;
+    const previous: Accounts = this.accounts;
     this.applyConfiguration(value);
+    const enabled = value.accounts.accounts.flatMap((account) => {
+      const prior = previous.accounts.find((entry) => entry.id === account.id && entry.kind === "model");
+      return account.kind === "model" && accountEnabled(account) && prior && prior.kind === "model" && !accountEnabled(prior) ? [account.connector] : [];
+    });
+    const connectors: BuiltInHarness[] = [...new Set(enabled)].flatMap((connector) => {
+      const harness = BuiltInHarness.safeParse(connector);
+      return harness.success ? [harness.data] : [];
+    });
+    if (connectors.length) void this.setupModels(connectors).catch((error: unknown) => console.error("model setup:", error));
     for (const { ctx } of this.projects.values()) ctx.settings = this.settings;
     this.kick();
     return [];
@@ -450,6 +470,11 @@ export class Engine extends EventEmitter {
     return l;
   }
 
+  private loginEnabled(login: LoginInfo): boolean {
+    const account = this.accounts.accounts.find((entry) => entry.id === login.account);
+    return !account || accountEnabled(account);
+  }
+
   async loginViews(): Promise<LoginView[]> {
     return ((await this.agents?.logins()) ?? []).map((l) => this.loginView(l));
   }
@@ -470,11 +495,13 @@ export class Engine extends EventEmitter {
 
   async startHarnessLogin(connector: string, provider?: string, loginId?: string): Promise<string> {
     if (!this.agents) throw new NotFoundError(`connector ${connector} not found`);
-    const logins: LoginInfo[] = await this.agents.logins();
+    const logins: LoginInfo[] = (await this.agents.logins()).filter((login) => login.connector === connector);
     const existing: LoginInfo | undefined = loginId
-      ? logins.find((login) => login.id === loginId && login.connector === connector)
-      : logins.find((login) => login.connector === connector);
+      ? logins.find((login) => login.id === loginId)
+      : logins.find((login) => this.loginEnabled(login));
     if (loginId && !existing) throw new NotFoundError(`login ${loginId} not found for connector ${connector}`);
+    if (!existing && logins.length > 0) throw new HttpError("conflict", "Enable the account before logging in.");
+    if (existing && !this.loginEnabled(existing)) throw new HttpError("conflict", "Enable the account before logging in.");
     if (!existing && !this.setupHarnesses.some((harness) => harness.connector === connector && harness.installed)) {
       throw new NotFoundError(`${connector} is not installed`);
     }
@@ -508,7 +535,12 @@ export class Engine extends EventEmitter {
 
   async recheckLogin(id: string): Promise<LoginView> {
     const l = await this.loginInfo(id);
-    await this.checkLoginInfo(l);
+    const account = this.accounts.accounts.find((entry) => entry.id === l.account);
+    if (account && !accountEnabled(account)) return this.loginView(l);
+    const state = await this.checkLoginInfo(l);
+    const provider = BuiltInHarness.safeParse(l.connector);
+    if (provider.success) this.setupHarnesses = this.setupHarnesses.map((harness) => harness.connector === l.connector ? { ...harness, loggedIn: state.state === "logged_in" } : harness);
+    this.configurationChanged("accounts");
     return this.loginView(await this.loginInfo(id));
   }
 
@@ -520,6 +552,7 @@ export class Engine extends EventEmitter {
 
   async recheckAccount(id: string): Promise<"logged_in" | "logged_out" | "unknown"> {
     const a = this.account(id);
+    if (!accountEnabled(a)) return "unknown";
     if (a.kind === "forge") {
       const ok = await identityOk(a);
       if (ok) await this.releaseAuth(id, null);
@@ -561,6 +594,7 @@ export class Engine extends EventEmitter {
         tool: server,
         user: nextUser,
         ...(nextSite ? { site: nextSite } : {}),
+        ...(current?.enabled !== undefined ? { enabled: current.enabled } : {}),
       };
       const next: Account[] = current
         ? accounts.accounts.map((entry) => entry.id === id ? account : entry)
@@ -590,7 +624,9 @@ export class Engine extends EventEmitter {
   }
 
   async startTrackerLogin(server: TrackerBridge): Promise<string> {
-    const id: string = this.trackerAccountId(server);
+    const current = this.accounts.accounts.find((account): account is ServiceAccount => account.kind === "service" && account.tool === server);
+    if (current && !accountEnabled(current)) throw new HttpError("conflict", "Enable the account before logging in.");
+    const id: string = current?.id ?? this.trackerAccountId(server);
     const loginId: string = `tool:${id}`;
     await this.loginRunner.trackerBridge(loginId, id, server, async () => {
       await this.finishTrackerLogin(id, server);
@@ -600,6 +636,7 @@ export class Engine extends EventEmitter {
 
   async startAccountLogin(id: string): Promise<string> {
     const a = this.account(id);
+    if (!accountEnabled(a)) throw new HttpError("conflict", "Enable the account before logging in.");
     if (a.kind === "service" && (a.tool === "atlassian" || a.tool === "linear")) {
       const loginId: string = `tool:${id}`;
       const server: TrackerBridge = a.tool;
@@ -627,7 +664,7 @@ export class Engine extends EventEmitter {
   }
 
   async accountOptions(id: string, model: string | null = null, refresh: boolean = false): Promise<AccountOptions | null> {
-    this.account(id);
+    if (!accountEnabled(this.account(id))) return null;
     if (refresh) for (const key of [...this.options.keys()]) if (key === id || key.startsWith(id + "\n")) this.options.delete(key);
     const account: AccountOptions | null = await this.keptOptions(id, () => this.readAccountOptions(id));
     if (!account || model === null) return account;
@@ -721,9 +758,9 @@ export class Engine extends EventEmitter {
         }
       },
       setupEnded: (state) => this.setupEnded(id, state),
-      forgeAccount: (accountId) => this.accounts.accounts.find((a): a is ForgeAccount => a.kind === "forge" && a.id === accountId),
-      serviceAccount: (accountId) => this.accounts.accounts.find((a): a is Extract<Account, { kind: "service" }> => a.kind === "service" && a.id === accountId),
-      serviceAccounts: () => this.accounts.accounts.filter((a): a is Extract<Account, { kind: "service" }> => a.kind === "service"),
+      forgeAccount: (accountId) => this.accounts.accounts.find((a): a is ForgeAccount => a.kind === "forge" && a.id === accountId && accountEnabled(a)),
+      serviceAccount: (accountId) => this.accounts.accounts.find((a): a is Extract<Account, { kind: "service" }> => a.kind === "service" && a.id === accountId && accountEnabled(a)),
+      serviceAccounts: () => this.accounts.accounts.filter((a): a is Extract<Account, { kind: "service" }> => a.kind === "service" && accountEnabled(a)),
       agentCard: (agentId) => this.catalogAgent(agentId),
       agentContext: (agentId) => this.agentContext(agentId),
       openTrackerRun: (...args) => this.agentChats.openTrackerRun(...args),
