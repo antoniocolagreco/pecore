@@ -9,7 +9,7 @@ import { needsYou } from "../components/states";
 import { ErrorText, Page, ui } from "../components/ui";
 import { Button } from "../ds/button";
 import { Badge, Card, EmptyState, Skeleton } from "../ds/feedback";
-import { FolderIcon, LinkIcon, PlusIcon } from "../ds/icons";
+import { BranchIcon, FolderIcon, LinkIcon, PlusIcon } from "../ds/icons";
 import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { ProjectImportDialog } from "./ProjectShareDialogs";
 import s from "./Projects.module.css";
@@ -70,30 +70,32 @@ export function Projects() {
           const body = (
             <>
               <span className={s.head}>
-                <span className={s.identity}>
-                  <span className={s.icon}><FolderIcon /></span>
-                  <span className={s.name}>{project?.name ?? id}</span>
-                </span>
+                <span className={s.name}>{project?.name ?? id}</span>
                 {project?.pm && <span className={s.manager}>
                   <ProjectManagerAvatar pm={project.pm} />
                   <span>{project.pm.name}</span>
                 </span>}
               </span>
-              <span className={s.repo}>
-                {project?.repo ? <>
-                  <LinkIcon size="xs" />
-                  <span className={s.repoName}>{project.repo.url.replace(/^https?:\/\//, "").replace(/\.git$/, "")}</span>
-                </> : "Local only"}
+              <span className={s.meta}>
+                <span className={s.repo}>
+                  {project?.repo ? <>
+                    <LinkIcon size="xs" />
+                    <span className={s.repoName}>{project.repo.url.replace(/^https?:\/\//, "").replace(/\.git$/, "")}</span>
+                  </> : "Local only"}
+                </span>
+                {project && <span className={s.branch}>
+                  <BranchIcon size="xs" />
+                  <span>{project.baseBranch}</span>
+                </span>}
               </span>
-              <span className={s.badges}>
-                {project && <span className={s.branch}>{project.baseBranch}</span>}
+              <span className={s.states}>
                 {creating && <Badge tone="warning">Unfinished creation</Badge>}
                 {errors.length > 0 && <Badge tone="danger">Definition errors</Badge>}
-                {stats?.auth && <Badge tone="warning">Login needed</Badge>}
-                {!!stats?.attention && <Badge tone="warning" dot>{stats.attention} need you</Badge>}
-                {!!stats?.running && <Badge tone="accent" dot pulse>{stats.running} running</Badge>}
-                {!!stats?.failed && <Badge tone="danger" dot>{stats.failed} failed</Badge>}
-                {!creating && !errors.length && !stats?.attention && !stats?.running && !stats?.failed && !stats?.auth && <Badge>Idle</Badge>}
+                {stats?.auth && <span className={s.state} data-tone="warning"><span className={s.stateDot} aria-hidden />Login needed</span>}
+                {!!stats?.attention && <span className={s.state} data-tone="warning"><span className={s.stateDot} aria-hidden />{stats.attention} need you</span>}
+                {!!stats?.running && <span className={s.state} data-tone="accent"><span className={`${s.stateDot} ${s.pulse}`} aria-hidden />{stats.running} running</span>}
+                {!!stats?.failed && <span className={s.state} data-tone="danger"><span className={s.stateDot} aria-hidden />{stats.failed} failed</span>}
+                {!creating && !errors.length && !stats?.attention && !stats?.running && !stats?.failed && !stats?.auth && <span className={s.state} data-tone="success"><span className={s.stateDot} aria-hidden />Idle</span>}
               </span>
             </>
           );

@@ -154,6 +154,8 @@ PE/CORE runs many jobs at once, each through a recipe graph of agents, checks, r
 
 The prototype shows the Notifications list and detail pane and the node inspector's key/value rows. This document defines the current UI.
 
+Project Manager and Assistant avatars use one shared style in the sidebar, the project cards and the chat header: a background tinted 14% with the avatar's colour, no border, and the initial or icon in that colour.
+
 ### Navigation (left)
 
 *   The expanded sidebar shows "PE/CORE" as the product name.
@@ -242,7 +244,7 @@ The prototype shows the Notifications list and detail pane and the node inspecto
 *   One chat panel, always on the right of every screen. No conversation list, no page of its own. It follows the page: inside a project (the project page and its sub-pages, the recipe and node editors of its files) and on a single job's page it shows that project's Project Manager; everywhere else, the Jobs list included, it shows the Assistant. Each chat keeps its own history. Switching page switches the conversation and discards text typed and not sent.
 *   Replies are GitHub Markdown: tables, strikethrough and task lists render, and a table uses the design system's table (`TextTable`), so an agent's table does not show as one line of pipes. Reports in the job view render the same way.
 *   Fenced code blocks with a language, such as `ts`, `json`, `sh` or `py`, are highlighted with the same CodeMirror languages and the same highlight style as the script and definition editors, from the theme's code tokens, so code looks the same in chat and in the editors. TypeScript and JavaScript, JSON, shell, Python, Rust, YAML, Markdown, diff and the other common languages the editors ship are supported. A block with an unknown or missing language stays plain text, as before. A block that arrives while a reply streams is highlighted as it grows, without flicker.
-*   The chat header shows the Assistant's spark icon in a `--ring` bordered box tinted with the accent (`color-mix(in srgb, var(--accent) 14%, transparent)`), with the icon in `--accent`, or the Project Manager's avatar in its colour. Compact frees context. Clear deletes the conversation after confirmation.
+*   The chat header shows the Assistant's spark icon in a box tinted with the accent (`color-mix(in srgb, var(--accent) 14%, transparent)`), with the icon in `--accent`, or the Project Manager's avatar tinted with its colour and its initial in that colour. Neither has a border. Compact frees context. Clear deletes the conversation after confirmation.
 *   An empty chat shows a welcome message centered above the composer. The Project Manager's welcome names the project.
 *   Each project gets the first free Project Manager name and colour from the 24 agent colours. Replies and reports in either chat use the Assistant's text style. Messages show no avatars and no timestamps. An Assistant reply has no name above its text. A Project Manager message in the Assistant's chat shows its name and the project name as two separate elements above a bubble tinted with its colour, such as **Aura** Shop, with no dash. In the Project Manager's chat, its own replies show nothing above their text, and an order passed on by the Assistant starts with the single line "Assistant" above an accent-tinted bubble. A running, failed or interrupted message shows its state below its text.
 *   The Project Manager uses project nodes to search and read tickets and to propose remote changes. Questions for the user stay in the app.
@@ -270,7 +272,7 @@ The prototype shows the Notifications list and detail pane and the node inspecto
 
 ### Projects
 
-*   List: project name, assigned Project Manager's avatar and name, repo (or "local only"), base branch, jobs that need the user, failed jobs, warning when a login expired.
+*   List: project name on the left and the assigned Project Manager's avatar and name on the right, with no folder icon. The repo (or "local only") and the base branch follow on the next line, the branch in monospace after a branch icon. The state follows as a dot with its text, like an account row: Idle, jobs that need the user, running jobs, failed jobs, or a login needed. A badge appears only for an unfinished creation or definition errors. The card has no empty space between its lines.
 *   "New project" and "Import" appear next to each other. When there are no projects, both buttons appear in the empty state.
 *   Like Templates and Settings, on the Projects list and on a project's page the sidebar shows a Projects section below the main items. Each entry shows the assigned Project Manager's avatar and the project name. The open project is highlighted. Switching project needs no trip back to the Projects list.
 *   The Jobs tab shows a "New job" button in the page header. It opens a dialog with Title, What to do and Recipe. Recipe is chosen by itself and locked when the project has one recipe; with none, the dialog says to add one in the Recipes tab. "Create job" creates it and closes the dialog; the job appears in the Jobs tab.

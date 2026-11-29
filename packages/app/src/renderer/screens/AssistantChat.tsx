@@ -1,7 +1,7 @@
 import { ChatConfirmationRow, ChatForm, ChatImageMime, ExportFinding, ImportProjectPreview, chatAttachmentMaxBytes, chatCompactCommand, chatFormProblem } from "@pecore/schemas";
 import type { ChatActionView, ChatAttachmentView, ChatDetail, ChatFormAnswer, ChatFormAnswers, ChatFormQuestion, ChatMessageView, ChatReference, ChatSender, DefinitionEntry, JobView, ProjectManagerIdentity, ProjectView } from "@pecore/schemas";
 import { errorMessage } from "@pecore/agents/error-message";
-import { ProjectManagerAvatar } from "../components/ProjectManager";
+import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
 import { Fragment, Children, createContext, memo, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode, RefObject } from "react";
 import ReactMarkdown from "react-markdown";
@@ -1057,7 +1057,7 @@ function Chat({ project }: { project: string | null }) {
       <div className={s.toolbar} role="group" aria-label="Conversation controls">
         {(pm || project === null) && (pm
           ? <ProjectManagerAvatar pm={pm} />
-          : <span className={s.avatar} aria-hidden><SparkIcon /></span>)}
+          : <AssistantAvatar />)}
         <h2 className={s.title}>{title}</h2>
         <IconButton label="Compact conversation" icon={<CompactIcon />} disabled={!canCompact} loading={compact.busy} onClick={() => void compact.run()} />
         <IconButton label="Clear conversation" icon={<TrashIcon />} disabled={!canManage || !chat?.messages.length} loading={clear.busy} onClick={() => {
