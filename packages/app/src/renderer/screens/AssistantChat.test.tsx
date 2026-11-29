@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatPanel } from "./AssistantChat";
 import chatStyles from "./AssistantChat.module.css?raw";
+import avatarStyles from "../components/ProjectManager.module.css?raw";
 
 const api = vi.hoisted(() => ({ call: vi.fn(), listeners: new Set<(message: LiveMessage) => void>() }));
 const markdown = vi.hoisted(() => ({ renders: [] as string[] }));
@@ -578,6 +579,15 @@ it("shows the Project Manager's initial in its colour in the chat header", async
   expect(avatar.querySelector("svg")).toBeNull();
 });
 
+it("shows the Assistant's spark icon in the shared avatar in the chat header", async () => {
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const heading: HTMLElement = await screen.findByRole("heading", { name: "Assistant" });
+  const avatar: HTMLElement = heading.previousElementSibling as HTMLElement;
+  expect(avatar.style.getPropertyValue("--pm")).toBe("var(--accent)");
+  expect(avatar.querySelector("svg")).not.toBeNull();
+  expect(avatar.textContent).toBe("");
+});
+
 it("shows only the placeholder in the message box", async () => {
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);
   expect(await screen.findByPlaceholderText("Ask the Assistant…")).toBeTruthy();
@@ -630,9 +640,11 @@ it("tints left-aligned bubbles with the speaker colour and keeps their text read
   expect(chatStyles).toMatch(/\.project \{[^}]*color: var\(--text-2\);/s);
 });
 
-it("uses the accent colour on the Assistant header icon", () => {
-  expect(chatStyles).toMatch(/\.avatar \{[^}]*background: color-mix\(in srgb, var\(--accent\) 14%, transparent\);/s);
-  expect(chatStyles).toMatch(/\.avatar svg \{[^}]*color: var\(--accent\);/s);
+it("uses one tinted avatar style for Project Managers and the Assistant", () => {
+  expect(avatarStyles).toMatch(/\.avatar \{[^}]*background: color-mix\(in srgb, var\(--pm\) 14%, transparent\);/s);
+  expect(avatarStyles).toMatch(/\.avatar \{[^}]*color: var\(--pm\);/s);
+  expect(avatarStyles).not.toMatch(/\.avatar \{[^}]*border:/s);
+  expect(avatarStyles).not.toMatch(/\.avatar \{[^}]*box-shadow:/s);
 });
 
 const projectView = (id: string, name: string): ProjectView => ({ id, project: { name }, creating: null, errors: [] }) as unknown as ProjectView;

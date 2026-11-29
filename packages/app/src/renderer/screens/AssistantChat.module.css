@@ -74,21 +74,6 @@
   align-items: flex-end;
 }
 
-.avatar {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: var(--icon-button-size-sm);
-  height: var(--icon-button-size-sm);
-  border: 1px solid var(--ring);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-
-.avatar svg {
-  color: var(--accent);
-}
-
 .body {
   display: flex;
   flex-direction: column;

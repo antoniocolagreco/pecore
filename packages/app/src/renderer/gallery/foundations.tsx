@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 import type { ModelAccount, NodeAgent } from "@pecore/schemas";
 import { AgentCard } from "../components/AgentCard";
 import { BoundaryCard, NodeCard } from "../components/NodeCard";
-import { ProjectManagerAvatar } from "../components/ProjectManager";
+import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
 import { Button } from "../ds/button";
 import { Badge, Card } from "../ds/feedback";
 import * as icons from "../ds/icons";
@@ -398,8 +398,12 @@ export function Surfaces() {
       <Example caption="Agent card">
         <div className={g.agentPreview}><AgentCard agent={sampleAgent} account={sampleAccount} /></div>
       </Example>
-      <Example caption="Project Managers">
+      <Example caption="Project Manager and Assistant avatars">
         <div className={g.stack}>
+          <div className={g.row}>
+            <AssistantAvatar />
+            <span>Assistant</span>
+          </div>
           {[{ name: "Aura", color: "#FBBF24", project: "shop" }, { name: "Cole", color: "#1D4ED8", project: "blog" }, { name: "Chris", color: "#DC2626", project: "space-game" }].map((pm) => (
             <div key={pm.name} className={g.row}>
               <ProjectManagerAvatar pm={pm} />

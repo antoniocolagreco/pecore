@@ -28,6 +28,7 @@ export const MinusIcon = icon(<path d="M3.5 8h9" />);
 export const AlertIcon = icon(<><circle cx="8" cy="8" r="6.25" /><path d="M8 5v3.5" /><circle cx="8" cy="11" r="0.4" fill="currentColor" /></>);
 export const FolderIcon = icon(<path d="M2 4.75c0-.7.55-1.25 1.25-1.25h2.9l1.5 1.5h5.1c.7 0 1.25.55 1.25 1.25v5.5c0 .7-.55 1.25-1.25 1.25h-9.5C2.55 13 2 12.45 2 11.75Z" />);
 export const LinkIcon = icon(<><path d="M6.75 9.25a2.5 2.5 0 0 0 3.5 0l2-2a2.5 2.5 0 0 0-3.5-3.5l-.5.5" /><path d="M9.25 6.75a2.5 2.5 0 0 0-3.5 0l-2 2a2.5 2.5 0 0 0 3.5 3.5l.5-.5" /></>);
+export const BranchIcon = icon(<><circle cx="4.5" cy="2.75" r="1.25" /><circle cx="4.5" cy="13.25" r="1.25" /><circle cx="11.5" cy="4.75" r="1.25" /><path d="M4.5 4v8M11.5 6v.75a3.75 3.75 0 0 1-3.75 3.75H6" /></>);
 export const SunIcon = icon(<><circle cx="8" cy="8" r="2.75" /><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1" /></>);
 export const MoonIcon = icon(<path d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85Z" />);
 export const PlayIcon = icon(<path d="M5 3.6v8.8c0 .5.55.8.98.54l6.9-4.4a.64.64 0 0 0 0-1.08l-6.9-4.4A.64.64 0 0 0 5 3.6Z" fill="currentColor" stroke="none" />);

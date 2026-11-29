@@ -1,5 +1,6 @@
 import type { ProjectManagerIdentity } from "@pecore/schemas";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { SparkIcon } from "../ds/icons";
 import s from "./ProjectManager.module.css";
 
 function light(color: string): boolean {
@@ -10,11 +11,19 @@ function light(color: string): boolean {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45;
 }
 
-export function ProjectManagerAvatar({ pm, compact = false }: { pm: ProjectManagerIdentity; compact?: boolean }) {
+function Avatar({ color, compact = false, children }: { color: string; compact?: boolean; children: ReactNode }) {
   return (
-    <span className={[s.avatar, compact && s.compact, light(pm.color) && s.light].filter(Boolean).join(" ")}
-      style={{ "--pm": pm.color } as CSSProperties} aria-hidden>
-      {pm.name.slice(0, 1).toUpperCase()}
+    <span className={[s.avatar, compact && s.compact, light(color) && s.light].filter(Boolean).join(" ")}
+      style={{ "--pm": color } as CSSProperties} aria-hidden>
+      {children}
     </span>
   );
+}
+
+export function ProjectManagerAvatar({ pm, compact = false }: { pm: ProjectManagerIdentity; compact?: boolean }) {
+  return <Avatar color={pm.color} compact={compact}>{pm.name.slice(0, 1).toUpperCase()}</Avatar>;
+}
+
+export function AssistantAvatar({ compact = false }: { compact?: boolean }) {
+  return <Avatar color="var(--accent)" compact={compact}><SparkIcon /></Avatar>;
 }
