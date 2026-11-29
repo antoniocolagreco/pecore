@@ -1,5 +1,5 @@
 .entry {
-  --agent-ink: light-dark(oklch(from var(--agent-color) calc(l * 0.7) calc(c * 1.6) h), var(--agent-color));
+  --agent-ink: light-dark(oklch(from var(--agent-color) calc(1 - l) c h), var(--agent-color));
   display: block;
   min-width: 0;
   aspect-ratio: 5 / 7;
