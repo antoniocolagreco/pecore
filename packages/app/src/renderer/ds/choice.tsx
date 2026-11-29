@@ -29,7 +29,7 @@ export function Checkbox({ label, detail, indeterminate, ...props }: Toggle & { 
     <label className={s.option} data-disabled={props.disabled ? "" : undefined}>
       <BaseCheckbox.Root className={s.box} indeterminate={indeterminate} {...props}>
         <BaseCheckbox.Indicator className={s.check} keepMounted>
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <svg width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d={indeterminate ? "M3 6h6" : "m2.5 6.25 2.25 2.25L9.5 3.5"} pathLength={16} />
           </svg>
         </BaseCheckbox.Indicator>

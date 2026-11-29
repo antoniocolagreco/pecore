@@ -154,6 +154,10 @@
   padding: 0 20px 18px;
 }
 
+.dialogHeader + .dialogFooter {
+  padding-top: 16px;
+}
+
 .menu {
   min-width: max(180px, var(--anchor-width));
   padding: 5px;

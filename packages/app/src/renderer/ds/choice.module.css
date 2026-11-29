@@ -1,4 +1,6 @@
 .option {
+  --choice-box-size: 18px;
+  --choice-text-offset: 1px;
   display: inline-flex;
   align-items: flex-start;
   gap: 8px;
@@ -15,7 +17,7 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding-top: 1px;
+  padding-top: var(--choice-text-offset);
 }
 
 .optionDetail {
@@ -40,9 +42,9 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
-  margin-top: 1px;
+  width: var(--choice-box-size);
+  height: var(--choice-box-size);
+  margin-top: calc((var(--line-height) * 1em - var(--choice-box-size)) / 2 + var(--choice-text-offset));
   padding: 0;
   border: 1px solid var(--control-border-hover);
   border-radius: 4.5px;
