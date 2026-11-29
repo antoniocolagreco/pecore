@@ -359,12 +359,12 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
   const disabled: boolean = !connected || save.busy;
   return (
     <form id="project-variables" onSubmit={(event) => { event.preventDefault(); if (dirty && !disabled) void save.run(); }}>
-      <Stack gap="panel">
-      <Section title="Project variables" description={<>A recipe can use a variable such as <code>build-dir</code> with <code>{"{project.vars.build-dir}"}</code>.</>}>
+      <Stack>
+      <Section plain title="Project variables" description={<>A recipe can use a variable such as <code>build-dir</code> with <code>{"{project.vars.build-dir}"}</code>.</>}>
         <VariableTable label="Project variables" keyLabel="Name" rows={rows} disabled={disabled} onChange={set} />
-        <Inline><Button size="sm" icon={<PlusIcon />} disabled={disabled} onClick={() => set([...rows, newVariable()])}>Add variable</Button></Inline>
       </Section>
       <ErrorText error={save.error ?? file.error} />
+      <Inline><Button icon={<PlusIcon />} disabled={disabled} onClick={() => set([...rows, newVariable()])}>Add variable</Button></Inline>
       {saved && <Alert tone="success">Saved</Alert>}
       <PageActions>
         <Button disabled={!dirty || disabled} onClick={() => { setDraft(null); save.clear(); }}>Discard</Button>
