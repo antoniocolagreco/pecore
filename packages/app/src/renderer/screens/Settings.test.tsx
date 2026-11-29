@@ -10,9 +10,9 @@ import { pageWidth, ui } from "../components/ui";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import buttonCss from "../ds/button.module.css";
 import cardCss from "../ds/feedback.module.css";
+import dataCss from "../ds/data.module.css";
 import { SidebarSlot } from "../shell/sidebar";
 import { Settings } from "./Settings";
-import css from "./Settings.module.css";
 
 const api = vi.hoisted(() => ({ call: vi.fn(), listeners: new Set<(message: LiveMessage) => void>() }));
 
@@ -85,17 +85,17 @@ it("shows a healthy dot, no status badge, the CodeCommit region and monospace ac
   expect(within(claude).getByRole("img", { name: "Logged in" })).toBeTruthy();
   expect(within(claude).queryByText("Logged in")).toBeNull();
   expect(within(claude).queryByText(/Runs as/)).toBeNull();
-  expect(within(claude).getByText("ada@example.test").className).toContain(css.mono);
-  expect(within(claude).getByText("Pro").className).not.toContain(css.mono);
+  expect(within(claude).getByText("ada@example.test").className).toContain(ui.mono);
+  expect(within(claude).getByText("Pro").className).not.toContain(ui.mono);
 
   const aws: HTMLElement = within(forge).getByText("AWS CodeCommit").closest("li")!;
   expect(within(aws).getByText("eu-south-1")).toBeTruthy();
-  expect(within(aws).getByText("eu-south-1").className).toContain(css.mono);
-  expect(within(aws).getByText("ada").className).toContain(css.mono);
+  expect(within(aws).getByText("eu-south-1").className).toContain(ui.mono);
+  expect(within(aws).getByText("ada").className).toContain(ui.mono);
   expect(within(aws).queryByText(/git-codecommit/)).toBeNull();
 
   const github: HTMLElement = within(forge).getByText("GitHub").closest("li")!;
-  expect(within(github).getByText("github.com").className).toContain(css.mono);
+  expect(within(github).getByText("github.com").className).toContain(ui.mono);
 });
 
 it("shows the connected providers in the OpenCode and Pi rows", async () => {
@@ -892,8 +892,8 @@ it("shows a private data folder as a check row without a success alert", async (
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const diagnostics: HTMLElement = (await screen.findByRole("heading", { name: "Diagnostics" })).closest("section")!;
   const row: HTMLElement = (await within(diagnostics).findByText(`Only you can read your ${appName} data folder.`)).closest("li")!;
-  expect(row.closest("ul")?.className).toBe(css.checks);
-  expect(row.querySelector(`.${css.ok}`)).toBeTruthy();
+  expect(row.closest("ul")?.className).toBe(dataCss.items);
+  expect(row.querySelector(`.${cardCss.statusOk}`)).toBeTruthy();
   expect(within(diagnostics).queryByRole("status")).toBeNull();
 });
 

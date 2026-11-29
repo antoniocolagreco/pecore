@@ -1,6 +1,6 @@
 import { agentColors } from "@pecore/schemas";
 import { expect, it } from "vitest";
-import chatStyles from "./AssistantChat.module.css?raw";
+import chatStyles from "../ds/chat.module.css?raw";
 import tokens from "../ds/tokens.css?inline";
 
 type Rgba = [number, number, number, number];
@@ -63,7 +63,7 @@ function panel(theme: Theme): Rgba {
 }
 
 it("uses the panel, user bubble and tinted bubble backgrounds from the chat styles", () => {
-  expect(chatStyles).toMatch(/\.panel \{[^}]*background: color-mix\(in srgb, var\(--surface\) 55%, var\(--bg\)\);/s);
+  expect(chatStyles).toMatch(/\.region \{[^}]*background: color-mix\(in srgb, var\(--surface\) 55%, var\(--bg\)\);/s);
   expect(chatStyles).toMatch(/\.user \.bubble \{[^}]*background: var\(--fill\);/s);
   expect(chatStyles).toMatch(/\.tinted \.bubble \{[^}]*background: color-mix\(in srgb, var\(--bubble-tint\) 14%, transparent\);/s);
 });

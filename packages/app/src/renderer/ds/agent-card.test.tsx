@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import { AgentCard } from "./AgentCard";
+import { AgentCard } from "./agent-card";
 
 afterEach(cleanup);
 

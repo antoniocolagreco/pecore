@@ -1,162 +1,17 @@
-.fields {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--gap);
-  min-width: 0;
-}
-
-.sidecar {
-  min-width: 0;
-  margin-top: var(--gap);
-}
-
-.waitPanel {
-  overflow: hidden;
-  height: var(--collapsible-panel-height);
-  transition: height 180ms var(--ease-out);
-}
-
-.waitPanel[data-starting-style],
-.waitPanel[data-ending-style] {
-  height: 0;
-}
-
-.waitBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap);
-  padding: 16px;
-}
-
-.waitFields,
-.resultRow,
-.resultRule {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-  gap: var(--gap);
-  align-items: start;
-}
-
-.waitFields {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.resultRows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap);
-}
-
-.resultBlock {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap);
-}
-
-.resultRow {
-  align-items: end;
-}
-
-.noteField {
-  align-self: end;
-}
-
-.range {
-  margin-left: auto;
-  color: var(--text-2);
-  font-size: var(--text-size-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-@media (max-width: 720px) {
-  .waitFields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .waitPanel {
-    transition: none;
-  }
-}
-
-.prompt {
-  height: clamp(16rem, 50vh, 34rem);
-}
-
-.paperSurface {
-  --paper-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 2px 4px rgb(0 0 0 / 0.06), 0 12px 28px -12px rgb(0 0 0 / 0.14);
-  overflow: hidden;
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius);
-  background: linear-gradient(var(--control-bg), var(--control-bg)) var(--surface);
-  box-shadow: var(--paper-shadow), 0 0 0 0 transparent;
-}
-
-.paperEditor {
-  composes: paperSurface;
-  --paper-ink: var(--text);
-  transition: border-color var(--fast) ease, box-shadow var(--medium) var(--ease-out);
-}
-
-.paperEditor:hover {
-  border-color: var(--control-border-hover);
-}
-
-.paperEditor:focus-within {
-  border-color: var(--accent);
-  box-shadow: var(--paper-shadow), 0 0 0 3.5px var(--ring);
-}
-
-.smallJson {
-  min-height: 7rem;
-  resize: vertical;
-  font-family: var(--mono);
-}
-
-.section {
-  scroll-margin-top: 16px;
-}
-
-.loginLog {
-  max-height: 14rem;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.fullPage {
-  height: 100%;
-  overflow: auto;
-  padding: var(--gap);
-}
-
-.compare, .workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--gap);
-  margin-top: var(--gap);
-}
-
-.compare pre {
-  overflow: auto;
-  max-height: 28rem;
-  background: var(--surface-raised);
-  padding: 10px;
-}
-
 .workspace {
+  display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(16rem, min(29%, 420px));
   grid-template-rows: minmax(0, 1fr);
   flex: 1;
+  gap: var(--gap);
   min-height: 0;
+  margin-top: var(--gap);
 }
 
 .inspector {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -175,7 +30,7 @@
   min-height: 0;
 }
 
-.palettePanel, .inspector {
+.palettePanel {
   min-width: 0;
 }
 
@@ -222,40 +77,12 @@
   cursor: grabbing;
 }
 
-.checkHelp {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.checkHelp > label {
-  flex: 0 1 auto;
-  width: auto;
-  min-width: 0;
-}
-
-.inspectorActions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.inspectorMeta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.paletteEmpty, .inspectorMeta {
-  color: var(--text-muted);
-  font-size: var(--text-size-sm);
-}
-
 .paletteEmpty {
   display: flex;
   min-height: 120px;
   align-items: center;
+  color: var(--text-2);
+  font-size: var(--text-size-sm);
 }
 
 .nodePreview {
@@ -267,67 +94,13 @@
   box-shadow: 0 0 0 2px var(--accent), var(--popover-shadow);
 }
 
-.projectPalette {
-  margin-top: var(--gap);
-}
-
-.inspectorFields {
-  display: grid;
-  gap: var(--gap);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.inspectorOutcomes {
-  display: grid;
-  gap: 3px;
-  overflow-wrap: anywhere;
-}
-
-.inspectorOutcomes > span {
-  color: var(--text-muted);
-  font-size: var(--text-size-sm);
-}
-
-.inspectorEdge {
-  display: grid;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--separator);
-}
-
-.inspectorEdgeHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.recipeDescription textarea {
-  min-height: 5rem;
-}
-
-.importRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--gap);
-}
-
-.importRow > :first-child {
-  flex: 0 1 24rem;
-  min-width: 0;
-}
-
 .graph {
-  --recipe-edge-forward: color-mix(in srgb, var(--status-success) 84%, transparent);
-  --recipe-edge-return: color-mix(in srgb, var(--status-warning) 84%, transparent);
-  --recipe-edge-failed: color-mix(in srgb, var(--status-failed) 84%, transparent);
+  --recipe-edge-forward: color-mix(in srgb, var(--success) 84%, transparent);
+  --recipe-edge-return: color-mix(in srgb, var(--warning) 84%, transparent);
+  --recipe-edge-failed: color-mix(in srgb, var(--danger) 84%, transparent);
   min-height: 25rem;
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--separator);
   border-radius: var(--radius);
   overflow: hidden;
 }
@@ -338,7 +111,7 @@
 
 .graph :global(.react-flow__node) {
   color: var(--text);
-  font-size: var(--font-small, 14px);
+  font-size: var(--text-size-sm);
   line-height: 1.2;
 }
 
@@ -356,16 +129,16 @@
 }
 
 .graph :global(.react-flow__node).invalidNode > section {
-  box-shadow: 0 0 0 2px var(--status-failed);
+  box-shadow: 0 0 0 2px var(--danger);
 }
 
 .stepCaption {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + var(--space-label));
   right: -24px;
   left: -24px;
   overflow: hidden;
-  color: var(--text-muted);
+  color: var(--text-2);
   font-size: var(--text-size-sm);
   text-align: center;
   text-overflow: ellipsis;
@@ -412,13 +185,13 @@
 
 .graph :global(.react-flow__edge-textbg) {
   fill: var(--surface);
-  stroke: var(--border);
+  stroke: var(--separator);
 }
 
 .graph :global(.react-flow__edge-text) {
   fill: var(--text);
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: var(--text-size-sm);
 }
 
 .graphControls {
@@ -426,7 +199,7 @@
   gap: 2px;
   padding: 3px;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--separator);
   border-radius: var(--radius);
 }
 

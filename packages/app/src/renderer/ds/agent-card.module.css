@@ -22,9 +22,9 @@ a.entry:focus-visible {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--gap);
   height: 100%;
-  padding: 12px;
+  padding: var(--gap);
   background-image: linear-gradient(155deg, color-mix(in srgb, var(--agent-color) 12%, transparent), transparent 60%);
   transition: background-color var(--fast) ease;
 }
@@ -37,7 +37,7 @@ a.entry:is(:hover, :focus-visible) .card {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-inline);
   padding: 1px 2px;
 }
 
@@ -62,7 +62,7 @@ a.entry:is(:hover, :focus-visible) .card {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-label);
 }
 
 .art {
@@ -75,7 +75,7 @@ a.entry:is(:hover, :focus-visible) .card {
   align-items: center;
   justify-items: start;
   min-height: 132px;
-  padding: 8px;
+  padding: var(--space-inline);
   overflow: hidden;
   border: 1px solid var(--separator);
   border-radius: var(--radius);
@@ -122,13 +122,13 @@ a.entry:is(:hover, :focus-visible) .card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-label);
 }
 
 .details {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--gap);
 }
 
 .settings,
@@ -140,7 +140,7 @@ a.entry:is(:hover, :focus-visible) .card {
 
 .settings {
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 4px 12px;
+  gap: var(--space-label) var(--gap);
   padding-inline: 2px;
 }
 
@@ -158,7 +158,7 @@ a.entry:is(:hover, :focus-visible) .card {
 
 .context {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 8px 2px 0;
+  gap: var(--space-inline);
+  padding: var(--space-inline) 2px 0;
   border-top: 1px solid var(--separator);
 }

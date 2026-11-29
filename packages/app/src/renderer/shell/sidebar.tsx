@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { List, ListItem, ListLabel, listItemClass } from "../ds/data";
-import s from "./Layout.module.css";
+import { SidebarSections } from "../ds/nav";
 
 export const SidebarSlot = createContext<HTMLElement | null>(null);
 
@@ -11,20 +11,16 @@ export function SidebarSection({ title, action, label, children }: { title: stri
   const slot: HTMLElement | null = useContext(SidebarSlot);
   if (!slot) return null;
   return createPortal(
-    <nav className={s.section} aria-label={label ?? title}>
-      <div className={s.sectionHead}>
-        <span className={s.groupTitle}>{title}</span>
-        {action}
-      </div>
+    <SidebarSections title={title} action={action} label={label ?? title}>
       <List>{children}</List>
-    </nav>,
+    </SidebarSections>,
     slot,
   );
 }
 
-export function SidebarItem({ to, onClick, active, trailing, children }: { to?: string; onClick?(): void; active?: boolean; trailing?: ReactNode; children: ReactNode }) {
+export function SidebarItem({ to, onClick, active, leading, trailing, children }: { to?: string; onClick?(): void; active?: boolean; leading?: ReactNode; trailing?: ReactNode; children: ReactNode }) {
   if (to === undefined) return <ListItem active={active} trailing={trailing} onClick={onClick}>{children}</ListItem>;
   return <li>
-    <Link className={listItemClass(active)} to={to} draggable={false} aria-current={active ? "page" : undefined}><ListLabel>{children}</ListLabel>{trailing}</Link>
+    <Link className={listItemClass(active)} to={to} draggable={false} aria-current={active ? "page" : undefined}><ListLabel leading={leading}>{children}</ListLabel>{trailing}</Link>
   </li>;
 }

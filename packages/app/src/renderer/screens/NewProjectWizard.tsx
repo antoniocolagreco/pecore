@@ -7,16 +7,17 @@ import { call } from "../api/client";
 import { useConnected } from "../api/live";
 import { AccountLoginOutput, useForgeLogin } from "../components/HarnessLogin";
 import { reasonLabel } from "../components/states";
-import { ErrorText, Page, ui } from "../components/ui";
+import { ErrorText, Page } from "../components/ui";
 import { useViewState } from "../components/useViewState";
 import { Button } from "../ds/button";
 import { RadioGroup } from "../ds/choice";
-import { Alert, Badge, Card, Spinner } from "../ds/feedback";
+import { Item, ItemList } from "../ds/data";
+import { Alert, Badge, Card, Section, Spinner } from "../ds/feedback";
 import type { Tone } from "../ds/feedback";
 import { TextField } from "../ds/field";
 import { AlertIcon, CheckIcon } from "../ds/icons";
+import { Inline, Stack } from "../ds/layout";
 import { Select } from "../ds/select";
-import w from "./NewProjectWizard.module.css";
 
 type RepoMode = "existing" | "new" | "local";
 type Inputs = { name: string; mode: RepoMode; url: string | null; account: string; folder: string | null; baseBranch: string; pm: ProjectManagerIdentity | null };
@@ -38,27 +39,20 @@ function CreationTasks({ creation, pending }: { creation: CreationView | undefin
   const report: string | null | undefined = creation?.error;
   const failedStep: number = Number(/^step (\d):/.exec(report ?? "")?.[1]) || finished + 1;
   return (
-    <ol className={w.steps}>
+    <ItemList label="Creation steps">
       {tasks.map((name, index) => {
         const step: number = index + 1;
         const state: string = report && step === failedStep ? "Failed" :
           step <= finished ? "Done" : !report && step === finished + 1 && (pending || creation) ? "In progress" : "Pending";
         const setup: CreationView["setupJob"] | undefined = step === 4 ? creation?.setupJob : null;
         const tone: Tone = state === "Done" ? "success" : state === "Failed" ? "danger" : state === "In progress" ? "accent" : "neutral";
-        return (
-          <li key={name} className={w.step} data-state={state}>
-            <Badge tone={tone} iconOnly>
-              {state === "Done" ? <CheckIcon bold /> : state === "Failed" ? <AlertIcon /> : state === "In progress" ? <Spinner /> : step}
-            </Badge>
-            <span className={w.stepBody}>
-              <span className={w.stepName}>{name}</span>
-              <span className={w.stepState}>{state}</span>
-              {setup?.waitingReason && <span className={ui.muted}>{reasonLabel(setup.waitingReason)}</span>}
-            </span>
-          </li>
-        );
+        return <Item key={name} muted={state === "Pending"}
+          leading={<Badge tone={tone} iconOnly>
+            {state === "Done" ? <CheckIcon bold /> : state === "Failed" ? <AlertIcon /> : state === "In progress" ? <Spinner /> : step}
+          </Badge>}
+          title={name} detail={setup?.waitingReason ? `${state} · ${reasonLabel(setup.waitingReason)}` : state} />;
       })}
-    </ol>
+    </ItemList>
   );
 }
 
@@ -187,18 +181,17 @@ export function NewProjectWizard() {
     const busy: boolean = create.busy || retry.busy || cancel.busy;
     return (
       <Page title="New project" width={formWidth}>
-        <Card padded>
-          <h2 className={w.creating}>Creating {creationId ?? inputs.name.trim()}</h2>
+        <Section title={`Creating ${creationId ?? inputs.name.trim()}`}>
           <CreationTasks creation={creationId ? creation.data : undefined} pending={create.busy} />
           <ErrorText error={creation.data?.error ?? creation.error ?? create.error} />
           <ErrorText error={retry.error ?? cancel.error} />
           <Alert tone="accent">A repository created on the forge is left there when you cancel.</Alert>
-          <div className={ui.row}>
+          <Inline justify="end">
             <Button disabled={!connected || busy || !creationId || !creation.data} onClick={() => creationId && void cancel.run(creationId)}>Cancel</Button>
             {creation.data?.error && <Button variant="primary" disabled={!connected || busy || !creationId} onClick={() => creationId && void retry.run(creationId)}>Retry</Button>}
             {creation.error && <Button disabled={!connected || busy} onClick={() => void navigate("/projects")}>Back to projects</Button>}
-          </div>
-        </Card>
+          </Inline>
+        </Section>
       </Page>
     );
   }
@@ -206,7 +199,8 @@ export function NewProjectWizard() {
   return (
     <Page title="New project" width={formWidth}>
       <Card padded>
-        <form className={w.form} onSubmit={(e) => { e.preventDefault(); if (connected && valid) void create.run(); }}>
+        <form onSubmit={(e) => { e.preventDefault(); if (connected && valid) void create.run(); }}>
+          <Stack>
           <TextField label="Name" required disabled={!connected} value={inputs.name} placeholder="e.g. Space game" autoFocus
             onValueChange={(name) => update({ name })} />
           <RadioGroup
@@ -221,7 +215,7 @@ export function NewProjectWizard() {
             ]}
           />
           {inputs.mode !== "local" && (
-            <div className={w.indent}>
+            <Stack>
               <Select
                 label="Forge account"
                 disabled={!connected || available.length === 0}
@@ -253,17 +247,18 @@ export function NewProjectWizard() {
                   <ErrorText error={useGit.error} />
                 </div>
               </Alert>}
-            </div>
+            </Stack>
           )}
           <TextField label="Folder" required mono disabled={!connected} value={folder} description="Your copy of the code. Each job's branch is copied here."
             onValueChange={(value) => update({ folder: value })}
             action={<Button disabled={!connected} onClick={() => void window.pecore.pickFolder().then((picked) => picked && update({ folder: picked }))}>Choose…</Button>} />
           <TextField label="Base branch" required mono disabled={!connected} value={inputs.baseBranch} onValueChange={(baseBranch) => update({ baseBranch })} />
           <ErrorText error={create.error} />
-          <div className={w.actions}>
+          <Inline justify="end">
             <Button disabled={!connected} onClick={() => void navigate("/projects")}>Cancel</Button>
             <Button variant="primary" type="submit" disabled={!connected || !valid}>Create project</Button>
-          </div>
+          </Inline>
+          </Stack>
         </form>
       </Card>
     </Page>

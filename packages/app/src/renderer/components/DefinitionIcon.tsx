@@ -1,11 +1,11 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { call } from "../api/client";
 import { useData } from "../api/hooks";
+import { IconTile, MaskIcon } from "../ds/data";
 import { BoxIcon, BookIcon, selectableAppIcons } from "../ds/icons";
 import type { IconSize } from "../ds/icons";
 import { IconSelect } from "../ds/select";
 import type { IconOption } from "../ds/select";
-import s from "./DefinitionIcon.module.css";
 
 export type DefinitionType = "node" | "recipe";
 type IconLibrary = ReadonlyMap<string, string>;
@@ -32,7 +32,7 @@ export function useDefinitionIcons() {
 }
 
 export function NodeIconTile({ size, children }: { size: IconSize | "lg"; children: ReactNode }) {
-  return <span aria-hidden="true" className={s.nodeTile} data-node-icon={size}>{children}</span>;
+  return <IconTile size={size}>{children}</IconTile>;
 }
 
 export function DefinitionIcon({ icons, type, name, selected, size = "md" }: {
@@ -46,7 +46,7 @@ export function DefinitionIcon({ icons, type, name, selected, size = "md" }: {
   const image: string | undefined = icons?.get(icon);
   const Glyph = selectableAppIcons.get(icon) ?? (type === "node" ? BoxIcon : BookIcon);
   const glyphSize: IconSize = size === "lg" ? "md" : size;
-  const glyph = image ? <span aria-hidden="true" className={s.icon} data-icon={glyphSize} style={{ "--icon-image": image } as CSSProperties} />
+  const glyph = image ? <MaskIcon image={image} size={glyphSize} />
     : <Glyph size={glyphSize} />;
   return type === "node" ? <NodeIconTile size={size}>{glyph}</NodeIconTile> : glyph;
 }

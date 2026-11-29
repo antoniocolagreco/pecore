@@ -10,12 +10,13 @@ import { dateTime, duration, ErrorText, Page } from "../components/ui";
 import { useViewState } from "../components/useViewState";
 import { Button, IconButton } from "../ds/button";
 import { TextTable } from "../ds/data";
-import { Card, EmptyState } from "../ds/feedback";
+import { Card, EmptyState, Skeleton } from "../ds/feedback";
 import { SearchField } from "../ds/field";
 import { ChevronDownIcon } from "../ds/icons";
+import { Toolbar } from "../ds/layout";
 import { Select } from "../ds/select";
+import { VisuallyHidden } from "../ds/text";
 import { Segmented } from "../ds/values";
-import s from "./Jobs.module.css";
 
 const labels: string[] = ["Working", "Needs you", "Waiting", "Queued", "Paused", "Success", "Not delivered", "Failed", "Stopped"];
 const pageSize: number = 30;
@@ -81,10 +82,10 @@ function Row({ row, factory, project, collapsed, toggle, now }: { row: JobRow; f
   });
   const openRow = () => { if (connected && !open.busy) void open.run(); };
   return (
-    <tr className={connected ? s.clickable : undefined} onClick={openRow}>
+    <tr onClick={openRow}>
       <td style={{ paddingInlineStart: 8 + depth * 16 }}>
         {!factory && hasChildren && (
-          <IconButton className={s.disclosure} size="sm" label={collapsed ? "Expand stacked jobs" : "Collapse stacked jobs"} aria-expanded={!collapsed} disabled={!connected} icon={<ChevronDownIcon style={collapsed ? { rotate: "-90deg" } : undefined} />} onClick={(event) => { event.stopPropagation(); toggle(); }} />
+          <IconButton size="sm" label={collapsed ? "Expand stacked jobs" : "Collapse stacked jobs"} aria-expanded={!collapsed} disabled={!connected} icon={<ChevronDownIcon style={collapsed ? { rotate: "-90deg" } : undefined} />} onClick={(event) => { event.stopPropagation(); toggle(); }} />
         )}
         <Button variant="link" disabled={!connected || open.busy} onClick={(event) => { event.stopPropagation(); openRow(); }}>{job.title}</Button>
         <ErrorText error={open.error ?? detail.error} />
@@ -113,7 +114,10 @@ export function JobTable({ jobs, factory = false, project = true, loading, empty
   const currentPage: number = Math.min(page, Math.max(0, Math.ceil(rows.length / pageSize) - 1));
   const headings: string[] = ["Title", ...(project ? ["Project"] : []), "State", factory ? "Node" : "Node or outcome", "Waiting reason", ...(factory ? [] : ["Duration", "Updated"]), "Actions"];
   return (
-    <Card padded={false} className={s.card}>
+    <Card padded={false} footer={rows.length > pageSize && <>
+      <Button disabled={!connected || currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</Button>
+      <Button disabled={!connected || (currentPage + 1) * pageSize >= rows.length} onClick={() => setPage(currentPage + 1)}>Show more</Button>
+    </>}>
       <TextTable hover>
           <thead><tr>{headings.map((heading) => <th key={heading} scope="col">{heading}</th>)}</tr></thead>
           <tbody>
@@ -126,17 +130,11 @@ export function JobTable({ jobs, factory = false, project = true, loading, empty
               }} />
             ))}
             {rows.length === 0 && loading && [0, 1, 2].map((index) => (
-              <tr key={index} aria-hidden="true">{headings.map((heading) => <td key={heading}><span className={s.placeholder} /></td>)}</tr>
+              <tr key={index} aria-hidden="true">{headings.map((heading) => <td key={heading}><Skeleton width="60%" height={12} /></td>)}</tr>
             ))}
           </tbody>
       </TextTable>
-      {rows.length === 0 && (loading ? <span role="status" className={s.visuallyHidden}>Loading jobs…</span> : <EmptyState title={empty ?? (factory ? "No active jobs." : "No jobs match these filters.")} />)}
-      {rows.length > pageSize && (
-        <div className={s.pagination}>
-          <Button disabled={!connected || currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</Button>
-          <Button disabled={!connected || (currentPage + 1) * pageSize >= rows.length} onClick={() => setPage(currentPage + 1)}>Show more</Button>
-        </div>
-      )}
+      {rows.length === 0 && (loading ? <VisuallyHidden role="status">Loading jobs…</VisuallyHidden> : <EmptyState title={empty ?? (factory ? "No active jobs." : "No jobs match these filters.")} />)}
     </Card>
   );
 }
@@ -159,10 +157,9 @@ export function Jobs() {
   const visible: JobView[] = (jobs.data ?? []).filter((job) => (!label || jobState(job).label === label) && job.title.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <Page title="Jobs">
-      <div className={s.filters}>
-        <SearchField className={s.search} placeholder="Search job titles" value={search} disabled={!connected} onValueChange={setSearch} />
+      <Toolbar>
+        <SearchField placeholder="Search job titles" value={search} disabled={!connected} onValueChange={setSearch} />
         <Select
-          className={s.stateFilter}
           ariaLabel="Project"
           disabled={!connected}
           value={project ?? "all"}
@@ -170,7 +167,6 @@ export function Jobs() {
           options={[{ value: "all", label: "All projects" }, ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.project?.name ?? p.id }))]}
         />
         <Select
-          className={s.stateFilter}
           ariaLabel="State"
           disabled={!connected}
           value={label || "all"}
@@ -183,7 +179,7 @@ export function Jobs() {
           onValueChange={(value) => setArchived(value as ArchiveFilter)}
           options={[{ value: "false", label: "Active" }, { value: "true", label: "Archived" }, { value: "all", label: "All" }]}
         />
-      </div>
+      </Toolbar>
       <ErrorText error={jobs.error} />
       <JobTable filterKey={JSON.stringify([project, label, archived, search])} jobs={visible} loading={jobs.loading && !jobs.data} />
     </Page>

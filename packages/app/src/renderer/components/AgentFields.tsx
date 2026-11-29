@@ -10,8 +10,8 @@ import { RefreshIcon } from "../ds/icons";
 import { FieldHelp } from "../ds/overlay";
 import { Combobox, Select } from "../ds/select";
 import { install } from "../shell/SetupBanner";
-import s from "../screens/Settings.module.css";
-import { AiLogo } from "./AiLogo";
+import { Columns, FieldRow } from "../ds/layout";
+import { AiLogo } from "../ds/ai-logo";
 
 export function AgentSessionField({ value, disabled, description, error, onChange }: {
   value: AgentSession;
@@ -63,7 +63,7 @@ export function ModelPicker({ accounts, working, choice, onChoice, disabled }: {
   const efforts: string[] = [...new Set([...(offered.data?.efforts ?? []).filter((effort) => effort !== "default"), ...(choice?.effort ? [choice.effort] : [])])];
   const loading: boolean = !!account && (options.loading || refresh.busy);
   const readingEfforts: boolean = !!model && (offered.loading || refresh.busy);
-  return <div className={s.modelGrid}>
+  return <Columns>
     <Select label="Provider" value={account || null} disabled={disabled || !available} placeholder={available ? "Choose a provider" : "Unavailable"}
       onValueChange={(next) => {
         if (next && next !== account) onChoice({ account: next, model: "", effort: null });
@@ -74,18 +74,17 @@ export function ModelPicker({ accounts, working, choice, onChoice, disabled }: {
           ? { value: item.id, label: harnessName(item, accounts), icon }
           : { value: item.id, label: `${harnessName(item, accounts)} · ${accountEnabled(item) ? "Not logged in" : "Unavailable"}`, icon, disabled: true };
       })} />
-    <div className={s.withButton}>
+    <FieldRow fields={1} action={<IconButton label="Read the models again" icon={<RefreshIcon />} disabled={disabled || !account || loading} onClick={() => void refresh.run()} />}>
       {loading
         ? <TextField label="Model" leading={<Spinner />} value="" placeholder={`Reading models from ${current ? harnessName(current, accounts) : account}…`} readOnly />
         : <Combobox label="Model" value={model || null} disabled={disabled || !account} placeholder="Choose a model"
           onValueChange={(next) => { if (choice && next && next !== model) onChoice({ ...choice, model: next, effort: null }); }}
           options={models} />}
-      <IconButton label="Read the models again" icon={<RefreshIcon />} disabled={disabled || !account || loading} onClick={() => void refresh.run()} />
-    </div>
+    </FieldRow>
     {loading || readingEfforts
       ? <TextField label="Effort" leading={<Spinner />} value="" placeholder="Reading…" readOnly />
       : <Select label="Effort" value={choice?.effort ?? "default"} disabled={disabled || !model}
         onValueChange={(effort) => { if (choice) onChoice({ ...choice, effort: !effort || effort === "default" ? null : effort }); }}
         options={[{ value: "default", label: "Default" }, ...efforts.map((effort) => ({ value: effort, label: effort }))]} />}
-  </div>;
+  </Columns>;
 }

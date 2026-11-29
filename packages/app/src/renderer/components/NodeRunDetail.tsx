@@ -2,14 +2,16 @@ import { useEffect, useState } from "react";
 import { builtInAgentNames } from "@pecore/schemas";
 import type { Artifact, AttemptView, JobDetail, NodeRunView } from "@pecore/schemas";
 import { useConnected } from "../api/live";
-import { artifactKey, ArtifactView, latestAnalysis } from "./ArtifactView";
+import { artifactKey, ArtifactLoader, latestAnalysis } from "./ArtifactView";
 import { DefinitionIcon, useDefinitionIcons } from "./DefinitionIcon";
 import { LogView } from "./LogView";
-import { duration, ui } from "./ui";
+import { duration } from "./ui";
 import { useViewState } from "./useViewState";
 import { Button } from "../ds/button";
 import { Details } from "../ds/data";
 import { Card, EmptyState } from "../ds/feedback";
+import { FieldGroup } from "../ds/field";
+import { Inline, Stack } from "../ds/layout";
 import { reasonLabel } from "./states";
 
 const pageSize: number = 25;
@@ -18,10 +20,10 @@ function Pages({ page, count, onChange }: { page: number; count: number; onChang
   const connected: boolean = useConnected();
   if (count <= pageSize) return null;
   return (
-    <div className={ui.row}>
+    <Inline>
       <Button disabled={!connected || page === 0} onClick={() => onChange(page - 1)}>Previous</Button>
       <Button disabled={!connected || (page + 1) * pageSize >= count} onClick={() => onChange(page + 1)}>Show more</Button>
-    </div>
+    </Inline>
   );
 }
 
@@ -50,9 +52,8 @@ export function NodeRunDetail({ detail, run, nodeName, icon, onSelect }: {
   const artifact: Artifact | undefined = artifacts.find((entry) => artifactKey(entry) === selected);
   const risk: Artifact | undefined = artifact?.type === "diff" ? latestAnalysis(detail.artifacts, artifact.filesHash) : undefined;
   return (
-    <Card padded>
-      <section className={ui.stack} aria-label="Node run detail">
-        <h2 className={`${ui.title} ${ui.row}`}><DefinitionIcon icons={icons.data} type="node" name={nodeName} selected={icon} /> {run.node} · Round {run.round}</h2>
+    <Card title={`${run.node} · Round ${run.round}`} leading={<DefinitionIcon icons={icons.data} type="node" name={nodeName} selected={icon} />} headingLevel={2}>
+      <Stack label="Node run detail">
         <Details>
           <dt>Duration</dt><dd>{run.startedAt === null ? "—" : duration((run.endedAt ?? now) - run.startedAt)}</dd>
           <dt>State</dt><dd>{run.state}</dd>
@@ -61,21 +62,18 @@ export function NodeRunDetail({ detail, run, nodeName, icon, onSelect }: {
           {run.waitingReason && <><dt>Waiting</dt><dd>{reasonLabel(run.waitingReason, run.resetAt)}</dd></>}
         </Details>
         {!!earlier.length && (
-          <section>
-            <h3>Earlier runs</h3>
-            <div className={ui.row}>
+          <FieldGroup label="Earlier runs">
+            <Inline>
               {earlier.slice(runPage * pageSize, (runPage + 1) * pageSize).map((entry) => (
                 <Button key={entry.id} disabled={!connected} onClick={() => onSelect(entry.id)}>Round {entry.round} · {entry.outcome ?? entry.state}</Button>
               ))}
-            </div>
+            </Inline>
             <Pages page={runPage} count={earlier.length} onChange={setRunPage} />
-          </section>
+          </FieldGroup>
         )}
-        <section>
-          <h3>Attempts</h3>
+        <FieldGroup label="Attempts">
           {newest.length === 0 ? <EmptyState title="No attempts for this run." /> : newest.slice(attemptPage * pageSize, (attemptPage + 1) * pageSize).map((attempt, index) => (
-            <section key={attempt.id}>
-              <strong>Attempt {attempts.length - attemptPage * pageSize - index}</strong>
+            <FieldGroup key={attempt.id} label={`Attempt ${attempts.length - attemptPage * pageSize - index}`}>
               <Details>
                 <dt>Profile</dt><dd>{builtInAgentNames.get(attempt.profile?.split(":", 1)[0] ?? "") ?? attempt.profile ?? "—"}</dd>
                 <dt>Model</dt><dd>{attempt.model ?? "—"}</dd>
@@ -83,25 +81,24 @@ export function NodeRunDetail({ detail, run, nodeName, icon, onSelect }: {
                 <dt>Cost</dt><dd>{attempt.cost === null ? "—" : `$${attempt.cost.toLocaleString(undefined, { maximumFractionDigits: 6 })}`}</dd>
                 <dt>End reason</dt><dd>{attempt.endReason ?? "—"}</dd>
               </Details>
-            </section>
+            </FieldGroup>
           ))}
           <Pages page={attemptPage} count={attempts.length} onChange={setAttemptPage} />
-        </section>
+        </FieldGroup>
         {!!artifacts.length && (
-          <section>
-            <h3>Artifacts</h3>
-            <div className={ui.row}>
+          <FieldGroup label="Artifacts">
+            <Inline>
               {artifacts.slice(artifactPage * pageSize, (artifactPage + 1) * pageSize).map((entry) => {
                 const key: string = artifactKey(entry);
                 return <Button key={key} disabled={!connected} aria-pressed={key === selected} onClick={() => setSelected(key === selected ? null : key)}>{entry.type}</Button>;
               })}
-            </div>
+            </Inline>
             <Pages page={artifactPage} count={artifacts.length} onChange={setArtifactPage} />
-            {artifact && <ArtifactView key={artifactKey(artifact)} artifact={artifact} analysis={risk} />}
-          </section>
+            {artifact && <ArtifactLoader key={artifactKey(artifact)} artifact={artifact} analysis={risk} />}
+          </FieldGroup>
         )}
         {latest && <LogView key={latest.id} attemptId={latest.id} running={run.state === "running" && latest.endedAt === null} />}
-      </section>
+      </Stack>
     </Card>
   );
 }

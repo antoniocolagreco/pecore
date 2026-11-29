@@ -6,11 +6,13 @@ import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { Alert, Badge, Card } from "../ds/feedback";
 import { Button } from "../ds/button";
-import { TextArea } from "../ds/field";
+import { CodeBlock } from "../ds/data";
+import { FieldGroup, TextArea } from "../ds/field";
+import { Inline, Stack } from "../ds/layout";
+import { BulletList, Text } from "../ds/text";
 import { LogView } from "./LogView";
-import { ErrorText, ui } from "./ui";
+import { ErrorText } from "./ui";
 import { artifactTypeExamples, artifactTypeLabels } from "./artifactLabels";
-import s from "./NodeTestPanel.module.css";
 
 const allInputTypes: ArtifactType[] = [...NodeOutputType.options, "diff"];
 
@@ -108,76 +110,66 @@ export function NodeTestPanel({ node, sidecars, sidecarReady, disabled, onStateC
   });
   const canRun: boolean = connected && !disabled && !!node && !accountCommand && sidecarReady && !running && !anotherTest && !missing.length && !problems.length;
   return <Card title="Test" actions={<Button disabled={!connected || reset.busy} loading={reset.busy} onClick={() => void reset.run()}>Reset test folder</Button>}>
-    <div className={ui.stack}>
-      <p className={ui.muted}>Runs the node with the editor's current content, saved or not. All tests share one folder and keep their changes until you reset it.</p>
+      <Text tone="muted">Runs the node with the editor's current content, saved or not. All tests share one folder and keep their changes until you reset it.</Text>
       {accountCommand && <Alert tone="accent">Commands with an account can act on real remotes and cannot be tested here.</Alert>}
       {!accountCommand && node && <>
         {types.length === 0
-          ? <p className={ui.muted}>This node takes no inputs.</p>
-          : <div className={s.inputs}>
-            {types.map((type) => {
-              const problem = problems.find((entry) => entry.type === type);
-              return <TextArea key={type} label={`${artifactTypeLabels[type]} input${required.has(type) ? " (required)" : ""}`}
-                value={values[type] ?? ""} rows={3} mono={type !== "feedback"}
-                description={artifactTypeExamples[type]} error={problem?.problem}
-                onValueChange={(value) => setValues((current) => ({ ...current, [type]: value }))} />;
-            })}
-          </div>}
+          ? <Text tone="muted">This node takes no inputs.</Text>
+          : types.map((type) => {
+            const problem = problems.find((entry) => entry.type === type);
+            return <TextArea key={type} label={`${artifactTypeLabels[type]} input${required.has(type) ? " (required)" : ""}`}
+              value={values[type] ?? ""} rows={3} mono={type !== "feedback"}
+              description={artifactTypeExamples[type]} error={problem?.problem}
+              onValueChange={(value) => setValues((current) => ({ ...current, [type]: value }))} />;
+          })}
         {missing.length > 0 && <ErrorText error={`Fill the ${missing.map((type) => artifactTypeLabels[type]).join(", ")} ${missing.length === 1 ? "input" : "inputs"}.`} />}
         {!sidecarReady && <ErrorText error="Write the node's prompt before running a test." />}
-        <div className={ui.row}>
+        <Inline>
           <Button variant="primary" disabled={!canRun || start.busy} loading={start.busy} onClick={() => void start.run()}>Run</Button>
           {running && <Button disabled={!connected || stop.busy} loading={stop.busy} onClick={() => void stop.run()}>Stop</Button>}
-        </div>
+        </Inline>
         <ErrorText error={start.error ?? stop.error ?? answer.error ?? reset.error ?? active.error} />
       </>}
       {!accountCommand && !node && <ErrorText error="The node definition is not valid. Fix it before testing." />}
       <ErrorText error={view.error} />
       {view.data && <>
-        <div className={ui.row}>
+        <Inline>
           <Badge tone={tone(view.data.state)} dot={view.data.state === "running"} pulse={view.data.state === "running"}>{stateLabels[view.data.state]}</Badge>
-          {view.data.outcome && <span>Outcome: <code>{view.data.outcome}</code></span>}
-          {view.data.failureReason && <span>Failure: <code>{view.data.failureReason}</code></span>}
-        </div>
+          {view.data.outcome && <Text>Outcome: <code>{view.data.outcome}</code></Text>}
+          {view.data.failureReason && <Text>Failure: <code>{view.data.failureReason}</code></Text>}
+        </Inline>
         <ErrorText error={view.data.error} />
         {view.data.notice && <Alert tone="warning">{view.data.notice}</Alert>}
-        {view.data.state === "waiting" && view.data.question && <section className={s.question} aria-label="Node question">
-          <strong>{view.data.question.kind === "human" ? "Your answer" : "The node asks"}</strong>
-          <p>{view.data.question.text}</p>
-          {view.data.question.inputs.length > 0 && <div>
-            <strong>Inputs</strong>
-            {view.data.question.inputs.map((input, index) => <div key={`${input.type}-${index}`}>
-              <strong>{artifactTypeLabels[input.type]}</strong>
-              <pre className={s.pre}>{input.content}</pre>
-            </div>)}
-          </div>}
-          {(view.data.question.kind === "agent" || view.data.question.notes.length > 0) && <TextArea label="Note" value={note} rows={3} onValueChange={setNote} />}
-          <div className={ui.row}>
-            {view.data.question.choices.length > 0
-              ? view.data.question.choices.map((choice) => <Button key={choice} disabled={!connected || answer.busy} onClick={() => void answer.run(choice)}>{choice}</Button>)
-              : <Button variant="primary" disabled={!connected || answer.busy || !note.trim()} loading={answer.busy} onClick={() => void answer.run()}>Send answer</Button>}
-          </div>
-        </section>}
-        <section className={s.outputs} aria-label="Output artifacts">
-          <strong>Output artifacts</strong>
+        {view.data.state === "waiting" && view.data.question && <Card padded>
+          <Stack label="Node question">
+            <FieldGroup label={view.data.question.kind === "human" ? "Your answer" : "The node asks"}><Text>{view.data.question.text}</Text></FieldGroup>
+            {view.data.question.inputs.map((input, index) => <FieldGroup key={`${input.type}-${index}`} label={artifactTypeLabels[input.type]}>
+              <CodeBlock>{input.content}</CodeBlock>
+            </FieldGroup>)}
+            {(view.data.question.kind === "agent" || view.data.question.notes.length > 0) && <TextArea label="Note" value={note} rows={3} onValueChange={setNote} />}
+            <Inline>
+              {view.data.question.choices.length > 0
+                ? view.data.question.choices.map((choice) => <Button key={choice} disabled={!connected || answer.busy} onClick={() => void answer.run(choice)}>{choice}</Button>)
+                : <Button variant="primary" disabled={!connected || answer.busy || !note.trim()} loading={answer.busy} onClick={() => void answer.run()}>Send answer</Button>}
+            </Inline>
+          </Stack>
+        </Card>}
+        <FieldGroup label="Output artifacts">
           {view.data.outputs.length === 0
-            ? <p className={ui.muted}>No output artifacts.</p>
-            : view.data.outputs.map((output, index) => <div key={`${output.type}-${index}`}>
-              <strong>{artifactTypeLabels[output.type]}</strong>
-              <pre className={s.pre}>{output.content}</pre>
-            </div>)}
-        </section>
-        <section className={s.outputs} aria-label="File changes in the test folder">
-          <strong>File changes</strong>
+            ? <Text tone="muted">No output artifacts.</Text>
+            : view.data.outputs.map((output, index) => <FieldGroup key={`${output.type}-${index}`} label={artifactTypeLabels[output.type]}>
+              <CodeBlock>{output.content}</CodeBlock>
+            </FieldGroup>)}
+        </FieldGroup>
+        <FieldGroup label="File changes">
           {view.data.files.length === 0
-            ? <p className={ui.muted}>No file changes.</p>
+            ? <Text tone="muted">No file changes.</Text>
             : <>
-              <ul>{view.data.files.map((file) => <li key={`${file.status}-${file.path}`}><code>{file.status}</code> {file.path}</li>)}</ul>
-              <pre className={s.pre}>{view.data.diff}</pre>
+              <BulletList label="File changes in the test folder">{view.data.files.map((file) => <li key={`${file.status}-${file.path}`}><code>{file.status}</code> {file.path}</li>)}</BulletList>
+              <CodeBlock>{view.data.diff}</CodeBlock>
             </>}
-        </section>
+        </FieldGroup>
         <LogView attemptId={view.data.id} running={view.data.state === "running"} />
       </>}
-    </div>
   </Card>;
 }

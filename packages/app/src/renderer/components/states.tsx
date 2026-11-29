@@ -81,10 +81,19 @@ export function nodeRunState(run: Pick<NodeRunView, "state" | "outcome" | "waiti
 }
 
 export function toneColor(tone: Tone): string {
-  return tone === "none" ? "var(--text-muted)" : `var(--status-${tone})`;
+  return toneColors[tone];
 }
 
 const badgeTones: Record<Tone, BadgeTone> = { running: "accent", success: "success", failed: "danger", warning: "warning", inactive: "neutral", none: "neutral" };
+
+const toneColors: Record<Tone, string> = {
+  running: "var(--accent)",
+  success: "var(--success)",
+  failed: "var(--danger)",
+  warning: "var(--warning)",
+  inactive: "var(--text-3)",
+  none: "var(--text-2)",
+};
 
 export function StateLabel({ info }: { info: StateInfo }) {
   return (

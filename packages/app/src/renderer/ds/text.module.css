@@ -1,0 +1,71 @@
+.text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.faint {
+  color: var(--text-3);
+}
+
+.warning {
+  color: var(--warning);
+}
+
+.sm {
+  font-size: var(--text-size-sm);
+}
+
+.md {
+  font-size: var(--text-size-md);
+}
+
+.lg {
+  font-size: var(--text-size-lg);
+}
+
+.medium {
+  font-weight: 500;
+}
+
+.strong {
+  font-weight: 650;
+}
+
+.mono {
+  font-family: var(--mono);
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.visuallyHidden {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.iconText {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.iconText > svg {
+  flex: none;
+}

@@ -14,5 +14,5 @@
     { "exitCode": 0, "outcome": "success" },
     { "exitCode": "other", "outcome": "failure" }
   ],
-  "timeoutSec": 120
+  "timeoutSec": 300
 }

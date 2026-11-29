@@ -5,9 +5,11 @@ import { useAction } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
 import { Button } from "../ds/button";
 import { PasswordField } from "../ds/field";
-import { HarnessLoginPanel } from "./HarnessLoginPanel";
+import { LoginPanel } from "../ds/login";
+import { Inline } from "../ds/layout";
+import { Text } from "../ds/text";
 import { ProviderPicker } from "./LoginProviders";
-import { ErrorText, ui } from "./ui";
+import { ErrorText } from "./ui";
 import { useOpenLoginUrl } from "./useOpenLoginUrl";
 import s from "./HarnessLogin.module.css";
 
@@ -311,13 +313,15 @@ export function HarnessLogin({ flow, state, name, running = false, compact = fal
       disabled={disabled || !connected || flow.busy || active} onPick={flow.select} onCancel={flow.cancel} />}
     {compact && show && <>
       {url && connected && <a href={url} target="_blank" rel="noreferrer">Open login URL</a>}
-      <span role="status" className={ui.muted}>{current?.lines.at(-1) ?? (active ? "Starting login…" : "")}</span>
-      {active && current?.readsCode === true && <form className={ui.row} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <PasswordField label="Login code" disabled={!connected || flow.sending} value={code} onValueChange={setCode} />
-        <Button type="submit" size="sm" disabled={!connected || flow.sending || !code.trim()}>Send code</Button>
+      <span role="status"><Text tone="muted">{current?.lines.at(-1) ?? (active ? "Starting login…" : "")}</Text></span>
+      {active && current?.readsCode === true && <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+        <Inline>
+          <PasswordField label="Login code" disabled={!connected || flow.sending} value={code} onValueChange={setCode} />
+          <Button type="submit" size="sm" disabled={!connected || flow.sending || !code.trim()}>Send code</Button>
+        </Inline>
       </form>}
     </>}
-    {!compact && <HarnessLoginPanel
+    {!compact && <LoginPanel
       show={show}
       active={active}
       checking={checking}
