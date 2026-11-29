@@ -221,6 +221,16 @@
   color: var(--text);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .assistant .bubble[data-streaming] > * {
+    transition: opacity 400ms ease-out;
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
 .forwarded .bubble {
   padding: 2px 0 2px 12px;
   box-shadow: inset 2px 0 0 var(--separator);

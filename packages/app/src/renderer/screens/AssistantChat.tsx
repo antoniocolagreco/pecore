@@ -2,8 +2,8 @@ import { ChatConfirmationRow, ChatForm, ChatImageMime, ExportFinding, ImportProj
 import type { ChatActionView, ChatAttachmentView, ChatDetail, ChatFormAnswer, ChatFormAnswers, ChatFormQuestion, ChatMessageView, ChatReference, ChatSender, DefinitionEntry, JobView, ProjectManagerIdentity, ProjectView } from "@pecore/schemas";
 import { errorMessage } from "@pecore/agents/error-message";
 import { ProjectManagerAvatar } from "../components/ProjectManager";
-import { Fragment, createContext, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactNode, RefObject } from "react";
+import { Fragment, createContext, memo, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import type { ComponentProps, CSSProperties, ReactNode, RefObject } from "react";
 import ReactMarkdown from "react-markdown";
 import { Link, useLocation, useSearchParams } from "react-router";
 import remarkGfm from "remark-gfm";
@@ -22,6 +22,7 @@ import { Alert, Badge, Card, EmptyState, Spinner } from "../ds/feedback";
 import { TextField } from "../ds/field";
 import { ArrowUpIcon, ClipIcon, CompactIcon, SparkIcon, TrashIcon, XIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
+import { splitMarkdownBlocks } from "./markdownBlocks";
 import { definitionUrl, object, string } from "./NodeEditor";
 import s from "./AssistantChat.module.css";
 
@@ -443,6 +444,38 @@ function Actions({ actions: all, connected }: { actions: ChatActionView[]; conne
 }
 
 const previewLength: number = 280;
+const shownStreamingIds: Set<string> = new Set<string>();
+const MarkdownConnected = createContext<boolean>(true);
+const markdownComponents: NonNullable<ComponentProps<typeof ReactMarkdown>["components"]> = {
+  a: ({ href, children }) => useContext(MarkdownConnected) && href?.startsWith("https://")
+    ? <a href={href} target="_blank" rel="noreferrer">{children}</a>
+    : <span>{children}</span>,
+  table: ({ children }) => <TextTable>{children}</TextTable>,
+  code: ({ className, children }) => typeof children === "string" && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(children)
+    ? <code className={className}><span className={s.colorSwatch} style={{ background: children }} aria-hidden />{children}</code>
+    : <code className={className}>{children}</code>,
+};
+
+const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
+  return <ReactMarkdown skipHtml disallowedElements={["img"]} remarkPlugins={[remarkGfm]} components={markdownComponents}>{text}</ReactMarkdown>;
+});
+
+function MarkdownBody({ text, blocks, connected }: { text: string; blocks: string[] | null; connected: boolean }) {
+  return (
+    <MarkdownConnected.Provider value={connected}>
+      {(blocks ?? [text]).map((block, index) => <MarkdownBlock key={index} text={block} />)}
+    </MarkdownConnected.Provider>
+  );
+}
+
+function useStreamingFade(text: string, streaming: boolean, id: string | undefined): boolean {
+  const [textAtMount] = useState(text);
+  const [remounted] = useState(() => id !== undefined && shownStreamingIds.has(id));
+  useEffect(() => {
+    if (streaming && id !== undefined) shownStreamingIds.add(id);
+  }, [streaming, id]);
+  return streaming && (!remounted || text !== textAtMount);
+}
 
 function Message({ message, attachments, actions, connected, reload, working = false }: {
   message: ChatMessageView | undefined;
@@ -479,16 +512,10 @@ function Message({ message, attachments, actions, connected, reload, working = f
   const long: boolean = Boolean(sender) && text.length > previewLength;
   const cut: number = text.lastIndexOf(" ", previewLength);
   const shown: string = long && !open ? `${text.slice(0, cut > previewLength / 2 ? cut : previewLength).trimEnd()}…` : text;
-  const bubble = text && <div className={s.bubble}>
-    <ReactMarkdown skipHtml disallowedElements={["img"]} remarkPlugins={[remarkGfm]} components={{
-      a: ({ href, children }) => connected && href?.startsWith("https://")
-        ? <a href={href} target="_blank" rel="noreferrer">{children}</a>
-        : <span>{children}</span>,
-      table: ({ children }) => <TextTable>{children}</TextTable>,
-      code: ({ className, children }) => typeof children === "string" && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(children)
-        ? <code className={className}><span className={s.colorSwatch} style={{ background: children }} aria-hidden />{children}</code>
-        : <code className={className}>{children}</code>,
-    }}>{shown}</ReactMarkdown>
+  const streaming: boolean = message?.role === "assistant" && message.state === "running";
+  const fading: boolean = useStreamingFade(shown, streaming, message?.id);
+  const bubble = text && <div className={s.bubble} data-streaming={fading ? "" : undefined}>
+    <MarkdownBody text={shown} blocks={streaming ? splitMarkdownBlocks(shown) ?? [shown] : null} connected={connected} />
   </div>;
   return (
     <article className={`${s.message} ${user ? s.user : s.assistant} ${tint ? s.tinted : ""} ${sender === "job" ? s.forwarded : ""}`}
@@ -511,7 +538,7 @@ function Message({ message, attachments, actions, connected, reload, working = f
         {message?.state === "interrupted" && <div><Button size="sm" disabled={!connected || retry.busy} loading={retry.busy} onClick={() => void retry.run()}>Retry</Button></div>}
         <ErrorText error={retry.error} />
         <Actions actions={actions} connected={connected} />
-        {((working && !message) || (message?.role === "assistant" && message.state === "running")) &&
+        {((working && !message) || streaming) &&
           <div className={s.thinking} role="status" aria-label={`The ${agent} is working on a reply`}><span /><span /><span /></div>}
       </div>
     </article>
