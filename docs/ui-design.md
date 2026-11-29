@@ -157,7 +157,7 @@ The prototype shows the Notifications list and detail pane and the node inspecto
 ### Navigation (left)
 
 *   The expanded sidebar shows "PE/CORE" as the product name.
-*   Window: menu on the left, the page in the centre, the Assistant chat on the right. By default the chat takes 35% of the width, between 340 and 520 px, so tables written by agents fit.
+*   Window: menu on the left, the page in the centre, the Assistant chat on the right. By default the chat takes 35% of the width, from 340 px. It never exceeds the smaller of 640 px and 40% of the window, by default or when resized, so the page keeps most of the space.
 *   The menu starts collapsed. It collapses again when the window narrows below 1024 px. The button at the top left expands or collapses it at any width. Collapsed, it is a column of icons, each showing its name on pointing.
 *   The chat panel's width changes by dragging its left edge or with the arrow keys on it.
 *   One list, without group titles. Order: Factory, Projects, Jobs, Notifications (IA2), Templates, Agents, Settings, Showcase.

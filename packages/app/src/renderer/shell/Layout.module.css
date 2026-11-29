@@ -1,8 +1,8 @@
 .shell {
   --menu-width: 220px;
-  --chat-width: clamp(340px, 35vw, 520px);
+  --chat-width: clamp(340px, 35vw, 480px);
   display: grid;
-  grid-template-columns: var(--menu-width) minmax(0, 1fr) clamp(300px, var(--chat-width), calc(100% - var(--menu-width) - 360px));
+  grid-template-columns: var(--menu-width) minmax(0, 1fr) clamp(300px, var(--chat-width), min(640px, 40%));
   height: 100%;
   background: var(--bg);
 }
