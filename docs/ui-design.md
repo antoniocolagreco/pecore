@@ -240,6 +240,7 @@ The prototype shows the Notifications list and detail pane and the node inspecto
 
 *   One chat panel, always on the right of every screen. No conversation list, no page of its own. It follows the page: inside a project (the project page and its sub-pages, the recipe and node editors of its files) and on a single job's page it shows that project's Project Manager; everywhere else, the Jobs list included, it shows the Assistant. Each chat keeps its own history. Switching page switches the conversation and discards text typed and not sent.
 *   Replies are GitHub Markdown: tables, strikethrough and task lists render, and a table uses the design system's table (`TextTable`), so an agent's table does not show as one line of pipes. Reports in the job view render the same way.
+*   Fenced code blocks with a language, such as `ts`, `json`, `sh` or `py`, are highlighted with the same CodeMirror languages and the same highlight style as the script and definition editors, from the theme's code tokens, so code looks the same in chat and in the editors. TypeScript and JavaScript, JSON, shell, Python, Rust, YAML, Markdown, diff and the other common languages the editors ship are supported. A block with an unknown or missing language stays plain text, as before. A block that arrives while a reply streams is highlighted as it grows, without flicker.
 *   The chat header shows the Assistant's spark icon in a `--ring` bordered box tinted with the accent (`color-mix(in srgb, var(--accent) 14%, transparent)`), with the icon in `--accent`, or the Project Manager's avatar in its colour. Compact frees context. Clear deletes the conversation after confirmation.
 *   An empty chat shows a welcome message centered above the composer. The Project Manager's welcome names the project.
 *   Each project gets the first free Project Manager name and colour from the 24 agent colours. Replies and reports in either chat use the Assistant's text style. Messages show no avatars and no timestamps. An Assistant reply has no name above its text. A Project Manager message in the Assistant's chat shows its name and the project name as two separate elements above a bubble tinted with its colour, such as **Aura** Shop, with no dash. In the Project Manager's chat, its own replies show nothing above their text, and an order passed on by the Assistant starts with the single line "Assistant" above an accent-tinted bubble. A running, failed or interrupted message shows its state below its text.
@@ -511,6 +512,7 @@ Color is never the only signal: every state also has an icon and its label.
 | `warning` (`status-warning`) | needs you, waiting, queued, items to decide |
 | `status-running` | running; it is `accent` |
 | `status-inactive` | paused, stopped, not delivered, pending, skipped, disabled controls; it is `text-3` |
+| `code-name`, `code-string`, `code-number`, `code-keyword`, `code-comment` | syntax highlighting in chat code blocks and the editors; each has a light and a dark value |
 
 `success`, `danger` and `warning` are also used as text, so they need at least 4.5:1 on `surface` in every theme.
 

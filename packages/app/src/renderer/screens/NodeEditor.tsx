@@ -8,7 +8,7 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { lineNumbers } from "@codemirror/view";
 import { setDiagnostics } from "@codemirror/lint";
 import type { Diagnostic } from "@codemirror/lint";
-import { highlight } from "../components/CodeSnapshot";
+import { highlight } from "../components/codeHighlight";
 import { AgentSessionField } from "../components/AgentFields";
 import { artifactTypeExamples as typeExamples, artifactTypeLabels as typeLabels } from "../components/artifactLabels";
 import { NodeTestPanel } from "../components/NodeTestPanel";

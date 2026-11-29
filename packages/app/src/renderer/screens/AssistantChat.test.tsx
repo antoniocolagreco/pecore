@@ -201,6 +201,55 @@ const streaming = (text: string, id: string = "reply-message-1"): ChatMessageVie
 
 const replyBubble = (): HTMLElement | null => screen.getAllByRole("article")[1]!.querySelector("[data-streaming]");
 
+it("highlights fenced TypeScript blocks and leaves an unknown language plain", async () => {
+  chat = {
+    ...chat,
+    messages: [{ ...reply, text: '```ts\nconst answer: string = "yes"; // note\n```\n\n```unknown\nplain <text>\n```' }],
+  };
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText(/plain <text>/);
+  const typescript: HTMLElement = document.querySelector("code[data-language='ts']")!;
+  expect(typescript.querySelector(".code-token-keyword")?.textContent).toBe("const");
+  expect(typescript.querySelector(".code-token-string")?.textContent).toBe('"yes"');
+  expect(typescript.querySelector(".code-token-comment")?.textContent).toContain("// note");
+  const unknown: HTMLElement = [...document.querySelectorAll("code")].find((code) => code.textContent?.includes("plain <text>"))!;
+  expect(unknown.hasAttribute("data-language")).toBe(false);
+  expect(unknown.querySelector("[class^='code-token-']")).toBeNull();
+});
+
+it("highlights shell and JSON fenced blocks", async () => {
+  chat = {
+    ...chat,
+    messages: [{ ...reply, text: '```sh\necho "$HOME" # note\n```\n\n```json\n{"ok": true}\n```' }],
+  };
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText(/echo/);
+  const shell: HTMLElement = document.querySelector("code[data-language='sh']")!;
+  expect(shell.querySelector(".code-token-string")).toBeTruthy();
+  expect(shell.textContent).toContain('"$HOME"');
+  expect(shell.querySelector(".code-token-comment")?.textContent).toContain("# note");
+  const json: HTMLElement = document.querySelector("code[data-language='json']")!;
+  expect(json.querySelector(".code-token-name")?.textContent).toContain("ok");
+  expect(json.querySelector(".code-token-keyword")?.textContent).toBe("true");
+});
+
+it("keeps a streaming fenced block highlighted as it grows", async () => {
+  const reply: ChatMessageView = streaming("```ts\nconst first = 1;", "reply-code");
+  chat = { ...chat, messages: [request], streamingReply: reply };
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await waitFor(() => expect(document.querySelector("code[data-language='ts']")?.textContent).toContain("const first"));
+  const before: HTMLElement = document.querySelector("code[data-language='ts']")!;
+  expect(before.querySelector(".code-token-keyword")?.textContent).toBe("const");
+
+  chat = { ...chat, streamingReply: { ...reply, text: "```ts\nconst first = 1;\nconst second = 2;" } };
+  emit({ type: "chat.changed", project: null });
+  await waitFor(() => expect(document.querySelector("code[data-language='ts']")?.textContent).toContain("const second"));
+  const after: HTMLElement = document.querySelector("code[data-language='ts']")!;
+  expect(after).toBe(before);
+  expect(after.querySelectorAll(".code-token-keyword")).toHaveLength(2);
+  expect(replyBubble()).toBeTruthy();
+});
+
 it("renders a streaming reply as blocks and marks each new block for fading", async () => {
   chat = { ...chat, messages: [request], streamingReply: streaming("First paragraph.\n\nSecond paragraph.", "reply-blocks") };
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);

@@ -148,6 +148,17 @@ const colorGroups: { title: string; kind: "fill" | "text" | "line" | "shadow"; t
     ],
   },
   {
+    title: "Code",
+    kind: "text",
+    tokens: [
+      { name: "--code-name", use: "names and properties in code" },
+      { name: "--code-string", use: "strings in code" },
+      { name: "--code-number", use: "numbers in code" },
+      { name: "--code-keyword", use: "keywords and literals in code" },
+      { name: "--code-comment", use: "comments and punctuation in code" },
+    ],
+  },
+  {
     title: "Text",
     kind: "text",
     tokens: [
