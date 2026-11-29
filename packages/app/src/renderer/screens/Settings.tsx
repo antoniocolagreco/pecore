@@ -41,12 +41,12 @@ const noStates: Record<string, string> = {};
 
 const sections: { id: string; title: string }[] = [
   { id: "you", title: "You" },
+  { id: "protectedMode", title: "Protected mode" },
   { id: "accounts", title: "AI tools" },
   { id: "gitHosting", title: "Git hosting" },
   { id: "trackers", title: "Trackers" },
   { id: "projects", title: "Projects" },
   { id: "limits", title: "Limits" },
-  { id: "protectedMode", title: "Protected mode" },
   { id: "appearance", title: "Appearance" },
   { id: "prerequisites", title: "Diagnostics" },
 ];
@@ -133,7 +133,7 @@ function AccountRow({ name, detail, state, badge, actions, logo, muted, enabled,
   const toggle: ReactNode = enabled !== undefined && onEnabledChange && switchLabel &&
     <Switch ariaLabel={switchLabel} checked={enabled} disabled={toggleDisabled} onCheckedChange={onEnabledChange} />;
   return <Item muted={muted} leading={<Avatar>{logo ? <AiLogo logo={logo} size="md" /> : initials(name)}</Avatar>}
-    title={name} badges={<>{badge}{stateBadge(state)}</>} detail={detail}
+    title={name} badges={<>{stateBadge(state)}{badge}</>} detail={detail}
     actions={(actions || toggle) && <>{actions}{toggle}</>}>
     {children}
   </Item>;
@@ -511,6 +511,20 @@ export function Settings() {
         {value && <Section id="you" title="You" description="How the Assistant and the Project Managers call you.">
           <TextField label="Your name" value={value.user.name ?? ""} disabled={!connected}            onValueChange={(name) => update({ ...value, user: { name: name.trim() ? name : null } })} />
         </Section>}
+        {value && <>
+          <Section id="protectedMode" title="Protected mode" description="Agents run as a separate user, so they cannot read your files or your logins.">
+            <Switch label="Protected mode" detail="You log in once per AI account in Accounts, as pecore-agent." checked={actualProtected} disabled={!connected || protect.busy || settings.saving || !settings.current}
+              onCheckedChange={(checked) => { if (checked) void protect.run(true); else setDisableDialog(true); }} />
+            <ErrorText error={protect.error} />
+          </Section>
+          <Dialog open={disableDialog} onOpenChange={(o) => { if (!o && !protect.busy) setDisableDialog(false); }} title="Turn off protected mode" description="Also remove the pecore-agent user?" width={420}
+            footer={<>
+              <Button disabled={!connected || protect.busy} onClick={() => void protect.run(false)}>Keep user</Button>
+              <Button variant="dangerSolid" disabled={!connected || protect.busy} onClick={() => void protect.run(false, true)}>Remove user</Button>
+            </>}>
+            <ErrorText error={protect.error} />
+          </Dialog>
+        </>}
         <ErrorText error={accounts.error ?? accounts.loadError ?? storedStates.error} />
             <LoginControls id="accounts" title="AI tools" description={actualProtected ? "The accounts that run agents and chats, as the pecore-agent user." : "The accounts that run agents and chats."} accounts={accounts.value?.accounts ?? []} states={states} protectedMode={actualProtected} hideMissing={!showUnavailable}
               onEnabledChange={toggleAccount} toggleDisabled={!connected || accounts.saving}
@@ -576,19 +590,6 @@ export function Settings() {
               </div>
             </Columns>
           </Section>
-
-          <Section id="protectedMode" title="Protected mode" description="Agents run as a separate user, so they cannot read your files or your logins.">
-            <Switch label="Protected mode" detail="You log in once per AI account in Accounts, as pecore-agent." checked={actualProtected} disabled={!connected || protect.busy || settings.saving || !settings.current}
-              onCheckedChange={(checked) => { if (checked) void protect.run(true); else setDisableDialog(true); }} />
-            <ErrorText error={protect.error} />
-          </Section>
-          <Dialog open={disableDialog} onOpenChange={(o) => { if (!o && !protect.busy) setDisableDialog(false); }} title="Turn off protected mode" description="Also remove the pecore-agent user?" width={420}
-            footer={<>
-              <Button disabled={!connected || protect.busy} onClick={() => void protect.run(false)}>Keep user</Button>
-              <Button variant="dangerSolid" disabled={!connected || protect.busy} onClick={() => void protect.run(false, true)}>Remove user</Button>
-            </>}>
-            <ErrorText error={protect.error} />
-          </Dialog>
 
           <Section id="appearance" title="Appearance" description={`The look of ${appName} in light and dark mode.`}>
             <FieldFrame label="Mode">
