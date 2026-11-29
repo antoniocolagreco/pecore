@@ -1,7 +1,7 @@
 {
   "name": "human-decision",
   "tags": ["decision"],
-  "description": "Ask the user a question and follow the branch they choose.",
+  "description": "Pauses the job and asks you a question in Notifications. Each answer is a separate path in the recipe.",
   "kind": "human",
   "interface": "decision",
   "params": {

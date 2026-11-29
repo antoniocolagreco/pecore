@@ -147,7 +147,7 @@ export type HumanInterface = z.infer<typeof HumanInterface>;
 export const humanInterfaces: Readonly<Record<HumanInterface, { readonly label: string; readonly description: string; readonly outcomes: readonly string[] | null }>> = {
   decision: { label: "Decision", description: "Asks a question in Notifications and follows the answer you choose.", outcomes: null },
   "code-review": { label: "Code review", description: "Shows the job's code changes, with the analysis and reviews of the nodes it reads, and asks you to approve, request changes or reject.", outcomes: ["approved", "changes_requested", "rejected"] },
-  "report-review": { label: "Report review", description: "Shows what the nodes it reads produced and asks you to approve, request changes or reject.", outcomes: ["approved", "changes_requested", "rejected"] },
+  "report-review": { label: "Report review", description: "Pauses the job and shows you a document from an earlier step, such as a spec or a test report. You approve it, ask for changes with a note, or reject it.", outcomes: ["approved", "changes_requested", "rejected"] },
 };
 
 export const HumanNode = z.strictObject({ ...Base, ...Runnable, kind: z.literal("human"), interface: HumanInterface });
