@@ -847,6 +847,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         { name: "Mock One" },
         { ...settings, baseBranch: "bad..branch" },
         { ...settings, recipes: ["feature-to-local-commit"] },
+        { ...settings, pm: { name: "Amber", color: "#F97316" } },
         { ...settings, repository: { mode: "new", url: "https://github.com/acme/mock-one.git", account: "missing" } },
       ]) {
         expect((await m.tool("create_project", invalid)).result?.isError).toBe(true);
