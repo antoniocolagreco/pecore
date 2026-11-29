@@ -59,15 +59,60 @@ async function until<T>(fn: () => T | undefined | false, ms = 60000): Promise<T>
   }
 }
 
+async function createSampleProject(root: string): Promise<string> {
+  const sampleProject: string = join(root, "sample-project");
+  const sample: string = join(sampleProject, "sample");
+  await mkdir(join(sample, "src"), { recursive: true });
+  await writeFile(join(sample, "README.md"), "Sample project\n");
+  await writeFile(join(sample, "hello.txt"), "hello\n");
+  await writeFile(join(sample, "src", "sample.txt"), "sample\n");
+  await mkdir(join(sampleProject, "upstream", "src"), { recursive: true });
+  await writeFile(join(sampleProject, "upstream", "src", "sample.txt"), "newer sample\n");
+  for (const dir of [sampleProject, sample, join(sample, "src"), join(sampleProject, "upstream"), join(sampleProject, "upstream", "src")]) {
+    await chmod(dir, 0o755);
+  }
+  for (const file of [join(sample, "README.md"), join(sample, "hello.txt"), join(sample, "src", "sample.txt"), join(sampleProject, "upstream", "src", "sample.txt")]) {
+    await chmod(file, 0o644);
+  }
+  return sampleProject;
+}
+
+type SavedProcess = { home: string | undefined; path: string | undefined; umask: number };
+
+function saveProcess(): SavedProcess {
+  return { home: process.env.HOME, path: process.env.PATH, umask: process.umask() };
+}
+
+async function cleanup(engine: Engine | null, root: string | null, saved: SavedProcess): Promise<void> {
+  try {
+    if (engine) {
+      await engine.setProtectedMode(false, true).catch((error: unknown) => console.error(error));
+      await engine.shutdown();
+    }
+  } finally {
+    process.env.HOME = saved.home;
+    process.env.PATH = saved.path;
+    process.umask(saved.umask);
+    if (root) {
+      await chmod(root, 0o700).catch(() => undefined);
+      await execFileP("sudo", ["-n", "rm", "-rf", "--", root]);
+    }
+  }
+}
+
 describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECTED_E2E=1, passwordless sudo)", () => {
   it("pushes and opens a pull request as the app user while the workdir command has no forge token", async () => {
-    const path: string | undefined = process.env.PATH;
-    const testHome: string | undefined = process.env.HOME;
-    const fixture = await forgeHome();
-    await chmod(join(fixture.home, ".."), 0o711);
-    await fixture.forge.createRepo("acme/shop");
-    const engine: Engine = await Engine.start({ home: fixture.home, templates: fixture.templates, admin });
+    const saved: SavedProcess = saveProcess();
+    let root: string | null = null;
+    let started: Engine | null = null;
     try {
+      const fixture = await forgeHome();
+      root = join(fixture.home, "..");
+      await chmod(root, 0o711);
+      await fixture.forge.createRepo("acme/shop");
+      const sampleProject: string = await createSampleProject(root);
+      const engine: Engine = await Engine.start({ home: fixture.home, templates: fixture.templates, sampleProject, admin });
+      started = engine;
       await createProjectWithRecipes(engine, { id: "shop", name: "Shop", repo: { url: "https://github.com/acme/shop.git", account: forgeAccount.id } }, ["deliver"]);
       const delivery: Recipe = engine.catalog.recipe("deliver")!;
       const write: Node = engine.catalog.node("write-spec")!;
@@ -99,34 +144,27 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
         { node: "push", os_user: appUser }, { node: "pr", os_user: appUser },
       ]);
     } finally {
-      await engine.setProtectedMode(false, true);
-      await engine.shutdown();
-      process.env.PATH = path;
-      process.env.HOME = testHome;
+      await cleanup(started, root, saved);
     }
   }, 120000);
 
   it("runs jobs and chats as pecore-agent, which reaches only its own folders and never the app's tokens, and gives the project back to the app when turned off", async () => {
-    const root: string = await tempDir();
-    await chmod(root, 0o711);
-    const realHome: string | undefined = process.env.HOME;
-    process.env.HOME = join(root, "user");
-    await mkdir(process.env.HOME, { mode: 0o700 });
-    const home: string = join(process.env.HOME, ".pecore");
-    const templates: string = join(root, "templates");
-    const sampleProject: string = join(root, "sample-project");
-    await cp(shippedTemplates, templates, { recursive: true });
-    await writeFile(join(templates, "nodes", "whoami.json"), JSON.stringify(whoami));
-    await writeFile(join(templates, "recipes", "whoami-commit.json"), JSON.stringify(recipe));
-    const sample: string = join(sampleProject, "sample");
-    await mkdir(join(sample, "src"), { recursive: true });
-    await writeFile(join(sample, "README.md"), "Sample project\n");
-    await writeFile(join(sample, "hello.txt"), "hello\n");
-    await writeFile(join(sample, "src", "sample.txt"), "sample\n");
-    await mkdir(join(sampleProject, "upstream", "src"), { recursive: true });
-    await writeFile(join(sampleProject, "upstream", "src", "sample.txt"), "newer sample\n");
-    const engine: Engine = await Engine.start({ home, templates, sampleProject, admin });
+    const saved: SavedProcess = saveProcess();
+    let root: string | null = null;
+    let started: Engine | null = null;
     try {
+      root = await tempDir();
+      await chmod(root, 0o711);
+      process.env.HOME = join(root, "user");
+      await mkdir(process.env.HOME, { mode: 0o700 });
+      const home: string = join(process.env.HOME, ".pecore");
+      const templates: string = join(root, "templates");
+      await cp(shippedTemplates, templates, { recursive: true });
+      await writeFile(join(templates, "nodes", "whoami.json"), JSON.stringify(whoami));
+      await writeFile(join(templates, "recipes", "whoami-commit.json"), JSON.stringify(recipe));
+      const sampleProject: string = await createSampleProject(root);
+      const engine: Engine = await Engine.start({ home, templates, sampleProject, admin });
+      started = engine;
       await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, ["whoami-commit"]);
       const p = homePaths(home);
       const appLogin: string = join(p.harness, appUser, "claude");
@@ -250,10 +288,7 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
       await until(() => project.executor.job(after).state === "succeeded");
       expect((await gitApp(repo, ["show", `factory/${after}:who.txt`])).trim()).toBe(appUser);
     } finally {
-      await engine.setProtectedMode(false, true).catch((error: unknown) => console.error(error));
-      await engine.shutdown();
-      process.env.HOME = realHome;
-      await execFileP("sudo", ["-n", "rm", "-rf", "--", root]);
+      await cleanup(started, root, saved);
     }
   }, 300000);
 });
