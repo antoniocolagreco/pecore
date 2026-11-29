@@ -2,10 +2,10 @@ import { Fragment, forwardRef } from "react";
 import type { ComponentProps, CSSProperties, ReactNode, Ref } from "react";
 import type { ChatConfirmationRow } from "@pecore/schemas";
 import { Button, IconButton } from "./button";
-import { Details, List, ListItem, listItemClass, dataStyles } from "./data";
-import { Alert, Card, Spinner } from "./feedback";
+import { Details, listItemClass, dataStyles } from "./data";
+import { Alert, Spinner } from "./feedback";
 import type { Tone } from "./feedback";
-import { ArrowRightIcon, ArrowUpIcon, XIcon } from "./icons";
+import { ArrowUpIcon, ArrowUpRightIcon, XIcon } from "./icons";
 import s from "./chat.module.css";
 
 export function ChatRegion({ label, children }: { label?: string; children: ReactNode }) {
@@ -193,15 +193,19 @@ export function ChatWelcome({ avatar, title = "Welcome", text, suggestions }: {
 }
 
 export function ChatSuggestions({ children }: { children: ReactNode }) {
-  return <Card className={s.suggestions}><List>{children}</List></Card>;
+  return <ul className={s.suggestions}>{children}</ul>;
 }
 
 export function ChatSuggestion({ icon, disabled, onClick, children }: {
   icon: ReactNode; disabled?: boolean; onClick(): void; children: ReactNode;
 }) {
-  return <ListItem trailing={<ArrowRightIcon />} disabled={disabled} onClick={onClick}>
-    <span className={s.suggestion}>{icon}{children}</span>
-  </ListItem>;
+  return <li>
+    <button type="button" className={s.suggestion} disabled={disabled} onClick={onClick}>
+      <span className={s.suggestionIcon}>{icon}</span>
+      <span className={s.suggestionText}>{children}</span>
+      <ArrowUpRightIcon />
+    </button>
+  </li>;
 }
 
 export function ChatComposerArea({ children }: { children: ReactNode }) {
