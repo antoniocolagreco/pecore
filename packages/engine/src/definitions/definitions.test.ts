@@ -23,10 +23,10 @@ const check = (name: string, outcomes: string[], extra: object = {}) =>
   });
 
 const writer = Node.parse({
-  name: "spec-writer",
-  description: "writes the spec",
+  name: "spec-reviewer",
+  description: "checks the spec",
   kind: "agent",
-  prompt: "spec-writer.md",
+  prompt: "spec-reviewer.md",
   agent: { tier: "strong" },
   outcomes: ["accepted", "rejected"],
   outputs: { accepted: "spec", rejected: "feedback" },
@@ -46,7 +46,7 @@ const builder = Node.parse({
 });
 
 const nodes = new Map<string, Node>([
-  ["spec-writer", writer],
+  ["spec-reviewer", writer],
   ["builder", builder],
   ["lint", check("lint", ["passed", "failed"])],
   ["git-commit", check("git-commit", ["done", "failed"], { outputs: { done: "sha" }, outputRules: { done: { stdoutLastLine: "sha" } } })],
@@ -58,7 +58,7 @@ const recipe = (r: object) => Recipe.parse({ name: "r", description: "r", ...r }
 const local = {
   start: "spec",
   successOutcomes: ["commit:done"],
-  nodes: { spec: { use: "spec-writer" }, code: { use: "builder" }, lint: { use: "lint" }, commit: { use: "git-commit", requires: ["lint"] } },
+  nodes: { spec: { use: "spec-reviewer" }, code: { use: "builder" }, lint: { use: "lint" }, commit: { use: "git-commit", requires: ["lint"] } },
   edges: [
     { from: "spec", on: "accepted", to: "code" },
     { from: "code", on: "done", to: "lint" },
@@ -123,7 +123,7 @@ describe("recipe check", () => {
   const publishing = (publish: object, edges: object[]) => recipe({
     start: "spec",
     successOutcomes: ["publish:done"],
-    nodes: { spec: { use: "spec-writer" }, lint: { use: "lint" }, code: { use: "builder" }, publish: { use: "publish", ...publish } },
+    nodes: { spec: { use: "spec-reviewer" }, lint: { use: "lint" }, code: { use: "builder" }, publish: { use: "publish", ...publish } },
     edges,
   });
   const throughSpec = [
@@ -136,7 +136,7 @@ describe("recipe check", () => {
   const onlyAccepted = throughSpec.filter((edge) => edge.on !== "rejected");
 
   it("gives a command its required input from the node it reads, on every path", () => {
-    expect(checkRecipe(publishing({ reads: ["spec"] }, throughSpec), nodes, true)).toContainEqual({ path: "nodes.publish.reads", message: "Publish needs the spec from Spec Writer. A path reaches Publish without that output. Route it through an outcome of Spec Writer that produces the spec." });
+    expect(checkRecipe(publishing({ reads: ["spec"] }, throughSpec), nodes, true)).toContainEqual({ path: "nodes.publish.reads", message: "Publish needs the spec from Spec Reviewer. A path reaches Publish without that output. Route it through an outcome of Spec Reviewer that produces the spec." });
     expect(checkRecipe(publishing({ reads: ["spec"] }, onlyAccepted), nodes, true)).toEqual([]);
   });
 
@@ -146,7 +146,7 @@ describe("recipe check", () => {
 
   it("rejects two read nodes that produce the same input of a command", () => {
     const candidates: Map<string, Node> = new Map([...nodes, ["lint", check("lint", ["passed", "failed"], { outputs: { passed: "feedback" }, outputRules: { passed: { file: "feedback.txt" } } })]]);
-    expect(checkRecipe(publishing({ reads: ["spec", "lint"] }, onlyAccepted), candidates, true)).toContainEqual({ path: "nodes.publish.reads", message: "Spec Writer and Lint produce the same input for Publish (feedback). Select one source in Reads from." });
+    expect(checkRecipe(publishing({ reads: ["spec", "lint"] }, onlyAccepted), candidates, true)).toContainEqual({ path: "nodes.publish.reads", message: "Spec Reviewer and Lint produce the same input for Publish (feedback). Select one source in Reads from." });
   });
 
   it("rejects reading a node that produces nothing", () => {
@@ -189,8 +189,16 @@ describe("phase 1 gate: shipped templates", () => {
     expect(lib.recipes.has("feature-to-pr")).toBe(true);
     for (const recipe of lib.recipes.values()) {
       expect(recipe.start).toBe("spec");
-      expect(recipe.nodes.spec).toMatchObject({ use: "spec-writer", reads: [] });
+      expect(recipe.nodes.spec).toMatchObject({ use: "spec-reviewer", reads: [] });
     }
+    expect(lib.nodes.get("spec-reviewer")).toMatchObject({
+      name: "spec-reviewer",
+      description: "Checks the job's spec against the code: completes acceptance criteria, test cases and interfaces, asks when something is unclear, or rejects it with the reason.",
+      prompt: "spec-reviewer.md",
+      outcomes: ["success", "rejected"],
+      outputs: { success: "spec", rejected: "feedback" },
+      changesFiles: false,
+    });
   });
 
   it("rejects a connection between incompatible artifact types", () => {
@@ -247,9 +255,9 @@ describe("phase 1 gate: shipped templates", () => {
   });
 
   it.each([
-    ["bugfix-to-pr", "4d0acdff4b1fabe0efe99ac544d2394d82cb6dbe2acfc9447a3e4353f470e8dc"],
-    ["feature-to-local-commit", "6731b23e11f93e40e02e6717b1ce3ec6490fdfa78b63e1b3a9e97e4650997e1e"],
-    ["feature-to-pr", "8f1c560073c868bbad2f72aeb939f2b666282c231158ed87b3e2f690272c887f"],
+    ["bugfix-to-pr", "835a0261be2c88d3d087ed830512229d7493919f2afc147c125e442896c57ba6"],
+    ["feature-to-local-commit", "7e27bf09721ddaf3befa945666540f3c8adb650bede303a8b1681c15bcaf84a9"],
+    ["feature-to-pr", "9ca42b0a42e3dfe98acc8aa9b2a8f0e9dc64265d733db7ee39f106f0e0b64d67"],
   ])("preserves every route of %s when outcomes are identified by their position", async (name, before) => {
     const { nodes } = await loadTemplates(shippedTemplates);
     const recipe: Recipe = JSON.parse(await readFile(join(shippedTemplates, "recipes", name + ".json"), "utf8"));
@@ -282,7 +290,7 @@ describe("phase 1 gate: shipped templates", () => {
       ["git-rebase", ["rebase_conflict"]],
       ["human-decision", ["yes", "no"]],
       ["human-review", ["approved", "changes_requested", "rejected"]],
-      ["spec-writer", ["rejected"]],
+      ["spec-reviewer", ["rejected"]],
     ]);
   });
 
@@ -316,7 +324,7 @@ describe("phase 1 gate: shipped templates", () => {
       node.kind === "agent" ? [[node.name, node.agentSession]] : []);
     expect(sessions.sort(([a], [b]) => a.localeCompare(b))).toEqual([
       ["approver", "new"], ["builder", "job"], ["code-reviewer", "new"], ["post-delivery-to-ticket", "job"],
-      ["resolve-rebase-conflicts", "job"], ["spec-writer", "job"], ["tests-writer", "job"], ["write-pr", "job"],
+      ["resolve-rebase-conflicts", "job"], ["spec-reviewer", "job"], ["tests-writer", "job"], ["write-pr", "job"],
     ]);
   });
 });

@@ -1,9 +1,15 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { DefinitionIconField } from "./DefinitionIcon";
+import { DefinitionIconField, definitionIconName } from "./DefinitionIcon";
 
 afterEach(cleanup);
+
+it("uses the new Spec Reviewer icon for jobs saved with the old node name", () => {
+  const icons = new Map([["node-spec-reviewer", 'url("spec-reviewer")']]);
+  expect(definitionIconName(icons, "node", "spec-writer")).toBe("node-spec-reviewer");
+  expect(definitionIconName(icons, "node", "builder")).toBe("node-default");
+});
 
 it.each(["node", "recipe"] as const)("offers the menu icons and lock for a %s", async (type) => {
   const onChange = vi.fn<(value: string) => void>();

@@ -1228,7 +1228,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       }));
       t.engine.catalog.saveRecipe(Recipe.parse({
         name: "check-request", description: "Write the spec and read the request again", start: "spec",
-        nodes: { spec: { use: "spec-writer" }, read: { use: "echo-request" } },
+        nodes: { spec: { use: "spec-reviewer" }, read: { use: "echo-request" } },
         edges: [{ from: "spec", on: "success", to: "read" }],
         ends: [{ from: "read", on: "success", result: "succeeded" }, { from: "spec", on: "rejected", result: "failed" }],
       }));

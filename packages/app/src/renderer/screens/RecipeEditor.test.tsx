@@ -75,9 +75,9 @@ it("keeps the job request out of Reads from and Requires", async () => {
 it("shows the validation sentence and lets the user clear the base-change step", async () => {
   const recipe: RecipeInput = {
     name: "route", description: "Change the base branch", start: "spec", onBaseChanged: "rebase",
-    nodes: { spec: { use: "spec-writer" }, rebase: { use: "git-rebase" }, pr: { use: "github-pr" } },
+    nodes: { spec: { use: "spec-reviewer" }, rebase: { use: "git-rebase" }, pr: { use: "github-pr" } },
   };
-  const message: string = "GitHub PR needs the spec from Spec Writer. A base change can restart at Git Rebase before Spec Writer has produced it.";
+  const message: string = "GitHub PR needs the spec from Spec Reviewer. A base change can restart at Git Rebase before Spec Reviewer has produced it.";
   api.call.mockClear();
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
     if (route === "listDefinitions") return [];
