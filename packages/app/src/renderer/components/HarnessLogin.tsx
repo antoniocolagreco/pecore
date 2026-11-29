@@ -9,8 +9,73 @@ import { HarnessLoginPanel } from "./HarnessLoginPanel";
 import { ProviderPicker } from "./LoginProviders";
 import { ErrorText, ui } from "./ui";
 import { useOpenLoginUrl } from "./useOpenLoginUrl";
+import s from "./HarnessLogin.module.css";
 
 export type LoginProgress = { lines: string[]; url: string | null; done: boolean; readsCode: boolean; attempt?: number };
+export type AccountLoginProgress = { lines: string[]; url: string | null; done: boolean };
+
+export function AccountLoginOutput({ id, progress, running, openUrl = false }: { id: string; progress?: AccountLoginProgress; running: boolean; openUrl?: boolean }) {
+  const connected: boolean = useConnected();
+  const [code, setCode] = useState("");
+  const send = useAction(async () => {
+    await call("loginCode", { params: { id }, body: { code: code.trim() } });
+    setCode("");
+  });
+  const url: string | undefined = progress?.url && progress.url.startsWith("https://") ? progress.url : undefined;
+  useOpenLoginUrl(id, openUrl && running ? url : undefined);
+  return <>
+    {url && connected && <a href={url} target="_blank" rel="noreferrer">Open login URL</a>}
+    {!!progress?.lines.length && <pre className={s.log} aria-label="Login progress">{progress.lines.join("\n")}</pre>}
+    {running && <form className={ui.row} onSubmit={(event) => { event.preventDefault(); if (connected && !send.busy && code.trim()) void send.run(); }}>
+      <PasswordField label="Login code" disabled={!connected || send.busy} value={code} onValueChange={setCode} />
+      <Button type="submit" size="sm" disabled={!connected || send.busy || !code.trim()}>Send code</Button>
+    </form>}
+    <ErrorText error={send.error} />
+  </>;
+}
+
+export type ForgeLoginFlow = {
+  loginId: string | null;
+  progress: AccountLoginProgress | undefined;
+  busy: boolean;
+  error: string | null;
+  start(host: string): void;
+};
+
+export function useForgeLogin(onDone?: (loginId: string) => void): ForgeLoginFlow {
+  const [loginId, setLoginId] = useState<string | null>(null);
+  const [progress, setProgress] = useState<Record<string, AccountLoginProgress>>({});
+  const finished = useRef<string | null>(null);
+  useLive((message): void => {
+    if (message.type !== "login.progress") return;
+    setProgress((previous) => {
+      const old: AccountLoginProgress | undefined = previous[message.loginId];
+      return { ...previous, [message.loginId]: {
+        lines: [...(old?.done ? [] : old?.lines ?? []), message.text].slice(-200),
+        url: (old?.done ? null : old?.url) ?? message.url,
+        done: message.done,
+      } };
+    });
+  }, []);
+  const start = useAction(async (host: string) => {
+    finished.current = null;
+    const result = await call("startForgeLogin", { body: { host } });
+    setLoginId(result.loginId);
+  });
+  const current: AccountLoginProgress | undefined = loginId ? progress[loginId] : undefined;
+  useEffect(() => {
+    if (!loginId || !current?.done || finished.current === loginId) return;
+    finished.current = loginId;
+    onDone?.(loginId);
+  }, [current?.done, loginId, onDone]);
+  return {
+    loginId,
+    progress: current,
+    busy: start.busy,
+    error: start.error,
+    start: (host) => void start.run(host),
+  };
+}
 type ProgressEntry = LoginProgress & { tick: number };
 type Picker = { name: string; connector: string; loginId?: string; providers: string[] };
 type LoginCheck = { loginId: string; view?: LoginView; error?: string };

@@ -11,7 +11,7 @@ import { ProjectPage } from "./ProjectPage";
 const api = vi.hoisted(() => ({ call: vi.fn() }));
 const live = vi.hoisted(() => ({ connected: true }));
 vi.mock("../api/client", () => ({ call: api.call }));
-vi.mock("../api/live", () => ({ useConnected: () => live.connected, onLive: () => () => undefined }));
+vi.mock("../api/live", () => ({ useConnected: () => live.connected, onLive: () => () => undefined, useLive: () => undefined }));
 
 afterEach(() => {
   cleanup();
@@ -436,6 +436,29 @@ it("disables the repository choice and its label while disconnected", async () =
   expect((local as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByRole("button", { name: "Existing remote repository" }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText("Repository").getAttribute("data-disabled")).toBe("");
+});
+
+it("offers a login for the project's remote host when no account covers it", async () => {
+  const project = Project.parse({ id: "garden", name: "Garden", repo: { url: "https://github.com/alice/garden.git", account: "gh-missing" } });
+  const view = { id: "garden", project, forge: { host: "github.com", forge: "github", tool: "gh", account: null, state: "not_checked", enabled: true, login: true }, creating: false, errors: [] };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
+    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
+    if (route === "getActiveJira") return null;
+    if (route === "startForgeLogin") return { loginId: "tool:gh-github-com", account: "gh-github-com" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+  ], { initialEntries: ["/projects/garden"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  expect(await screen.findByText("Log in to github.com")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Log in" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startForgeLogin", { body: { host: "github.com" } }));
 });
 
 it("deletes the project from the Danger Zone", async () => {

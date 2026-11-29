@@ -1,9 +1,11 @@
+import { useEffect } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
-import { accountEnabled, accountLabel, appName, projectIdCandidate } from "@pecore/schemas";
+import { accountEnabled, accountLabel, appName, forgeForHost, forgeHost, projectIdCandidate } from "@pecore/schemas";
 import type { CreationView, CreateProjectBody, ForgeAccount, ProjectManagerIdentity } from "@pecore/schemas";
-import { call } from "../api/client";
 import { errorText, useAction, useData } from "../api/hooks";
+import { call } from "../api/client";
 import { useConnected } from "../api/live";
+import { AccountLoginOutput, useForgeLogin } from "../components/HarnessLogin";
 import { reasonLabel } from "../components/states";
 import { ErrorText, Page, ui } from "../components/ui";
 import { useViewState } from "../components/useViewState";
@@ -68,7 +70,8 @@ export function NewProjectWizard() {
   const [inputs, setInputs] = useViewState<Inputs>("project.setup.inputs", initialInputs);
   const [creationId, setCreationId] = useViewState("project.setup.creation", resume);
   const restoring: boolean = resume !== null && creationId === resume;
-  const accounts = useData(() => call("getAccounts"), [], (m) => m.type === "login.progress" && m.done);
+  const accounts = useData(() => call("getAccounts"), [], (m) => (m.type === "login.progress" && m.done) || (m.type === "configuration.changed" && m.kind === "accounts"));
+  const forgeLogin = useForgeLogin(() => accounts.reload());
   const settings = useData(() => call("getSettings"), [], (m) => m.type === "configuration.changed" && m.kind === "settings");
   const projectsFolder: string = settings.data?.value.projectsFolder ?? "";
   const creation = useData(
@@ -78,7 +81,11 @@ export function NewProjectWizard() {
   );
   const forgeAccounts: ForgeAccount[] = (accounts.data?.value.accounts ?? []).filter((account): account is ForgeAccount => account.kind === "forge" && accountEnabled(account));
   const available: ForgeAccount[] = forgeAccounts.filter((account) => inputs.mode !== "new" || account.forge === "github" || account.forge === "gitlab");
-  const account: ForgeAccount | undefined = available.find((entry) => entry.id === inputs.account);
+  const enteredHost: string = inputs.url?.trim() ? forgeHost(inputs.url) : "";
+  const selectedAccount: ForgeAccount | undefined = available.find((entry) => entry.id === inputs.account);
+  const account: ForgeAccount | undefined = selectedAccount && (!enteredHost || selectedAccount.host === enteredHost)
+    ? selectedAccount
+    : available.find((entry) => enteredHost !== "" && entry.host === enteredHost) ?? selectedAccount;
   const branchDelivery: boolean = account?.forge === "git" || account?.forge === "codecommit";
   const newRepoUnavailable: boolean = forgeAccounts.length > 0 && !forgeAccounts.some((entry) => entry.forge === "github" || entry.forge === "gitlab");
   const createRepo: string | null = inputs.mode === "new" && account ? "create-repo" : null;
@@ -86,10 +93,27 @@ export function NewProjectWizard() {
     ? `https://${account.host}/${account.user}/${projectIdCandidate(inputs.name.trim(), 1)}.git`
     : "";
   const repoUrl: string = inputs.url ?? suggestedUrl;
+  const host: string = repoUrl.trim() ? forgeHost(repoUrl) : "";
+  const hostForge = host ? forgeForHost(host) : null;
   const folder: string = inputs.folder ?? (projectsFolder && folderIn(projectsFolder, projectIdCandidate(inputs.name.trim(), 1)));
   const valid: boolean = !!inputs.name.trim() && !!inputs.baseBranch.trim() && !!folder.trim() &&
-    (inputs.mode === "local" || (!!account && !!repoUrl.trim()));
+    (inputs.mode === "local" || (!!account && !!repoUrl.trim() && (!host || account.host === host)));
   const update = (changes: Partial<Inputs>) => setInputs((current) => ({ ...current, ...changes }));
+  useEffect(() => {
+    if (inputs.mode === "local") return;
+    if (inputs.account && available.some((entry) => entry.id === inputs.account && (!host || entry.host === host))) return;
+    const match: ForgeAccount | undefined = available.find((entry) => host && entry.host === host) ?? (inputs.mode === "new" ? available[0] : undefined);
+    if (match) update({ account: match.id });
+  }, [accounts.data, host, inputs.account, inputs.mode]);
+  const loginHosts: string[] = inputs.mode === "new" && !available.length
+    ? ["github.com", "gitlab.com"]
+    : host && !account && (hostForge === "github" || hostForge === "gitlab") ? [host] : [];
+  const loginProgress = forgeLogin.progress;
+  const loginRunning: boolean = !!forgeLogin.loginId && !loginProgress?.done;
+  const useGit = useAction(async () => {
+    await call("ensureForgeAccount", { body: { host } });
+    accounts.reload();
+  });
   const create = useAction(async () => {
     if (!valid) return;
     const name: string = inputs.name.trim();
@@ -206,12 +230,28 @@ export function NewProjectWizard() {
                 options={available.map((entry) => ({ value: entry.id, label: accountLabel(entry) }))}
                 placeholder="Select an account"
               />
-              <TextField label={inputs.mode === "new" ? "New repository URL" : "Repository URL"} required mono disabled={!connected || !account} value={repoUrl}
-                placeholder={account ? `https://${account.host}/owner/name.git` : undefined} onValueChange={(url) => update({ url })} />
+              <TextField label={inputs.mode === "new" ? "New repository URL" : "Repository URL"} required mono disabled={!connected} value={repoUrl}
+                placeholder={account ? `https://${account.host}/owner/name.git` : "https://github.com/owner/name.git"} onValueChange={(url) => update({ url })} />
               <ErrorText error={accounts.error} />
-              {accounts.data && available.length === 0 && <Alert tone="warning">
-                {inputs.mode === "new" ? "Add a GitHub or GitLab account in " : "Add a forge account in "}
-                {connected ? <Link to="/settings">Settings</Link> : "Settings"}.
+              {!!loginHosts.length && <Alert tone="warning" title={loginHosts.length === 1 ? `Log in to ${loginHosts[0]}` : "Log in to a Git host"} actions={<>
+                {loginHosts.map((loginHost) => <Button key={loginHost} size="sm" variant="primary" loading={forgeLogin.busy}
+                  disabled={!connected || (!!forgeLogin.loginId && loginRunning)} onClick={() => forgeLogin.start(loginHost)}>{loginHost}</Button>)}
+              </>}>
+                <div className={ui.stack}>
+                  <span>The login adds the account; then choose it here.</span>
+                  {forgeLogin.loginId && <AccountLoginOutput id={forgeLogin.loginId} progress={loginProgress} running={loginRunning} openUrl />}
+                  <ErrorText error={forgeLogin.error} />
+                </div>
+              </Alert>}
+              {inputs.mode === "new" && available.length === 0 && !loginHosts.length && <Alert tone="warning">
+                Add a GitHub or GitLab login in <Link to="/settings">Settings</Link>.
+              </Alert>}
+              {inputs.mode === "existing" && !!host && hostForge === "git" && !account && <Alert tone="warning"
+                actions={<Button size="sm" loading={useGit.busy} disabled={!connected || useGit.busy} onClick={() => void useGit.run()}>Use Git credentials</Button>}>
+                <div className={ui.stack}>
+                  <span>This host uses your Git credentials. No login is needed.</span>
+                  <ErrorText error={useGit.error} />
+                </div>
               </Alert>}
             </div>
           )}

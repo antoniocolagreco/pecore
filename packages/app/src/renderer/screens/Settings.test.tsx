@@ -69,6 +69,7 @@ it("shows a healthy dot, no status badge, the CodeCommit region and monospace ac
   ];
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { "aws-work": "logged_in", "gh-ada": "logged_in" };
     if (route === "listLogins") return logins;
     if (route === "recheckLogin") return logins[0];
     if (route === "recheckAccount") return { state: "logged_in" };
@@ -127,7 +128,7 @@ it("draws AI tools, Git hosting and Trackers as sections with a description and 
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const panels = [
     { name: "AI tools", description: "The accounts that run agents and chats.", first: "Show unavailable" },
-    { name: "Git hosting", description: "The accounts used to push branches and open pull requests.", first: "Add account" },
+    { name: "Git hosting", description: "The accounts used to push branches and open pull requests.", first: "Show unavailable" },
     { name: "Trackers", description: "The accounts used to read and update tickets.", first: "Show unavailable" },
   ];
   for (const { name, description, first } of panels) {
@@ -243,8 +244,35 @@ it("lists Git hosting and MCP tracker accounts once, with the MCP badge before t
   expect(within(trackers).getByText("GitLab").closest("li")!.querySelector('[data-ai-logo="gitlab"]')).toBeTruthy();
 });
 
-it("persists Show unavailable in Trackers across visits", async () => {
+it("persists Show unavailable in Git hosting across visits", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
+  ] });
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { "gh-ada": "logged_out" };
+    return fallback(route);
+  });
   const user = userEvent.setup();
+  const router = createMemoryRouter([
+    { path: "/settings", element: <Settings /> },
+    { path: "/elsewhere", element: <p>Elsewhere</p> },
+  ], { initialEntries: ["/settings?section=accounts"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const forge = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
+  expect(within(forge).queryByText("GitHub")).toBeNull();
+  await user.click(within(forge).getByRole("button", { name: "Show unavailable" }));
+  expect(await within(forge).findByText("ada")).toBeTruthy();
+
+  await act(() => router.navigate("/elsewhere"));
+  await act(() => router.navigate(-1));
+  const restored = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
+  expect(within(restored).getByRole("button", { name: "Hide unavailable" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(restored).getByText("ada")).toBeTruthy();
+});
+
+it("persists Show unavailable in Trackers across visits", async () => {  const user = userEvent.setup();
   const router = createMemoryRouter([
     { path: "/settings", element: <Settings /> },
     { path: "/elsewhere", element: <p>Elsewhere</p> },
@@ -255,8 +283,8 @@ it("persists Show unavailable in Trackers across visits", async () => {
   expect(await within(trackers).findByText("Log in with Jira or connect Atlassian MCP.")).toBeTruthy();
   expect(within(trackers).getByText("Log in with Linear to search and read issues.")).toBeTruthy();
   expect(within(trackers).getByText("Log in with Jira or connect Atlassian MCP.").closest("li")!.querySelector('[data-ai-logo="jira"]')).toBeTruthy();
-  expect(within(trackers).getByText("Add or log in to GitHub in Git hosting.")).toBeTruthy();
-  expect(within(trackers).getByText("Add or log in to GitLab in Git hosting.")).toBeTruthy();
+  expect(within(trackers).getByText("Log in to GitHub from a project that uses it.")).toBeTruthy();
+  expect(within(trackers).getByText("Log in to GitLab from a project that uses it.")).toBeTruthy();
 
   await act(() => router.navigate("/elsewhere"));
   await act(() => router.navigate(-1));
@@ -379,6 +407,7 @@ it("refreshes Trackers when a Git hosting login completes", async () => {
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   const forge = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   await waitFor(() => expect(within(trackers).getByText("Logged out")).toBeTruthy());
+  await user.click(within(forge).getByRole("button", { name: "Show unavailable" }));
   await user.click(await within(forge).findByRole("button", { name: "Log in" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("startAccountLogin", { params: { id: "gh-ada" } }));
   loggedIn = true;
@@ -451,7 +480,6 @@ beforeEach(() => {
     if (route === "getActiveJira") return null;
     if (route === "getSettings") return { value: SettingsSchema.parse({}), sha256: "settings-v1" };
     if (route === "getAccounts") return { value: Accounts.parse({}), sha256: "accounts-v1" };
-    if (route === "getAccountDiscovery") return [];
     if (route === "getAccountStates") return {};
     if (route === "discoverAccounts") return { ok: true };
     if (route === "getSetup") return { workingAccounts: [], harnesses: [
@@ -485,20 +513,21 @@ it("opens Settings without checking accounts or starting discovery", async () =>
   ];
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
-    if (route === "getAccountStates") return { "gh-ada": "checking", atlassian: "logged_in" };
+    if (route === "getAccountStates") return { "gh-ada": "logged_in", atlassian: "logged_in" };
     if (route === "listLogins") return logins;
     return fallback(route);
   });
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
-  await within(within(forge).getByText("GitHub").closest("li")!).findByText("Checking…");
-  await within(trackers).findByRole("img", { name: "Logged in" });
+  await waitFor(() => expect(within(forge).getByRole("img", { name: "Logged in" })).toBeTruthy());
+  const jiraRow: HTMLElement = within(trackers).getByText("Jira").closest("li")!;
+  await within(jiraRow).findByRole("img", { name: "Logged in" });
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("getAccountStates"));
   expect(api.call.mock.calls.filter(([route]) => ["discoverAccounts", "recheckAccount", "recheckLogin"].includes(route))).toEqual([]);
 });
 
-it("shows Checking without Log in in AI tools until the startup check is stored", async () => {
+it("shows Not checked without Log in in AI tools until the startup check is stored", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [
     { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
@@ -515,7 +544,8 @@ it("shows Checking without Log in in AI tools until the startup check is stored"
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const row: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
-  expect(within(row).getByText("Checking…")).toBeTruthy();
+  expect(within(row).getByText("Not checked")).toBeTruthy();
+  expect(within(row).queryByText("Checking…")).toBeNull();
   expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
 
   state = "logged_out";
@@ -526,7 +556,7 @@ it("shows Checking without Log in in AI tools until the startup check is stored"
   expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy();
 });
 
-it("shows Checking without Log in in AI tools while Check runs", async () => {
+it("hides Log in in AI tools while Check runs without a checking row", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [
     { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
@@ -550,39 +580,43 @@ it("shows Checking without Log in in AI tools while Check runs", async () => {
   expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy();
 
   await user.click(check);
-  await waitFor(() => expect(within(row).getByText("Checking…")).toBeTruthy());
-  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
+  await waitFor(() => expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull());
+  expect(within(row).getByText("Logged out")).toBeTruthy();
+  expect(within(row).queryByText("Checking…")).toBeNull();
 
   act(() => finish!(logins[0]!));
   await waitFor(() => expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy());
 });
 
-it("shows Checking without Log in in Git hosting while the account is checked", async () => {
+it("hides Git hosting accounts without a usable login until Show unavailable", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [
     { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
+    { id: "glab-lin", kind: "forge", forge: "gitlab", tool: "glab", host: "gitlab.com", user: "lin", author: { name: "", email: "" } },
+    { id: "gh-bob", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "bob", author: { name: "", email: "" }, enabled: false },
   ] });
-  let states: RouteResult<"getAccountStates"> = { "gh-ada": "checking" };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
-    if (route === "getAccountStates") return states;
+    if (route === "getAccountStates") return { "gh-ada": "logged_in", "glab-lin": "logged_out" };
     return fallback(route);
   });
+  const user = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
-  const row: HTMLElement = (await within(forge).findByText("GitHub")).closest("li")!;
-  expect(await within(row).findByText("Checking…")).toBeTruthy();
-  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
+  await within(forge).findByRole("img", { name: "Logged in" });
+  expect(within(forge).queryByText("GitLab")).toBeNull();
+  const githubRows: HTMLElement[] = within(forge).getAllByText("GitHub").map((element) => element.closest("li")!);
+  expect(githubRows.some((row) => row.textContent?.includes("ada"))).toBe(true);
+  expect(githubRows.some((row) => row.textContent?.includes("bob"))).toBe(true);
 
-  states = { "gh-ada": "logged_out" };
-  act(() => {
-    for (const listener of [...api.listeners]) listener({ type: "accounts.states_changed" });
-  });
-  expect(await within(row).findByText("Logged out")).toBeTruthy();
-  expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy();
+  await user.click(within(forge).getByRole("button", { name: "Show unavailable" }));
+  const gitlab: HTMLElement = (await within(forge).findByText("GitLab")).closest("li")!;
+  expect(within(gitlab).getByText("Logged out")).toBeTruthy();
+  expect(within(gitlab).getByRole("button", { name: "Log in" })).toBeTruthy();
+  expect(within(forge).getByRole("button", { name: "Hide unavailable" }).getAttribute("aria-pressed")).toBe("true");
 });
 
-it("shows Checking without Log in in Git hosting while Check runs", async () => {
+it("hides Log in in Git hosting while Check runs without a checking row", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [
     { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
@@ -597,25 +631,27 @@ it("shows Checking without Log in in Git hosting while Check runs", async () => 
   const user = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
+  await user.click(within(forge).getByRole("button", { name: "Show unavailable" }));
   const row: HTMLElement = (await within(forge).findByText("GitHub")).closest("li")!;
   const check: HTMLButtonElement = within(forge).getByRole("button", { name: "Check" });
   await waitFor(() => expect(check.disabled).toBe(false));
   expect(await within(row).findByRole("button", { name: "Log in" })).toBeTruthy();
 
   await user.click(check);
-  await waitFor(() => expect(within(row).getByText("Checking…")).toBeTruthy());
-  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
+  await waitFor(() => expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull());
+  expect(within(row).getByText("Logged out")).toBeTruthy();
+  expect(within(row).queryByText("Checking…")).toBeNull();
 
   act(() => finish!({ state: "logged_out" }));
   await waitFor(() => expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy());
 });
 
-it("shows Checking without Log in in Trackers while the account is checked", async () => {
+it("shows Not checked without Log in in Trackers until a state is stored", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [
     { id: "atlassian", kind: "service", service: "Atlassian", tool: "atlassian", user: "ada@example.test", site: "team.atlassian.net" },
   ] });
-  let states: RouteResult<"getAccountStates"> = { atlassian: "checking" };
+  let states: RouteResult<"getAccountStates"> = {};
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
     if (route === "getAccountStates") return states;
@@ -624,7 +660,8 @@ it("shows Checking without Log in in Trackers while the account is checked", asy
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   const row: HTMLElement = (await within(trackers).findByText("Jira")).closest("li")!;
-  expect(await within(row).findByText("Checking…")).toBeTruthy();
+  expect(await within(row).findByText("Not checked")).toBeTruthy();
+  expect(within(row).queryByText("Checking…")).toBeNull();
   expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
 
   states = { atlassian: "logged_out" };
@@ -635,7 +672,7 @@ it("shows Checking without Log in in Trackers while the account is checked", asy
   expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy();
 });
 
-it("shows Checking without Log in in Trackers while Check runs", async () => {
+it("hides Log in in Trackers while Check runs without a checking row", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [
     { id: "atlassian", kind: "service", service: "Atlassian", tool: "atlassian", user: "ada@example.test", site: "team.atlassian.net" },
@@ -656,8 +693,9 @@ it("shows Checking without Log in in Trackers while Check runs", async () => {
   expect(await within(row).findByRole("button", { name: "Log in" })).toBeTruthy();
 
   await user.click(check);
-  await waitFor(() => expect(within(row).getByText("Checking…")).toBeTruthy());
-  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
+  await waitFor(() => expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull());
+  expect(within(row).getByText("Logged out")).toBeTruthy();
+  expect(within(row).queryByText("Checking…")).toBeNull();
 
   act(() => finish!({ state: "logged_out" }));
   await waitFor(() => expect(within(row).getByRole("button", { name: "Log in" })).toBeTruthy());
@@ -678,7 +716,7 @@ it("turns an account off and on from its row and skips its login check", async (
   const logins: LoginView[] = [
     { id: "claude-code:local", account: "claude-code", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: false, state: "logged_out", email: null, plan: null, running: false },
   ];
-  let states: RouteResult<"getAccountStates"> = {};
+  let states: RouteResult<"getAccountStates"> = { "gh-ada": "logged_in" };
   api.call.mockImplementation(async (route: string, input?: RouteInput<"putAccounts">) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
     if (route === "getAccountStates") return states;
@@ -727,17 +765,12 @@ it("turns an account off and on from its row and skips its login check", async (
   api.call.mockClear();
   await waitFor(() => expect(within(aiRow).getByRole("switch", { name: "Enable Claude Code" }).matches(":disabled")).toBe(false));
   await user.click(within(aiRow).getByRole("switch", { name: "Enable Claude Code" }));
-  expect(await within(aiRow).findByText("Checking…")).toBeTruthy();
+  expect(await within(aiRow).findByText("Logged out")).toBeTruthy();
+  expect(within(aiRow).queryByText("Checking…")).toBeNull();
   expect(within(aiRow).queryByRole("button", { name: "Log in" })).toBeNull();
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("putAccounts", {
     body: { value: { accounts: expect.arrayContaining([expect.objectContaining({ id: "claude-code", enabled: true })]) }, baseSha256: "accounts-v2" },
   }));
-
-  states = { "claude-code": "checking" };
-  act(() => {
-    for (const listener of [...api.listeners]) listener({ type: "accounts.states_changed" });
-  });
-  expect(await within(aiRow).findByText("Checking…")).toBeTruthy();
 
   states = { "claude-code": "logged_out" };
   act(() => {
@@ -747,13 +780,32 @@ it("turns an account off and on from its row and skips its login check", async (
     }
   });
   expect(await within(aiRow).findByText("Logged out")).toBeTruthy();
-  expect(within(aiRow).getByRole("button", { name: "Log in" })).toBeTruthy();
+  await waitFor(() => expect(within(aiRow).getByRole("button", { name: "Log in" })).toBeTruthy());
 });
 
-it("shows the AI tool logo and fixed colour on a pending AI tool row", async () => {
+it("keeps a provider out of the card until its check finds an account", async () => {
   const fallback = api.call.getMockImplementation()!;
-  api.call.mockImplementation(async (route: string) => route === "getAccountDiscovery" ? ["claude-code"] : fallback(route));
+  let accounts: Accounts = Accounts.parse({ accounts: [] });
+  let logins: LoginView[] = [];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins;
+    return fallback(route);
+  });
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  await screen.findByRole("heading", { name: "AI tools" });
+  expect(screen.queryByText("Claude Code")).toBeNull();
+  expect(screen.queryByText("Checking…")).toBeNull();
+
+  accounts = Accounts.parse({ accounts: [
+    { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+  ] });
+  logins = [
+    { id: "claude-code:local", account: "claude-code", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: true, state: "logged_in", email: "ada@example.test", plan: "Pro", running: false },
+  ];
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "configuration.changed", kind: "accounts" });
+  });
   const pending: HTMLElement = (await screen.findByText("Claude Code")).closest("li")!;
   const logo: HTMLElement = pending.querySelector('[data-ai-logo="claude"]')!;
   expect(logo).toBeTruthy();
@@ -1344,7 +1396,7 @@ it.each([
   });
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const pi: HTMLElement = (await screen.findByText("Pi")).closest("li")!;
-  expect(within(pi).getByText("Checking…")).toBeTruthy();
+  expect(within(pi).getByText("Not checked")).toBeTruthy();
   expect(within(pi).queryByText("No models")).toBeNull();
   checked = true;
   act(() => {
@@ -1414,7 +1466,7 @@ it("checks only the accounts in the selected panel and keeps Check out of accoun
   expect(api.call.mock.calls.some(([route]) => route === "discoverAccounts")).toBe(true);
 });
 
-it("leaves accounts that are still being checked out of the Check targets", async () => {
+it("rechecks hidden Git hosting accounts without showing a checking row", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [
     { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
@@ -1422,108 +1474,51 @@ it("leaves accounts that are still being checked out of the Check targets", asyn
   ] });
   api.call.mockImplementation(async (route: string) => {
     if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
-    if (route === "getAccountStates") return { "gh-ada": "checking", "glab-lin": "logged_out" };
-    if (route === "recheckAccount") return { state: "logged_in" };
+    if (route === "getAccountStates") return { "gh-ada": "logged_out" };
+    if (route === "recheckAccount") return new Promise<{ state: "logged_out" }>(() => undefined);
     return fallback(route);
   });
   const user = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
-  await within(forge).findByText("Checking…");
+  await screen.findByText("No working Git hosting account. Show unavailable lists the accounts found on this computer; a project's page offers the login for its repository's host.");
   api.call.mockClear();
   await user.click(within(forge).getByRole("button", { name: "Check" }));
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("recheckAccount", { params: { id: "glab-lin" } }));
-  expect(api.call).not.toHaveBeenCalledWith("recheckAccount", { params: { id: "gh-ada" } });
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("recheckAccount", { params: { id: "gh-ada" } }));
+  expect(api.call).toHaveBeenCalledWith("recheckAccount", { params: { id: "glab-lin" } });
+  expect(within(forge).queryByText("Checking…")).toBeNull();
 });
 
-it("shows a new CodeCommit account as not checked until its check starts", async () => {
-  let accounts: Accounts = { accounts: [] };
-  let hash: string = "account-v1";
-  let states: RouteResult<"getAccountStates"> = {};
-  api.call.mockImplementation(async (route: string, input?: RouteInput<"putAccounts"> | RouteInput<"getForgeAccountDefaults">) => {
-    if (route === "getSettings") return { value: SettingsSchema.parse({}), sha256: "settings-v1" };
-    if (route === "getAccounts") return { value: accounts, sha256: hash };
-    if (route === "getAccountDiscovery") return [];
-    if (route === "getAccountStates") return states;
-    if (route === "getActiveJira") return null;
-    if (route === "discoverAccounts") return { ok: true };
-    if (route === "getStatus") return { homeFindings: [], globalPause: false, notifications: 0, interrupted: 0, version: "test" };
-    if (route === "getForgeAccountDefaults") return {
-      author: { name: "", email: "" },
-      codeCommit: input?.query?.awsProfile === "default" ? { host: "git-codecommit.eu-west-1.amazonaws.com", user: "ada" } : null,
-    };
-    if (route === "listLogins") return [];
-    if (route === "putAccounts" && input?.body) {
-      accounts = Accounts.parse(input.body.value);
-      hash += "-next";
-      return { sha256: hash };
-    }
-    throw new Error(`Unexpected route ${route}`);
-  });
-  const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
-  const add: HTMLButtonElement = within(forge).getByRole("button", { name: "Add account" });
-  await waitFor(() => expect(add.disabled).toBe(false));
-  await user.click(add);
-  const dialog = within(await screen.findByRole("dialog", { name: "Add a Git hosting account" }));
-  dialog.getByRole("combobox", { name: "Service" }).focus();
-  await user.keyboard("{ArrowDown}");
-  await user.click(await screen.findByRole("option", { name: "AWS CodeCommit" }));
-  const submit: HTMLButtonElement = dialog.getByRole("button", { name: "Add account" });
-  await waitFor(() => expect(submit.disabled).toBe(false));
-  await user.click(submit);
-  const row: HTMLElement = (await within(forge).findByText("AWS CodeCommit")).closest("li")!;
-  expect(await within(row).findByText("Not checked")).toBeTruthy();
-  expect(within(row).queryByText("Checking…")).toBeNull();
-  expect(within(row).queryByRole("button", { name: "Log in" })).toBeNull();
-
-  states = { "aws-default": "checking" };
-  act(() => {
-    for (const listener of [...api.listeners]) listener({ type: "accounts.states_changed" });
-  });
-  expect(await within(row).findByText("Checking…")).toBeTruthy();
-
-  states = { "aws-default": "logged_in" };
-  act(() => {
-    for (const listener of [...api.listeners]) listener({ type: "accounts.states_changed" });
-  });
-  expect(await within(row).findByRole("img", { name: "Logged in" })).toBeTruthy();
-});
-
-it("shows checking only in the pending provider rows and keeps other settings usable", async () => {
+it("shows no provider rows while discovery runs and keeps other settings usable", async () => {
   const fallback = api.call.getMockImplementation()!;
-  let pending: RouteResult<"getAccountDiscovery"> = ["claude-code", "github", "codecommit"];
-  const accounts: Accounts = { accounts: [] };
+  let accounts: Accounts = { accounts: [] };
   api.call.mockImplementation(async (route: string) => {
-    if (route === "getAccountDiscovery") return pending;
-    if (route === "getAccounts") return { value: { accounts: [...accounts.accounts] }, sha256: String(accounts.accounts.length) };
+    if (route === "getAccounts") return { value: accounts, sha256: String(accounts.accounts.length) };
     if (route === "listLogins") return [];
-    if (route === "recheckAccount") return { state: "logged_in" };
     return fallback(route);
   });
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   expect(await screen.findByRole("textbox", { name: "Your name" })).toBeTruthy();
   const aiSection: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
-  expect(within(aiSection).getByText("Claude Code")).toBeTruthy();
   const forgeSection: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
-  const pendingForge = within(forgeSection).getByRole("list", { name: "Checking for accounts" });
-  expect(within(pendingForge).getByText("GitHub")).toBeTruthy();
-  expect(within(pendingForge).getByText("AWS CodeCommit")).toBeTruthy();
-  expect(within(forgeSection).getByRole<HTMLButtonElement>("button", { name: "Add account" }).disabled).toBe(false);
-  expect(screen.queryByText(/No AI tools yet/)).toBeNull();
+  expect(within(aiSection).queryByText("Claude Code")).toBeNull();
+  expect(within(forgeSection).queryByText("GitHub")).toBeNull();
+  expect(screen.queryByText("Checking…")).toBeNull();
+  expect(screen.queryByRole("list", { name: "Checking for accounts" })).toBeNull();
 
-  pending = ["claude-code", "codecommit"];
-  accounts.accounts.push({ id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } });
+  accounts = Accounts.parse({ accounts: [
+    { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
+  ] });
   act(() => {
     for (const listener of api.listeners) {
       listener({ type: "configuration.changed", kind: "accounts" });
       listener({ type: "accounts.discovery_changed" });
     }
   });
+  expect(await within(forgeSection).findByText("No working Git hosting account. Show unavailable lists the accounts found on this computer; a project's page offers the login for its repository's host.")).toBeTruthy();
+  await userEvent.setup().click(within(forgeSection).getByRole("button", { name: "Show unavailable" }));
   expect(await within(forgeSection).findByText("ada")).toBeTruthy();
-  await waitFor(() => expect(within(pendingForge).queryByText("GitHub")).toBeNull());
-  expect(within(pendingForge).getByText("AWS CodeCommit")).toBeTruthy();
+  expect(within(forgeSection).getByText("Not checked")).toBeTruthy();
 });
 
 it("loads preferences and saves the updated name with its current revision", async () => {
@@ -1550,103 +1545,37 @@ it("selects a bundled theme from Appearance", async () => {
   }), { timeout: 1500 });
 });
 
-it.each([
-  { service: "GitHub", placeholder: "github.com", server: true, aws: false, required: false },
-  { service: "GitLab", placeholder: "gitlab.com", server: true, aws: false, required: false },
-  { service: "AWS CodeCommit", placeholder: "", server: false, aws: true, required: false },
-  { service: "Private Git server", placeholder: "git.example.com", server: true, aws: false, required: true },
-])("only asks for the fields needed by $service", async ({ service, placeholder, server, aws, required }) => {
-  const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const forgeHeader: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
-  const add: HTMLButtonElement = within(forgeHeader).getByRole("button", { name: "Add account" });
-  await waitFor(() => expect(add.disabled).toBe(false));
-  await user.click(add);
-  const dialog = within(await screen.findByRole("dialog", { name: "Add a Git hosting account" }));
-  const picker: HTMLElement = dialog.getByRole("combobox", { name: "Service" });
-  if (service !== "GitHub") {
-    picker.focus();
-    await user.keyboard("{ArrowDown}");
-    await user.click(await screen.findByRole("option", { name: service }));
-  }
-  expect(dialog.queryByRole("textbox", { name: "Username" })).toBeNull();
-  const host: HTMLInputElement | null = dialog.queryByRole("textbox", { name: "Server" });
-  const profile: HTMLInputElement | null = dialog.queryByRole("textbox", { name: "AWS profile" });
-  expect(!!host).toBe(server);
-  expect(!!profile).toBe(aws);
-  if (host) {
-    expect(host.placeholder).toBe(placeholder);
-    expect(host.required).toBe(required);
-  }
-  if (profile) expect(profile.value).toBe("default");
-  const name: HTMLInputElement = dialog.getByRole("textbox", { name: "Commit author name" });
-  const email: HTMLInputElement = dialog.getByRole("textbox", { name: "Commit author email" });
-  await waitFor(() => expect(name.value).toBe("Local Author"));
-  expect(email.value).toBe("local@example.com");
-  await user.clear(name);
-  await user.type(name, "Edited");
-  expect(name.value).toBe("Edited");
-});
-
-it.each([
-  { service: "GitHub", id: "gh-github-com", host: "github.com", user: "", login: true, logo: "github" },
-  { service: "GitLab", id: "glab-gitlab-com", host: "gitlab.com", user: "", login: true, logo: "gitlab" },
-  { service: "AWS CodeCommit", id: "aws-default", host: "git-codecommit.eu-west-1.amazonaws.com", user: "ada", login: false, logo: "aws" },
-  { service: "Private Git server", id: "git-git-example-com", host: "git.example.com", user: "", login: false, logo: "git" },
-])("saves a $service account with blank author fields, shows its logo and allows later edits", async ({ service, id, host, user: username, login, logo }) => {
-  let accounts: Accounts = { accounts: [] };
-  let hash: string = "account-v1";
-  api.call.mockImplementation(async (route: string, input?: RouteInput<"putAccounts"> | RouteInput<"getForgeAccountDefaults">) => {
-    if (route === "getSettings") return { value: SettingsSchema.parse({}), sha256: "settings-v1" };
-    if (route === "getAccounts") return { value: accounts, sha256: hash };
-    if (route === "getAccountDiscovery") return [];
-    if (route === "getAccountStates") return {};
-    if (route === "discoverAccounts") return { ok: true };
-    if (route === "getStatus") return { homeFindings: [], globalPause: false, notifications: 0, interrupted: 0, version: "test" };
-    if (route === "getForgeAccountDefaults") return {
-      author: { name: "", email: "" },
-      codeCommit: input?.query?.awsProfile === "default" ? { host, user: username } : null,
-    };
-    if (route === "listLogins") return [];
-    if (route === "recheckAccount") return { state: "logged_out" };
-    if (route === "startAccountLogin") return { loginId: `tool:${id}` };
+it("edits a discovered Git hosting account without the Add account dialog", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  let accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
+  ] });
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"putAccounts">) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { "gh-ada": "logged_in" };
+    if (route === "getForgeAccountDefaults") return { author: { name: "Local Author", email: "local@example.com" }, codeCommit: null };
     if (route === "putAccounts" && input?.body) {
       accounts = Accounts.parse(input.body.value);
-      hash += "-next";
-      return { sha256: hash };
+      return { sha256: "accounts-v2" };
     }
-    throw new Error(`Unexpected route ${route}`);
+    return fallback(route);
   });
-  const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
+  const user = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const forgeHeader: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
-  const add: HTMLButtonElement = within(forgeHeader).getByRole("button", { name: "Add account" });
-  await waitFor(() => expect(add.disabled).toBe(false));
-  await user.click(add);
-  const dialog = within(await screen.findByRole("dialog"));
-  if (service !== "GitHub") {
-    dialog.getByRole("combobox", { name: "Service" }).focus();
-    await user.keyboard("{ArrowDown}");
-    await user.click(await screen.findByRole("option", { name: service }));
-  }
-  if (service === "Private Git server") await user.type(dialog.getByRole("textbox", { name: "Server" }), host);
-  expect(dialog.getByRole<HTMLInputElement>("textbox", { name: "Commit author email" }).value).toBe("");
-  const submit: HTMLButtonElement = dialog.getByRole("button", { name: "Add account" });
-  await waitFor(() => expect(submit.disabled).toBe(false));
-  await user.click(submit);
-  if (login) {
-    await waitFor(() => expect(api.call).toHaveBeenCalledWith("startAccountLogin", { params: { id } }));
-    act(() => { for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: `tool:${id}`, text: "Login ended", url: null, done: true, readsCode: false }); });
-  }
-  const editButton: HTMLButtonElement = await screen.findByRole("button", { name: "Edit" });
-  if (!login) expect(api.call).not.toHaveBeenCalledWith("startAccountLogin", expect.anything());
-  expect(editButton.closest("li")!.querySelector(`[data-ai-logo="${logo}"]`)).toBeTruthy();
-  expect(accounts.accounts[0]).toMatchObject({ host, user: username, author: { name: "", email: "" }, ...(service === "AWS CodeCommit" && { awsProfile: "default" }) });
-  await user.click(editButton);
+  const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
+  expect(within(forge).queryByRole("button", { name: "Add account" })).toBeNull();
+  const row: HTMLElement = (await within(forge).findByText("GitHub")).closest("li")!;
+  await user.click(within(row).getByRole("button", { name: "Edit" }));
   const edit = within(await screen.findByRole("dialog", { name: "Edit Git hosting account" }));
-  const usernameField: HTMLElement = edit.getByRole("textbox", { name: "Username" });
-  await user.clear(usernameField);
-  await user.type(usernameField, "alice");
+  expect(edit.queryByRole("combobox", { name: "Service" })).toBeNull();
+  expect(edit.queryByRole("textbox", { name: "Server" })).toBeNull();
+  expect(edit.queryByRole("textbox", { name: "AWS profile" })).toBeNull();
+  const username: HTMLElement = edit.getByRole("textbox", { name: "Username" });
+  await user.clear(username);
+  await user.type(username, "grace");
+  const name: HTMLElement = edit.getByRole("textbox", { name: "Commit author name" });
+  await user.clear(name);
+  await user.type(name, "Grace");
   await user.click(edit.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(accounts.accounts[0]).toMatchObject({ id, user: "alice" }));
+  await waitFor(() => expect(accounts.accounts[0]).toMatchObject({ id: "gh-ada", user: "grace", author: { name: "Grace", email: "local@example.com" } }));
 });
