@@ -567,7 +567,7 @@ export function Settings() {
               <NumberField label="Concurrent agents" fullWidth value={value.limits.agents} min={1} onValueChange={(agents) => update({ ...value, limits: { ...value.limits, agents: agents ?? 0 } })} />
               <NumberField label="Minimum free disk" fullWidth unit="GB" value={value.minFreeDiskGb} min={0} step={0.5} onValueChange={(gb) => update({ ...value, minFreeDiskGb: gb ?? 0 })} />
               <div id="mergeCheckSec">
-                <NumberField label="Merge check" fullWidth unit="sec" value={value.mergeCheckSec} min={1} onValueChange={(seconds) => update({ ...value, mergeCheckSec: seconds ?? 0 })} description={`How often ${appName} checks whether a pull request was merged.`} />
+                <NumberField label="Merge check" fullWidth unit="min" value={value.mergeCheckSec / 60} min={1} onValueChange={(minutes) => update({ ...value, mergeCheckSec: (minutes ?? 0) * 60 })} description={`How often ${appName} checks whether a pull request was merged.`} />
               </div>
               <div id="servicesRuntime">
                 <Select label="Services runtime" value={value.servicesRuntime ?? "none"}

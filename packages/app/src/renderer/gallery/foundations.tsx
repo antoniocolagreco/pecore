@@ -295,7 +295,7 @@ const sizeGroups: { title: string; tokens: Token[]; shape: "height" | "square" |
   { title: "Rows", shape: "height", tokens: [{ name: "--row-h-lg", use: "table rows" }, { name: "--row-h", use: "menu and list rows" }, { name: "--row-h-sm", use: "table headers, compact rows" }, { name: "--mini-h", use: "buttons inside fields" }, { name: "--tag-h", use: "badges, counters, key hints" }] },
   { title: "Icons", shape: "square", tokens: [{ name: "--icon-button-size", use: "icon buttons" }, { name: "--icon-button-size-sm", use: "small icon buttons" }, { name: "--icon-size", use: "icon size md" }, { name: "--icon-size-sm", use: "icon next to text (default)" }, { name: "--icon-size-xs", use: "arrows and crosses in fields" }] },
   { title: "Radius", shape: "radius", tokens: [{ name: "--radius-lg", use: "cards, panels, dialogs" }, { name: "--radius", use: "fields, buttons, menus" }, { name: "--radius-sm", use: "small items inside controls" }] },
-  { title: "Spacing", shape: "height", tokens: [{ name: "--space-panel", use: "between panels" }, { name: "--space-field", use: "between fields in a panel" }, { name: "--gap", use: "between items in a row" }] },
+  { title: "Spacing", shape: "height", tokens: [{ name: "--space-panel", use: "between panels" }, { name: "--space-field", use: "between fields in a panel" }, { name: "--space-card", use: "between cards in a grid" },{ name: "--gap", use: "between items in a row" }] },
 ];
 
 export function Sizes() {
