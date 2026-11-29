@@ -15,11 +15,12 @@ import { HighlightedCode, codeLanguage, codeLanguageName } from "../components/c
 import { ExportFindings, ImportSelectionFields, ProjectSecurityReview, useImportSelection } from "../components/ProjectShare";
 import { StateLabel } from "../components/states";
 import type { StateInfo } from "../components/states";
-import { ErrorText, ui } from "../components/ui";
+import { ErrorText } from "../components/ui";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, RadioGroup } from "../ds/choice";
-import { List, ListItem, TextTable, dataStyles, listItemClass } from "../ds/data";
-import { Alert, Badge, Card, Spinner } from "../ds/feedback";
+import { CodeBlock, List, ListItem, TextTable, dataStyles, listItemClass } from "../ds/data";
+import { Alert, Badge, Card, DropOverlay, Spinner } from "../ds/feedback";
+import { Inline } from "../ds/layout";
 import { TextField } from "../ds/field";
 import { ArrowRightIcon, ArrowUpIcon, BellIcon, BookIcon, BranchIcon, ClipIcon, ClockIcon, CompactIcon, FolderIcon, PlayIcon, SparkIcon, TrashIcon, XIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
@@ -311,7 +312,7 @@ function FormCard({ action, form, connected }: { action: ChatActionView; form: C
     const given: Record<string, ChatFormAnswer> = object(target.answers) as Record<string, ChatFormAnswer>;
     return <section className={s.action} aria-label={form.title ?? "Questions"}>
       <div className={s.actionHead}><SparkIcon /><strong>{form.title ?? "Questions"}</strong><span className={s.actionMeta}>{state === "answered" ? "Answered" : state === "approved" ? "Completed" : state === "cancelled" ? "Rejected" : state === "running" ? "Running" : state === "failed" ? "Failed" : state === "interrupted" ? "Interrupted" : "Not answered"}</span></div>
-      {typeof target.details === "string" && <pre className={s.actionDetails}>{target.details}</pre>}
+      {typeof target.details === "string" && <CodeBlock>{target.details}</CodeBlock>}
       <ErrorText error={string(target.error)} />
       {target.loginNeeded === true && <Link to="/settings?section=accounts">Open Accounts to sign in</Link>}
       {state === "answered" && <ul className={s.formAnswers}>{form.questions.map(({ id, prompt }) => <li key={id}>
@@ -321,12 +322,12 @@ function FormCard({ action, form, connected }: { action: ChatActionView; form: C
   }
   if (target.nodeProposal) return <section className={s.action} aria-label={form.title}>
     <div className={s.actionHead}><SparkIcon /><strong>{form.title}</strong></div>
-    <pre className={s.actionDetails}>{string(target.details)}</pre>
+    <CodeBlock>{string(target.details)}</CodeBlock>
     <ErrorText error={submit.error} />
-    <div className={ui.row}>
+    <Inline>
       <Button variant="primary" size="sm" disabled={!connected || submit.busy} onClick={() => void submit.run("Approve")}>Approve</Button>
       <Button variant="secondary" size="sm" disabled={!connected || submit.busy} onClick={() => void submit.run("Reject")}>Reject</Button>
-    </div>
+    </Inline>
   </section>;
   const problem: string | null = chatFormProblem(form, answers);
   const busy: boolean = submit.busy || !connected;
@@ -340,7 +341,7 @@ function FormCard({ action, form, connected }: { action: ChatActionView; form: C
         draft={drafts[question.id] ?? { choices: [], other: false, text: "" }}
         onChange={(draft) => setDrafts((old) => ({ ...old, [question.id]: draft }))} />)}
       <ErrorText error={submit.error} />
-      <div><Button type="submit" variant="primary" size="sm" disabled={busy || problem !== null} loading={submit.busy}>Send</Button></div>
+      <Inline><Button type="submit" variant="primary" size="sm" disabled={busy || problem !== null} loading={submit.busy}>Send</Button></Inline>
     </form>
   );
 }
@@ -809,7 +810,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ s
 
   return (
     <div className={s.composerWrap}>
-      {dragging && <div className={s.dropNotice} role="status">{disabled ? "The chat is not available" : "Drop files to attach"}</div>}
+      {dragging && <DropOverlay>{disabled ? "The chat is not available" : "Drop files to attach"}</DropOverlay>}
       {context && <ul className={`${s.chips} ${s.contextBar}`} aria-label="Context">
         <li className={s.chip} title={`${context.scope}: ${context.label}`}>
           <span className={s.contextScope}>{context.scope}:</span>{" "}
@@ -952,7 +953,7 @@ function DefinitionPreview({ path, onClose }: { path: string; onClose(): void })
     <Dialog open title={path} onOpenChange={(open) => !open && onClose()} width={720} footer={<Button onClick={onClose}>Close</Button>}>
       <ErrorText error={file.error} />
       {file.loading && <Spinner />}
-      {file.data && <pre className={s.definition}>{file.data.content}</pre>}
+      {file.data && <CodeBlock>{file.data.content}</CodeBlock>}
     </Dialog>
   );
 }

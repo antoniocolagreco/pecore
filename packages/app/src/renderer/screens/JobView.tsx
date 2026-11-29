@@ -10,14 +10,15 @@ import { isFinal, JobControls } from "../components/JobControls";
 import { JobGraph, latestRuns, useRecipe } from "../components/JobGraph";
 import { NodeRunDetail } from "../components/NodeRunDetail";
 import { jobState, StateLabel } from "../components/states";
-import { duration, ErrorText, Page, time, ui } from "../components/ui";
+import { duration, ErrorText, Page, time } from "../components/ui";
 import { useViewState } from "../components/useViewState";
 import { Button } from "../ds/button";
-import { TextTable } from "../ds/data";
-import { Tabs } from "../ds/data";
-import { Alert, Badge, Card, EmptyState, Spinner } from "../ds/feedback";
-import { ArrowRightIcon, FolderIcon } from "../ds/icons";
-import s from "./JobView.module.css";
+import { Item, ItemList, Tabs, TextTable } from "../ds/data";
+import { Alert, Badge, Card, EmptyState, Section, Spinner } from "../ds/feedback";
+import { FieldGroup } from "../ds/field";
+import { ArrowRightIcon, BranchIcon, FolderIcon } from "../ds/icons";
+import { Inline, Split, Stack } from "../ds/layout";
+import { IconText, Text } from "../ds/text";
 
 type Tab = "graph" | "history" | "request";
 type HistoryEntry = { run: NodeRunView; attempt: AttemptView | null; index: number };
@@ -69,33 +70,28 @@ function Result({ detail, definitions }: { detail: JobDetail; definitions: Retur
     return node?.kind === "command" && node.outcomes.some((outcome) => outcome === "success" || outcome === "passed");
   });
   return (
-    <Card padded>
-      <section className={ui.stack} aria-label="Result">
-        <h2 className={s.sectionTitle}>Result</h2>
-        <div className={ui.row}><StateLabel info={{ ...jobState(job), detail: null }} />{outcome && <code>{outcome}</code>}</div>
+    <Section title="Result">
+        <Inline><StateLabel info={{ ...jobState(job), detail: null }} />{outcome && <Badge>{outcome}</Badge>}</Inline>
         {diff && (
-          <section>
-            <h3>Files changed</h3>
-            <ErrorText error={files.error} />
-            {files.data?.length === 0 && <p>No changed files in the diff.</p>}
-            {!!files.data?.length && (
-              <>
-                <ul>{files.data.slice(0, fileLimit).map((name) => <li key={name}><code>{name}</code></li>)}</ul>
-                {files.data.length > fileLimit && <Button disabled={!connected} onClick={() => setFileLimit(fileLimit + 40)}>Show more</Button>}
-              </>
-            )}
-            <Button disabled={!connected} onClick={() => setPatchOpen(!patchOpen)} aria-expanded={patchOpen}>Diff</Button>
+          <FieldGroup label="Files changed" error={files.error?.message}>
+            {files.data?.length === 0 && <Text tone="muted">No changed files in the diff.</Text>}
+            {!!files.data?.length && <ItemList label="Files changed">
+              {files.data.slice(0, fileLimit).map((name) => <Item key={name} title={<Text mono size="sm">{name}</Text>} />)}
+            </ItemList>}
+            <Inline>
+              {!!files.data && files.data.length > fileLimit && <Button disabled={!connected} onClick={() => setFileLimit(fileLimit + 40)}>Show more</Button>}
+              <Button disabled={!connected} onClick={() => setPatchOpen(!patchOpen)} aria-expanded={patchOpen}>Diff</Button>
+            </Inline>
             {patchOpen && <ArtifactView scope="result" artifact={diff} analysis={risk} />}
-          </section>
+          </FieldGroup>
         )}
-        {!!checks.length && (
-          <section><h3>Checks</h3><ul>{checks.map((run) => <li key={run.node}>{run.node} · {run.outcome ?? run.failureReason ?? run.state}</li>)}</ul></section>
-        )}
-        {review && <section><h3>Latest code review</h3><ArtifactView scope="result" artifact={review} /></section>}
-        {(delivered.data || branchDelivered) && <section><h3>Delivery</h3>{delivered.data ? <PullRequestLink url={delivered.data} /> : <code>{job.branch}</code>}</section>}
+        {!!checks.length && <FieldGroup label="Checks">
+          <ItemList label="Checks">{checks.map((run) => <Item key={run.node} title={run.node} detail={run.outcome ?? run.failureReason ?? run.state} />)}</ItemList>
+        </FieldGroup>}
+        {review && <FieldGroup label="Latest code review"><ArtifactView scope="result" artifact={review} /></FieldGroup>}
+        {(delivered.data || branchDelivered) && <FieldGroup label="Delivery">{delivered.data ? <PullRequestLink url={delivered.data} /> : <Text mono>{job.branch}</Text>}</FieldGroup>}
         <ErrorText error={delivered.error} />
-      </section>
-    </Card>
+    </Section>
   );
 }
 
@@ -115,7 +111,7 @@ function History({ detail, selected, onSelect }: { detail: JobDetail; selected: 
   if (!entries.length) return <EmptyState title="No runs yet." />;
   const now: number = Date.now();
   return (
-    <div>
+    <Stack>
       <TextTable hover>
         <thead><tr><th>Node</th><th>Attempt</th><th>Outcome</th><th>Duration</th><th>Failure reason</th></tr></thead>
         <tbody>{entries.slice(page * historyPageSize, (page + 1) * historyPageSize).map(({ run, attempt, index }) => {
@@ -133,12 +129,12 @@ function History({ detail, selected, onSelect }: { detail: JobDetail; selected: 
         })}</tbody>
       </TextTable>
       {entries.length > historyPageSize && (
-        <div className={ui.row}>
+        <Inline>
           <Button disabled={!connected || page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
           <Button disabled={!connected || (page + 1) * historyPageSize >= entries.length} onClick={() => setPage(page + 1)}>Show more</Button>
-        </div>
+        </Inline>
       )}
-    </div>
+    </Stack>
   );
 }
 
@@ -175,12 +171,12 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
   const selectedNodeName: string | undefined = selected ? recipe.data?.recipe.nodes[selected.node]?.use : undefined;
   const info = jobState(job);
   const graph = (
-    <div className={s.graph}>
+    <Stack>
       {recipe.data
         ? <JobGraph recipe={recipe.data.recipe} definitions={recipe.data.definitions} runs={nodeRuns} selected={selection} onSelect={setSelection} />
         : !recipe.error && <Spinner />}
       <ErrorText error={recipe.error} />
-    </div>
+    </Stack>
   );
   return (
     <Page
@@ -190,12 +186,12 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
         <JobControls job={job} />
       </>}
     >
-      <div className={s.meta}>
+      <Inline>
         <StateLabel info={info} />
-        <span className={s.metaItem}><FolderIcon />{job.projectId}</span>
-        <span className={s.metaItem}><code>{job.branch}</code><ArrowRightIcon size="xs" /><code>{job.target}</code></span>
+        <IconText icon={<FolderIcon />} tone="muted">{job.projectId}</IconText>
+        <Inline><Badge><BranchIcon />{job.branch}</Badge><ArrowRightIcon size="xs" /><Badge><BranchIcon />{job.target}</Badge></Inline>
         {job.mergedAt !== null && <Badge tone="success">Merged</Badge>}
-      </div>
+      </Inline>
       {mergeStatus && <Alert tone="accent">{mergeStatus}</Alert>}
       <ErrorText error={error} />
       <ErrorText error={merge.error} />
@@ -207,7 +203,8 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
       )}
       {baseChanged && <Alert tone="accent">Base changed to <code>{job.base ?? job.target}</code> on <code>{job.target}</code>.</Alert>}
       {isFinal(job) && <Result detail={detail} definitions={recipe.data} />}
-      <div className={selected ? s.split : undefined}>
+      <Split aside={selected && <NodeRunDetail key={selected.id} detail={detail} run={selected} nodeName={selectedNodeName ?? selected.node}
+          icon={selectedNodeName ? recipe.data?.definitions.get(selectedNodeName)?.icon : undefined} onSelect={setSelection} />}>
         <Card padded>
           <Tabs
             value={tab}
@@ -215,13 +212,11 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
             tabs={[
               { value: "graph", label: "Graph", content: graph },
               { value: "history", label: "History", content: <History detail={detail} selected={selection} onSelect={setSelection} /> },
-              { value: "request", label: "Request", content: <div className={ui.stack}><p>{detail.request}</p>{artifacts.filter(({ type }) => type === "attachment").map((artifact) => <div key={artifactKey(artifact)}>{artifact.name}</div>)}</div> },
+              { value: "request", label: "Request", content: <Stack><Text>{detail.request}</Text>{artifacts.filter(({ type }) => type === "attachment").map((artifact) => <Text key={artifactKey(artifact)}>{artifact.name}</Text>)}</Stack> },
             ]}
           />
         </Card>
-        {selected && <NodeRunDetail key={selected.id} detail={detail} run={selected} nodeName={selectedNodeName ?? selected.node}
-          icon={selectedNodeName ? recipe.data?.definitions.get(selectedNodeName)?.icon : undefined} onSelect={setSelection} />}
-      </div>
+      </Split>
     </Page>
   );
 }

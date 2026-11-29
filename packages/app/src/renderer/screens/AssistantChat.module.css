@@ -574,19 +574,6 @@
   padding: 8px 12px 12px;
 }
 
-.dropNotice {
-  position: absolute;
-  z-index: 1;
-  inset: 8px;
-  display: grid;
-  place-items: center;
-  border: 2px dashed var(--accent);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  font-weight: 600;
-  pointer-events: none;
-}
-
 .composer {
   display: flex;
   flex-direction: column;
@@ -650,20 +637,4 @@
 .footnote {
   padding: 6px 12px 0;
   font-size: var(--text-size-sm);
-}
-
-.definition {
-  max-height: 60vh;
-  margin: 0;
-  padding: 12px;
-  border-radius: 8px;
-  background: var(--fill);
-  overflow: auto;
-  white-space: pre-wrap;
-}
-
-.actionDetails {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }

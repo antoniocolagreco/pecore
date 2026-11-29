@@ -73,11 +73,11 @@ export function RadioGroup({
   );
 }
 
-export function Switch({ label, detail, ...props }: Toggle) {
+export function Switch({ label, detail, ariaLabel, ...props }: Toggle & { ariaLabel?: string }) {
   return (
     <label className={s.switchRow}>
       <Text label={label} detail={detail} />
-      <BaseSwitch.Root className={s.switch} aria-label={typeof label === "string" ? label : undefined} {...props}>
+      <BaseSwitch.Root className={s.switch} aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)} {...props}>
         <BaseSwitch.Thumb className={s.thumb} />
       </BaseSwitch.Root>
     </label>

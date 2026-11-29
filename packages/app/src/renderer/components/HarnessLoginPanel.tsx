@@ -1,5 +1,5 @@
 import { Button, IconButton } from "../ds/button";
-import { Details } from "../ds/data";
+import { CodeBlock, Details } from "../ds/data";
 import { TextField } from "../ds/field";
 import { Alert } from "../ds/feedback";
 import { LinkIcon } from "../ds/icons";
@@ -53,7 +53,7 @@ export function HarnessLoginPanel({ show, active, checking, failure, lines, read
         <summary>Details</summary>
         <Details>
           <dt>Output</dt>
-          <dd><pre className={s.log} aria-label="Login progress">{lines.join("\n")}</pre></dd>
+          <dd><CodeBlock label="Login progress">{lines.join("\n")}</CodeBlock></dd>
         </Details>
       </details>}
       <div className={s.actions}>

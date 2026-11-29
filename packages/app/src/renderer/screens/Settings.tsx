@@ -16,9 +16,11 @@ import { harnessName } from "../components/AgentFields";
 import { HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
 import { Button, IconButton } from "../ds/button";
 import { Switch } from "../ds/choice";
-import { Alert, Badge, Card, Section } from "../ds/feedback";
-import { FieldLabel, PasswordField, TextField } from "../ds/field";
-import { CheckCircleIcon, AlertIcon, EyeIcon, EyeOffIcon, PencilIcon, PlusIcon, RefreshIcon } from "../ds/icons";
+import { Alert, Badge, Card, Section, StatusDot, StatusIcon, StickyBar } from "../ds/feedback";
+import { Avatar, CodeBlock, Item, ItemList } from "../ds/data";
+import { FieldFrame, PasswordField, TextField } from "../ds/field";
+import { Columns, Inline, Stack } from "../ds/layout";
+import { EyeIcon, EyeOffIcon, PencilIcon, PlusIcon, RefreshIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
 import { NumberField, Segmented } from "../ds/values";
@@ -26,7 +28,6 @@ import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { builtInThemes, themePrefs } from "../theme/themes";
 import type { ThemePrefs } from "../theme/themes";
 import { settingUrl } from "./NodeEditor";
-import s from "./Settings.module.css";
 
 type Snapshot<T> = { value: T; sha256: string };
 type LoginProgress = Extract<LiveMessage, { type: "login.progress" }>;
@@ -74,7 +75,7 @@ function LoginOutput({ id, progress, running, openUrl = false }: { id: string; p
   useOpenLoginUrl(id, openUrl && running ? url : undefined);
   return <>
     {url && connected && <a href={url} target="_blank" rel="noreferrer">Open login URL</a>}
-    {!!progress?.lines.length && <pre className={s.log} aria-label="Login progress">{progress.lines.join("\n")}</pre>}
+    {!!progress?.lines.length && <CodeBlock label="Login progress">{progress.lines.join("\n")}</CodeBlock>}
     {running && <form className={ui.row} onSubmit={(event) => { event.preventDefault(); if (connected && !send.busy && code.trim()) void send.run(); }}>
       <PasswordField label="Login code" disabled={!connected || send.busy} value={code} onValueChange={setCode} />
       <Button type="submit" size="sm" disabled={!connected || send.busy || !code.trim()}>Send code</Button>
@@ -91,7 +92,7 @@ function details(parts: (DetailPart | null | undefined | false)[]): ReactNode {
   const shown: DetailPart[] = parts.filter((part): part is DetailPart => !!part);
   return shown.map((part, index) => <Fragment key={index}>
     {index > 0 ? " · " : null}
-    {typeof part === "string" ? <span>{part}</span> : <span className={s.mono}>{part.text}</span>}
+    {typeof part === "string" ? <span>{part}</span> : <span className={ui.mono}>{part.text}</span>}
   </Fragment>);
 }
 
@@ -123,7 +124,7 @@ function stateBadge(state: string, checking: boolean): ReactNode {
   if (state === "disabled") return <Badge>Disabled</Badge>;
   if (checking || state === "unchecked" || state === "checking") return <Badge>Checking…</Badge>;
   if (state === "not_checked") return <Badge>Not checked</Badge>;
-  if (state === "logged_in") return <span className={s.statusDot} role="img" aria-label="Logged in" title="Logged in" />;
+  if (state === "logged_in") return <StatusDot label="Logged in" />;
   const text: string = stateText[state] ?? state;
   if (state === "logged_out" || state === "error" || state === "no_models") return <Badge tone="danger" dot>{text}</Badge>;
   return <Badge>{text}</Badge>;
@@ -138,45 +139,34 @@ function initials(name: string): string {
 }
 
 function ComingSoonTools() {
-  return <ul className={s.rows} aria-label="Coming soon">
+  return <ItemList label="Coming soon">
     {harnesses.filter(({ supported }) => !supported).map((harness) => (
       <AccountRow key={harness.id} name={harness.name} detail="Not supported yet." state="coming_soon" checking={false} logo={harnessLogo(harness.id)} muted actions={null} />
     ))}
-  </ul>;
+  </ItemList>;
 }
 
 function AccountRow({ name, detail, state, checking, badge, actions, logo, muted, enabled, switchLabel, onEnabledChange, toggleDisabled, children }: {
   name: string; detail?: ReactNode; state: string; checking: boolean; badge?: ReactNode; actions: ReactNode; logo?: AiLogoName | null; muted?: boolean;
   enabled?: boolean; switchLabel?: string; onEnabledChange?(enabled: boolean): void; toggleDisabled?: boolean; children?: ReactNode;
 }) {
-  return <li className={[s.row, muted ? s.rowMuted : ""].join(" ")}>
-    <div className={s.rowMain}>
-      <span className={s.avatar} aria-hidden>{logo ? <AiLogo logo={logo} size="md" /> : initials(name)}</span>
-      <div className={s.rowText}>
-        <span className={s.rowTitle}>
-          <span className={s.rowName}>{name}</span>
-          {badge}{stateBadge(state, checking)}
-        </span>
-        {detail && <span className={s.rowDetail}>{detail}</span>}
-      </div>
-      {(actions || (enabled !== undefined && onEnabledChange && switchLabel)) && <div className={s.rowActions}>
-        {actions}
-        {enabled !== undefined && onEnabledChange && switchLabel &&
-          <Switch label={<span className={s.visuallyHidden}>{switchLabel}</span>} checked={enabled} disabled={toggleDisabled} onCheckedChange={onEnabledChange} />}
-      </div>}
-    </div>
-    {children && <div className={s.rowExtra}>{children}</div>}
-  </li>;
+  const toggle: ReactNode = enabled !== undefined && onEnabledChange && switchLabel &&
+    <Switch ariaLabel={switchLabel} checked={enabled} disabled={toggleDisabled} onCheckedChange={onEnabledChange} />;
+  return <Item muted={muted} leading={<Avatar>{logo ? <AiLogo logo={logo} size="md" /> : initials(name)}</Avatar>}
+    title={name} badges={<>{badge}{stateBadge(state, checking)}</>} detail={detail}
+    actions={(actions || toggle) && <>{actions}{toggle}</>}>
+    {children}
+  </Item>;
 }
 
 function DiscoveringProviders({ providers }: { providers: { id: string; name: string }[] }) {
   if (!providers.length) return null;
-  return <ul className={s.rows} aria-label="Checking for accounts">
+  return <ItemList label="Checking for accounts">
     {providers.map(({ id, name }) => {
       const logo = harnessLogo(id);
       return <AccountRow key={id} name={name} state="unchecked" checking logo={logo} actions={null} />;
     })}
-  </ul>;
+  </ItemList>;
 }
 
 function ModelLoginRow({ login, name, detail, state, checking, locked, enabled, switchLabel, onEnabledChange, toggleDisabled, onStarted, onChecked }: {
@@ -327,7 +317,7 @@ function LoginControls({ id, title, description, actions, children, accounts, st
     disabled={locked || checkPanel.busy || (!available.length && !refresh)} onClick={() => void checkPanel.run()}>Check</Button>;
   const rows: ReactNode = <>
     <ErrorText error={start.error ?? recheck.error ?? logins.error ?? setup.error} />
-    {!!(visible.length || extra?.length || shownMissing.length || pendingTracker) && <ul className={s.rows}>
+    {!!(visible.length || extra?.length || shownMissing.length || pendingTracker) && <ItemList>
       {pendingTracker && (() => {
         const pendingProgress: Progress | undefined = progress[pendingTracker.loginId];
         return <AccountRow key={`pending:${pendingTracker.loginId}`} name={pendingTracker.account.tool === "atlassian" ? "Jira" : pendingTracker.account.service} logo={serviceLogos[pendingTracker.account.tool]} detail={pendingProgress?.done ? "Sign-in finished." : "Signing in…"}
@@ -392,7 +382,7 @@ function LoginControls({ id, title, description, actions, children, accounts, st
       {extra?.map((row) => <AccountRow key={row.key} name={row.name} logo={row.logo} detail={row.detail} state={row.state} checking={row.checking ?? false} actions={row.actions}>
         {row.children}
       </AccountRow>)}
-    </ul>}
+    </ItemList>}
     {children}
   </>;
   return <Section id={id} title={title} description={description} plain><Card footer={<>{actions}{checkButton}</>}>{rows}</Card></Section>;
@@ -440,10 +430,10 @@ function ForgeAccountDialog({ account, onClose, onSave, taken }: { account?: For
         required={forge === "git"} placeholder={base.host || (forge === "git" ? "git.example.com" : undefined)} mono />}
       {forge === "codecommit" && <TextField label="AWS profile" disabled={save.busy} value={profile} onValueChange={setProfile} required mono />}
       {account && <TextField label="Username" disabled={save.busy} value={user} onValueChange={setUser} />}
-      <div className={s.pair}>
+      <Columns>
         <TextField label="Commit author name" disabled={save.busy} value={name ?? defaults.data?.author.name ?? ""} onValueChange={setName} />
         <TextField label="Commit author email" disabled={save.busy} value={email ?? defaults.data?.author.email ?? ""} onValueChange={setEmail} type="email" />
-      </div>
+      </Columns>
       <ErrorText error={save.error ?? defaults.error} />
     </Dialog>
   );
@@ -571,7 +561,7 @@ export function Settings() {
       {sections.map((section) => <SidebarItem key={section.id} active={active === section.id} onClick={() => go(section.id)}>{section.title}</SidebarItem>)}
     </SidebarSection>
     <div>
-      <div className={s.content}>
+      <Stack gap="panel">
         {value && <Section id="you" title="You" description="How the Assistant and the Project Managers call you.">
           <TextField label="Your name" value={value.user.name ?? ""} disabled={!connected}            onValueChange={(name) => update({ ...value, user: { name: name.trim() ? name : null } })} />
         </Section>}
@@ -630,7 +620,7 @@ export function Settings() {
           </Section>
 
           <Section id="limits" title="Limits" description={`How much ${appName} runs at the same time.`}>
-            <div className={s.grid}>
+            <Columns>
               <NumberField label="Concurrent jobs" fullWidth value={value.limits.jobs} min={1} onValueChange={(jobs) => update({ ...value, limits: { ...value.limits, jobs } })} description="Blank for automatic." />
               <NumberField label="Concurrent agents" fullWidth value={value.limits.agents} min={1} onValueChange={(agents) => update({ ...value, limits: { ...value.limits, agents: agents ?? 0 } })} />
               <NumberField label="Minimum free disk" fullWidth unit="GB" value={value.minFreeDiskGb} min={0} step={0.5} onValueChange={(gb) => update({ ...value, minFreeDiskGb: gb ?? 0 })} />
@@ -642,7 +632,7 @@ export function Settings() {
                   onValueChange={(runtime) => update({ ...value, servicesRuntime: (runtime && runtime !== "none" ? runtime : null) as SettingsValue["servicesRuntime"] })}
                   options={[{ value: "none", label: "None" }, ...["docker", "podman", "colima", "orbstack"].map((r) => ({ value: r, label: r }))]} />
               </div>
-            </div>
+            </Columns>
           </Section>
 
           <Section id="protectedMode" title="Protected mode" description="Agents run as a separate user, so they cannot read your files or your logins.">
@@ -659,47 +649,39 @@ export function Settings() {
           </Dialog>
 
           <Section id="appearance" title="Appearance" description={`The look of ${appName} in light and dark mode.`}>
-            <div className={ui.stack}>
-              <FieldLabel>Mode</FieldLabel>
+            <FieldFrame label="Mode">
               <Segmented label="Mode" value={prefs.mode}
                 onValueChange={(mode) => update({ ...value, ui: { ...value.ui, mode, theme: prefs.theme } })}
                 options={[{ value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
-              <Select label="Theme" value={prefs.theme}
-                onValueChange={(theme) => theme && update({ ...value, ui: { ...value.ui, theme } })}
-                options={builtInThemes} />
-            </div>
+            </FieldFrame>
+            <Select label="Theme" value={prefs.theme}
+              onValueChange={(theme) => theme && update({ ...value, ui: { ...value.ui, theme } })}
+              options={builtInThemes} />
           </Section>
         </>}
 
         <Section id="prerequisites" title="Diagnostics" description={`Checks that the tools ${appName} needs are installed and that your ${appName} data folder is private to you.`}>
-          <div className={ui.stack}>
-            <div className={s.sectionActions} style={{ justifyContent: "flex-start" }}>
+            <Inline>
               <Button loading={check.busy} disabled={!connected} onClick={() => void check.run()}>Recheck prerequisites</Button>
               <Button disabled={!connected || status.loading} onClick={status.reload}>Recheck permissions</Button>
-            </div>
+            </Inline>
             <ErrorText error={check.error ?? status.error} />
-            {(!!checks?.length || status.data?.homeFindings.length === 0) && <ul className={s.checks}>
-              {checks?.map((item) => <li key={item.tool}>
-                {item.ok ? <CheckCircleIcon className={s.ok} /> : <AlertIcon className={s.bad} />}
-                <span><strong>{item.tool}</strong>{item.version && " " + item.version} · {item.ok ? "Ready" : "Check failed"}</span>
-                {item.setting && connected && <Link to={settingUrl(item.setting)}>Open setting</Link>}
-              </li>)}
-              {status.data?.homeFindings.length === 0 && <li>
-                <CheckCircleIcon className={s.ok} />
-                <span>Only you can read your {appName} data folder.</span>
-              </li>}
-            </ul>}
+            {(!!checks?.length || status.data?.homeFindings.length === 0) && <ItemList label="Checks">
+              {checks?.map((item) => <Item key={item.tool} leading={<StatusIcon ok={item.ok} />}
+                title={<>{item.tool}{item.version && " " + item.version}</>} detail={item.ok ? "Ready" : "Check failed"}
+                actions={item.setting && connected && <Link to={settingUrl(item.setting)}>Open setting</Link>} />)}
+              {status.data?.homeFindings.length === 0 && <Item leading={<StatusIcon ok />} title="Data folder" detail={`Only you can read your ${appName} data folder.`} />}
+            </ItemList>}
             {failedChecks.map((item) => <Alert key={item.tool} tone="danger" title={item.tool}>
               {item.problem ?? "Check failed"}
             </Alert>)}
-            {status.data?.homeFindings.map((finding) => <Alert key={finding.path} tone="warning" title={finding.path + " can be read by other users."}><pre className={s.log}>{finding.fix.join(" ")}</pre></Alert>)}
-          </div>
+            {status.data?.homeFindings.map((finding) => <Alert key={finding.path} tone="warning" title={finding.path + " can be read by other users."}><CodeBlock>{finding.fix.join(" ")}</CodeBlock></Alert>)}
         </Section>
-      </div>
+      </Stack>
     </div>
-    {(problems || settings.error) && <div className={s.problems}>
+    {(problems || settings.error) && <StickyBar>
       <Issues issues={problems} />
       <ErrorText error={settings.error} />
-    </div>}
+    </StickyBar>}
   </Page>;
 }

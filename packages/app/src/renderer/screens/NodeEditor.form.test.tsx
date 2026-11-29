@@ -155,9 +155,9 @@ it("shows plain errors under node fields", async () => {
   await user.clear(tags);
   await user.type(tags, "lint,");
   expect(await within(frame(tags)).findByText("Enter a tag or clear the field.")).toBeTruthy();
-  const timeout = screen.getByRole("textbox", { name: "Node timeout" });
+  const timeout = screen.getByRole("textbox", { name: "Timeout" });
   await user.clear(timeout);
-  expect(await within(frame(timeout)).findByText("Enter a number of seconds.")).toBeTruthy();
+  expect(await within(frame(timeout)).findByText("Enter a number of minutes.")).toBeTruthy();
   const interval = screen.getByRole("textbox", { name: "Check interval" });
   await user.clear(interval);
   expect(await within(frame(interval)).findByText("Enter a check interval in seconds.")).toBeTruthy();
@@ -370,11 +370,11 @@ const labelLayout: {
 }[] = [
   {
     kind: "Agent", node: builder, content: builderRaw, name: "builder", sidecar: "Build the change",
-    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Node timeout", "Agent session", "Tracker", "Result", "Hands on"],
+    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Agent session", "Tracker", "Result", "Hands on"],
   },
   {
     kind: "Command", node: checkCi, content: checkCiRaw, name: "check-ci",
-    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Node timeout", "Account", "Checks", "Check interval", "Wait timeout",
+    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Account", "Checks", "Check interval", "Wait timeout",
       "Pending exit code", "Required inputs", "Optional inputs", "Script", "Result", "Hands on", "Read it from"],
   },
   {

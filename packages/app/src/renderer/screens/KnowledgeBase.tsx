@@ -7,12 +7,13 @@ import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { PageActions } from "../components/PageActions";
-import { ErrorText, ui } from "../components/ui";
+import { ErrorText } from "../components/ui";
 import { usePageScroll } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
 import { Button } from "../ds/button";
 import { List, ListItem } from "../ds/data";
-import { Alert, Card, Spinner } from "../ds/feedback";
+import { Alert, Card, DropOverlay, EmptyState, Spinner } from "../ds/feedback";
+import { BulletList, Text } from "../ds/text";
 import { TextField } from "../ds/field";
 import { Dialog } from "../ds/overlay";
 import { DefinitionErrors, object, Sidecar, useDefinitionDraft } from "./NodeEditor";
@@ -48,7 +49,7 @@ function KnowledgeFile({ path, name, creating, names, busy, onCreated, onDirty, 
   useEffect(() => { if (file.savedPath) onCreated(); }, [file.savedPath, onCreated]);
   return <div className={s.editor}>
     <header className={s.editorHeader}>
-      <h2>{name}</h2>
+      <Text mono size="md" weight="strong">{name}</Text>
     </header>
     <PageActions>{file.saveButton(busy)}</PageActions>
     {file.feedback}
@@ -59,9 +60,9 @@ function KnowledgeFile({ path, name, creating, names, busy, onCreated, onDirty, 
     {(!!file.errors?.length || !!file.warnings?.length) && <div className={s.issues}>
       <DefinitionErrors errors={file.errors} />
       {!!file.warnings?.length && <Alert tone="warning" title="Formatting warnings">
-        <ul className={s.warningList} aria-label="Formatting warnings">
+        <BulletList label="Formatting warnings">
           {file.warnings.map((warning, index) => <li key={index}>{warning.message}</li>)}
-        </ul>
+        </BulletList>
       </Alert>}
     </div>}
   </div>;
@@ -171,7 +172,7 @@ export function KnowledgeBase({ id }: { id: string }) {
       setDropping(false);
       receiveFiles([...event.dataTransfer.files]);
     }}>
-    {dropping && <div className={s.drop} aria-hidden="true">Drop Markdown files to add them to the knowledge</div>}
+    {dropping && <DropOverlay>Drop Markdown files to add them to the knowledge</DropOverlay>}
     <Card ref={list} className={s.list} padded={false}>
       <PageActions>
         <Button disabled={!connected || busy} onClick={() => open("new")}>New file</Button>
@@ -189,7 +190,7 @@ export function KnowledgeBase({ id }: { id: string }) {
       <ErrorText error={entries.error} />
       {!pendingUpload && upload.error && <Alert tone="danger" title="Upload failed" onClose={upload.clear}>{errorMessage(upload.error)}</Alert>}
       {entries.loading && !entries.data && <Spinner />}
-      {entries.data && !files.length && !selected?.creating && <p className={ui.muted}>No knowledge files yet.</p>}
+      {entries.data && !files.length && !selected?.creating && <Text tone="muted">No knowledge files yet.</Text>}
       <List label="Knowledge files">
         {files.map(({ name }) => <ListItem key={name} mono tooltip={name} active={selected?.name === name} disabled={!connected || busy} onClick={() => choose({ name, creating: false })}>{name}</ListItem>)}
         {selected?.creating && <ListItem mono active>{selected.name}</ListItem>}
@@ -202,9 +203,10 @@ export function KnowledgeBase({ id }: { id: string }) {
         : <div className={s.editor}>
           <div className={s.editorHeader} aria-hidden />
           <div className={s.desk}>
-            <div className={`${editorStyles.paperSurface} ${s.sheet} ${s.blank}`}>
-              <p>Select a file, create one, or upload or drop Markdown files here.</p>
-              <p>A node gives its agent the files assigned to it and the files they link to. Link another file by its name, for example [naming](naming.md).</p>
+            <div className={`${editorStyles.paperSurface} ${s.sheet}`}>
+              <EmptyState title="Select a file, create one, or upload or drop Markdown files here.">
+                A node gives its agent the files assigned to it and the files they link to. Link another file by its name, for example [naming](naming.md).
+              </EmptyState>
             </div>
           </div>
         </div>}
@@ -238,11 +240,11 @@ export function KnowledgeBase({ id }: { id: string }) {
     <Dialog open={removedLinks.length > 0} onOpenChange={(value) => { if (!value) setRemovedLinks([]); }} title="Links removed"
       description="These files linked to files that are not in this project. The links were removed and their text kept."
       footer={<Button variant="primary" onClick={() => setRemovedLinks([])}>OK</Button>}>
-      <ul className={s.removed}>
+      <BulletList>
         {[...new Set(removedLinks.map(({ file }) => file))].map((file) => <li key={file}>
           <strong>{file}</strong>: {removedLinks.filter((link) => link.file === file).map(({ link }) => link).join(", ")}
         </li>)}
-      </ul>
+      </BulletList>
     </Dialog>
     <Dialog open={dialog === "delete"} onOpenChange={(value) => { if (!value && !remove.busy) setDialog(null); }} title={`Delete ${selected?.name ?? ""}?`}
       description={dirty ? "This also discards your unsaved changes." : undefined}

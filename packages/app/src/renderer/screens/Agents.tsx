@@ -12,7 +12,8 @@ import { ModelPicker } from "../components/AgentFields";
 import { AgentCard } from "../components/AgentCard";
 import { Button } from "../ds/button";
 import { Alert, Card, EmptyState, Skeleton, Spinner } from "../ds/feedback";
-import { TextArea, TextField } from "../ds/field";
+import { FieldGroup, TextArea, TextField } from "../ds/field";
+import { CardGrid, Columns } from "../ds/layout";
 import { PlusIcon, SparkIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
@@ -54,22 +55,20 @@ export function Agents() {
 
   return <Page title="Agents" actions={catalog.data && agents.length === 0 ? undefined : newAgent}>
     <ErrorText error={catalog.error ?? configurationError} />
-    {catalog.loading && !catalog.data && <ul className={s.list} aria-hidden="true">
-      {[0, 1, 2].map((index) => <li key={index}><Skeleton height={338} /></li>)}
-    </ul>}
+    {catalog.loading && !catalog.data && <CardGrid narrow hidden>
+      {[0, 1, 2].map((index) => <Skeleton key={index} height={338} />)}
+    </CardGrid>}
     {catalog.data && (
       agents.length === 0
         ? <Card padded><EmptyState icon={<SparkIcon size="md" />} title="No agents yet" action={newAgent} /></Card>
-        : <ul className={s.list} aria-label="Agents">
+        : <CardGrid narrow label="Agents">
           {agents.map((agent) => {
             const account = modelAccounts.find(({ id }) => id === agent.model?.account);
             const unavailable: boolean = !!agent.model && !!setup.data && !setup.data.workingAccounts.includes(agent.model.account);
-            return <li key={agent.id}>
-              <AgentCard agent={agent} account={account} names={names[account?.id ?? ""]} unavailable={unavailable}
-                to={connected ? `/agents/edit/${encodeURIComponent(agent.id)}` : undefined} />
-            </li>;
+            return <AgentCard key={agent.id} agent={agent} account={account} names={names[account?.id ?? ""]} unavailable={unavailable}
+              to={connected ? `/agents/edit/${encodeURIComponent(agent.id)}` : undefined} />;
           })}
-        </ul>
+        </CardGrid>
     )}
   </Page>;
 }
@@ -82,8 +81,7 @@ export function AgentCatalogEditor() {
   const connected: boolean = useConnected();
   const [draft] = useState<NodeAgent>(() => ({ id: `agent-${crypto.randomUUID()}`, kind: "agent", name: "", model: null, color: defaultAgentColor, compaction: Compaction.parse({}) }));
   const agent: NodeAgent | undefined = id ? catalog.data?.value.agents.find((entry) => entry.id === id) : draft;
-  if (!catalog.data || !agent) return <Page title="Agents">
-    <Link to="/agents" state={restorePageScroll}>Back to agents</Link>
+  if (!catalog.data || !agent) return <Page title="Agents" back={{ to: "/agents", label: "Back to agents" }}>
     <ErrorText error={catalog.error ?? (catalog.data && !agent ? "Agent not found." : null)} />
     {catalog.loading && <Spinner />}
   </Page>;
@@ -143,7 +141,6 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
   };
   const [draft, setDraft] = useState<{ content: string; sha256: string | undefined } | null>(null);
   const formId: string = useId();
-  const contextLabelId: string = useId();
   const context = useData(() => !creating ? call("getAgentContext", { params: { id: agent.id } }) : Promise.resolve(undefined), [agent.id, creating],
     (event) => event.type === "configuration.changed" && event.kind === "agents");
   const content: string = draft?.content ?? context.data?.content ?? "";
@@ -192,20 +189,19 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
   const submit = <Button type="submit" form={formId} variant="primary" disabled={!editable || !valid || (!dirty && !contextDirty)}>{saved ? "Save" : "Create"}</Button>;
   const form = <form id={formId} onSubmit={(event) => { event.preventDefault(); if (editable && valid && (dirty || contextDirty)) void save.run(); }}>
     <Card title={project ? title : "Configuration"} actions={project && <PageActions>{submit}</PageActions>}>
-      <div className={s.fields}>
         {agent.kind === "pm" && <Select label="Agent card" value={agent.cardId} options={cardOptions ?? []} disabled={!editable || !cardOptions}
           onValueChange={(cardId) => { if (cardId) changeAgent((entry) => entry.kind === "pm" ? { ...entry, cardId } : entry); }} />}
-        {!fixedName && <div className={s.pair}>
+        {!fixedName && <Columns>
           <TextField label="Name" value={agent.name} disabled={!editable}
             error={duplicate ? "This name is already in use." : tooLong ? "This name is too long." : undefined}
             onValueChange={(name) => changeAgent((entry) => ({ ...entry, name }))} />
           {agent.kind === "pm" && <ColorPicker label="Colour" value={agent.color} disabled={!editable}
             onValueChange={(color) => changeAgent((entry) => entry.kind === "pm" ? { ...entry, color } : entry)} />}
-        </div>}
+        </Columns>}
         {agent.kind === "agent" && <>
           <ModelPicker accounts={accounts} working={workingAccounts} choice={agent.model} disabled={!editable} onChoice={(model) => changeAgent((entry) => entry.kind === "agent" ? { ...entry, model } : entry)} />
           {!workingAccounts.length && <Alert tone="accent">Connect an AI provider in <Link to="/settings?section=accounts">Accounts</Link>.</Alert>}
-          <div className={s.pair}>
+          <Columns>
             <Select label="Idle compaction" description="After 5 minutes without messages." disabled={!editable} value={String(agent.compaction.auto)}
               options={sizeOptions(compactionSizes.slice(0, -1))} onValueChange={(value) => {
                 const auto: number = Number(value);
@@ -216,28 +212,24 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
                 const max: number = Number(value);
                 if (max) changeAgent((entry) => entry.kind === "agent" ? { ...entry, compaction: { ...entry.compaction, max } } : entry);
               }} />
-          </div>
+          </Columns>
           <ColorPicker label="Card colour" value={agent.color} disabled={!editable}
             onValueChange={(color) => changeAgent((entry) => entry.kind === "agent" ? { ...entry, color } : entry)} />
         </>}
         {project && <TextArea label="Custom context" rows={10} value={content} onValueChange={changeContent}
           disabled={!contextEditable} error={contextError} />}
-        {!project && <div className={s.context} role="group" aria-labelledby={contextLabelId}>
-          <span id={contextLabelId}>Custom context</span>
+        {!project && <FieldGroup label="Custom context" error={contextError}>
           <Sidecar isMarkdown paper content={content} disabled={!contextEditable} change={changeContent} className={s.markdown} />
-          <ErrorText error={contextError} />
-        </div>}
+        </FieldGroup>}
         <ErrorText error={save.error} />
-      </div>
     </Card>
   </form>;
   if (project) return form;
-  return <Page title={title} width={pageWidth} actions={<>
+  return <Page title={title} width={pageWidth} back={{ to: "/agents", label: "Back to agents", disabled: busy }} actions={<>
     {!creating && !fixedName && <Button variant="danger" disabled={!editable} onClick={() => { destroy.clear(); setRemoving(true); }}>Delete agent</Button>}
     {submit}
   </>}>
     <CatalogNavigation dirty={contextDirty || (dirty && (!creating || edit !== null))} completed={completed} />
-    {busy ? <span className={s.hint}>Back to agents</span> : <Link to="/agents" state={restorePageScroll}>Back to agents</Link>}
     <ErrorText error={configurationError} />
     {form}
     {removing && <Dialog open onOpenChange={(open) => { if (!open && !destroy.busy) setRemoving(false); }} title={`Delete ${initial.name}?`} footer={<>

@@ -15,6 +15,16 @@
   gap: var(--gap);
 }
 
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-panel);
+}
+
+.back {
+  margin: calc(var(--space-panel) * -0.5) 0 var(--space-panel);
+}
+
 .page {
   height: 100%;
   padding: 22px 28px 40px;
@@ -43,7 +53,7 @@
   height: 100%;
 }
 
-.page[data-fill-height] > .pageInner > .stack {
+.page[data-fill-height] > .pageInner > .content {
   flex: 1;
   min-height: 0;
 }

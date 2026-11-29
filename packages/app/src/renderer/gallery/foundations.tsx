@@ -4,10 +4,12 @@ import type { ModelAccount, NodeAgent } from "@pecore/schemas";
 import { AgentCard } from "../components/AgentCard";
 import { BoundaryCard, NodeCard } from "../components/NodeCard";
 import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
-import { Button } from "../ds/button";
+import { Button, IconButton } from "../ds/button";
+import { FieldHelp } from "../ds/overlay";
 import { Switch } from "../ds/choice";
 import { Badge, Card, Section as FormSection } from "../ds/feedback";
-import { ReadOnlyField, TextField } from "../ds/field";
+import { FieldLabel, TextField } from "../ds/field";
+import { Columns, FieldRow, Inline, Stack } from "../ds/layout";
 import * as icons from "../ds/icons";
 import { PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";
 import { Select } from "../ds/select";
@@ -55,7 +57,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
   {
     title: "Components",
     items: [
-      <>Build screens only from <code>ds/</code> (this page) and the page shell <code>Page</code>, <code>PageContent</code>, <code>PageActions</code> and <code>ErrorText</code> from <code>components/</code>. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, a group of related fields is <code>FieldGroup</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
+      <>Build screens only from <code>ds/</code> (this page) and the page shell <code>Page</code>, <code>PageContent</code>, <code>PageActions</code> and <code>ErrorText</code> from <code>components/</code>. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, fields one under another are <code>Stack</code>, fields side by side are <code>Columns</code>, a row of fields with a remove action is <code>FieldRow</code>, buttons in a row are <code>Inline</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
       <>No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: the 24 agent colours, each with its agent name, and a custom colour from the system picker.</>,
       <>Before writing a new component, look here. If one is close, extend it in <code>ds/</code> instead of copying it into a screen.</>,
       <>A new or changed component is added to this page in the same commit.</>,
@@ -292,6 +294,7 @@ const sizeGroups: { title: string; tokens: Token[]; shape: "height" | "square" |
   { title: "Rows", shape: "height", tokens: [{ name: "--row-h-lg", use: "table rows" }, { name: "--row-h", use: "menu and list rows" }, { name: "--row-h-sm", use: "table headers, compact rows" }, { name: "--mini-h", use: "buttons inside fields" }, { name: "--tag-h", use: "badges, counters, key hints" }] },
   { title: "Icons", shape: "square", tokens: [{ name: "--icon-button-size", use: "icon buttons" }, { name: "--icon-button-size-sm", use: "small icon buttons" }, { name: "--icon-size", use: "icon size md" }, { name: "--icon-size-sm", use: "icon next to text (default)" }, { name: "--icon-size-xs", use: "arrows and crosses in fields" }] },
   { title: "Radius", shape: "radius", tokens: [{ name: "--radius-lg", use: "cards, panels, dialogs" }, { name: "--radius", use: "fields, buttons, menus" }, { name: "--radius-sm", use: "small items inside controls" }] },
+  { title: "Spacing", shape: "height", tokens: [{ name: "--space-panel", use: "between panels" }, { name: "--space-field", use: "between fields in a panel" }, { name: "--gap", use: "between items in a row" }] },
 ];
 
 export function Sizes() {
@@ -390,37 +393,35 @@ export function Surfaces() {
           <span className={g.muted}>A settings group on a page.</span>
         </Card>
       </Example>
-      <Example caption="Field group">
-        <FormSection title="Run" description="How the node runs.">
-          <TextField label="Node timeout" defaultValue="120" suffix="sec" />
-          <Switch label="Can edit files" detail="Allow this node to edit the job's files." defaultChecked />
-        </FormSection>
-      </Example>
-      <Example caption="Field group switched on and off">
-        <FormSection title="Wait and check again" description="Re-run check automatically when the command exits with a pending status.">
-          <div className={g.panelBody}>
+      <Example caption="Form in one card (Card padded, Stack)">
+        <Card padded>
+          <TextField label="Timeout" defaultValue="5" suffix="min" />
+          <Switch label="Can edit files" detail="The node can change the job's files." defaultChecked />
+          <Stack>
             <Switch label="Check again while pending" checked={polling} onCheckedChange={setPolling} />
-            {polling && <><div className={g.fieldRow}>
-              <NumberField label="Check interval" defaultValue={30} unit="sec" fullWidth description="Minimum 30 seconds." />
-              <NumberField label="Wait timeout" defaultValue={1800} unit="sec" fullWidth description="From first check." />
-            </div>
-            <NumberField label="Pending exit code" defaultValue={75} min={1} max={255} fullWidth placeholder="e.g. 75"
-              description="The command returns this exit code to schedule another check." /></>}
-          </div>
-        </FormSection>
+            {polling && <Columns>
+              <NumberField label="Check interval" defaultValue={30} unit="sec" fullWidth />
+              <NumberField label="Wait timeout" defaultValue={1800} unit="sec" fullWidth />
+            </Columns>}
+          </Stack>
+        </Card>
       </Example>
-      <Example caption="Field group with result rows">
-        <FormSection title="Results" description="How this node can end. Each result is a path you connect in the recipe.">
-          <div className={g.fieldRow}>
-            <TextField label="Result" defaultValue="success" />
-            <Select label="Hands on" value={output} onValueChange={(value) => setOutput(value ?? "")}
-              options={[{ value: "", label: "Nothing" }, { value: "spec", label: "Spec" }, { value: "feedback", label: "Feedback" }]} />
-          </div>
-          <div className={g.fieldRow}>
-            <ReadOnlyField label="Result">approved</ReadOnlyField>
-            <Switch label="Allow a note" defaultChecked />
-          </div>
-        </FormSection>
+      <Example caption="Rows with a remove action (FieldRow)">
+        <Card padded>
+          <Stack>
+            <FieldLabel action={<FieldHelp title="Results">Each result is a path you connect in the recipe.</FieldHelp>}>Results</FieldLabel>
+            <FieldRow fields={2} label="Result success" action={<IconButton label="Remove result success" icon={<TrashIcon />} />}>
+              <TextField label="Result" defaultValue="success" />
+              <Select label="Hands on" value={output} onValueChange={(value) => setOutput(value ?? "")}
+                options={[{ value: "", label: "Nothing" }, { value: "spec", label: "Spec" }, { value: "feedback", label: "Feedback" }]} />
+            </FieldRow>
+            <FieldRow fields={2} label="Result with an error" action={<IconButton label="Remove result" icon={<TrashIcon />} />}>
+              <TextField label="Result" defaultValue="Bad name" error="Use lowercase letters, digits and underscores." />
+              <Select label="Hands on" value="" options={[{ value: "", label: "Nothing" }]} />
+            </FieldRow>
+            <Inline><Button size="sm" icon={<PlusIcon />}>Add result</Button></Inline>
+          </Stack>
+        </Card>
       </Example>
       <div className={g.wide}>
         <Example caption="Form panel">

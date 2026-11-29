@@ -1,7 +1,7 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-label);
   min-width: 0;
 }
 
@@ -27,6 +27,9 @@
 }
 
 .value {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 12px;
   color: var(--text);
   font-size: var(--text-size);
   line-height: var(--line-height);
@@ -94,6 +97,14 @@
 .shell:focus-within {
   border-color: var(--accent);
   box-shadow: var(--control-shadow), 0 0 0 3.5px var(--ring);
+}
+
+.shell.readOnly,
+.shell.readOnly:hover {
+  background: transparent;
+  border-color: var(--control-border);
+  box-shadow: none;
+  cursor: default;
 }
 
 .field[data-invalid] .shell {

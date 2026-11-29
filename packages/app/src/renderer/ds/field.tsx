@@ -1,5 +1,5 @@
 import { Field } from "@base-ui/react/field";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import s from "./field.module.css";
 import { AlertIcon, EyeIcon, EyeOffIcon, SearchIcon, XIcon } from "./icons";
@@ -31,8 +31,18 @@ function cx(...names: (string | false | undefined)[]): string {
   return names.filter(Boolean).join(" ");
 }
 
-export function FieldLabel({ children, disabled }: { children: ReactNode; disabled?: boolean }) {
-  return <span className={s.label} data-disabled={disabled ? "" : undefined}>{children}</span>;
+export function FieldLabel({ id, children, disabled, action }: { id?: string; children: ReactNode; disabled?: boolean; action?: ReactNode }) {
+  const label: ReactNode = <span id={id} className={s.label} data-disabled={disabled ? "" : undefined}>{children}</span>;
+  return action ? <div className={s.labelRow}>{label}{action}</div> : label;
+}
+
+export function FieldGroup({ label, action, error, children }: { label: ReactNode; action?: ReactNode; error?: ReactNode; children: ReactNode }) {
+  const id: string = useId();
+  return <div className={s.field} role="group" aria-labelledby={id}>
+    <FieldLabel id={id} action={action}>{label}</FieldLabel>
+    {children}
+    {error && <div className={s.error} role="alert"><AlertIcon /><span>{error}</span></div>}
+  </div>;
 }
 
 function useText(props: { value?: string; defaultValue?: string; onValueChange?: (value: string) => void }): [string, (value: string) => void] {
@@ -98,7 +108,9 @@ export function TextField({ label, labelAction, description, error, disabled, cl
 export function ReadOnlyField({ label, labelAction, description, error, disabled, className, children }: FieldProps & { children: ReactNode }) {
   return (
     <FieldFrame label={label} labelAction={labelAction} description={description} error={error} disabled={disabled} className={className}>
-      <span className={s.value}>{children}</span>
+      <div className={cx(s.shell, s.readOnly)}>
+        <span className={s.value}>{children}</span>
+      </div>
     </FieldFrame>
   );
 }

@@ -16,6 +16,7 @@ import { Dialog, Menu, useToasts } from "../ds/overlay";
 import { Combobox, MultiCombobox, Select } from "../ds/select";
 import { ColorPicker, NumberField, Segmented, Slider } from "../ds/values";
 import { Colors, Example, Icons, Rules, Section, Sizes, Surfaces, Typography, slug } from "./foundations";
+import { Layouts, Lists } from "./patterns";
 import g from "./gallery.module.css";
 
 type PreviewMode = "app" | Mode;
@@ -62,7 +63,7 @@ function ThemePreview() {
 }
 
 const sections: string[] = [
-  "Rules", "Colours", "Typography", "Sizes", "Icons", "Cards and panels",
+  "Rules", "Colours", "Typography", "Sizes", "Icons", "Cards and panels", "Layout", "Lists and text",
   "Text fields", "Text areas, password, search", "Select and combobox", "Checkbox, radio, switch", "Numbers and ranges",
   "Buttons", "Status and feedback", "Login panel", "Overlays", "Data",
 ];
@@ -155,6 +156,8 @@ export function Showcase() {
       <Sizes />
       <Icons />
       <Surfaces />
+      <Layouts />
+      <Lists />
 
       <Section title="Text fields" note="Focus ring, hover, live validation with animated error, prefix, suffix and icon.">
         <Example caption="Default">
