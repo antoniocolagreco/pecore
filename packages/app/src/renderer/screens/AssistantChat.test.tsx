@@ -90,6 +90,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -256,6 +257,173 @@ it("does not fade a finished reply shown after switching chat", async () => {
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);
   await screen.findByText("Typecheck");
   expect(replyBubble()).toBeNull();
+});
+
+function followFrames(): { run(milliseconds: number): void; pending(): number } {
+  let frame: number = 0;
+  let time: number = 0;
+  const callbacks: Map<number, FrameRequestCallback> = new Map();
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    frame += 1;
+    callbacks.set(frame, callback);
+    return frame;
+  });
+  vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+    callbacks.delete(id);
+  });
+  return {
+    run(milliseconds: number): void {
+      time += milliseconds;
+      const running: FrameRequestCallback[] = [...callbacks.values()];
+      callbacks.clear();
+      act(() => {
+        for (const callback of running) callback(time);
+      });
+    },
+    pending(): number {
+      return callbacks.size;
+    },
+  };
+}
+
+function historySizing(height: () => number): void {
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(height);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(400);
+}
+
+function chatLog(): HTMLElement {
+  return screen.getByRole("log", { name: "Conversation messages" });
+}
+
+async function streamingUpdate(text: string): Promise<void> {
+  chat = { ...chat, streamingReply: streaming(text, "reply-follow") };
+  emit({ type: "chat.changed", project: null });
+  await screen.findByText(text.split("\n\n").at(-1)!);
+}
+
+it("glides to the new bottom while a reply streams", async () => {
+  const frames = followFrames();
+  let height: number = 1000;
+  historySizing(() => height);
+  chat = { ...chat, messages: [request] };
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText("What ran?");
+  const log: HTMLElement = chatLog();
+  expect(log.scrollTop).toBe(600);
+
+  await streamingUpdate("First paragraph.");
+  expect(log.scrollTop).toBe(600);
+
+  height = 1400;
+  await streamingUpdate("First paragraph.\n\nSecond paragraph.");
+  expect(log.scrollTop).toBe(600);
+  expect(frames.pending()).toBe(1);
+
+  frames.run(16);
+  expect(log.scrollTop).toBe(600);
+  frames.run(125);
+  expect(log.scrollTop).toBeGreaterThan(600);
+  expect(log.scrollTop).toBeLessThan(1000);
+  frames.run(125);
+  expect(log.scrollTop).toBe(1000);
+  expect(frames.pending()).toBe(0);
+});
+
+it("restarts the follow scroll from its current position when more text arrives", async () => {
+  const frames = followFrames();
+  let height: number = 1000;
+  historySizing(() => height);
+  chat = { ...chat, messages: [request] };
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText("What ran?");
+  const log: HTMLElement = chatLog();
+  await streamingUpdate("First paragraph.");
+
+  height = 1400;
+  await streamingUpdate("First paragraph.\n\nSecond paragraph.");
+  frames.run(16);
+  frames.run(100);
+  expect(log.scrollTop).toBeCloseTo(913.6);
+
+  height = 1600;
+  await streamingUpdate("First paragraph.\n\nSecond paragraph.\n\nThird paragraph.");
+  expect(log.scrollTop).toBeCloseTo(913.6);
+  expect(frames.pending()).toBe(1);
+  frames.run(16);
+  frames.run(125);
+  expect(log.scrollTop).toBeCloseTo(1164.2);
+  frames.run(125);
+  expect(log.scrollTop).toBe(1200);
+});
+
+it("stops following when the user scrolls up and resumes at the bottom", async () => {
+  const frames = followFrames();
+  let height: number = 1000;
+  historySizing(() => height);
+  chat = { ...chat, messages: [request] };
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText("What ran?");
+  const log: HTMLElement = chatLog();
+  await streamingUpdate("First paragraph.");
+
+  height = 1800;
+  await streamingUpdate("First paragraph.\n\nSecond paragraph.");
+  frames.run(16);
+  frames.run(100);
+  expect(log.scrollTop).toBeCloseTo(1227.2);
+
+  log.scrollTop = 400;
+  fireEvent.scroll(log);
+  expect(frames.pending()).toBe(0);
+  height = 2200;
+  await streamingUpdate("First paragraph.\n\nSecond paragraph.\n\nThird paragraph.");
+  expect(log.scrollTop).toBe(400);
+  expect(frames.pending()).toBe(0);
+
+  log.scrollTop = 1800;
+  fireEvent.scroll(log);
+  height = 2600;
+  await streamingUpdate("First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\nFourth paragraph.");
+  expect(frames.pending()).toBe(1);
+  frames.run(16);
+  frames.run(250);
+  expect(log.scrollTop).toBe(2200);
+});
+
+it("goes to the bottom at once when a chat opens and after sending a message", async () => {
+  const frames = followFrames();
+  let height: number = 1000;
+  historySizing(() => height);
+  chat = { ...chat, messages: [request, reply] };
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText("What ran?");
+  const log: HTMLElement = chatLog();
+  expect(log.scrollTop).toBe(600);
+  expect(frames.pending()).toBe(0);
+
+  height = 1600;
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  await user.type(screen.getByRole<HTMLTextAreaElement>("combobox", { name: "Message" }), "Review this{Enter}");
+  expect(await screen.findByText("Review this")).toBeTruthy();
+  expect(log.scrollTop).toBe(1200);
+  expect(frames.pending()).toBe(0);
+});
+
+it("jumps to the bottom with reduced motion", async () => {
+  const frames = followFrames();
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)" }));
+  let height: number = 1000;
+  historySizing(() => height);
+  chat = { ...chat, messages: [request] };
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  await screen.findByText("What ran?");
+  const log: HTMLElement = chatLog();
+  await streamingUpdate("First paragraph.");
+
+  height = 1400;
+  await streamingUpdate("First paragraph.\n\nSecond paragraph.");
+  expect(log.scrollTop).toBe(1000);
+  expect(frames.pending()).toBe(0);
 });
 
 it("labels a Project Manager report with its name and project and tints its bubble", async () => {
