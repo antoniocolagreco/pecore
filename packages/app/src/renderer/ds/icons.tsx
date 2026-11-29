@@ -54,6 +54,7 @@ export const InfoIcon = icon(<><circle cx="8" cy="8" r="6.25" /><path d="M8 7.25
 export const CheckCircleIcon = icon(<><circle cx="8" cy="8" r="6.25" /><path d="m5.5 8.25 1.75 1.75 3.25-3.75" /></>);
 export const SparkIcon = icon(<path d="M8 1.75c.4 3.1 1.6 4.65 5.25 5.25-3.65.6-4.85 2.15-5.25 5.25-.4-3.1-1.6-4.65-5.25-5.25C6.4 6.4 7.6 4.85 8 1.75ZM12.75 11.5c.15 1.15.6 1.6 1.5 1.75-.9.15-1.35.6-1.5 1.75-.15-1.15-.6-1.6-1.5-1.75.9-.15 1.35-.6 1.5-1.75Z" />);
 export const MonitorIcon = icon(<><rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.5" /><path d="M6 14h4M8 11.25V14" /></>);
+export const PencilIcon = icon(<><path d="m2.75 13.25.5-2.6 7.8-7.8a1.6 1.6 0 0 1 2.25 2.25l-7.8 7.8Z" /><path d="m10.1 3.8 2.1 2.1" /></>);
 
 export const selectableAppIcons: ReadonlyMap<string, typeof FactoryIcon> = new Map([
   ["app-factory", FactoryIcon],

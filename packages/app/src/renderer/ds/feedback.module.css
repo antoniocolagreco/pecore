@@ -252,14 +252,35 @@
   border-bottom: 1px solid var(--separator);
 }
 
+.cardHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 .cardTitle {
   margin: 0;
   font-size: var(--text-size-md);
   font-weight: 600;
 }
 
+.cardDescription {
+  margin: 0;
+  color: var(--text-2);
+}
+
 .cardBody {
   padding: 16px 20px 18px;
+}
+
+.cardFooter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--separator);
 }
 
 .kbd {
