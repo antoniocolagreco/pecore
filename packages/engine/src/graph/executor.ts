@@ -393,7 +393,7 @@ export class JobExecutor {
       head = await fetchBase(this.ctx, job.target);
     } catch (e) {
       const account = this.ctx.forgeAccount(repo.account);
-      const auth = e instanceof ToolAuthError || (account !== undefined && !(await identityOk(account)));
+      const auth = e instanceof ToolAuthError || !account || !(await identityOk(account));
       const reason = auth ? "auth" : "network";
       const delay = this.backoff(job.id);
       this.ctx.db.append([{ jobId: job.id, type: "job.state_changed", payload: { state: "queued", reason } }]);

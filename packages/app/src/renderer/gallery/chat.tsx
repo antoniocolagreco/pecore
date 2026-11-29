@@ -11,15 +11,15 @@ import {
 import { Badge } from "../ds/feedback";
 import { Avatar } from "../ds/data";
 import { Checkbox, RadioGroup } from "../ds/choice";
-import { BellIcon, ClipIcon, FolderIcon, PlayIcon, SparkIcon } from "../ds/icons";
+import { BookIcon, BoxIcon, ClipIcon, FolderIcon, SparkIcon } from "../ds/icons";
 import { IconButton } from "../ds/button";
 import { Example, Section } from "./foundations";
 import g from "./gallery.module.css";
 
 const suggestions = [
   { text: "Create a new project", icon: <FolderIcon size="md" /> },
-  { text: "Show running jobs", icon: <PlayIcon size="md" /> },
-  { text: "Review notifications", icon: <BellIcon size="md" /> },
+  { text: "Create a new node", icon: <BoxIcon size="md" /> },
+  { text: "Create a new recipe", icon: <BookIcon size="md" /> },
 ];
 
 export function Chat() {

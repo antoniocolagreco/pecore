@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Accounts } from "@pecore/schemas";
 import { MemoryRouter } from "react-router";
@@ -8,9 +8,41 @@ import { NewProjectWizard } from "./NewProjectWizard";
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("../api/client", () => ({ call: api.call }));
-vi.mock("../api/live", () => ({ useConnected: () => true, onLive: () => () => undefined }));
+vi.mock("../api/live", () => ({ useConnected: () => true, onLive: () => () => undefined, useLive: () => undefined }));
 
 afterEach(cleanup);
+
+it("offers the login for an existing repository's host", async () => {
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
+    if (route === "getSettings") return { value: { projectsFolder: "/home/alice/Projects" }, sha256: "settings-v1" };
+    if (route === "startForgeLogin") return { loginId: "tool:gh-github-com", account: "gh-github-com" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  render(<MemoryRouter><NewProjectWizard /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("radio", { name: /Existing repository/ }));
+  await user.type(screen.getByRole("textbox", { name: "Repository URL" }), "https://github.com/acme/app.git");
+  expect(await screen.findByText("Log in to github.com")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "github.com" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startForgeLogin", { body: { host: "github.com" } }));
+});
+
+it("uses the Git credentials for a private repository host", async () => {
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
+    if (route === "getSettings") return { value: { projectsFolder: "/home/alice/Projects" }, sha256: "settings-v1" };
+    if (route === "ensureForgeAccount") return { account: "git-git-example-test" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  render(<MemoryRouter><NewProjectWizard /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("radio", { name: /Existing repository/ }));
+  await user.type(screen.getByRole("textbox", { name: "Repository URL" }), "https://git.example.test/acme/app.git");
+  expect(await screen.findByText("This host uses your Git credentials. No login is needed.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Use Git credentials" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("ensureForgeAccount", { body: { host: "git.example.test" } }));
+});
 
 it("labels the forge account like the other account pickers", async () => {
   const accounts: Accounts = { accounts: [

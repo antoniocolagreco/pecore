@@ -5,6 +5,7 @@ import { apiClient } from "@pecore/schemas";
 import type { ForgeAccount, LiveMessage } from "@pecore/schemas";
 import { setTestConfiguration } from "../../test/configuration";
 import { until } from "../../test/forge-project";
+import { createProjectWithRecipes } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
@@ -249,8 +250,89 @@ it("discovers usable CodeCommit profiles with a separate identity and ignores pr
   ]);
 });
 
-it("returns commit defaults and stores the CLI username after a successful login", async () => {
-  const home: string = await cliFixture({ gh: github, glab: gitlab, aws });
+it("reads a project's remote host, offers its login, adds the account and binds the project", async () => {
+  const home: string = await cliFixture({
+    gh: `case "$2" in
+      login) printf 'Open https://github.com/login/device to continue\\n' ;;
+      status) printf '%s\\n' '{"hosts":{"github.com":[{"state":"success","active":true,"login":"ada"}]}}' ;;
+      token) printf 'fake-token\\n' ;;
+      esac`,
+    glab: "exit 1",
+    aws: "exit 1",
+  });
+  const engine: Engine = await Engine.start({ home, templates: shippedTemplates });
+  const project = async () => handlers("t")(engine).getProject({ params: { id: "shop" }, query: undefined, body: undefined });
+  try {
+    await createProjectWithRecipes(engine, { id: "shop", name: "Shop", repo: null }, []);
+    const loaded = engine.projects.get("shop")!;
+    loaded.ctx.db.definition.write({ ...loaded.ctx.project, repo: { url: "https://github.com/acme/shop.git", account: "gh-missing" } });
+    await engine.reloadProject("shop");
+
+    expect((await project()).forge).toMatchObject({ host: "github.com", forge: "github", tool: "gh", account: null, state: "not_checked", login: true });
+    const started = await engine.startForgeLogin("github.com");
+    expect(started.account).toMatch(/^gh-/);
+    expect((await project()).forge).toMatchObject({ account: started.account, state: "not_checked", login: false });
+
+    await until(() => engine.accountStates()[started.account] === "logged_in");
+    await until(() => engine.projects.get("shop")!.ctx.project.repo?.account === started.account);
+    expect(engine.global().accounts.accounts.find(({ id }) => id === started.account)).toMatchObject({ forge: "github", host: "github.com", user: "ada" });
+    expect((await project()).forge).toEqual({
+      host: "github.com", forge: "github", tool: "gh", account: started.account, state: "logged_in", enabled: true, login: false,
+    });
+  } finally {
+    await engine.shutdown();
+  }
+});
+
+it("uses the user's Git credentials for a private host without creating a login", async () => {
+  const home: string = await cliFixture({}, false);
+  const first: Engine = await Engine.start({ home, templates: shippedTemplates });
+  try {
+    await createProjectWithRecipes(first, { id: "shop", name: "Shop", repo: null }, []);
+    const loaded = first.projects.get("shop")!;
+    loaded.ctx.db.definition.write({ ...loaded.ctx.project, repo: { url: "https://git.example.test/acme/shop.git", account: "missing" } });
+  } finally {
+    await first.shutdown();
+  }
+  const engine: Engine = await Engine.start({ home, templates: shippedTemplates });
+  try {
+    await until(() => engine.global().accounts.accounts.some((account) => account.kind === "forge" && account.forge === "git" && account.host === "git.example.test"));
+    const account = engine.global().accounts.accounts.find((entry) => entry.kind === "forge" && entry.forge === "git" && entry.host === "git.example.test")!;
+    expect(engine.projects.get("shop")!.ctx.project.repo?.account).toBe(account.id);
+    const view = await handlers("t")(engine).getProject({ params: { id: "shop" }, query: undefined, body: undefined });
+    expect(view.forge).toMatchObject({ host: "git.example.test", forge: "git", tool: "git", account: account.id, login: false });
+    const ensured = await engine.ensureForgeAccount("git.other.test");
+    expect(engine.global().accounts.accounts.find(({ id }) => id === ensured.account)).toMatchObject({ forge: "git", host: "git.other.test", tool: "git" });
+  } finally {
+    await engine.shutdown();
+  }
+});
+
+it("keeps a pending account check out of the kept states", async () => {
+  const gate: string = join(await tempDir(), "release");
+  const home: string = await cliFixture({
+    gh: `while [ ! -f "${gate}" ]; do /bin/sleep 0.05; done\n${github}`,
+    glab: "exit 1",
+    aws: "exit 1",
+  });
+  await setTestConfiguration(home, "accounts", { accounts: [
+    { id: "gh-ada", kind: "forge", forge: "github", host: "github.com", user: "ada", tool: "gh", author: { name: "", email: "" } },
+  ] });
+  const engine: Engine = await Engine.start({ home, templates: shippedTemplates, checkLogins: true });
+  try {
+    const check: Promise<string> = engine.recheckAccount("gh-ada");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(engine.accountStates()).toEqual({});
+    await writeFile(gate, "");
+    expect(await check).toBe("logged_in");
+    expect(engine.accountStates()).toEqual({ "gh-ada": "logged_in" });
+  } finally {
+    await writeFile(gate, "");
+    await engine.shutdown();
+  }
+});
+
+it("returns commit defaults and stores the CLI username after a successful login", async () => {  const home: string = await cliFixture({ gh: github, glab: gitlab, aws });
   const author: ForgeAccount["author"] = { name: "", email: "" };
   await setTestConfiguration(home, "accounts", { accounts: [
     { id: "github-new", kind: "forge", forge: "github", host: "github.com", user: "", tool: "gh", author },

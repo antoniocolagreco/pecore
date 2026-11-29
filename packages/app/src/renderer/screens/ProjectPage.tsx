@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { accountEnabled, accountLabel, activeJiraAccountLabel, appName } from "@pecore/schemas";
-import type { DefinitionEntry, ForgeAccount, Project, ProjectView, TrackerProvider } from "@pecore/schemas";
+import { accountEnabled, accountLabel, activeJiraAccountLabel, appName, forgeHost } from "@pecore/schemas";
+import type { DefinitionEntry, ForgeAccount, Project, ProjectForgeView, ProjectView, TrackerProvider } from "@pecore/schemas";
 import { ProjectManagerSettings } from "./Agents";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
+import { AccountLoginOutput, useForgeLogin } from "../components/HarnessLogin";
 import { DefinitionIcon, useDefinitionIcons } from "../components/DefinitionIcon";
 import { PageActions, PageActionsSlot } from "../components/PageActions";
 import { ErrorText, Page, PageContent } from "../components/ui";
@@ -156,7 +157,7 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
       baseBranch: value.baseBranch.trim(),
       services: value.services.trim() || null,
       folder: value.folder.trim() || null,
-      repo: value.remote ? { url: value.url.trim(), account: value.account } : null,
+      repo: value.remote ? { url: value.url.trim(), account: account?.id ?? value.account } : null,
       createRepo: value.remote && value.url.trim() === repo?.url ? raw.createRepo ?? null : null,
       tracker: value.tracker === current?.tracker ? tracker : trackerAccount ? { provider: trackerAccount.provider, account: trackerAccount.value } : null,
     };
@@ -171,9 +172,13 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
   if (!value || !current) return <ErrorText error={file.error ?? (file.data ? "project.json is not valid JSON." : null)} />;
   const disabled: boolean = !connected || save.busy;
   const folder: string | null = current.folder.replace(/\/+$/, "") || null;
-  const account: ForgeAccount | undefined = forgeAccounts.find(({ id }) => id === value.account);
-  const existingRemote: boolean = current.remote && value.account === current.account && value.url === current.url;
-  const valid: boolean = !!value.name.trim() && !!value.baseBranch.trim() && (!value.remote || existingRemote || (!!account && !!value.url.trim()));
+  const host: string = value.url.trim() ? forgeHost(value.url) : "";
+  const selectedAccount: ForgeAccount | undefined = forgeAccounts.find(({ id }) => id === value.account);
+  const account: ForgeAccount | undefined = selectedAccount && (!host || selectedAccount.host === host)
+    ? selectedAccount
+    : forgeAccounts.find((entry) => host !== "" && entry.host === host) ?? selectedAccount;
+  const existingRemote: boolean = current.remote && account?.id === current.account && value.url === current.url;
+  const valid: boolean = !!value.name.trim() && !!value.baseBranch.trim() && (!value.remote || existingRemote || (!!account && !!value.url.trim() && (!host || account.host === host)));
   const pickCompose = async (): Promise<void> => {
     setPickError(null);
     const picked: string | null = await window.pecore.pickFile(folder);
@@ -204,7 +209,7 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
               placeholder={account ? `https://${account.host}/owner/name.git` : undefined} />
           </Columns>}
           {value.remote && <ErrorText error={accounts.error} />}
-          {value.remote && accounts.data && forgeAccounts.length === 0 && <Alert tone="warning">Add a forge account in <Link to="/settings">Settings</Link>.</Alert>}
+          {value.remote && accounts.data && forgeAccounts.length === 0 && <Alert tone="warning">No Git hosting account yet. Use Log in on this project page for the repository's host.</Alert>}
           {repo && (value.remote ? value.url.trim() !== repo.url : true) && <Alert tone="accent">Changing the remote keeps your local files and the old repository. Review the project's recipes for the new setup.</Alert>}
           <Select label="Tracker account" value={value.tracker} disabled={disabled}
             description="Used by the Project Manager and by Agent nodes set to Project account."
@@ -405,6 +410,23 @@ function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
   );
 }
 
+function ForgeLoginNotice({ forge, onLoggedIn }: { forge: ProjectForgeView; onLoggedIn(): void }) {
+  const connected: boolean = useConnected();
+  const login = useForgeLogin(onLoggedIn);
+  const progress = login.progress;
+  const running: boolean = !!login.loginId && !progress?.done;
+  if (!forge.login && !(login.loginId && forge.state !== "logged_in")) return null;
+  return <Alert tone="warning" title={`Log in to ${forge.host}`} actions={
+    <Button size="sm" variant="primary" loading={login.busy} disabled={!connected || running} onClick={() => login.start(forge.host)}>Log in</Button>
+  }>
+    <Stack>
+      <span>The project's Git host has no login yet. Logging in adds the account and lets jobs push branches and open pull requests there.</span>
+      {login.loginId && <AccountLoginOutput id={login.loginId} progress={progress} running={running} openUrl />}
+      <ErrorText error={login.error} />
+    </Stack>
+  </Alert>;
+}
+
 function ProjectDetails({ id }: { id: string }) {
   const connected: boolean = useConnected();
   const navigate = useNavigate();
@@ -417,7 +439,9 @@ function ProjectDetails({ id }: { id: string }) {
   const [creatingJob, setCreatingJob] = useState<boolean>(false);
   const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
   const data = useData(() => call("getProject", { params: { id } }), [id], (m) =>
-    (m.type === "project.updated" && m.projectId === id) || (m.type === "definition.changed" && m.path.startsWith(`projects/${id}/`)) || (m.type === "configuration.changed" && m.kind === "agents"),
+    (m.type === "project.updated" && m.projectId === id) || (m.type === "definition.changed" && m.path.startsWith(`projects/${id}/`))
+    || (m.type === "configuration.changed" && (m.kind === "agents" || m.kind === "accounts"))
+    || m.type === "accounts.states_changed" || m.type === "accounts.discovery_changed",
   );
   const jobs = useJobs("false", id);
   const running: boolean = jobs.data?.some((job) => job.state === "running") ?? false;
@@ -441,6 +465,7 @@ function ProjectDetails({ id }: { id: string }) {
       <ErrorText error={data.error} />
       {data.loading && !view && <Spinner />}
       {view?.errors.map(({ file, path, message }, index) => <ErrorText key={index} error={`${file}${path ? ` · ${path}` : ""}: ${message}`} />)}
+      {view?.forge && <ForgeLoginNotice forge={view.forge} onLoggedIn={data.reload} />}
       {view?.creating ? <Alert tone="warning" actions={connected && <Link to={`/projects/new?resume=${id}`}>Resume creation</Link>}>This project was not fully created.</Alert> : project && (
         <PageActionsSlot.Provider value={actionSlot}>
           <Tabs

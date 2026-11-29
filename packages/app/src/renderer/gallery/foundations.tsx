@@ -13,8 +13,7 @@ import { Badge, Card, Section as FormSection } from "../ds/feedback";
 import { FieldLabel, TextField } from "../ds/field";
 import { Columns, FieldRow, Inline, Stack } from "../ds/layout";
 import * as icons from "../ds/icons";
-import { PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";
-import { Select } from "../ds/select";
+import { EyeIcon, EyeOffIcon, PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";import { Select } from "../ds/select";
 import { NumberField } from "../ds/values";
 import g from "./gallery.module.css";
 
@@ -357,6 +356,7 @@ const sampleAccount: ModelAccount = {
 
 export function Surfaces() {
   const [polling, setPolling] = useState(true);
+  const [available, setAvailable] = useState(false);
   const [output, setOutput] = useState("spec");
   return (
     <Section title="Cards and panels" note="Surfaces are --surface with a --separator outline. Each group of related fields is a Section: title and description above, fields in its own card. Never draw a new frame with its own border and shadow in a screen.">
@@ -378,7 +378,7 @@ export function Surfaces() {
       </Example>
       <Example caption="Card with a description and a footer">
         <Card title="Accounts" description="The accounts this app uses." footer={<>
-          <Button size="sm">Show unavailable</Button>
+          <Button size="sm" icon={available ? <EyeOffIcon /> : <EyeIcon />} aria-pressed={available} onClick={() => setAvailable(!available)}>{available ? "Hide unavailable" : "Show unavailable"}</Button>
           <Button size="sm" icon={<RefreshIcon />}>Check</Button>
         </>}>
           <span className={g.muted}>A panel puts its actions in a footer, aligned right.</span>

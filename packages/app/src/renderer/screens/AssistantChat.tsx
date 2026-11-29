@@ -29,7 +29,7 @@ import {
 } from "../ds/chat";
 import { Inline } from "../ds/layout";
 import { TextField } from "../ds/field";
-import { BellIcon, BookIcon, BranchIcon, ClipIcon, ClockIcon, CompactIcon, FolderIcon, PlayIcon, SparkIcon, TrashIcon } from "../ds/icons";
+import { BookIcon, BoxIcon, BranchIcon, ClipIcon, ClockIcon, CompactIcon, FolderIcon, SparkIcon, TrashIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { splitMarkdownBlocks } from "./markdownBlocks";
 import { definitionUrl, object, string } from "./NodeEditor";
@@ -59,8 +59,8 @@ type Suggestion = { text: string; icon: ReactNode };
 const welcomeSuggestions: Record<"assistant" | "pm", Suggestion[]> = {
   assistant: [
     { text: "Create a new project", icon: <FolderIcon size="md" /> },
-    { text: "Show running jobs", icon: <PlayIcon size="md" /> },
-    { text: "Review notifications", icon: <BellIcon size="md" /> },
+    { text: "Create a new node", icon: <BoxIcon size="md" /> },
+    { text: "Create a new recipe", icon: <BookIcon size="md" /> },
   ],
   pm: [
     { text: "Inspect repository structure", icon: <BranchIcon size="md" /> },

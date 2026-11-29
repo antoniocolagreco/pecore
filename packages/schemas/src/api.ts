@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Accounts, CommitAuthor, ServiceAccount } from "./accounts";
+import { Accounts, CommitAuthor, ForgeKind, ServiceAccount } from "./accounts";
 import { LoginCheckKind } from "./connector";
 import { Artifact, ArtifactType } from "./artifacts";
 import { Profiles } from "./profiles";
@@ -128,6 +128,9 @@ export type StartHarnessLoginBody = z.infer<typeof StartHarnessLoginBody>;
 
 export const LoginCodeBody = z.object({ code: z.string().min(1) }).strict();
 export type LoginCodeBody = z.infer<typeof LoginCodeBody>;
+
+export const StartForgeLoginBody = z.object({ host: z.string().min(1) }).strict();
+export type StartForgeLoginBody = z.infer<typeof StartForgeLoginBody>;
 
 export const RealignBody = z.object({ target: z.string().min(1).optional() }).strict();
 export type RealignBody = z.infer<typeof RealignBody>;
@@ -305,9 +308,21 @@ export const CreationView = z.object({
 });
 export type CreationView = z.infer<typeof CreationView>;
 
+export const ProjectForgeView = z.object({
+  host: z.string().min(1),
+  forge: ForgeKind,
+  tool: z.enum(["gh", "glab", "aws", "git"]),
+  account: z.string().nullable(),
+  state: z.enum(["logged_in", "logged_out", "unknown", "not_checked"]),
+  enabled: z.boolean(),
+  login: z.boolean(),
+});
+export type ProjectForgeView = z.infer<typeof ProjectForgeView>;
+
 export const ProjectView = z.object({
   id: z.string(),
   project: Project.nullable(),
+  forge: ProjectForgeView.nullable(),
   creating: CreationView.nullable(),
   errors: z.array(DefinitionErrorView),
 });
@@ -544,7 +559,7 @@ export type LoginView = z.infer<typeof LoginView>;
 
 export const AccountState = z.enum(["logged_in", "logged_out", "unknown"]);
 export type AccountState = z.infer<typeof AccountState>;
-export const AccountCheckState = z.union([AccountState, z.literal("checking")]);
+export const AccountCheckState = AccountState;
 export type AccountCheckState = z.infer<typeof AccountCheckState>;
 export const AccountCheckStates = z.record(z.string(), AccountCheckState);
 export type AccountCheckStates = z.infer<typeof AccountCheckStates>;
@@ -716,6 +731,8 @@ export const routes = {
   recheckAccount: { method: "POST", path: "/accounts/:id/recheck", params: IdParams, response: z.object({ state: AccountState }) },
   getAccountStates: { method: "GET", path: "/accounts/states", response: AccountCheckStates },
   startAccountLogin: { method: "POST", path: "/accounts/:id/login", params: IdParams, response: z.object({ loginId: z.string() }) },
+  startForgeLogin: { method: "POST", path: "/forge/login", body: StartForgeLoginBody, response: z.object({ loginId: z.string(), account: z.string() }) },
+  ensureForgeAccount: { method: "POST", path: "/forge/account", body: StartForgeLoginBody, response: z.object({ account: z.string() }) },
   startTrackerLogin: { method: "POST", path: "/trackers/:server/login", params: z.object({ server: z.enum(["atlassian", "linear"]) }), response: z.object({ loginId: z.string() }) },
   accountOptions: { method: "GET", path: "/accounts/:id/options", params: IdParams, query: z.object({ model: z.string().min(1).optional() }), response: AccountOptions.nullable() },
   refreshAccountOptions: { method: "POST", path: "/accounts/:id/options/refresh", params: IdParams, response: AccountOptions.nullable() },
