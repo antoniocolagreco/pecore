@@ -120,7 +120,6 @@ const colorGroups: { title: string; kind: "fill" | "text" | "line" | "shadow"; t
       { name: "--accent-fill", use: "primary buttons, selected items" },
       { name: "--accent-fill-hover", use: "hover of accent fills" },
       { name: "--on-accent", use: "text on accent fills" },
-      { name: "--bubble-user", use: "your chat bubble and the chat header icon" },
       { name: "--agent-kind-color", use: "Agent node badge and Default Agent card" },
     ],
   },

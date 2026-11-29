@@ -179,22 +179,26 @@ it("shows user messages without a name or timestamp", async () => {
   expect(within(article).queryByText("You")).toBeNull();
 });
 
-it("labels a Project Manager report with its name and project only", async () => {
+it("labels a Project Manager report with its name and project and tints its bubble", async () => {
   projects = [shop];
   const report: ChatMessageView = {
     id: "report", role: "assistant", text: "Order done", context: [{ project: "demo" }], createdAt: 4, state: "completed", error: null, replyTo: null, sender: "pm",
   };
   chat = { ...chat, messages: [report] };
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);
-  await screen.findByText("Aura - Shop");
+  await screen.findByText("Order done");
   const article: HTMLElement = screen.getAllByRole("article")[0]!;
   const meta: HTMLElement = article.firstElementChild?.firstElementChild as HTMLElement;
-  expect(meta.textContent).toBe("Aura - Shop");
+  const [name, projectName] = [...meta.children] as HTMLElement[];
+  expect(name?.textContent).toBe("Aura");
+  expect(projectName?.textContent).toBe("Shop");
+  expect(meta.textContent).toBe("AuraShop");
   expect(meta.querySelector("time")).toBeNull();
   expect(meta.querySelector("svg")).toBeNull();
   expect(article.querySelector("svg")).toBeNull();
   expect(within(article).queryByText("Project Manager")).toBeNull();
-  expect(article.textContent).toBe("Aura - ShopOrder done");
+  expect(article.textContent).toBe("AuraShopOrder done");
+  expect(article.style.getPropertyValue("--bubble-tint")).toBe("#FBBF24");
 });
 
 it("shows only Assistant above a forwarded order and nothing above the Project Manager's replies", async () => {
@@ -213,13 +217,31 @@ it("shows only Assistant above a forwarded order and nothing above the Project M
   expect(forwarded.firstElementChild?.firstElementChild?.textContent).toBe("Assistant");
   expect(forwarded.querySelector("time")).toBeNull();
   expect(forwarded.querySelector("svg")).toBeNull();
-  expect(within(forwarded).queryByText("Aura - Shop")).toBeNull();
+  expect(forwarded.style.getPropertyValue("--bubble-tint")).toBe("var(--accent)");
+  expect(within(forwarded).queryByText("Aura")).toBeNull();
+  expect(within(forwarded).queryByText("Shop")).toBeNull();
   const replied: HTMLElement = articles[1]!;
   expect(replied.children).toHaveLength(1);
   expect(replied.textContent).toBe("Job added");
   expect(replied.querySelector("time")).toBeNull();
   expect(replied.querySelector("svg")).toBeNull();
-  expect(within(replied).queryByText("Aura - Shop")).toBeNull();
+  expect(replied.getAttribute("style")).toBeNull();
+  expect(within(replied).queryByText("Aura")).toBeNull();
+});
+
+it("shows no avatar on the order sent card", async () => {
+  projects = [shop];
+  chat = {
+    ...chat,
+    messages: [request, reply],
+    actions: [{ id: "delegation", messageId: request.id, tool: "delegate_to_pm", target: { project: "demo" }, createdAt: 2 }],
+  };
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const title: HTMLElement = await screen.findByText("Order sent to Aura");
+  const card: HTMLElement = title.parentElement?.parentElement as HTMLElement;
+  expect(card.querySelector("svg")).toBeNull();
+  expect(card.querySelector("[style*='--pm']")).toBeNull();
+  expect(within(card).queryByText("A")).toBeNull();
 });
 
 it("shows a running Project Manager reply's state below its text", async () => {
@@ -250,12 +272,14 @@ it.each([["failed", "Failed"], ["interrupted", "Interrupted"]] as const)("shows 
   expect(body.children[2]?.textContent).toBe(label);
 });
 
-it("shows the Project Manager's initial in the chat header", async () => {
+it("shows the Project Manager's initial in its colour in the chat header", async () => {
   projects = [shop];
   render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
   const heading: HTMLElement = await screen.findByRole("heading", { name: "Aura" });
-  expect(heading.previousElementSibling?.textContent).toBe("A");
-  expect(heading.previousElementSibling?.querySelector("svg")).toBeNull();
+  const avatar: HTMLElement = heading.previousElementSibling as HTMLElement;
+  expect(avatar.textContent).toBe("A");
+  expect(avatar.style.getPropertyValue("--pm")).toBe("#FBBF24");
+  expect(avatar.querySelector("svg")).toBeNull();
 });
 
 it("shows only the placeholder in the message box", async () => {
@@ -280,7 +304,7 @@ it("keeps the user bubble borderless and the Assistant reply full width", () => 
     }));
   };
   const bubble: Map<string, string> = declarations(".user .bubble");
-  expect(bubble.get("background")).toBe("var(--bubble-user)");
+  expect(bubble.get("background")).toBe("var(--fill)");
   expect(bubble.get("color")).toBe("var(--text)");
   expect([...bubble.keys()].filter((property) => /^border(?!-.*radius)/.test(property))).toEqual([]);
   expect(bubble.has("box-shadow")).toBe(false);
@@ -289,8 +313,25 @@ it("keeps the user bubble borderless and the Assistant reply full width", () => 
   expect(declarations(".assistant .bubble").get("padding")).toBe("2px 0");
 });
 
-it("uses the accent colour on the header icon and theme text on the initial", () => {
-  expect(chatStyles).toMatch(/\.avatar \{[^}]*color: var\(--text\);/s);
+it("tints left-aligned bubbles with the speaker colour and keeps their text readable", () => {
+  const tinted: Map<string, string> = (() => {
+    const block: string = /(?:^|\n)\.tinted \.bubble\s*\{([^}]*)\}/s.exec(chatStyles)?.[1] ?? "";
+    return new Map(block.split(";").map((line) => line.trim()).filter(Boolean).map((line): [string, string] => {
+      const colon: number = line.indexOf(":");
+      return [line.slice(0, colon).trim(), line.slice(colon + 1).trim()];
+    }));
+  })();
+  expect(tinted.get("background")).toBe("color-mix(in srgb, var(--bubble-tint) 14%, transparent)");
+  expect(tinted.get("color")).toBe("var(--text)");
+  expect(tinted.get("padding")).toBe("9px 13px");
+  expect(chatStyles).toMatch(/\.tinted \{[^}]*align-items: flex-start;/s);
+  expect(chatStyles).toMatch(/\.tinted \.body \{[^}]*align-items: flex-start;[^}]*max-width: 85%;/s);
+  expect(chatStyles).toMatch(/\.speaker \{[^}]*font-weight: 600;[^}]*color: var\(--text\);/s);
+  expect(chatStyles).toMatch(/\.project \{[^}]*color: var\(--text-2\);/s);
+});
+
+it("uses the accent colour on the Assistant header icon", () => {
+  expect(chatStyles).toMatch(/\.avatar \{[^}]*background: color-mix\(in srgb, var\(--accent\) 14%, transparent\);/s);
   expect(chatStyles).toMatch(/\.avatar svg \{[^}]*color: var\(--accent\);/s);
 });
 

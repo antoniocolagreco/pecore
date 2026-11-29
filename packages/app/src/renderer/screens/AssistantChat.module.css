@@ -82,11 +82,7 @@
   height: var(--icon-button-size-sm);
   border: 1px solid var(--ring);
   border-radius: var(--radius);
-  background: var(--bubble-user);
-  color: var(--text);
-  font-size: var(--text-size-md);
-  font-weight: 700;
-  line-height: 1;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .avatar svg {
@@ -118,6 +114,15 @@
 
 .author {
   font-weight: 600;
+  color: var(--text-2);
+}
+
+.speaker {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.project {
   color: var(--text-2);
 }
 
@@ -198,7 +203,7 @@
 
 .user .bubble {
   border-bottom-right-radius: 6px;
-  background: var(--bubble-user);
+  background: var(--fill);
   color: var(--text);
 }
 
@@ -219,6 +224,26 @@
 .forwarded .bubble {
   padding: 2px 0 2px 12px;
   box-shadow: inset 2px 0 0 var(--separator);
+}
+
+.tinted {
+  align-items: flex-start;
+}
+
+.tinted .body {
+  align-items: flex-start;
+  max-width: 85%;
+}
+
+.tinted .bubble {
+  padding: 9px 13px;
+  background: color-mix(in srgb, var(--bubble-tint) 14%, transparent);
+  color: var(--text);
+}
+
+.tinted .bubble a {
+  color: inherit;
+  text-decoration: underline;
 }
 
 .more {
