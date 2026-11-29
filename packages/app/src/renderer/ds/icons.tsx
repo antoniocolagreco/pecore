@@ -46,7 +46,8 @@ export const GearIcon = icon(<><circle cx="8" cy="8" r="2.1" /><path d="M8 1.75v
 export const MoreIcon = icon(<><circle cx="3.5" cy="8" r="1.1" fill="currentColor" stroke="none" /><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none" /><circle cx="12.5" cy="8" r="1.1" fill="currentColor" stroke="none" /></>);
 export const SidebarIcon = icon(<><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" /><path d="M6 2.75v10.5" /></>);
 export const ArrowRightIcon = icon(<path d="M3 8h10M9 4l4 4-4 4" />);
-export const ArrowUpIcon = icon(<path d="M8 13V3M4 7l4-4 4 4" />);
+export const ArrowUpRightIcon = icon(<path d="M5 11 11 5M6 5h5v5" />);
+export const ArrowUpIcon =icon(<path d="M8 13V3M4 7l4-4 4 4" />);
 export const CompactIcon = icon(<path d="M1.5 8h4.75m-2.5-2.5L6.25 8l-2.5 2.5M14.5 8H9.75m2.5-2.5L9.75 8l2.5 2.5" />);
 export const ClipIcon = icon(<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" />, "0 0 24 24");
 export const TrashIcon = icon(<path d="M2.75 4.25h10.5M6.25 4.25V2.75h3.5v1.5M4 4.25l.6 8.6c.05.66.6 1.15 1.25 1.15h4.3c.66 0 1.2-.5 1.25-1.15l.6-8.6M6.75 7v4.5M9.25 7v4.5" />);

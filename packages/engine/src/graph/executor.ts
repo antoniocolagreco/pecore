@@ -11,6 +11,7 @@ import type { Definitions } from "../definitions/load";
 import { definitionHash, jobDefinitions, jobNodes } from "../definitions/snapshot";
 import { effectRecorder } from "../jobs/effects";
 import type { JobAttachment } from "../jobs/create";
+import { jobRequest, jobRequestHash, storedJobRequest } from "../jobs/request";
 import { runAgentNode } from "../runners/agent";
 import type { AgentChats } from "../chat/chat";
 import type { LogLine } from "../observability/logs";
@@ -44,6 +45,8 @@ const ulid = monotonicFactory();
 
 export type JobRow = {
   request: string;
+  job_request: string | null;
+  request_hash: string | null;
   ticket_id: string | null;
   id: string;
   title: string;
@@ -59,6 +62,7 @@ export type JobRow = {
   branch: string;
   archived: number;
   merged_at: number | null;
+  order_key: string | null;
 };
 
 type NodeRunRow = {
@@ -450,8 +454,9 @@ export class JobExecutor {
     const baseBranch = this.ctx.project.baseBranch;
     const base = await branchHead(join(this.ctx.dir, "repo.git"), baseBranch);
     if (!base) throw new Error(`branch ${baseBranch} not found`);
+    const request = jobRequest({ key: setupJobId, title: "Create the remote repository", request: "Create the remote repository.", recipe: setupJobId, baseBranch });
     const definitions: JobDefinitions = { recipeHash: definitionHash(recipe), nodes: { [createRepo]: definition } };
-    this.ctx.db.append([{ jobId: setupJobId, type: "job.created", payload: { title: "Create the remote repository", recipe, definitions, request: "Create the remote repository.", parentJobId: null, baseBranch, base, target: baseBranch, branch: jobBranch(setupJobId) } }]);
+    this.ctx.db.append([{ jobId: setupJobId, type: "job.created", payload: { title: request.title, recipe, definitions, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch, base, target: baseBranch, branch: jobBranch(setupJobId) } }]);
     this.ctx.changed(setupJobId);
     void this.tick(setupJobId);
   }
@@ -691,8 +696,9 @@ export class JobExecutor {
 
     if (isHumanNode(node)) {
       const { question } = paramsWithDefaults(node.params, recipeNode.params);
+      const request = storedJobRequest(job);
       const show: Artifact[] = humanArtifacts(node, this.latestDiff(job.id), this.readArtifacts(job.id, recipeNode.reads).map(({ artifact }) => artifact));
-      const item = humanItem(run.id, run.node, node, show, before, question, { title: job.title, request: job.request });
+      const item = humanItem(run.id, run.node, node, show, before, question, { title: request.title, request: request.request });
       this.waitForHuman(job, run, item, `${run.node} waits for your ${node.interface === "decision" ? "decision" : "review"}`);
       return false;
     }
@@ -960,9 +966,10 @@ export class JobExecutor {
   }
 
   placeholderContext(job: JobRow): CommandRun["context"] {
+    const request = storedJobRequest(job);
     return {
-      job: { id: job.id, title: job.title, request: job.request, branch: job.branch, base: job.base, oldBase: job.old_base, target: job.target, commit: jobCommit(this.ctx.db, this.ctx.db.events(job.id)) },
-      ticketId: job.ticket_id,
+      job: { id: job.id, title: request.title, request: request.request, branch: job.branch, base: job.base, oldBase: job.old_base, target: job.target, commit: jobCommit(this.ctx.db, this.ctx.db.events(job.id)) },
+      ticketId: request.ticketId ?? job.ticket_id,
       project: { repoDir: join(this.ctx.dir, "repo.git"), repoUrl: this.ctx.project.repo?.url ?? null, baseBranch: this.ctx.project.baseBranch },
     };
   }

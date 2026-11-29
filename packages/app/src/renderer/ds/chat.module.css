@@ -78,42 +78,61 @@
 }
 
 .suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-inline);
   width: 100%;
-  overflow: hidden;
-}
-
-.suggestions ul {
-  gap: 0;
-}
-
-.suggestions li + li button {
-  border-top: 1px solid var(--separator);
-  border-radius: 0;
-}
-
-.suggestions button {
-  height: var(--row-h-lg);
-  color: var(--text-2);
-}
-
-.suggestions button > svg {
-  color: var(--text-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .suggestion {
   display: flex;
   align-items: center;
   gap: var(--space-inline);
-  min-width: 0;
+  width: 100%;
+  height: var(--row-h-lg);
+  padding: 0 var(--gap);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: 0 0 0 0.5px var(--separator), 0 1px 2px rgb(0 0 0 / 0.04);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--fast);
 }
 
-.suggestion svg {
+.suggestion:hover:not(:disabled) {
+  background: var(--fill);
+}
+
+.suggestion:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.suggestionIcon {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.suggestionText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggestion > svg {
+  flex: none;
   color: var(--text-3);
 }
 
-.suggestions button:hover:not(:disabled) > svg,
-.suggestions button:hover:not(:disabled) .suggestion svg {
-  color: var(--accent);
+.suggestion:hover:not(:disabled) > svg {
+  color: var(--text);
 }
 
 .thread {

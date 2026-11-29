@@ -1,5 +1,6 @@
 import type { AttemptView, JobView, NodeRunView } from "@pecore/schemas";
 import { JobCreateError } from "../../jobs/create";
+import { jobRequest, storedJobRequest, storedRequestHash } from "../../jobs/request";
 import type { JobRow } from "../../graph/executor";
 import type { Engine } from "../../main";
 import { NotFoundError } from "../../main";
@@ -123,6 +124,8 @@ export function jobHandlers(engine: Engine) {
       return {
         job: jobView(ctx.id, row as JobDbRow),
         request: row.request,
+        jobRequest: storedJobRequest(row),
+        requestHash: storedRequestHash(row),
         nodeRuns: (db.prepare("SELECT * FROM node_runs WHERE job_id = ? ORDER BY rowid").all(row.id) as NodeRunDbRow[]).map(nodeRunView),
         attempts: (db.prepare("SELECT a.* FROM attempts a JOIN node_runs n ON a.node_run_id = n.id WHERE n.job_id = ? ORDER BY a.started_at").all(row.id) as AttemptDbRow[]).map(attemptView),
         artifacts: executor.artifacts(row.id),
@@ -144,12 +147,15 @@ export function jobHandlers(engine: Engine) {
       if (!engine.projects.has(body.project)) throw new NotFoundError(`project ${body.project} not found`);
       try {
         const id = await engine.createJob(body.project, {
-          title: body.title,
-          request: body.request,
-          ticketId: body.ticketId,
+          jobRequest: jobRequest({
+            key: "job",
+            title: body.title,
+            request: body.request,
+            ...(body.ticketId !== undefined ? { ticketId: body.ticketId } : {}),
+            ...(body.recipe !== undefined ? { recipe: body.recipe } : {}),
+            ...(body.baseBranch !== undefined ? { baseBranch: body.baseBranch } : {}),
+          }),
           parentJobId: body.parentJobId,
-          ...(body.recipe !== undefined ? { recipe: body.recipe } : {}),
-          ...(body.baseBranch !== undefined ? { baseBranch: body.baseBranch } : {}),
         });
         return { id };
       } catch (e) {

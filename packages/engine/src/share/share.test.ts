@@ -15,6 +15,7 @@ import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
 import { Engine } from "../main";
 import { loadNodeFile } from "../definitions/load";
+import { jobRequest, jobRequestHash } from "../jobs/request";
 import { readCreation } from "../projects/create";
 import { ProjectDb } from "../store/project-db";
 import { beginImport } from "./import";
@@ -241,6 +242,9 @@ describe("project import (share/, CUJ 7)", () => {
     const p = await apiProject();
     const done = await finishedJob(p);
     const src = p.engine.project("demo").ctx.db;
+    const sourceRequest = jobRequest({ key: done, title: "Add hello", request: `Continue ${done}`, recipe: "reviewed" });
+    src.db.prepare("UPDATE jobs SET request = ?, job_request = ?, request_hash = ? WHERE id = ?").run(sourceRequest.request, JSON.stringify(sourceRequest), jobRequestHash(sourceRequest), done);
+    src.db.prepare("UPDATE events SET payload = json_set(payload, '$.request', json(?), '$.requestHash', ?) WHERE job_id = ? AND type = 'job.created'").run(JSON.stringify(sourceRequest), jobRequestHash(sourceRequest), done);
     const attemptId: string = src.db.prepare<[], string>("SELECT id FROM attempts LIMIT 1").pluck().get()!;
     src.logs.write(attemptId, { dir: "out", msg: { id: 1, result: { originalAttemptId: attemptId } }, at: 3 });
     src.append([{ jobId: null, type: "confirmation.recorded", payload: { path: "nodes/git-commit.json", sha256: "a".repeat(64) } }]);
@@ -269,6 +273,10 @@ describe("project import (share/, CUJ 7)", () => {
     const copiedLogs = await Promise.all(copiedAttempts.map((id) => b.call("getLog", { params: { id }, query: { view: "raw" } })));
     expect(copiedLogs).toContainEqual({ view: "raw", lines: expect.arrayContaining([{ dir: "out", msg: { id: 1, result: { originalAttemptId: attemptId } }, at: 3 }]) });
     const detail = await b.call("getJob", { params: { id: old } });
+    expect(detail.jobRequest.key).toBe(old);
+    expect(jobRequestHash(detail.jobRequest)).toBe(detail.requestHash);
+    const created = ctx.db.events(old).find((event) => event.type === "job.created")!;
+    expect(created.payload).toMatchObject({ request: { key: old }, requestHash: detail.requestHash });
     expect(detail.artifacts.length).toBeGreaterThan(0);
     for (const artifact of detail.artifacts) {
       const { jobId, run, name } = artifact;

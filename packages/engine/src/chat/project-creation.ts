@@ -20,7 +20,7 @@ export const ProjectCreation = z.strictObject({
   ]),
   folder: requiredText.optional(),
   baseBranch: requiredText,
-  pm: ProjectManagerIdentity.optional().describe("The Project Manager's name and colour. Omit it to assign a default identity."),
+  pm: ProjectManagerIdentity.optional(),
 });
 
 export const defaultFolder = (engine: Engine, id: string): string => join(engine.global().settings.projectsFolder, id);
