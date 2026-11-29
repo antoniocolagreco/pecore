@@ -205,7 +205,7 @@ it("shows one Jira row with its site when the CLI login and the Jira account mat
   expect(within(trackers).queryByText("alice@example.test")).toBeNull();
 });
 
-it("lists Git hosting and MCP tracker accounts once, with the MCP badge before the state badge", async () => {
+it("lists Git hosting and MCP tracker accounts once, with the state badge before the MCP badge", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [
     { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
@@ -234,8 +234,8 @@ it("lists Git hosting and MCP tracker accounts once, with the MCP badge before t
   await waitFor(() => expect(within(jira).getByRole("img", { name: "Logged in" })).toBeTruthy());
   const mcp: HTMLElement = within(jira).getByText("MCP");
   const state: HTMLElement = within(jira).getByRole("img", { name: "Logged in" });
-  expect(mcp.nextElementSibling).toBe(state);
-  expect(state.parentElement!.lastElementChild).toBe(state);
+  expect(state.nextElementSibling).toBe(mcp);
+  expect(state.parentElement!.lastElementChild).toBe(mcp);
   expect(within(jira).queryByText("Logged in")).toBeNull();
   expect(within(within(trackers).getByText("Linear").closest("li")!).getByText("MCP")).toBeTruthy();
   expect(within(jira).getByText("team.atlassian.net")).toBeTruthy();
