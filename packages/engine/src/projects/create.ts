@@ -4,7 +4,7 @@ import { mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { Project } from "@pecore/schemas";
+import { Project, accountEnabled } from "@pecore/schemas";
 import type { Accounts, ForgeAccount, ProjectInput } from "@pecore/schemas";
 import { protectedUser } from "../accounts/agents";
 import { legacyForgeOperations } from "../definitions/forge-operations";
@@ -75,7 +75,7 @@ export function repoHost(url: string): string | null {
 export function forgeAccountOf(project: Project, accounts: Accounts): ForgeAccount | null {
   if (project.repo === null) return null;
   const account = accounts.accounts.find((a) => a.id === project.repo!.account);
-  if (!account || account.kind !== "forge") throw new ProjectCreateError(1, `forge account ${project.repo.account} not found`);
+  if (!account || account.kind !== "forge" || !accountEnabled(account)) throw new ProjectCreateError(1, `forge account ${project.repo.account} not found`);
   if (repoHost(project.repo.url) !== account.host) throw new ProjectCreateError(1, `account ${account.id} is for ${account.host}, not for ${project.repo.url}`);
   return account;
 }

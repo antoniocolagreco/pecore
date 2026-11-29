@@ -1,4 +1,5 @@
 import type { Account, Settings } from "@pecore/schemas";
+import { accountEnabled } from "@pecore/schemas";
 import { appUser, baseEnv, run, SpawnError } from "../runners/process";
 import { composeBinary, withComposeDirectory } from "../services/runtime";
 
@@ -54,7 +55,7 @@ export async function checkPrerequisites(options: PrerequisiteOptions = {}): Pro
     tools.add("setfacl");
   }
   for (const account of options.accounts ?? []) {
-    if (account.kind === "model") continue;
+    if (account.kind === "model" || !accountEnabled(account)) continue;
     if (account.tool === "gh" || account.tool === "glab" || account.tool === "aws") tools.add(account.tool);
   }
   const env = await baseEnv(appUser);

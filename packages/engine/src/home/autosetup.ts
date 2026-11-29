@@ -3,7 +3,7 @@ import { access } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { harnessVersion, listOptions, satisfies } from "@pecore/agents";
 import type { ResolvedConnector, Spawn } from "@pecore/agents";
-import { Compaction, ModelAccount, TierName, agentKindColor, builtInAgentNames, defaultAgentColor, defaultAgentId } from "@pecore/schemas";
+import { Compaction, ModelAccount, TierName, accountEnabled, agentKindColor, builtInAgentNames, defaultAgentColor, defaultAgentId } from "@pecore/schemas";
 import type { AgentDefinition, BuiltInHarness, NodeAgent, Profile, Profiles, SetupView, Tiers } from "@pecore/schemas";
 import { spawnFor } from "../accounts/agents";
 import type { AgentServices, LoginInfo } from "../accounts/agents";
@@ -61,6 +61,17 @@ async function profileOffer(options: Options, base: Options | null, probe: Effor
   };
 }
 
+export async function detectHarness(agents: AgentServices, name: BuiltInHarness): Promise<Harness> {
+  const harness: Harness = { connector: name, installed: false, version: null, loggedIn: false, loginCheck: "identity" };
+  const connector: ResolvedConnector | null = await agents.resolve(name).catch(() => null);
+  if (!connector) return harness;
+  harness.loginCheck = connector.loginCheck.kind;
+  harness.installed = await access(connector.harnessPath, constants.X_OK).then(() => true, () => false);
+  if (!harness.installed) return harness;
+  harness.version = await harnessVersion(connector, spawnFor(agents.osUser())).catch(() => null);
+  return harness;
+}
+
 export async function findHarness(agents: AgentServices, name: BuiltInHarness): Promise<Finding> {
   const harness: Harness = { connector: name, installed: false, version: null, loggedIn: false, loginCheck: "identity" };
   const finding: Finding = { harness, title: name, provider: name === "claude-code" ? "anthropic" : name === "codex" ? "openai" : name, offer: null };
@@ -108,7 +119,7 @@ export function saveHarnessProfiles(configuration: Configuration, findings: Find
   for (const { harness, title, offer } of findings) {
     const name: BuiltInHarness = harness.connector;
     if (added.has(name)) titles.add(title);
-    const account: ModelAccount | undefined = accounts.accounts.find((entry): entry is ModelAccount => entry.kind === "model" && entry.connector === name);
+    const account: ModelAccount | undefined = accounts.accounts.find((entry): entry is ModelAccount => entry.kind === "model" && entry.connector === name && accountEnabled(entry));
     if (!harness.loggedIn || !account) continue;
     const id: string = account.id;
     if (offer) {

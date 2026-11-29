@@ -169,7 +169,10 @@ it("creates a Repository node with a shell script and requires its account", asy
       const parsed = Node.safeParse(JSON.parse(input?.body.content ?? ""));
       return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
     }
-    if (route === "getAccounts") return { value: { accounts: [{ id: "gh-alice", kind: "forge", forge: "github", host: "github.com", user: "alice" }] } };
+    if (route === "getAccounts") return { value: { accounts: [
+      { id: "gh-alice", kind: "forge", forge: "github", host: "github.com", user: "alice" },
+      { id: "gh-bob", kind: "forge", forge: "github", host: "github.com", user: "bob", enabled: false },
+    ] } };
     if (route === "saveDefinition") return { sha256: "tracker-v1" };
     if (route === "getActiveNodeTest") return null;
     throw new Error(`Unexpected route ${route}`);
@@ -191,6 +194,7 @@ it("creates a Repository node with a shell script and requires its account", asy
   expect(await screen.findByText(/Choose (a Git hosting|an) account/)).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
   await user.click(screen.getByRole("combobox", { name: "Account" }));
+  expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Project account", "GitHub · CLI · alice · github.com"]);
   await user.click(await screen.findByRole("option", { name: "GitHub · CLI · alice · github.com" }));
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));

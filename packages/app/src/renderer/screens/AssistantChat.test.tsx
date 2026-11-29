@@ -1,14 +1,29 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ChatDetail, ChatMessageView, RouteInput } from "@pecore/schemas";
+import type { ChatDetail, ChatMessageView, LiveMessage, RouteInput } from "@pecore/schemas";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatPanel } from "./AssistantChat";
 
-const api = vi.hoisted(() => ({ call: vi.fn() }));
+const api = vi.hoisted(() => ({ call: vi.fn(), listeners: new Set<(message: LiveMessage) => void>() }));
 
 vi.mock("../api/client", () => ({ call: api.call }));
-vi.mock("../api/live", () => ({ useConnected: () => true, onLive: () => () => undefined }));
+vi.mock("../api/live", async () => {
+  const { useEffect } = await import("react");
+  return {
+    useConnected: () => true,
+    onLive(listener: (message: LiveMessage) => void): () => void {
+      api.listeners.add(listener);
+      return () => { api.listeners.delete(listener); };
+    },
+    useLive(listener: (message: LiveMessage) => void): void {
+      useEffect(() => {
+        api.listeners.add(listener);
+        return () => { api.listeners.delete(listener); };
+      }, [listener]);
+    },
+  };
+});
 
 const request: ChatMessageView = {
   id: "message-1", role: "user", text: "What ran?", context: [], createdAt: 1, state: "completed", error: null, replyTo: null,
@@ -86,6 +101,26 @@ it("retries an interrupted turn, displays the reply as a table, and clears the c
   expect(api.call).toHaveBeenCalledWith("retryChatMessage", { params: { id: "interrupted" } });
   await user.click(screen.getByRole("button", { name: "Clear conversation" }));
   expect(await screen.findByText("What can I help you with?")).toBeTruthy();
+});
+
+const emit = (message: LiveMessage): void => act(() => {
+  for (const listener of [...api.listeners]) listener(message);
+});
+
+it("shows the Assistant as unavailable when its account is disabled", async () => {
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  expect(await screen.findByText("What can I help you with?")).toBeTruthy();
+  await user.type(screen.getByPlaceholderText("Ask the Assistant…"), "hello");
+  const send: HTMLElement = screen.getByRole("button", { name: "Send" });
+  expect(send.hasAttribute("disabled")).toBe(false);
+
+  api.call.mockClear();
+  model = false;
+  emit({ type: "configuration.changed", kind: "accounts" });
+  expect(await screen.findByText("No model for Assistant")).toBeTruthy();
+  await waitFor(() => expect(send.hasAttribute("disabled")).toBe(true));
+  expect(api.call).toHaveBeenCalledWith("getChatAgentSettings", { query: { role: "assistant" } });
 });
 
 it("opens a project chat and links to its Project Manager settings when a model is missing", async () => {

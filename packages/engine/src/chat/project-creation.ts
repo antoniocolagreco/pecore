@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { z } from "zod";
-import { projectIdCandidate, ProjectManagerIdentity } from "@pecore/schemas";
+import { accountEnabled, projectIdCandidate, ProjectManagerIdentity } from "@pecore/schemas";
 import type { ProjectInput } from "@pecore/schemas";
 import type { Engine } from "../main";
 import { ProjectCreateError, repoHost } from "../projects/create";
@@ -46,7 +46,7 @@ export async function validateProjectCreation(engine: Engine, { name, repository
   if (repository.mode !== "local") {
     const { url, account: accountId } = repository;
     const account = engine.global().accounts.accounts.find((entry) => entry.id === accountId);
-    if (account?.kind !== "forge") throw new Error(`Forge account ${accountId} not found.`);
+    if (account?.kind !== "forge" || !accountEnabled(account)) throw new Error(`Forge account ${accountId} not found.`);
     const parsed: URL | null = URL.canParse(url) ? new URL(url) : null;
     const scp: boolean = /^[\w.-]+@[^:/\s]+:[^\s]+$/.test(url);
     if (/\s/.test(url) || (!scp && (!parsed || !["https:", "http:", "ssh:", "git:"].includes(parsed.protocol)

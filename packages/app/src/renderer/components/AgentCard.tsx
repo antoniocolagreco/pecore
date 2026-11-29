@@ -2,16 +2,17 @@ import { agentKindColor, builtInAgentNames, defaultAgentId, displayName, harness
 import type { ModelAccount, NodeAgent } from "@pecore/schemas";
 import type { CSSProperties } from "react";
 import { Link } from "react-router";
-import { Card } from "../ds/feedback";
+import { Card, Badge } from "../ds/feedback";
 import { LockIcon, SparkIcon } from "../ds/icons";
 import { AiLogo } from "./AiLogo";
 import s from "./AgentCard.module.css";
 
-export function AgentCard({ agent, account, names, to }: {
+export function AgentCard({ agent, account, names, to, unavailable = false }: {
   agent: NodeAgent;
   account?: ModelAccount;
   names?: Record<string, string>;
   to?: string;
+  unavailable?: boolean;
 }) {
   const harness: string = harnesses.find(({ id }) => id === account?.connector)?.name ?? (account ? displayName(account.connector) : "Not set");
   const model: string | undefined = agent.model?.model;
@@ -28,7 +29,10 @@ export function AgentCard({ agent, account, names, to }: {
   const contents = <Card className={s.card}>
     <header className={s.header}>
       <h2 title={agent.name}>{agent.name}</h2>
-      {protectedAgent && <span className={s.lock} role="img" aria-label={protectionLabel} title={protectionLabel}><LockIcon size="md" /></span>}
+      <div className={s.marks}>
+        {unavailable && <Badge>Unavailable</Badge>}
+        {protectedAgent && <span className={s.lock} role="img" aria-label={protectionLabel} title={protectionLabel}><LockIcon size="md" /></span>}
+      </div>
     </header>
     <div className={s.art}>
       <div className={s.emblem} aria-hidden="true">{pictureLogo ? <AiLogo logo={pictureLogo} size="md" /> : <SparkIcon size="md" />}</div>

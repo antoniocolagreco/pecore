@@ -216,6 +216,7 @@ describe("pecore.db", () => {
     const catalog: Catalog = new Catalog(old.db);
     await restoreTrackerColumns(old.db);
     old.db.exec("ALTER TABLE accounts DROP COLUMN site");
+    old.db.exec("ALTER TABLE accounts DROP COLUMN enabled");
     old.db.exec(`INSERT INTO catalog_nodes (name, description, kind, shipped, timeout_sec, changes_files, retry, tracker_provider, tracker_account, tracker_server, tracker_tool)
       VALUES ('jira-mcp-ticket-read', 'Read Jira', 'tracker', 1, 120, 0, 1, 'jira', 'atlassian', 'atlassian', 'getJiraIssue'),
       ('jira-mcp-ticket-search', 'Find Jira tickets', 'tracker', 0, 120, 0, 1, 'jira', 'atlassian', 'atlassian', 'searchJiraIssuesUsingJql');
@@ -742,7 +743,7 @@ describe("chats.db", () => {
     old.close();
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(40);
+      expect(db.version()).toBe(41);
       expect(db.db.prepare("SELECT count(*) FROM sqlite_schema WHERE name = 'harness_colors'").pluck().get()).toBe(0);
       expect(new Configuration(db.db).settings()).not.toHaveProperty("harnessColors");
     } finally {
@@ -750,9 +751,41 @@ describe("chats.db", () => {
     }
   });
 
+  it("keeps existing accounts enabled when it adds the account switch", async () => {
+    const file: string = join(await tempDir(), "chats.db");
+    const old = new ChatsDb(file);
+    old.db.prepare(`INSERT INTO accounts (id, position, kind, provider, connector, login, email, max_parallel)
+      VALUES ('claude-code', 0, 'model', 'anthropic', 'claude-code', 'subscription', NULL, 2)`).run();
+    old.db.exec("ALTER TABLE accounts DROP COLUMN enabled; DELETE FROM schema_version; INSERT INTO schema_version (version) VALUES (40)");
+    old.close();
+
+    const db = new ChatsDb(file);
+    try {
+      expect(db.version()).toBe(41);
+      expect(new Configuration(db.db).accounts().accounts).toEqual([
+        { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription", email: null, maxParallel: 2, enabled: true },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("writes new accounts enabled", () => {
+    const db = new ChatsDb(":memory:");
+    try {
+      const configuration = new Configuration(db.db);
+      configuration.write({ accounts: { accounts: [
+        { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription", email: null, maxParallel: 2 },
+      ] } });
+      expect(configuration.accounts().accounts[0]).toMatchObject({ id: "claude-code", enabled: true });
+    } finally {
+      db.close();
+    }
+  });
+
   it("applies its migrations and keeps the last notifications", async () => {
     const db = new ChatsDb(join(await tempDir(), "chats.db"));
-    expect(db.version()).toBe(40);
+    expect(db.version()).toBe(41);
     for (let i = 0; i < notificationsKept + 3; i++) db.addNotification({ kind: "job", title: `n${i}`, body: "" }, 1000 + i);
     const kept = db.notifications();
     expect(kept).toHaveLength(notificationsKept);
@@ -774,7 +807,7 @@ describe("chats.db", () => {
       UPDATE schema_version SET version = 5`);
     old.close();
     const db = new ChatsDb(file);
-    expect(db.version()).toBe(40);
+    expect(db.version()).toBe(41);
     expect(db.messages(assistantChat)).toEqual([]);
     db.close();
   });

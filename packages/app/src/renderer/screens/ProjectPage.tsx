@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { accountLabel, activeJiraAccountLabel, appName } from "@pecore/schemas";
+import { accountEnabled, accountLabel, activeJiraAccountLabel, appName } from "@pecore/schemas";
 import type { DefinitionEntry, ForgeAccount, Project, ProjectView, TrackerProvider } from "@pecore/schemas";
 import { ProjectManagerSettings } from "./Agents";
 import { call } from "../api/client";
@@ -113,13 +113,13 @@ function ProjectSettings({ id, onSaved, projectActions, deleteNotice }: { id: st
   const { path, file, raw } = useProjectDefinition(id);
   const accounts = useData(() => call("getAccounts"), [], (m) => m.type === "configuration.changed" && m.kind === "accounts");
   const jira = useData(() => call("getActiveJira"), []);
-  const forgeAccounts: ForgeAccount[] = (accounts.data?.value.accounts ?? []).filter((account) => account.kind === "forge");
+  const forgeAccounts: ForgeAccount[] = (accounts.data?.value.accounts ?? []).filter((account): account is ForgeAccount => account.kind === "forge" && accountEnabled(account));
   const trackerAccounts: { value: string; label: string; provider: TrackerProvider }[] = [];
   for (const account of accounts.data?.value.accounts ?? []) {
-    if (account.kind === "forge" && (account.forge === "github" || account.forge === "gitlab")) {
+    if (account.kind === "forge" && (account.forge === "github" || account.forge === "gitlab") && accountEnabled(account)) {
       trackerAccounts.push({ value: account.id, label: accountLabel(account), provider: account.forge });
     }
-    if (account.kind === "service" && (account.tool === "atlassian" || account.tool === "linear")) {
+    if (account.kind === "service" && (account.tool === "atlassian" || account.tool === "linear") && accountEnabled(account)) {
       trackerAccounts.push({ value: account.id, label: accountLabel(account), provider: account.tool === "linear" ? "linear" : "jira" });
     }
   }

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { cp, lstat, readdir, readFile, rm, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { monotonicFactory } from "ulid";
-import { artifactContentProblem, defaultAgentId } from "@pecore/schemas";
+import { accountEnabled, artifactContentProblem, defaultAgentId } from "@pecore/schemas";
 import type { AgentNode, ArtifactType, CommandNode, FailureReason, LiveMessage, Node, NodeAgent, NodeTestAnswerBody, NodeTestFile, NodeTestOutput, NodeTestRunBody, NodeTestView } from "@pecore/schemas";
 import type { AgentQuestion } from "../runners/agent";
 import type { AgentServices } from "../accounts/agents";
@@ -356,6 +356,7 @@ export class NodeTestManager {
     if (!card || !model) return this.fail(test, "AGENT_UNAVAILABLE", `Choose a provider and model on the ${card?.name ?? "Default Agent"} card.`);
     const account = agents.account(model.account);
     if (!account) return this.fail(test, "AGENT_UNAVAILABLE", `The model account ${model.account} is unavailable.`);
+    if (!accountEnabled(account)) return this.fail(test, "AGENT_UNAVAILABLE", `The model account ${account.id} is disabled.`);
     let connector;
     try {
       connector = await agents.resolve(account.connector);

@@ -1,4 +1,4 @@
-import { AgentSession, harnessLogo, isLatestModel, modelLogo, modelName } from "@pecore/schemas";
+import { AgentSession, accountEnabled, harnessLogo, isLatestModel, modelLogo, modelName } from "@pecore/schemas";
 import type { ReactNode } from "react";
 import type { Account, BuiltInHarness, ModelAccount } from "@pecore/schemas";
 import { call } from "../api/client";
@@ -41,7 +41,7 @@ export function harnessName(account: Account, all: Account[]): string {
 type ModelChoice = { account: string; model: string; effort: string | null };
 
 export function ModelPicker({ accounts, working, choice, onChoice, disabled }: { accounts: ModelAccount[]; working: string[]; choice: ModelChoice | null; onChoice(choice: ModelChoice | null): void; disabled: boolean }) {
-  const available: boolean = working.length > 0;
+  const available: boolean = working.some((id) => accounts.some((account) => account.id === id && accountEnabled(account)));
   const account: string = available ? choice?.account ?? "" : "";
   const model: string = available ? choice?.model ?? "" : "";
   const options = useData(() => account ? call("accountOptions", { params: { id: account }, query: {} }) : Promise.resolve(null), [account]);
@@ -67,11 +67,11 @@ export function ModelPicker({ accounts, working, choice, onChoice, disabled }: {
       onValueChange={(next) => {
         if (next && next !== account) onChoice({ account: next, model: "", effort: null });
       }}
-      options={accounts.filter((item) => working.includes(item.id) || item.id === account).map((item) => {
+      options={accounts.filter((item) => (working.includes(item.id) && accountEnabled(item)) || item.id === account).map((item) => {
         const icon = <AiLogo logo={harnessLogo(item.connector)} />;
-        return working.includes(item.id)
+        return working.includes(item.id) && accountEnabled(item)
           ? { value: item.id, label: harnessName(item, accounts), icon }
-          : { value: item.id, label: `${harnessName(item, accounts)} · Not logged in`, icon, disabled: true };
+          : { value: item.id, label: `${harnessName(item, accounts)} · ${accountEnabled(item) ? "Not logged in" : "Unavailable"}`, icon, disabled: true };
       })} />
     <div className={s.withButton}>
       {loading

@@ -11,6 +11,7 @@ export const ModelAccount = z
     login: z.enum(["subscription", "api-key"]),
     email: z.email().nullable().default(null),
     maxParallel: z.number().int().positive().default(2),
+    enabled: z.boolean().optional(),
   })
   .strict();
 
@@ -36,6 +37,7 @@ export const ForgeAccount = z
     user: z.string(),
     awsProfile: z.string().trim().min(1).optional(),
     author: CommitAuthor,
+    enabled: z.boolean().optional(),
   })
   .strict();
 
@@ -51,11 +53,16 @@ export const ServiceAccount = z
     tool: z.string().min(1),
     user: z.string().min(1),
     site: z.string().min(1).max(253).optional(),
+    enabled: z.boolean().optional(),
   })
   .strict();
 
 export const Account = z.discriminatedUnion("kind", [ModelAccount, ForgeAccount, ServiceAccount]);
 export type Account = z.infer<typeof Account>;
+
+export function accountEnabled(account: Account): boolean {
+  return account.enabled !== false;
+}
 export type ModelAccount = z.infer<typeof ModelAccount>;
 export type ForgeAccount = z.infer<typeof ForgeAccount>;
 
