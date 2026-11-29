@@ -66,8 +66,8 @@ export function DefinitionIconField({ icons, type, name, value, disabled, labelA
   available.delete(defaultIcon);
   if (value && value !== defaultIcon) available.add(value);
   const options: IconOption[] = [
-    { value: defaultIcon, label: type === "node" ? "Box" : "Book", icon: <DefinitionIcon icons={icons} type={type} name={name} selected={defaultIcon} /> },
-    ...[...available].map((icon) => ({ value: icon, label: icon, icon: <DefinitionIcon icons={icons} type={type} name={name} selected={icon} /> })),
+    { value: defaultIcon, label: type === "node" ? "Box" : "Book", icon: <DefinitionIcon icons={icons} type={type} name={name} selected={defaultIcon} size="sm" /> },
+    ...[...available].map((icon) => ({ value: icon, label: icon, icon: <DefinitionIcon icons={icons} type={type} name={name} selected={icon} size="sm" /> })),
   ];
   return <IconSelect label="Icon" labelAction={labelAction} value={selected} options={options} disabled={disabled} onValueChange={onChange} />;
 }
