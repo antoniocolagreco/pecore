@@ -2,7 +2,7 @@ import { ChatConfirmationRow, ChatForm, ChatImageMime, ExportFinding, ImportProj
 import type { ChatActionView, ChatAttachmentView, ChatDetail, ChatFormAnswer, ChatFormAnswers, ChatFormQuestion, ChatMessageView, ChatReference, ChatSender, DefinitionEntry, JobView, ProjectManagerIdentity, ProjectView } from "@pecore/schemas";
 import { errorMessage } from "@pecore/agents/error-message";
 import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
-import { Fragment, Children, createContext, memo, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, Children, createContext, forwardRef, memo, useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode, RefObject } from "react";
 import ReactMarkdown from "react-markdown";
 import { Link, useLocation, useSearchParams } from "react-router";
@@ -18,10 +18,10 @@ import type { StateInfo } from "../components/states";
 import { ErrorText, ui } from "../components/ui";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, RadioGroup } from "../ds/choice";
-import { TextTable, dataStyles, listItemClass } from "../ds/data";
-import { Alert, Badge, Card, EmptyState, Spinner } from "../ds/feedback";
+import { List, ListItem, TextTable, dataStyles, listItemClass } from "../ds/data";
+import { Alert, Badge, Card, Spinner } from "../ds/feedback";
 import { TextField } from "../ds/field";
-import { ArrowUpIcon, ClipIcon, CompactIcon, SparkIcon, TrashIcon, XIcon } from "../ds/icons";
+import { ArrowRightIcon, ArrowUpIcon, BellIcon, BookIcon, BranchIcon, ClipIcon, ClockIcon, CompactIcon, FolderIcon, PlayIcon, SparkIcon, TrashIcon, XIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { splitMarkdownBlocks } from "./markdownBlocks";
 import { definitionUrl, object, string } from "./NodeEditor";
@@ -48,6 +48,19 @@ type MentionDefinition = { name: string; project: string };
 type MentionCatalog = { jobs: JobView[]; recipes: MentionDefinition[] };
 type MenuItem = { id: string; label: string; detail: string; disabled?: boolean; run(): void };
 const chatCommands: { name: string; description: string }[] = [{ name: chatCompactCommand, description: "Compact the conversation" }];
+type Suggestion = { text: string; icon: ReactNode };
+const welcomeSuggestions: Record<"assistant" | "pm", Suggestion[]> = {
+  assistant: [
+    { text: "Create a new project", icon: <FolderIcon size="md" /> },
+    { text: "Show running jobs", icon: <PlayIcon size="md" /> },
+    { text: "Review notifications", icon: <BellIcon size="md" /> },
+  ],
+  pm: [
+    { text: "Inspect repository structure", icon: <BranchIcon size="md" /> },
+    { text: "Create a new recipe", icon: <BookIcon size="md" /> },
+    { text: "Check recent jobs", icon: <ClockIcon size="md" /> },
+  ],
+};
 
 function triggerAt(text: string, caret: number): Trigger | null {
   if (/^\/\S*$/.test(text)) return { kind: "command", query: text.slice(1).toLowerCase() };
@@ -580,7 +593,8 @@ function Compaction({ message }: { message: ChatMessageView }) {
   );
 }
 
-function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTarget, project, projects, compactBusy, onCompact }: {
+type ComposerHandle = { send(text: string): void };
+type ComposerProps = {
   supportsImages: ChatDetail["supportsImages"];
   connected: boolean;
   ready: boolean;
@@ -591,7 +605,9 @@ function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTar
   projects: ProjectView[];
   compactBusy: boolean;
   onCompact(): void;
-}) {
+};
+
+const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTarget, project, projects, compactBusy, onCompact }, ref) {
   const [message, setMessage] = useState<string>("");
   const [files, setFiles] = useState<SelectedFile[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -610,7 +626,7 @@ function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTar
   const pendingCaret = useRef<number | null>(null);
   const menuId: string = useId();
   const { api, agent } = useContext(ChatContext);
-  const send = useAction(async () => {
+  const send = useAction(async (text?: string) => {
     const attachmentIds: string[] = [];
     for (const selected of files) {
       let attachmentId: string | undefined = selected.attachmentId;
@@ -622,7 +638,7 @@ function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTar
       }
       attachmentIds.push(attachmentId);
     }
-    await api.send({ text: message, ...(context ? { context: [context.reference] } : {}), attachmentIds });
+    await api.send({ text: text ?? message, ...(context ? { context: [context.reference] } : {}), attachmentIds });
     setMessage("");
     setFiles([]);
     setFileError(null);
@@ -789,6 +805,8 @@ function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTar
     input.current?.focus();
   }
 
+  useImperativeHandle(ref, () => ({ send: (text) => void send.run(text) }));
+
   return (
     <div className={s.composerWrap}>
       {dragging && <div className={s.dropNotice} role="status">{disabled ? "The chat is not available" : "Drop files to attach"}</div>}
@@ -896,6 +914,36 @@ function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTar
       {(fileError || send.error) && <div className={s.footnote}><ErrorText error={fileError ?? send.error} /></div>}
     </div>
   );
+});
+
+function Welcome({ project, pm, projectName, disabled, onSelect }: {
+  project: string | null;
+  pm: ProjectManagerIdentity | null;
+  projectName: string | null;
+  disabled: boolean;
+  onSelect(text: string): void;
+}) {
+  const suggestions: Suggestion[] = project === null ? welcomeSuggestions.assistant : welcomeSuggestions.pm;
+  return (
+    <div className={s.welcome}>
+      <div className={s.welcomeContent}>
+        {project === null ? <AssistantAvatar /> : pm && <ProjectManagerAvatar pm={pm} />}
+        <h3 className={s.welcomeTitle}>Welcome</h3>
+        <p className={s.welcomeText}>
+          {projectName === null ? "What would you like to work on?" : <>What would you like to work on in <code>{projectName}</code>?</>}
+        </p>
+        <Card className={s.welcomeSuggestions}>
+          <List>
+            {suggestions.map(({ text, icon }) => (
+              <ListItem key={text} disabled={disabled} trailing={<ArrowRightIcon />} onClick={() => onSelect(text)}>
+                <span className={s.suggestion}>{icon}{text}</span>
+              </ListItem>
+            ))}
+          </List>
+        </Card>
+      </div>
+    </div>
+  );
 }
 
 function DefinitionPreview({ path, onClose }: { path: string; onClose(): void }) {
@@ -939,6 +987,7 @@ function Chat({ project }: { project: string | null }) {
   const definition: string | null = query.get("definition");
   const [active, setActive] = useState<boolean>(() => document.visibilityState === "visible" && document.hasFocus());
   const pane = useRef<HTMLElement>(null);
+  const composer = useRef<ComposerHandle>(null);
   const history = useRef<HTMLDivElement>(null);
   const followHistory = useRef<boolean>(true);
   const followFrame = useRef<number | null>(null);
@@ -1073,11 +1122,8 @@ function Chat({ project }: { project: string | null }) {
         stopFollowScroll();
         followHistory.current = pane.scrollHeight - pane.clientHeight - pane.scrollTop <= followThreshold;
       }}>
-        {empty ? <div className={s.welcome}>
-          <EmptyState title="Welcome">
-            {projectName === null ? "What can I help you with?" : `What would you like to work on in ${projectName}?`}
-          </EmptyState>
-        </div> : <div className={s.thread}>
+        {empty ? <Welcome project={project} pm={pm} projectName={projectName} disabled={!connected || ready !== true}
+          onSelect={(text) => void composer.current?.send(text)} /> : <div className={s.thread}>
           {detail.loading && !chat && <Spinner />}
           {chat?.messages.map((message) => {
             if (isCompaction(message)) return <Compaction key={message.id} message={message} />;
@@ -1102,7 +1148,7 @@ function Chat({ project }: { project: string | null }) {
           </Alert>
         </div>
       )}
-      {chat && <Composer connected={connected} ready={ready === true && !clear.busy} supportsImages={chat.supportsImages} reload={detail.reload} autoFocus={project === null}
+      {chat && <Composer ref={composer} connected={connected} ready={ready === true && !clear.busy} supportsImages={chat.supportsImages} reload={detail.reload} autoFocus={project === null}
         dropTarget={pane} project={project} projects={projectList.data ?? []} compactBusy={compact.busy} onCompact={() => void compact.run()} />}
       {definition && <DefinitionPreview key={definition} path={definition} onClose={() => setQuery({}, { replace: true })} />}
     </section></aside>
