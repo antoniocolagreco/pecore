@@ -444,7 +444,13 @@ function Actions({ actions: all, connected }: { actions: ChatActionView[]; conne
 }
 
 const previewLength: number = 280;
+const followScrollMs: number = 250;
+const followThreshold: number = 48;
 const shownStreamingIds: Set<string> = new Set<string>();
+
+function reducedMotion(): boolean {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+}
 const MarkdownConnected = createContext<boolean>(true);
 const markdownComponents: NonNullable<ComponentProps<typeof ReactMarkdown>["components"]> = {
   a: ({ href, children }) => useContext(MarkdownConnected) && href?.startsWith("https://")
@@ -941,6 +947,9 @@ function Chat({ project }: { project: string | null }) {
   const pane = useRef<HTMLElement>(null);
   const history = useRef<HTMLDivElement>(null);
   const followHistory = useRef<boolean>(true);
+  const followFrame = useRef<number | null>(null);
+  const followWritten = useRef<number | null>(null);
+  const seenChat = useRef<number | null>(null);
   const marked = useRef<string | null>(null);
   const chat: ChatDetail | undefined = detail.data;
   const empty: boolean = chat?.messages.length === 0 && !chat.streamingReply && !detail.error;
@@ -988,8 +997,51 @@ function Chat({ project }: { project: string | null }) {
     void markRead.run();
   }, [active, connected, chat, detail.error, lastReply, markRead.busy]);
 
+  const stopFollowScroll = (): void => {
+    if (followFrame.current !== null) cancelAnimationFrame(followFrame.current);
+    followFrame.current = null;
+    followWritten.current = null;
+  };
+
+  const scrollToEnd = (element: HTMLDivElement, smooth: boolean): void => {
+    stopFollowScroll();
+    const end: number = Math.max(0, element.scrollHeight - element.clientHeight);
+    if (!smooth || reducedMotion() || end <= element.scrollTop) {
+      element.scrollTop = end;
+      return;
+    }
+    const start: number = element.scrollTop;
+    const distance: number = end - start;
+    let began: number | null = null;
+    const step = (now: number): void => {
+      began ??= now;
+      const progress: number = Math.min((now - began) / followScrollMs, 1);
+      followWritten.current = start + distance * (1 - (1 - progress) ** 3);
+      element.scrollTop = followWritten.current;
+      if (progress < 1) {
+        followFrame.current = requestAnimationFrame(step);
+        return;
+      }
+      followFrame.current = null;
+      followWritten.current = null;
+    };
+    followFrame.current = requestAnimationFrame(step);
+  };
+
+  useEffect(() => () => stopFollowScroll(), []);
+
   useLayoutEffect(() => {
-    if (followHistory.current && history.current) history.current.scrollTop = history.current.scrollHeight;
+    const target: HTMLDivElement | null = history.current;
+    if (!target) return;
+    const messages: number = chat?.messages.length ?? 0;
+    const previous: number | null = seenChat.current;
+    seenChat.current = chat ? messages : null;
+    if (!chat || !followHistory.current) return;
+    if (previous === null || previous !== messages || !chat.streamingReply) {
+      scrollToEnd(target, false);
+      return;
+    }
+    scrollToEnd(target, true);
   }, [chat]);
 
   const actions: Map<string, ChatActionView[]> = new Map();
@@ -1023,7 +1075,9 @@ function Chat({ project }: { project: string | null }) {
       {markRead.error && <div className={s.footnote}><Alert tone="danger" actions={<Button size="sm" disabled={!connected || markRead.busy} onClick={() => void markRead.run()}>Mark as read</Button>}>{errorMessage(markRead.error)}</Alert></div>}
       <div ref={history} className={s.history} role="log" aria-label="Conversation messages" tabIndex={0} onScroll={(event) => {
         const pane: HTMLDivElement = event.currentTarget;
-        followHistory.current = pane.scrollHeight - pane.clientHeight - pane.scrollTop <= 48;
+        if (followWritten.current !== null && Math.abs(pane.scrollTop - followWritten.current) <= 1) return;
+        stopFollowScroll();
+        followHistory.current = pane.scrollHeight - pane.clientHeight - pane.scrollTop <= followThreshold;
       }}>
         {empty ? <div className={s.welcome}>
           <EmptyState title="Welcome">
