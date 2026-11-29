@@ -6,7 +6,7 @@ import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { PageActions } from "../components/PageActions";
-import { ErrorText, Page } from "../components/ui";
+import { ErrorText, Page, pageWidth } from "../components/ui";
 import { restorePageScroll } from "../components/usePageScroll";
 import { ModelPicker } from "../components/AgentFields";
 import { AgentCard } from "../components/AgentCard";
@@ -232,7 +232,7 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
     </Card>
   </form>;
   if (project) return form;
-  return <Page title={title} width={820} actions={<>
+  return <Page title={title} width={pageWidth} actions={<>
     {!creating && !fixedName && <Button variant="danger" disabled={!editable} onClick={() => { destroy.clear(); setRemoving(true); }}>Delete agent</Button>}
     {submit}
   </>}>

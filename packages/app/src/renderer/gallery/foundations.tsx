@@ -51,7 +51,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
   {
     title: "Components",
     items: [
-      <>Build screens only from <code>ds/</code> (this page) and the page shell <code>Page</code>, <code>PageActions</code> and <code>ErrorText</code> from <code>components/</code>. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
+      <>Build screens only from <code>ds/</code> (this page) and the page shell <code>Page</code>, <code>PageContent</code>, <code>PageActions</code> and <code>ErrorText</code> from <code>components/</code>. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
       <>No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: the 24 agent colours, each with its agent name, and a custom colour from the system picker.</>,
       <>Before writing a new component, look here. If one is close, extend it in <code>ds/</code> instead of copying it into a screen.</>,
       <>A new or changed component is added to this page in the same commit.</>,
@@ -79,10 +79,10 @@ const rules: { title: string; items: ReactNode[] }[] = [
   {
     title: "Pages",
     items: [
-      <>Every page uses <code>Page</code>: the title at the top left, the actions at the top right.</>,
+      <>Every page uses <code>Page</code>: the title at the top left, the actions at the top right. Fixed-width content inside a full-width page uses <code>PageContent</code>.</>,
       <>One main action, primary style with an icon (“New job”). Every other action is secondary or ghost.</>,
       <>Work definitions (nodes, recipes, knowledge, project settings) have Save at the top right, disabled until something changes. App preferences save by themselves.</>,
-      <>Pages use the whole content column. Forms and wizards are narrow and centred, with their buttons at the bottom. Only editors with a work area fill the window height.</>,
+      <>Full-width pages use the whole content column. Forms, wizards and fixed-width tab content are narrow and centred, with their buttons at the bottom; a full-width page keeps its title, actions and tabs full width. Only editors with a work area fill the window height.</>,
       <>Each setting is changed on one page; other pages show it read-only with a link to that page.</>,
     ],
   },

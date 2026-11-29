@@ -130,7 +130,7 @@ Keep friction low. Use defaults and show only what the user needs to understand,
 
 The app fits a 1024×720 window. The sidebar stays on the left, the page in the centre and the Assistant on the right. The sidebar lists Factory, Projects, Jobs, Notifications, Templates, Agents and Settings. It collapses to an icon rail with tooltips. The list has no group headings. Page sub-navigation sits below the main items. Drag the chat's left edge or use the arrow keys on that edge to resize it.
 
-Tables, lists and graphs use the full width. Standalone forms and reading pages have a centred maximum width. A form inside a full-width page keeps its maximum width and aligns left. The top bar has global search and pause or play. Project filtering belongs on the pages that support it. The sidebar has no engine status line. The disconnected banner tells the user when the engine is unavailable.
+Pages use one of two layouts. **Full width:** tables, lists and graphs fill the available space. **Centred:** standalone forms and reading pages have a maximum width and are centred. A full-width page with fixed-width tab content keeps its title, actions and tabs full width and centres only that content. The top bar has global search and pause or play. Project filtering belongs on the pages that support it. The sidebar has no engine status line. The disconnected banner tells the user when the engine is unavailable.
 
 Back and Forward restore how the user left each visit: filters, search, selected tab, expanded sections and scroll. Both work from the keyboard and mouse side buttons. Opening the same page again starts a separate visit.
 

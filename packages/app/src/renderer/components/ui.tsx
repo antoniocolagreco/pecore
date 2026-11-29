@@ -1,22 +1,32 @@
 import { errorMessage } from "@pecore/agents/error-message";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Alert } from "../ds/feedback";
 import { usePageScroll } from "./usePageScroll";
 import s from "./ui.module.css";
 
 export { s as ui };
 
+export const pageWidth: number = 820;
+
+function PageInner({ width, ref, children }: { width?: number; ref?: Ref<HTMLDivElement>; children: ReactNode }) {
+  return <div ref={ref} className={s.pageInner} style={width ? { maxWidth: width } : undefined}>{children}</div>;
+}
+
+export function PageContent({ children }: { children: ReactNode }) {
+  return <PageInner width={pageWidth}>{children}</PageInner>;
+}
+
 export function Page({ title, actions, width, fillHeight, scrollTo, scrollReady, children }: { title: string; actions?: ReactNode; width?: number; fillHeight?: boolean; scrollTo?: string | null; scrollReady?: boolean; children: ReactNode }) {
   const { page, content } = usePageScroll("page", scrollTo, scrollReady);
   return (
     <div ref={page} className={s.page} data-page="" data-fill-height={fillHeight || undefined}>
-      <div ref={content} className={s.pageInner} style={width ? { maxWidth: width } : undefined}>
+      <PageInner ref={content} width={width}>
         <header className={s.pageHeader}>
           <h1 className={s.title}>{title}</h1>
           <div className={s.row}>{actions}</div>
         </header>
         <div className={s.stack}>{children}</div>
-      </div>
+      </PageInner>
     </div>
   );
 }
