@@ -22,7 +22,7 @@ import { FieldFrame, FieldGroup, FieldLabel, ReadOnlyField, TextArea, TextField 
 import { Editor } from "../ds/editor";
 import { Text } from "../ds/text";
 import { NumberField } from "../ds/values";
-import { Columns, FieldRow, Inline, Stack } from "../ds/layout";
+import { Columns, FieldRow, Inline, RowList, Stack } from "../ds/layout";
 import { Dialog, FieldHelp } from "../ds/overlay";
 import { Select } from "../ds/select";
 import { PlusIcon, TrashIcon } from "../ds/icons";
@@ -321,7 +321,11 @@ const inputTypes: ArtifactType[] = [...NodeOutputType.options, "diff"];
 const typesHelp: ReactNode = <>
   {inputTypes.map((type) => <span key={type}><br /><br /><strong>{typeLabels[type]}</strong>: {typeExamples[type]}</span>)}
 </>;
-const typeOptions: { value: string; label: string }[] = [{ value: "", label: "Nothing" }, ...NodeOutputType.options.map((type) => ({ value: type, label: typeLabels[type] }))];
+const typeOptions: { value: string; label: string }[] = [{ value: "", label: "None" }, ...NodeOutputType.options.map((type) => ({ value: type, label: typeLabels[type] }))];
+
+function resultName(value: string): string {
+  return value.toLowerCase().replace(/[\s-]+/g, "_").replace(/[^a-z0-9_]/g, "");
+}
 const ruleKinds: { value: string; label: string }[] = [
   { value: "stdoutLastLine", label: "Last line of the output" },
   { value: "stdoutJson", label: "Field of JSON output" },
@@ -742,10 +746,11 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
     const outcomeIndex: number = outcomes.indexOf(outcome);
     const failPaths: string[] = (Array.isArray(draft?.failOutcomes) ? draft.failOutcomes : []).flatMap((value, index) => value === outcome ? [`failOutcomes.${index}`] : []);
     const rulePaths: string[] = commandRules.flatMap((rule, index) => object(rule).outcome === outcome ? [`outcomeRules.${index}.outcome`] : []);
+    const outputErrors: ValidationError[] = markShown(exactErrors(`outputs.${outcome}`, `outputRules.${outcome}`));
     return {
       outcome,
       nameError: errorText(exactErrors(`outcomes.${outcomeIndex}`, ...failPaths, ...rulePaths)),
-      outputError: errorText(exactErrors(`outputs.${outcome}`, `outputRules.${outcome}`)),
+      outputError: errorText(outputErrors.filter((error) => !error.message.startsWith("Invalid key in record"))),
     };
   });
   const isWaitOutcomePath = (error: ValidationError): boolean => {
@@ -840,7 +845,16 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
     ? iface === "decision"
       ? <>Each choice is a button in Notifications and a result you can connect in the recipe. For example, yes can continue to the next node and no can go to End. Turn on Allow a note where the person may write a note with the answer.</>
       : <>Reviews use approved, changes_requested and rejected. Connect each result to the next node or End. Turn on Allow a note where the person may write a note; a code review can also send comments on individual lines.</>
-    : <>Use success and failure for ordinary results. Add a named result for a separate path. The command or agent must return one of these names.<br /><br />A job is a chain of nodes. Each node does its work and ends with one of its outcomes, for example success or rejected. With each outcome it can hand a result to the nodes that come later, which use it to do their own work.<br /><br />For each outcome, choose what this node hands on, or Nothing. For example, the Spec Reviewer hands on a Spec when it accepts a request, so the Builder knows what to build, and Feedback with the reason when it rejects it, so you know why.<br /><br />The later nodes receive it only if, in the recipe, they read this node (Reads from).{typesHelp}</>;
+    : <>A result is one way this node can end, such as success or needs_fix. In the recipe, each result can lead to a different next node. The command or agent must end with one of these names.</>;
+  const outputHelp: ReactNode = <>What the next nodes receive when this node ends with this result, such as a spec or a code analysis. Choose None if they need nothing. A node receives it only if it reads this node in the recipe.{typesHelp}</>;
+  const resultLabel: string = human && iface === "decision" ? "Choice" : "Result";
+  const resultProblems: string[] = [...new Set([
+    ...resultRows.flatMap(({ outcome, nameError, outputError }) => [
+      ...(nameError ? [`${resultLabel} “${outcome || "(empty)"}”: ${nameError}`] : []),
+      ...(outputError ? [`${resultLabel} “${outcome}”, output: ${outputError}`] : []),
+    ]),
+    ...resultsGroupErrors.map((error) => plainMessage(error.message)),
+  ])];
   const kindLabel: string = nodeKinds.find((option) => option.value === kind)?.label ?? kind;
   const title: string = templateTitle(string(draft?.name) || path.split("/").at(-1)?.replace(/\.json$/, "") || "");
   return <Page title={creation ? "New Node" : title || "Node editor"} width={pageWidth}
@@ -958,16 +972,18 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                     <DefinitionErrors errors={runGroupErrors} showPath={false} />
                   </>}
 
-                  {(agent || command) && <Stack>
-                          <Switch label="Check again while pending" checked={waiting} disabled={!editable} onCheckedChange={toggleWait} />
+                  {(agent || command) && <FieldGroup label="Repeat" action={<FieldHelp title="Repeat">When the node ends with pending, it runs again after the interval in Every, until it ends with another result or Stop after passes.</FieldHelp>}>
+                    <RowList label="Repeat"><Stack>
+                          <Switch label="Repeat while pending" detail="Runs the node again while it ends with pending, for example while it waits for CI, a deploy or another service."
+                            checked={waiting} disabled={!editable} onCheckedChange={toggleWait} />
                           {waiting && <><Columns>
-                            <NumberField label="Check interval" unit="sec" fullWidth min={minimum} error={intervalError}
-                              description={`Minimum ${minimum} seconds.${agent ? " Each agent check costs tokens." : ""}`}
+                            <NumberField label="Every" unit="sec" fullWidth min={minimum} error={intervalError}
+                              description={`At least ${minimum} seconds.${agent ? " Each run of an agent costs tokens." : ""}`}
                               value={typeof wait.intervalSec === "number" ? wait.intervalSec : null}
                               onValueChange={(value) => update("wait", { ...wait, intervalSec: value ?? undefined })} />
-                            <NumberField label="Wait timeout" unit="sec" fullWidth min={1} error={waitTimeoutError} description="From first check."
-                              value={typeof wait.timeoutSec === "number" ? wait.timeoutSec : null}
-                              onValueChange={(value) => update("wait", { ...wait, timeoutSec: value ?? undefined })} />
+                            <NumberField label="Stop after" unit="min" fullWidth min={1} error={waitTimeoutError} description="Counted from the first repeat."
+                              value={typeof wait.timeoutSec === "number" ? wait.timeoutSec / 60 : null}
+                              onValueChange={(value) => update("wait", { ...wait, timeoutSec: value === null ? undefined : value * 60 })} />
                           </Columns>
                           {command && (pendingRules.length === 0 || (pendingRules.length === 1 && typeof pendingExitCode === "number")) &&
                             <NumberField label="Pending exit code" fullWidth min={1} max={255} placeholder="e.g. 75"
@@ -979,33 +995,35 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                                 ...commandRules.filter((rule) => rule !== pendingRules[0]),
                               ])} />}
                           <DefinitionErrors errors={waitGroupErrors} showPath={false} /></>}
-                        </Stack>}
+                        </Stack></RowList>
+                  </FieldGroup>}
 
                   {command && <Inputs inputs={draft.inputs} optional={draft.optionalInputs} inputsError={inputsError} optionalInputsError={optionalInputsError}
                       disabled={!editable}
                       onChange={(commandInputs, optionalInputs) => updateFields({ inputs: commandInputs.length ? commandInputs : undefined, optionalInputs: optionalInputs.length ? optionalInputs : undefined })} />}
 
                   {kind && <FieldGroup label={resultTitle} action={<FieldHelp title={resultTitle}>{resultsHelp}</FieldHelp>}><Stack>
+                    <RowList label={resultTitle} action={(!human || iface === "decision") &&
+                      <Button size="sm" icon={<PlusIcon />} disabled={!editable} onClick={addOutcome}>{human ? "Add choice" : "Add result"}</Button>}>
                       {editableOutcomes.map((outcome, index) => {
                         const row = resultRows.find((entry) => entry.outcome === outcome);
                         const type: ArtifactType | undefined = typedOutputs[outcome];
                         const rule: Record<string, string> = typedRules[outcome] ?? {};
                         const ruleKind: string = Object.keys(rule)[0] ?? "";
+                        const nameLabel: string = human && iface === "decision" ? "Choice" : "Result";
                         return <Stack key={index}>
-                          <FieldRow fields={human ? 1 : 2} label={`${human ? (iface === "decision" ? "Choice" : "Result") : "Result"} ${outcome}`}
+                          <FieldRow fields={human ? 1 : 2} label={`${nameLabel} ${outcome}`}
                             action={<Inline>
                               {human && <Switch label="Allow a note" checked={!!type} disabled={!editable} onCheckedChange={(checked) => setNote(outcome, checked)} />}
                               {(!human || iface === "decision") && <IconButton label={`Remove ${human ? "choice" : "result"} ${outcome}`} icon={<TrashIcon />}
                                 disabled={!editable || editableOutcomes.length <= 1} onClick={() => removeOutcome(outcome)} />}
                             </Inline>}>
-                            {human
-                              ? iface === "decision"
-                                ? <TextField label="Choice" value={outcome} disabled={!editable} error={row?.nameError}
-                                  onValueChange={(value) => changeOutcome(outcome, value)} />
-                                : <ReadOnlyField label="Result" error={[row?.nameError, row?.outputError].filter(Boolean).join(" ") || undefined}>{outcome}</ReadOnlyField>
-                              : <TextField label="Result" value={outcome} disabled={!editable} error={row?.nameError}
-                                onValueChange={(value) => changeOutcome(outcome, value)} />}
-                            {!human && <Select label="Hands on" options={typeOptions} value={type ?? ""} disabled={!editable} error={row?.outputError}
+                            {human && iface !== "decision"
+                              ? <ReadOnlyField label="Result" error={row?.nameError || row?.outputError ? true : undefined}>{outcome}</ReadOnlyField>
+                              : <TextField label={nameLabel} value={outcome} disabled={!editable} error={row?.nameError ? true : undefined}
+                                onValueChange={(value) => changeOutcome(outcome, resultName(value))} />}
+                            {!human && <Select label="Output" labelAction={<FieldHelp title="Output">{outputHelp}</FieldHelp>} options={typeOptions} value={type ?? ""} disabled={!editable}
+                                error={row?.outputError ? true : undefined}
                                 onValueChange={(value) => setType(outcome, NodeOutputType.safeParse(value).data)} />}
                           </FieldRow>
                           {!human && command && type && <Columns>
@@ -1016,8 +1034,8 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                           </Columns>}
                         </Stack>;
                       })}
-                    <DefinitionErrors errors={resultsGroupErrors} showPath={false} />
-                    {(!human || iface === "decision") && <Inline><Button size="sm" icon={<PlusIcon />} disabled={!editable} onClick={addOutcome}>{human ? "Add choice" : "Add result"}</Button></Inline>}
+                    </RowList>
+                    {resultProblems.length > 0 && <Alert tone="danger">{resultProblems.map((problem) => <div key={problem}>{problem}</div>)}</Alert>}
                   </Stack></FieldGroup>}
 
                   {command && scriptEditor()}

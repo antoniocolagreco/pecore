@@ -44,6 +44,13 @@ export function CardGrid({ label, hidden, narrow, children }: { label?: string; 
   </ul>;
 }
 
+export function RowList({ label, action, children }: { label?: string; action?: ReactNode; children: ReactNode }) {
+  return <div className={s.rowList} role={label ? "group" : undefined} aria-label={label}>
+    <div className={s.rows}>{children}</div>
+    {action && <div className={s.rowListAction}>{action}</div>}
+  </div>;
+}
+
 export function FieldRow({ fields, action, label, children }: { fields: number; action?: ReactNode; label?: string; children: ReactNode }) {
   const style = { "--fields": fields } as CSSProperties;
   return <div className={s.fieldRow} style={style} role={label ? "group" : undefined} aria-label={label}>

@@ -9,9 +9,9 @@ import { DefinitionIcon } from "../components/DefinitionIcon";
 import { Button, IconButton } from "../ds/button";
 import { FieldHelp } from "../ds/overlay";
 import { Switch } from "../ds/choice";
-import { Badge, Card, Section as FormSection } from "../ds/feedback";
-import { FieldLabel, TextField } from "../ds/field";
-import { Columns, FieldRow, Inline, Stack } from "../ds/layout";
+import { Alert, Badge, Card, Section as FormSection } from "../ds/feedback";
+import { FieldGroup, FieldLabel, TextField } from "../ds/field";
+import { Columns, FieldRow, RowList, Stack } from "../ds/layout";
 import * as icons from "../ds/icons";
 import { EyeIcon, EyeOffIcon, PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";import { Select } from "../ds/select";
 import { NumberField } from "../ds/values";
@@ -399,29 +399,33 @@ export function Surfaces() {
         <Card padded>
           <TextField label="Timeout" defaultValue="5" suffix="min" />
           <Switch label="Can edit files" detail="The node can change the job's files." defaultChecked />
-          <Stack>
-            <Switch label="Check again while pending" checked={polling} onCheckedChange={setPolling} />
-            {polling && <Columns>
-              <NumberField label="Check interval" defaultValue={30} unit="sec" fullWidth />
-              <NumberField label="Wait timeout" defaultValue={1800} unit="sec" fullWidth />
-            </Columns>}
-          </Stack>
+          <FieldGroup label="Repeat" action={<FieldHelp title="Repeat">Runs the node again while it ends with pending.</FieldHelp>}>
+            <RowList label="Repeat"><Stack>
+              <Switch label="Repeat while pending" detail="Runs the node again while it ends with pending." checked={polling} onCheckedChange={setPolling} />
+              {polling && <Columns>
+                <NumberField label="Every" defaultValue={30} unit="sec" fullWidth />
+                <NumberField label="Stop after" defaultValue={30} unit="min" fullWidth />
+              </Columns>}
+            </Stack></RowList>
+          </FieldGroup>
         </Card>
       </Example>
-      <Example caption="Rows with a remove action (FieldRow)">
+      <Example caption="Rows in a box with a remove action (RowList, FieldRow) and one error alert">
         <Card padded>
           <Stack>
-            <FieldLabel action={<FieldHelp title="Results">Each result is a path you connect in the recipe.</FieldHelp>}>Results</FieldLabel>
-            <FieldRow fields={2} label="Result success" action={<IconButton label="Remove result success" icon={<TrashIcon />} />}>
-              <TextField label="Result" defaultValue="success" />
-              <Select label="Hands on" value={output} onValueChange={(value) => setOutput(value ?? "")}
-                options={[{ value: "", label: "Nothing" }, { value: "spec", label: "Spec" }, { value: "feedback", label: "Feedback" }]} />
-            </FieldRow>
-            <FieldRow fields={2} label="Result with an error" action={<IconButton label="Remove result" icon={<TrashIcon />} />}>
-              <TextField label="Result" defaultValue="Bad name" error="Use lowercase letters, digits and underscores." />
-              <Select label="Hands on" value="" options={[{ value: "", label: "Nothing" }]} />
-            </FieldRow>
-            <Inline><Button size="sm" icon={<PlusIcon />}>Add result</Button></Inline>
+            <FieldLabel action={<FieldHelp title="Results">A result is one way this node can end.</FieldHelp>}>Results</FieldLabel>
+            <RowList label="Results" action={<Button size="sm" icon={<PlusIcon />}>Add result</Button>}>
+              <FieldRow fields={2} label="Result success" action={<IconButton label="Remove result success" icon={<TrashIcon />} />}>
+                <TextField label="Result" defaultValue="success" />
+                <Select label="Output" labelAction={<FieldHelp title="Output">What the next nodes receive.</FieldHelp>} value={output} onValueChange={(value) => setOutput(value ?? "")}
+                  options={[{ value: "", label: "None" }, { value: "spec", label: "Spec" }, { value: "feedback", label: "Feedback" }]} />
+              </FieldRow>
+              <FieldRow fields={2} label="Result with an error" action={<IconButton label="Remove result" icon={<TrashIcon />} />}>
+                <TextField label="Result" defaultValue="success" error />
+                <Select label="Output" value="" options={[{ value: "", label: "None" }]} />
+              </FieldRow>
+            </RowList>
+            <Alert tone="danger">Result “success” is used twice.</Alert>
           </Stack>
         </Card>
       </Example>

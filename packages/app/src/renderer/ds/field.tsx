@@ -8,7 +8,7 @@ export type FieldProps = {
   label?: ReactNode;
   labelAction?: ReactNode;
   description?: ReactNode;
-  error?: ReactNode;
+  error?: ReactNode | true;
   disabled?: boolean;
   className?: string;
 };
@@ -55,14 +55,15 @@ function useText(props: { value?: string; defaultValue?: string; onValueChange?:
 }
 
 export function FieldFrame({ label, labelAction, description, error, disabled, className, footer, children }: FieldProps & { footer?: ReactNode; children: ReactNode }) {
-  const shown = useRef<ReactNode>(error);
-  if (error) shown.current = error;
+  const message: ReactNode = error === true ? null : error;
+  const shown = useRef<ReactNode>(message);
+  if (message) shown.current = message;
   const title: ReactNode = label && <Field.Label className={s.label}>{label}</Field.Label>;
   return (
     <Field.Root className={cx(s.field, className)} disabled={disabled} invalid={Boolean(error)}>
       {labelAction ? <div className={s.labelRow}>{title}{labelAction}</div> : title}
       {children}
-      <Field.Error className={s.error} match={Boolean(error)}>
+      <Field.Error className={s.error} match={Boolean(message)}>
         <AlertIcon />
         <span>{shown.current}</span>
       </Field.Error>
