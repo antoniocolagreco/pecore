@@ -1,0 +1,45 @@
+.code-token-name {
+  color: var(--code-name);
+}
+
+.code-token-string {
+  color: var(--code-string);
+}
+
+.code-token-number {
+  color: var(--code-number);
+}
+
+.code-token-keyword {
+  color: var(--code-keyword);
+}
+
+.code-token-comment {
+  color: var(--code-comment);
+}
+
+.code-token-heading {
+  color: var(--code-name);
+  font-weight: 600;
+}
+
+.code-token-strong {
+  font-weight: 600;
+}
+
+.code-token-emphasis {
+  font-style: italic;
+}
+
+.code-token-link {
+  color: var(--code-name);
+  text-decoration: underline;
+}
+
+.code-token-monospace {
+  color: var(--code-string);
+}
+
+.code-token-punctuation {
+  color: var(--code-comment);
+}

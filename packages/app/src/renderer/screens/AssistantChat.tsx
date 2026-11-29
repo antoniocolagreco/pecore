@@ -2,7 +2,7 @@ import { ChatConfirmationRow, ChatForm, ChatImageMime, ExportFinding, ImportProj
 import type { ChatActionView, ChatAttachmentView, ChatDetail, ChatFormAnswer, ChatFormAnswers, ChatFormQuestion, ChatMessageView, ChatReference, ChatSender, DefinitionEntry, JobView, ProjectManagerIdentity, ProjectView } from "@pecore/schemas";
 import { errorMessage } from "@pecore/agents/error-message";
 import { ProjectManagerAvatar } from "../components/ProjectManager";
-import { Fragment, createContext, memo, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, Children, createContext, memo, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode, RefObject } from "react";
 import ReactMarkdown from "react-markdown";
 import { Link, useLocation, useSearchParams } from "react-router";
@@ -11,6 +11,7 @@ import { call } from "../api/client";
 import { errorText, useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { ChatConfirmation } from "../components/ChatConfirmation";
+import { HighlightedCode, codeLanguage, codeLanguageName } from "../components/codeHighlight";
 import { ExportFindings, ImportSelectionFields, ProjectSecurityReview, useImportSelection } from "../components/ProjectShare";
 import { StateLabel } from "../components/states";
 import type { StateInfo } from "../components/states";
@@ -452,14 +453,25 @@ function reducedMotion(): boolean {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 }
 const MarkdownConnected = createContext<boolean>(true);
+
+function codeText(children: ReactNode): string {
+  return Children.toArray(children).map((child) => typeof child === "string" || typeof child === "number" ? String(child) : "").join("");
+}
+
 const markdownComponents: NonNullable<ComponentProps<typeof ReactMarkdown>["components"]> = {
   a: ({ href, children }) => useContext(MarkdownConnected) && href?.startsWith("https://")
     ? <a href={href} target="_blank" rel="noreferrer">{children}</a>
     : <span>{children}</span>,
   table: ({ children }) => <TextTable>{children}</TextTable>,
-  code: ({ className, children }) => typeof children === "string" && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(children)
-    ? <code className={className}><span className={s.colorSwatch} style={{ background: children }} aria-hidden />{children}</code>
-    : <code className={className}>{children}</code>,
+  code: ({ className, children }) => {
+    const language: string | undefined = codeLanguageName(className);
+    if (language !== undefined && codeLanguage(language)) {
+      return <code className={className} data-language={language}><HighlightedCode code={codeText(children)} language={language} /></code>;
+    }
+    return typeof children === "string" && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(children)
+      ? <code className={className}><span className={s.colorSwatch} style={{ background: children }} aria-hidden />{children}</code>
+      : <code className={className}>{children}</code>;
+  },
 };
 
 const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {

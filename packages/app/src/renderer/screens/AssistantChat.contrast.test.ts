@@ -84,3 +84,15 @@ it("keeps tinted bubble text at 4.5:1 or more in every built-in theme", () => {
     }
   }
 });
+
+it("keeps syntax colours at 4.5:1 or more on code backgrounds in every built-in theme", () => {
+  for (const theme of themes()) {
+    const dark: boolean = theme.name.endsWith("-dark");
+    const ground: Rgba = composite(color(theme.vars["--fill"]!), panel(theme));
+    for (const token of ["--code-name", "--code-string", "--code-number", "--code-keyword", "--code-comment"]) {
+      const value: string = theme.vars[token]!;
+      const resolved: string = /^light-dark\(([^,]+), ([^)]+)\)$/.exec(value)?.[dark ? 2 : 1] ?? value;
+      expect(contrast(color(resolved), ground), `${theme.name} ${token}`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});

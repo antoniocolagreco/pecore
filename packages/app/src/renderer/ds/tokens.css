@@ -43,6 +43,11 @@
   --warning: #965200;
   --success: #1f7a37;
   --agent-kind-color: light-dark(#68389a, #d3a9fc);
+  --code-name: light-dark(#17528c, #9cdcfe);
+  --code-string: light-dark(#9b3417, #f1ac8a);
+  --code-number: light-dark(#246440, #b5cea8);
+  --code-keyword: light-dark(#6d388e, #d4a8ec);
+  --code-comment: light-dark(#526055, #a6b5a4);
 
   --bg: #ececef;
   --surface: #f6f6f8;
