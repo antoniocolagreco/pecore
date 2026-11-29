@@ -19,7 +19,7 @@ import pi from "../assets/ai/pi.svg";
 import grok from "../assets/ai/xai.svg";
 import qwen from "../assets/ai/qwen-color.svg";
 import zhipu from "../assets/ai/zhipu-color.svg";
-import s from "./AiLogo.module.css";
+import s from "./ai-logo.module.css";
 
 type ImageLogo = Exclude<AiLogoName, "kimi" | "opencode" | "aws">;
 

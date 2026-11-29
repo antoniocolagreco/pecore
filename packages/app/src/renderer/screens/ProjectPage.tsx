@@ -9,12 +9,13 @@ import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { DefinitionIcon, useDefinitionIcons } from "../components/DefinitionIcon";
 import { PageActions, PageActionsSlot } from "../components/PageActions";
-import { ErrorText, Page, PageContent, ui } from "../components/ui";
+import { ErrorText, Page, PageContent } from "../components/ui";
 import { useViewState } from "../components/useViewState";
 import { Button, IconButton } from "../ds/button";
-import { Table, Tabs } from "../ds/data";
+import { Item, ItemList, Table, Tabs } from "../ds/data";
 import { Alert, Badge, Card, EmptyState, Section, Spinner } from "../ds/feedback";
-import { FieldLabel, TextArea, TextField } from "../ds/field";
+import { FieldFrame, TextArea, TextField } from "../ds/field";
+import { Columns, Disclosure, FieldRow, Inline, Stack } from "../ds/layout";
 import { BranchIcon, FolderIcon, LinkIcon, PlusIcon, TrashIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
@@ -24,7 +25,6 @@ import { KnowledgeBase } from "./KnowledgeBase";
 import { object, string } from "./NodeEditor";
 import { ProjectsSidebar } from "./Projects";
 import { ProjectExportDialog } from "./ProjectShareDialogs";
-import s from "./ProjectPage.module.css";
 
 const pageSize: number = 100;
 
@@ -56,27 +56,23 @@ function Recipes({ id }: { id: string }) {
   const templates: DefinitionEntry[] = (available.data ?? []).filter((entry) => entry.path.endsWith(".json") && entry.errors.length === 0 && !files.some(({ path }) => entry.path === path));
   const start: number = Math.min(page, Math.max(0, Math.ceil(files.length / pageSize) - 1)) * pageSize;
   return (
-    <div className={ui.stack}>
+    <Stack>
       <ErrorText error={entries.error ?? available.error} />
       {entries.loading && !entries.data ? <Spinner /> :
         files.length === 0 && !entries.error ? <EmptyState title="No recipes selected" /> : (
-          <ul className={s.files}>{files.slice(start, start + pageSize).map(({ path, value, errors }) => {
+          <Card padded><ItemList label="Recipes">{files.slice(start, start + pageSize).map(({ path, value, errors }) => {
             const name: string = string(object(value).name);
-            const label = <><DefinitionIcon icons={icons.data} type="recipe" name={name} selected={string(object(value).icon)} size="sm" /> {name}</>;
-            return <li key={path}>
-              {connected
-                ? <Link className={s.file} to={`/edit/recipe/${path.split("/").map(encodeURIComponent).join("/")}?project=${encodeURIComponent(id)}`} state={{ recipesSearch }}>{label}</Link>
-                : <span className={s.file}>{label}</span>}
-              {errors.length > 0 && <Badge tone="danger">Definition errors</Badge>}
-              {path.startsWith("templates/") && <Button disabled={!connected || remove.busy} onClick={() => void remove.run(name)}>Remove</Button>}
-            </li>;
-          })}</ul>
+            return <Item key={path} leading={<DefinitionIcon icons={icons.data} type="recipe" name={name} selected={string(object(value).icon)} size="sm" />}
+              title={connected ? <Link to={`/edit/recipe/${path.split("/").map(encodeURIComponent).join("/")}?project=${encodeURIComponent(id)}`} state={{ recipesSearch }}>{name}</Link> : name}
+              badges={errors.length > 0 && <Badge tone="danger">Definition errors</Badge>}
+              actions={path.startsWith("templates/") && <Button size="sm" disabled={!connected || remove.busy} onClick={() => void remove.run(name)}>Remove</Button>} />;
+          })}</ItemList></Card>
         )}
-      {files.length > pageSize && <div className={ui.row}>
+      {files.length > pageSize && <Inline>
         <Button disabled={!connected || start === 0} onClick={() => setPage(start / pageSize - 1)}>Previous</Button>
         <Button disabled={!connected || start + pageSize >= files.length} onClick={() => setPage(start / pageSize + 1)}>Show more</Button>
-      </div>}
-      <div className={s.instantiate}>
+      </Inline>}
+      <FieldRow fields={1} action={<Button disabled={!connected || add.busy || !name} onClick={() => void add.run()}>Add to project</Button>}>
         <Select
           label="Add from templates"
           value={name || null}
@@ -85,10 +81,9 @@ function Recipes({ id }: { id: string }) {
           options={templates.map(({ path }) => path.slice(templatesDir.length + 1, -5)).map((template) => ({ value: template, label: template }))}
           placeholder="Choose a template"
         />
-        <Button disabled={!connected || add.busy || !name} onClick={() => void add.run()}>Add to project</Button>
-      </div>
+      </FieldRow>
       <ErrorText error={add.error ?? remove.error} />
-    </div>
+    </Stack>
   );
 }
 
@@ -186,28 +181,27 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
     else set({ services: picked.slice(folder.length + 1) });
   };
   return (
-    <form id="project-settings" className={`${s.form} ${s.settingsForm}`} onSubmit={(e) => { e.preventDefault(); if (dirty && valid && !disabled) void save.run(); }}>
+    <form id="project-settings" onSubmit={(e) => { e.preventDefault(); if (dirty && valid && !disabled) void save.run(); }}>
+      <Stack gap="panel">
       <Section title="General" description="The project's name and the branch new jobs start from.">
-        <div className={s.pair}>
+        <Columns>
           <TextField label="Name" value={value.name} onValueChange={(name) => set({ name })} disabled={disabled} error={value.name.trim() ? undefined : "Give the project a name."} />
           <TextField label="Base branch" mono value={value.baseBranch} onValueChange={(baseBranch) => set({ baseBranch })} disabled={disabled} description="New jobs start from here." />
-        </div>
+        </Columns>
       </Section>
       <Section title="Source & Tracker" description="Where the code lives and the accounts that deliver and read its work.">
-        <div className={s.group}>
-          <div className={s.field}>
-            <FieldLabel disabled={disabled}>Repository</FieldLabel>
+          <FieldFrame label="Repository" disabled={disabled}>
             <Segmented wide label="Repository" value={value.remote ? "remote" : "local"} disabled={disabled}
               options={[{ value: "local", label: <><FolderIcon />Local only</> }, { value: "remote", label: <><LinkIcon />Existing remote repository</> }]}
               onValueChange={(mode) => set({ remote: mode === "remote", account: value.account || (forgeAccounts.length === 1 ? forgeAccounts[0]!.id : "") })} />
-          </div>
-          {value.remote && <div className={s.pair}>
+          </FieldFrame>
+          {value.remote && <Columns>
             <Select label="Forge account" value={account?.id ?? null} disabled={disabled || forgeAccounts.length === 0}
               options={forgeAccounts.map((entry) => ({ value: entry.id, label: accountLabel(entry) }))} placeholder="Select an account"
               onValueChange={(id) => set({ account: id ?? "", url: forgeAccounts.find((entry) => entry.id === id)?.host === account?.host ? value.url : "" })} />
             <TextField label="Repository URL" mono value={value.url} onValueChange={(url) => set({ url })} disabled={disabled || !account}
               placeholder={account ? `https://${account.host}/owner/name.git` : undefined} />
-          </div>}
+          </Columns>}
           {value.remote && <ErrorText error={accounts.error} />}
           {value.remote && accounts.data && forgeAccounts.length === 0 && <Alert tone="warning">Add a forge account in <Link to="/settings">Settings</Link>.</Alert>}
           {repo && (value.remote ? value.url.trim() !== repo.url : true) && <Alert tone="accent">Changing the remote keeps your local files and the old repository. Review the project's recipes for the new setup.</Alert>}
@@ -216,17 +210,14 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
             options={[{ value: "project.account", label: "Use repository account" }, ...trackerAccounts,
               ...(value.tracker !== "project.account" && !trackerAccounts.some(({ value: id }) => id === value.tracker) ? [{ value: value.tracker, label: "Account unavailable" }] : [])]}
             onValueChange={(tracker) => set({ tracker: tracker ?? "project.account" })} />
-        </div>
       </Section>
       <Section title="Paths & Runtime" description="The local checkout and the Compose file that starts the project's services.">
-        <div className={s.group}>
           <TextField label="Folder" mono value={value.folder} onValueChange={(folder) => set({ folder })} disabled={disabled}
             description={folder ? "Enter a new path or choose an empty folder to move your copy of the code." : "Choose an existing checkout or an empty folder to create a local copy."}
             action={<Button disabled={disabled} onClick={() => void window.pecore.pickFolder().then((picked) => picked && set({ folder: picked }))}>Choose…</Button>} />
           <TextField label="Services compose file" mono value={value.services} onValueChange={(services) => { setPickError(null); set({ services }); }} disabled={disabled}
             placeholder="Automatic" error={pickError ?? undefined} description="Empty: a compose file at the repository root, if there is one."
             action={<Button disabled={disabled} onClick={() => void pickCompose()}>Choose…</Button>} />
-        </div>
       </Section>
       <Section title="Danger Zone" tone="danger" description={`Delete ${current.name || id} and its folder on this computer. The remote repository stays.`}
         actions={<Button variant="danger" icon={<TrashIcon />} disabled={deleteDisabled} onClick={onDelete}>Delete project</Button>}>
@@ -239,6 +230,7 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
         <Button disabled={!dirty || disabled} onClick={() => setDraft(null)}>Discard</Button>
         <Button type="submit" form="project-settings" variant="primary" disabled={!dirty || !valid || disabled} loading={save.busy}>Save</Button>
       </PageActions>
+      </Stack>
     </form>
   );
 }
@@ -280,12 +272,11 @@ function VariableTypeSelect({ value, disabled, onChange }: { value: VariableValu
 
 function VariableCell({ rowPath, value, disabled, onChange }: { rowPath: string; value: VariableValue; disabled: boolean; onChange(value: VariableValue): void }) {
   const [open, setOpen] = useViewState(`project.variables.open:${rowPath}`, false);
-  if ("rows" in value) return <details className={s.nestedValues} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{value.rows.length} {value.kind === "list" ? "items" : "keys"}</summary>
+  if ("rows" in value) return <Disclosure summary={`${value.rows.length} ${value.kind === "list" ? "items" : "keys"}`} open={open} onOpenChange={setOpen}>
       <VariableTable label={value.kind === "list" ? "List items" : "Object keys"} keyLabel={value.kind === "object" ? "Key" : undefined}
         parent={rowPath} rows={value.rows} disabled={disabled} onChange={(rows) => onChange({ ...value, rows })} />
-      <Button size="sm" icon={<PlusIcon />} disabled={disabled} onClick={() => onChange({ ...value, rows: [...value.rows, newVariable()] })}>{value.kind === "list" ? "Add item" : "Add key"}</Button>
-    </details>;
+      <Inline><Button size="sm" icon={<PlusIcon />} disabled={disabled} onClick={() => onChange({ ...value, rows: [...value.rows, newVariable()] })}>{value.kind === "list" ? "Add item" : "Add key"}</Button></Inline>
+    </Disclosure>;
   if (value.kind === "null") return null;
   if (value.kind === "boolean") return <Select ariaLabel="Value" value={value.text} options={[{ value: "true", label: "Yes" }, { value: "false", label: "No" }]}
     disabled={disabled} onValueChange={(text) => { if (text) onChange({ ...value, text }); }} />;
@@ -299,13 +290,13 @@ function VariableTable({ label, keyLabel, rows, disabled, onChange, parent = "" 
   onChange(rows: VariableRow[]): void;
 }) {
   const update = (id: string, changes: Partial<Pick<VariableRow, "name" | "value">>): void => onChange(rows.map((row) => row.id === id ? { ...row, ...changes } : row));
-  return <div className={s.variableTable}><Table label={label} rows={rows} rowKey={(row) => row.id} columns={[
+  return <Table label={label} rows={rows} rowKey={(row) => row.id} columns={[
     ...(keyLabel ? [{ key: "name", header: keyLabel, width: "30%", cell: (row: VariableRow) => <TextField ariaLabel={keyLabel} autoFocus={!row.name} mono disabled={disabled} value={row.name} onValueChange={(name) => update(row.id, { name })} /> }] : []),
     { key: "type", header: "Type", width: "9.5rem", cell: (row) => <VariableTypeSelect value={row.value} disabled={disabled} onChange={(value) => update(row.id, { value })} /> },
     { key: "value", header: "Value", cell: (row) => <VariableCell rowPath={`${parent}/${row.id}`} value={row.value} disabled={disabled} onChange={(value) => update(row.id, { value })} /> },
     { key: "remove", header: "", width: "3rem", cell: (row) => <IconButton label={row.name ? `Remove ${row.name}` : "Remove row"} icon={<TrashIcon />}
       disabled={disabled} onClick={() => onChange(rows.filter(({ id }) => id !== row.id))} /> },
-  ]} /></div>;
+  ]} />;
 }
 
 function rowsToRecord(rows: VariableRow[], parent?: string): Record<string, unknown> {
@@ -361,21 +352,19 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
   if (!rows) return file.loading ? <Spinner /> : <ErrorText error={file.error ?? "Unable to read the project definition."} />;
   const disabled: boolean = !connected || save.busy;
   return (
-    <form id="project-variables" className={s.form} onSubmit={(event) => { event.preventDefault(); if (dirty && !disabled) void save.run(); }}>
-      <section className={s.keyValues}>
-        <h2>Project variables</h2>
-        <p className={ui.muted}>A recipe can use a variable such as <code>build-dir</code> with <code>{"{project.vars.build-dir}"}</code>.</p>
+    <form id="project-variables" onSubmit={(event) => { event.preventDefault(); if (dirty && !disabled) void save.run(); }}>
+      <Stack gap="panel">
+      <Section title="Project variables" description={<>A recipe can use a variable such as <code>build-dir</code> with <code>{"{project.vars.build-dir}"}</code>.</>}>
         <VariableTable label="Project variables" keyLabel="Name" rows={rows} disabled={disabled} onChange={set} />
-      </section>
+        <Inline><Button size="sm" icon={<PlusIcon />} disabled={disabled} onClick={() => set([...rows, newVariable()])}>Add variable</Button></Inline>
+      </Section>
       <ErrorText error={save.error ?? file.error} />
-      <div className={ui.row}>
-        <Button icon={<PlusIcon />} disabled={disabled} onClick={() => set([...rows, newVariable()])}>Add variable</Button>
-      </div>
       {saved && <Alert tone="success">Saved</Alert>}
       <PageActions>
         <Button disabled={!dirty || disabled} onClick={() => { setDraft(null); save.clear(); }}>Discard</Button>
         <Button type="submit" form="project-variables" variant="primary" disabled={!dirty || disabled} loading={save.busy}>Save</Button>
       </PageActions>
+      </Stack>
     </form>
   );
 }
@@ -401,13 +390,15 @@ function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
         <Button disabled={create.busy} onClick={onClose}>Cancel</Button>
         <Button variant="primary" loading={create.busy} disabled={disabled || !valid} onClick={() => void create.run()}>Create job</Button>
       </>}>
-      <form className={s.form} onSubmit={(e) => { e.preventDefault(); if (valid && !disabled) void create.run(); }}>
+      <form onSubmit={(e) => { e.preventDefault(); if (valid && !disabled) void create.run(); }}>
+        <Stack>
         <TextField label="Title" required autoFocus value={title} onValueChange={setTitle} disabled={disabled} placeholder="e.g. Add dark mode" />
         <TextArea label="What to do" required value={text} onValueChange={setText} disabled={disabled} placeholder="Describe the change, as in a ticket." />
         {recipes.data && names.length === 0
           ? <Alert tone="warning">This project has no recipes. Add one in the Recipes tab.</Alert>
           : <Select label="Recipe" value={recipe} onValueChange={setChosen} disabled={disabled || names.length < 2} options={names.map((name) => ({ value: name, label: name }))} />}
         <ErrorText error={recipes.error ?? create.error} />
+        </Stack>
       </form>
     </Dialog>
   );
@@ -423,7 +414,7 @@ function ProjectDetails({ id }: { id: string }) {
   const [confirmName, setConfirmName] = useState<string>("");
   const [exporting, setExporting] = useState<boolean>(false);
   const [creatingJob, setCreatingJob] = useState<boolean>(false);
-  const [actionSlot, setActionSlot] = useState<HTMLSpanElement | null>(null);
+  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
   const data = useData(() => call("getProject", { params: { id } }), [id], (m) =>
     (m.type === "project.updated" && m.projectId === id) || (m.type === "definition.changed" && m.path.startsWith(`projects/${id}/`)) || (m.type === "configuration.changed" && m.kind === "agents"),
   );
@@ -441,7 +432,7 @@ function ProjectDetails({ id }: { id: string }) {
   const deleteReady: boolean = !localOnly || confirmName.trim() === project?.name;
   return (
     <Page title={project?.name ?? id} titleExtra={project?.baseBranch ? <Badge><BranchIcon />{project.baseBranch}</Badge> : undefined} fillHeight={activeTab === "knowledge"} actions={project && !view?.creating && <>
-      <span ref={setActionSlot} className={ui.row} />
+      <Inline ref={setActionSlot} />
       {activeTab === "jobs" && <Button variant="primary" icon={<PlusIcon />} disabled={!connected} onClick={() => setCreatingJob(true)}>New job</Button>}
     </>}>
       {creatingJob && <NewJobDialog id={id} onClose={() => setCreatingJob(false)} />}

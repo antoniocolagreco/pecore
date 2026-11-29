@@ -216,6 +216,16 @@ export class AgentServices {
     }
   }
 
+  async markState(account: string, state: "unchecked" | "unknown"): Promise<boolean> {
+    let changed: boolean = false;
+    for (const login of await this.logins()) {
+      if (login.account !== account || login.state.state === state) continue;
+      this.loginStates.set(login.id, { state });
+      changed = true;
+    }
+    return changed;
+  }
+
   coolDown(account: string, kind: "quota" | "rate_limit", resetAt: number | undefined, now = Date.now()): number {
     const prev = this.cooldowns.get(account);
     const strikes = (prev?.strikes ?? 0) + 1;

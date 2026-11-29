@@ -1,13 +1,21 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import type { ModelAccount, NodeAgent } from "@pecore/schemas";
-import { AgentCard } from "../components/AgentCard";
+import { AgentCard } from "../ds/agent-card";
 import { BoundaryCard, NodeCard } from "../components/NodeCard";
 import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
-import { Button } from "../ds/button";
+import { AiLogo } from "../ds/ai-logo";
+import { DefinitionIcon } from "../components/DefinitionIcon";
+import { Button, IconButton } from "../ds/button";
+import { FieldHelp } from "../ds/overlay";
+import { Switch } from "../ds/choice";
 import { Badge, Card, Section as FormSection } from "../ds/feedback";
+import { FieldLabel, TextField } from "../ds/field";
+import { Columns, FieldRow, Inline, Stack } from "../ds/layout";
 import * as icons from "../ds/icons";
 import { PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";
+import { Select } from "../ds/select";
+import { NumberField } from "../ds/values";
 import g from "./gallery.module.css";
 
 export function slug(title: string): string {
@@ -51,7 +59,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
   {
     title: "Components",
     items: [
-      <>Build screens only from <code>ds/</code> (this page) and the page shell <code>Page</code>, <code>PageContent</code>, <code>PageActions</code> and <code>ErrorText</code> from <code>components/</code>. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
+      <>Build screens only from <code>ds/</code> (this page) and the page shell <code>Page</code>, <code>PageContent</code>, <code>PageActions</code> and <code>ErrorText</code> from <code>components/</code>. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, fields one under another are <code>Stack</code>, fields side by side are <code>Columns</code>, a row of fields with a remove action is <code>FieldRow</code>, buttons in a row are <code>Inline</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
       <>No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: the 24 agent colours, each with its agent name, and a custom colour from the system picker.</>,
       <>Before writing a new component, look here. If one is close, extend it in <code>ds/</code> instead of copying it into a screen.</>,
       <>A new or changed component is added to this page in the same commit.</>,
@@ -288,6 +296,7 @@ const sizeGroups: { title: string; tokens: Token[]; shape: "height" | "square" |
   { title: "Rows", shape: "height", tokens: [{ name: "--row-h-lg", use: "table rows" }, { name: "--row-h", use: "menu and list rows" }, { name: "--row-h-sm", use: "table headers, compact rows" }, { name: "--mini-h", use: "buttons inside fields" }, { name: "--tag-h", use: "badges, counters, key hints" }] },
   { title: "Icons", shape: "square", tokens: [{ name: "--icon-button-size", use: "icon buttons" }, { name: "--icon-button-size-sm", use: "small icon buttons" }, { name: "--icon-size", use: "icon size md" }, { name: "--icon-size-sm", use: "icon next to text (default)" }, { name: "--icon-size-xs", use: "arrows and crosses in fields" }] },
   { title: "Radius", shape: "radius", tokens: [{ name: "--radius-lg", use: "cards, panels, dialogs" }, { name: "--radius", use: "fields, buttons, menus" }, { name: "--radius-sm", use: "small items inside controls" }] },
+  { title: "Spacing", shape: "height", tokens: [{ name: "--space-panel", use: "between panels" }, { name: "--space-field", use: "between fields in a panel" }, { name: "--gap", use: "between items in a row" }] },
 ];
 
 export function Sizes() {
@@ -347,8 +356,10 @@ const sampleAccount: ModelAccount = {
 };
 
 export function Surfaces() {
+  const [polling, setPolling] = useState(true);
+  const [output, setOutput] = useState("spec");
   return (
-    <Section title="Cards and panels" note="Surfaces are --surface with a --separator outline; never draw a new frame with its own border and shadow.">
+    <Section title="Cards and panels" note="Surfaces are --surface with a --separator outline. Each group of related fields is a Section: title and description above, fields in its own card. Never draw a new frame with its own border and shadow in a screen.">
       <div className={g.wide}>
         <Example caption="Page header (Page)">
           <div className={g.pageHeader}>
@@ -384,6 +395,36 @@ export function Surfaces() {
           <span className={g.muted}>A settings group on a page.</span>
         </Card>
       </Example>
+      <Example caption="Form in one card (Card padded, Stack)">
+        <Card padded>
+          <TextField label="Timeout" defaultValue="5" suffix="min" />
+          <Switch label="Can edit files" detail="The node can change the job's files." defaultChecked />
+          <Stack>
+            <Switch label="Check again while pending" checked={polling} onCheckedChange={setPolling} />
+            {polling && <Columns>
+              <NumberField label="Check interval" defaultValue={30} unit="sec" fullWidth />
+              <NumberField label="Wait timeout" defaultValue={1800} unit="sec" fullWidth />
+            </Columns>}
+          </Stack>
+        </Card>
+      </Example>
+      <Example caption="Rows with a remove action (FieldRow)">
+        <Card padded>
+          <Stack>
+            <FieldLabel action={<FieldHelp title="Results">Each result is a path you connect in the recipe.</FieldHelp>}>Results</FieldLabel>
+            <FieldRow fields={2} label="Result success" action={<IconButton label="Remove result success" icon={<TrashIcon />} />}>
+              <TextField label="Result" defaultValue="success" />
+              <Select label="Hands on" value={output} onValueChange={(value) => setOutput(value ?? "")}
+                options={[{ value: "", label: "Nothing" }, { value: "spec", label: "Spec" }, { value: "feedback", label: "Feedback" }]} />
+            </FieldRow>
+            <FieldRow fields={2} label="Result with an error" action={<IconButton label="Remove result" icon={<TrashIcon />} />}>
+              <TextField label="Result" defaultValue="Bad name" error="Use lowercase letters, digits and underscores." />
+              <Select label="Hands on" value="" options={[{ value: "", label: "Nothing" }]} />
+            </FieldRow>
+            <Inline><Button size="sm" icon={<PlusIcon />}>Add result</Button></Inline>
+          </Stack>
+        </Card>
+      </Example>
       <div className={g.wide}>
         <Example caption="Form panel">
           <FormSection title="General" description="The project's name and the branch new jobs start from.">
@@ -404,6 +445,17 @@ export function Surfaces() {
             <NodeCard icon={<icons.PlayIcon size="md" />} title="Run the tests" kind="command" wait={{ intervalSec: 30, timeoutSec: 1800 }} />
             <NodeCard icon={<icons.CheckCircleIcon size="md" />} title="Review the change" kind="human" />
             <BoundaryCard boundary="end" />
+          </div>
+        </Example>
+        <Example caption="Definition icons and AI tool logos">
+          <div className={g.row}>
+            {["node-default", "app-folder", "app-spark", "app-lock"].map((icon) => (
+              <DefinitionIcon key={icon} icons={undefined} type="node" name="example" selected={icon} size="lg" />
+            ))}
+            <AiLogo logo="claude" size="md" />
+            <AiLogo logo="github" size="md" />
+            <AiLogo logo="openai" size="md" />
+            <AiLogo logo="jira" size="md" />
           </div>
         </Example>
       </div>

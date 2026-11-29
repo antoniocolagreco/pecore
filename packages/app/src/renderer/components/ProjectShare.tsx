@@ -3,8 +3,9 @@ import type { ArchiveReview, ExportFinding, ImportProjectPreview, ImportProjectS
 import { useState } from "react";
 import { Alert } from "../ds/feedback";
 import { TextField } from "../ds/field";
+import { Disclosure, Stack } from "../ds/layout";
 import { Select } from "../ds/select";
-import { ui } from "./ui";
+import { BulletList, Text } from "../ds/text";
 
 const reviewStates: Record<ArchiveReview["model"], string> = {
   complete: "Model review complete",
@@ -19,24 +20,23 @@ export function ProjectSecurityReview({ review }: { review: ArchiveReview }) {
   const unreadFiles: number = review.files.filter(({ content }) => content === "binary" || content === "too_large").length;
   const modelReviewed: number = review.files.filter(({ modelReviewed }) => modelReviewed).length;
   return (
-    <div className={ui.stack} style={{ overflowWrap: "anywhere" }}>
+    <Stack>
       <Alert tone="warning" title="Review every script and prompt before importing">
         Scripts can contain malicious code and prompts can contain hidden instructions. This report cannot guarantee the project is safe.
       </Alert>
-      <div>{findings} {findings === 1 ? "finding" : "findings"} · {reviewStates[review.model]}</div>
-      <div>Static review checked {review.files.length - unreadFiles} files. The model reviewed {modelReviewed}. {unreadFiles > 0 && `${unreadFiles} binary or very large files could not be analyzed.`}</div>
-      <details onToggle={(event) => setShowDetails(event.currentTarget.open)}>
-        <summary>Files and findings</summary>
-        {showDetails && <ul>{review.files.map((file) => (
+      <Text>{findings} {findings === 1 ? "finding" : "findings"} · {reviewStates[review.model]}</Text>
+      <Text>Static review checked {review.files.length - unreadFiles} files. The model reviewed {modelReviewed}. {unreadFiles > 0 && `${unreadFiles} binary or very large files could not be analyzed.`}</Text>
+      <Disclosure summary="Files and findings" open={showDetails} onOpenChange={setShowDetails}>
+        {showDetails && <BulletList>{review.files.map((file) => (
           <li key={file.path}>
             <bdi>{file.path}</bdi> · {file.content === "binary" ? "Binary, not reviewed" : file.content === "too_large" ? "Too large, not reviewed" : file.modelReviewed ? "Static and model review" : "Static review"}
-            {file.findings.length > 0 && <ul>{file.findings.map(({ line, risk, source }) => (
+            {file.findings.length > 0 && <BulletList>{file.findings.map(({ line, risk, source }) => (
               <li key={`${line}:${risk}:${source}`}>Line {line} · {risk.replaceAll("_", " ")} ({source})</li>
-            ))}</ul>}
+            ))}</BulletList>}
           </li>
-        ))}</ul>}
-      </details>
-    </div>
+        ))}</BulletList>}
+      </Disclosure>
+    </Stack>
   );
 }
 
@@ -58,7 +58,7 @@ export function useImportSelection(preview: ImportProjectPreview | null) {
 
 export function ImportSelectionFields({ preview, fields, disabled }: { preview: ImportProjectPreview; fields: ReturnType<typeof useImportSelection>; disabled: boolean }) {
   return (
-    <div className={ui.stack}>
+    <Stack>
       {preview.suggestedId !== null && <TextField label="New project ID" mono disabled={disabled} value={fields.selection.id ?? preview.suggestedId}
         description={`Project ${preview.review.projectId} already exists.`}
         error={!ProjectId.safeParse(fields.value.id).success ? "Use up to 24 lower-case letters, digits and dashes. Start with a letter." : fields.value.id === preview.review.projectId ? "Choose a different ID." : undefined}
@@ -70,15 +70,15 @@ export function ImportSelectionFields({ preview, fields, disabled }: { preview: 
           error={account.choices.length === 0 ? "Add a compatible forge account in Settings, then review the source again." : undefined}
           onValueChange={(value) => fields.setSelection((previous) => ({ ...previous, accounts: { ...previous.accounts, [account.id]: value ?? "" } }))} />
       ))}
-    </div>
+    </Stack>
   );
 }
 
 export function ExportFindings({ findings }: { findings: ExportFinding[] }) {
   return (
-    <div className={ui.stack} style={{ overflowWrap: "anywhere" }}>
+    <Stack>
       <Alert tone="warning" title="Possible secrets in job artifacts">Review these findings before sharing the export.</Alert>
-      <ul>{findings.map(({ file, line, rule, fingerprint }) => <li key={fingerprint}><bdi>{file}</bdi> · Line {line} · {rule}</li>)}</ul>
-    </div>
+      <BulletList>{findings.map(({ file, line, rule, fingerprint }) => <li key={fingerprint}><bdi>{file}</bdi> · Line {line} · {rule}</li>)}</BulletList>
+    </Stack>
   );
 }

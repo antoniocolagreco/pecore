@@ -42,7 +42,7 @@
 .caption > small {
   max-width: 100%;
   overflow: hidden;
-  color: var(--text-muted);
+  color: var(--text-2);
   font-size: var(--text-size-sm);
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -1,10 +1,11 @@
 import { useMemo } from "react";
 import type { CodeAnalysisArtifact } from "@pecore/schemas";
-import { ui } from "./ui";
-import { useViewState } from "./useViewState";
-import { Button } from "../ds/button";
-import { ChevronDownIcon } from "../ds/icons";
-import s from "./DiffView.module.css";
+import { useViewState } from "../components/useViewState";
+import { Button } from "./button";
+import { CodeBlock } from "./data";
+import { ChevronDownIcon } from "./icons";
+import { Text } from "./text";
+import s from "./diff.module.css";
 
 type ReviewLine = (line: number) => void;
 type Hunk = { header: string; lines: string[]; oldStart: number; newStart: number };
@@ -24,7 +25,7 @@ function patchPath(raw: string): string {
   return new TextDecoder().decode(Uint8Array.from(bytes)).replace(/^[ab]\//, "");
 }
 
-export function parsePatch(content: string): PatchFile[] {
+function parsePatch(content: string): PatchFile[] {
   const files: PatchFile[] = [];
   let file: PatchFile | undefined;
   let hunk: Hunk | undefined;
@@ -169,12 +170,12 @@ export function DiffView({ view = "", content, risk, onComment }: { view?: strin
       return { file, index, hunks: [...hunks.filter((h) => h.risk !== undefined), ...hunks.filter((h) => h.risk === undefined)] };
     })
     .sort((a, b) => Number(b.hunks.some((h) => h.risk !== undefined)) - Number(a.hunks.some((h) => h.risk !== undefined)));
-  if (blocks.length === 0) return <pre className={ui.mono}>{content || "Empty diff"}</pre>;
+  if (blocks.length === 0) return <CodeBlock label="Diff">{content || "Empty diff"}</CodeBlock>;
   return (
     <div className={s.diff}>
-      <div className={ui.muted}>
+      <Text tone="muted">
         {files.length} file{files.length === 1 ? "" : "s"} changed{risky.size ? ` · ${risky.size} risky hunk${risky.size === 1 ? "" : "s"} shown first` : ""}
-      </div>
+      </Text>
       {blocks.slice(0, limit).map((b) => (
         <FileBlock key={`${b.file.name}:${b.index}`} view={`${view}:${b.file.name}:${b.index}`} file={b.file} hunks={b.hunks} onComment={onComment && ((line) => onComment({ file: b.file.name, line }))} />
       ))}

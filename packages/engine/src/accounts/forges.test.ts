@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { apiClient } from "@pecore/schemas";
@@ -108,6 +108,98 @@ it("adds missing accounts on engine startup, preserves matches and uses the conf
   }
 });
 
+it("checks every enabled forge account once at startup and keeps the state", async () => {
+  const log: string = join(await tempDir(), "calls.log");
+  const home: string = await cliFixture({
+    gh: `echo "gh $@" >> ${log}\n${github}`,
+    glab: `echo "glab $@" >> ${log}\n${gitlab}`,
+    aws,
+  });
+  await writeFile(log, "");
+  const author: ForgeAccount["author"] = { name: "", email: "" };
+  await setTestConfiguration(home, "accounts", { accounts: [
+    { id: "gh-ada", kind: "forge", forge: "github", host: "github.com", user: "ada", tool: "gh", author, enabled: true },
+    { id: "glab-lin", kind: "forge", forge: "gitlab", host: "gitlab.com", user: "lin", tool: "glab", author, enabled: true },
+    { id: "gh-grace", kind: "forge", forge: "github", host: "github.com", user: "grace", tool: "gh", author, enabled: false },
+  ] });
+  const engine: Engine = await Engine.start({ home, templates: shippedTemplates });
+  try {
+    await until(() => engine.accountStates()["gh-ada"] === "logged_in" && engine.accountStates()["glab-lin"] === "logged_in");
+    expect(engine.accountStates()).toEqual({ "gh-ada": "logged_in", "glab-lin": "logged_in" });
+    expect((await readFile(log, "utf8")).match(/^gh auth token .*--user ada/gm)).toHaveLength(1);
+    expect(await readFile(log, "utf8")).not.toContain("grace");
+    expect(await engine.recheckAccount("gh-ada")).toBe("logged_in");
+    expect((await readFile(log, "utf8")).match(/^gh auth token .*--user ada/gm)).toHaveLength(2);
+  } finally {
+    await engine.shutdown();
+  }
+});
+
+it("checks a forge account again when it is enabled", async () => {
+  const log: string = join(await tempDir(), "calls.log");
+  const home: string = await cliFixture({ gh: `echo "gh $@" >> ${log}\n${github}`, glab: "exit 1", aws: "exit 1" });
+  await writeFile(log, "");
+  const account: ForgeAccount = {
+    id: "gh-ada", kind: "forge", forge: "github", host: "github.com", user: "ada", tool: "gh",
+    author: { name: "", email: "" }, enabled: false,
+  };
+  await setTestConfiguration(home, "accounts", { accounts: [account] });
+  const engine: Engine = await Engine.start({ home, templates: shippedTemplates });
+  try {
+    expect(engine.accountStates()).toEqual({});
+    engine.configuration.write({ accounts: { accounts: [{ ...account, enabled: true }] } });
+    await engine.reloadGlobal();
+    await until(() => engine.accountStates()["gh-ada"] === "logged_in");
+    expect((await readFile(log, "utf8")).match(/^gh auth token .*--user ada/gm)).toHaveLength(1);
+  } finally {
+    await engine.shutdown();
+  }
+});
+
+it("checks a forge account added to the accounts file once", async () => {
+  const log: string = join(await tempDir(), "calls.log");
+  const home: string = await cliFixture({ gh: `echo "gh $@" >> ${log}\n${github}`, glab: "exit 1", aws: "exit 1" });
+  await writeFile(log, "");
+  const account: ForgeAccount = {
+    id: "gh-ada", kind: "forge", forge: "github", host: "github.com", user: "ada", tool: "gh",
+    author: { name: "", email: "" }, enabled: true,
+  };
+  const engine: Engine = await Engine.start({ home, templates: shippedTemplates });
+  try {
+    engine.configuration.write({ accounts: { accounts: [account] } });
+    await engine.reloadGlobal();
+    await until(() => engine.accountStates()["gh-ada"] === "logged_in");
+    expect((await readFile(log, "utf8")).match(/^gh auth token .*--user ada/gm)).toHaveLength(1);
+    await engine.reloadGlobal();
+    expect((await readFile(log, "utf8")).match(/^gh auth token .*--user ada/gm)).toHaveLength(1);
+  } finally {
+    await engine.shutdown();
+  }
+});
+
+it("checks an account found by discovery once", async () => {
+  const log: string = join(await tempDir(), "calls.log");
+  const home: string = await cliFixture({
+    gh: `echo "gh $@" >> ${log}
+case "$2" in
+status) printf '%s\\n' '{"hosts":{"github.com":[{"state":"success","active":true,"login":"ada"}]}}' ;;
+token) printf 'fake-token\\n' ;;
+esac`,
+    glab: "exit 1",
+    aws: "exit 1",
+    acli: "exit 1",
+  });
+  await writeFile(log, "");
+  const engine: Engine = await Engine.start({ home, templates: shippedTemplates });
+  try {
+    await engine.discoverAccounts();
+    await until(() => engine.global().accounts.accounts.some(({ id }) => id === "gh-ada") && engine.accountStates()["gh-ada"] === "logged_in");
+    expect((await readFile(log, "utf8")).match(/^gh auth token .*--user ada/gm)).toHaveLength(1);
+  } finally {
+    await engine.shutdown();
+  }
+});
+
 it("keeps a disabled forge account disabled while discovering new logins", async () => {
   const home: string = await cliFixture({ gh: github, glab: gitlab, aws });
   const disabled: ForgeAccount = {
@@ -187,6 +279,37 @@ it("returns commit defaults and stores the CLI username after a successful login
       await done;
       expect((await call("getAccounts")).value.accounts.find((account) => account.id === id)).toMatchObject({ user: username, author });
     }
+  } finally {
+    await api.close();
+    await engine.shutdown();
+  }
+});
+
+it("reads the Jira CLI at startup and on Check and serves the kept state without probing again", async () => {
+  const log: string = join(await tempDir(), "jira.log");
+  const home: string = await cliFixture({
+    acli: `echo "acli $@" >> ${log}\nprintf 'Site: https://team.atlassian.net\\nEmail: ada@example.test\\n'`,
+    gh: "exit 1",
+    glab: "exit 1",
+    aws: "exit 1",
+  });
+  await writeFile(log, "");
+  const engine: Engine = await Engine.start({ home, templates: shippedTemplates, discoverTrackers: true });
+  const api = await startApi(engine, { handlers: handlers("t"), validateResponses: true });
+  const call = apiClient({ port: api.port, token: api.token });
+  const calls = async (): Promise<number> => (await readFile(log, "utf8")).match(/^acli jira auth status/gm)?.length ?? 0;
+  try {
+    await engine.setupDone;
+    await until(() => engine.activeJira() !== null);
+    expect(await calls()).toBe(1);
+    const active = await call("getActiveJira");
+    expect(active).toMatchObject({ site: "team.atlassian.net", account: { user: "ada@example.test" } });
+    expect(await call("getActiveJira")).toEqual(active);
+    expect(await calls()).toBe(1);
+    await call("discoverAccounts");
+    expect(await calls()).toBe(2);
+    expect(await call("getActiveJira")).toEqual(active);
+    expect(await calls()).toBe(2);
   } finally {
     await api.close();
     await engine.shutdown();

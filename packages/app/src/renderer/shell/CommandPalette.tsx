@@ -1,19 +1,18 @@
 import { appName } from "@pecore/schemas";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { Command } from "cmdk";
 import type { JobView } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { ErrorText, ui } from "../components/ui";
+import { ErrorText } from "../components/ui";
 import { Button } from "../ds/button";
+import { SearchTrigger } from "../ds/field";
 import { Dialog } from "../ds/overlay";
 import { definitionUrl, object, string } from "../screens/NodeEditor";
 import { Kbd } from "../ds/feedback";
-import { SearchIcon } from "../ds/icons";
-import s from "./CommandPalette.module.css";
-import layout from "./Layout.module.css";
+import { Inline } from "../ds/layout";
+import { CommandEmpty, CommandInput, CommandResults, CommandRow, CommandSurface } from "../ds/command";
 
 const screens: { name: string; path: string }[] = [
   { name: "Factory", path: "/" }, { name: "Jobs", path: "/jobs" }, { name: "Notifications", path: "/notifications" },
@@ -67,7 +66,7 @@ function PaletteContent({ close }: { close(): void }) {
   const start: number = Math.min(offset, Math.max(0, Math.ceil(options.length / 120) - 1) * 120);
   const highlightedJob: JobView | undefined = options.slice(start, start + 120).find((item) => item.path === highlighted)?.job;
 
-  return <Command key={selected ? "actions" : "search"} shouldFilter={false} label={`Search ${appName}`} className={s.command}
+  return <CommandSurface key={selected ? "actions" : "search"} label={`Search ${appName}`}
     onValueChange={selected ? undefined : setHighlighted}
     onKeyDown={(event) => {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && connected && !selected && highlightedJob) {
@@ -78,26 +77,26 @@ function PaletteContent({ close }: { close(): void }) {
     }}>
     <ErrorText error={action.error ?? jobs.error ?? catalog.error ?? (catalog.data?.failed ? "Some definitions could not be loaded." : null)} />
     {selected ? <>
-      <div className={ui.row}><Button disabled={!connected || action.busy} onClick={() => select(undefined)}>Back</Button><strong>{selected.title}</strong></div>
-      <Command.List className={s.results} aria-label="Job actions">
-        <Command.Item disabled={!connected || action.busy} onSelect={() => navigateTo("/jobs/" + encodeURIComponent(selected.id))}>Open job</Command.Item>
-        {controls.map(({ route, label, states, effect }) => <Command.Item key={route} title={effect}
+      <Inline><Button disabled={!connected || action.busy} onClick={() => select(undefined)}>Back</Button><strong>{selected.title}</strong></Inline>
+      <CommandResults label="Job actions">
+        <CommandRow value="open-job" disabled={!connected || action.busy} onSelect={() => navigateTo("/jobs/" + encodeURIComponent(selected.id))}>Open job</CommandRow>
+        {controls.map(({ route, label, states, effect }) => <CommandRow key={route} value={route} title={effect}
           disabled={!connected || action.busy || !job || job.archived || !states.some((state) => state === job.state)}
-          onSelect={() => void action.run(route)}>{label}</Command.Item>)}
-      </Command.List>
+          onSelect={() => void action.run(route)}>{label}</CommandRow>)}
+      </CommandResults>
     </> : <>
-      <Command.Input disabled={!connected} value={search} onValueChange={(value) => { setSearch(value); setOffset(0); }} placeholder="Search jobs, projects, definitions and screens" />
-      <Command.List className={s.results} aria-label="Search results">
-        <Command.Empty>{jobs.loading || catalog.loading ? "Loading…" : "No matches"}</Command.Empty>
-        {start > 0 && <Command.Item value="previous" disabled={!connected} onSelect={() => setOffset(start - 120)}>Previous</Command.Item>}
-        {options.slice(start, start + 120).map((item) => <Command.Item value={item.path} key={item.path} disabled={!connected} onSelect={() => navigateTo(item.path)}>
+      <CommandInput disabled={!connected} value={search} onValueChange={(value) => { setSearch(value); setOffset(0); }} placeholder="Search jobs, projects, definitions and screens" />
+      <CommandResults label="Search results">
+        <CommandEmpty>{jobs.loading || catalog.loading ? "Loading…" : "No matches"}</CommandEmpty>
+        {start > 0 && <CommandRow value="previous" disabled={!connected} onSelect={() => setOffset(start - 120)}>Previous</CommandRow>}
+        {options.slice(start, start + 120).map((item) => <CommandRow value={item.path} key={item.path} disabled={!connected} onSelect={() => navigateTo(item.path)}>
           <span>{item.name}</span><small>{item.detail}</small>
-        </Command.Item>)}
-        {options.length > start + 120 && <Command.Item value="show-more" disabled={!connected} onSelect={() => setOffset(start + 120)}>Show more</Command.Item>}
-      </Command.List>
-      {highlightedJob && <div><Button disabled={!connected} onClick={() => select(highlightedJob)} aria-keyshortcuts="Control+Enter Meta+Enter">Job actions <kbd>Ctrl/⌘ Enter</kbd></Button></div>}
+        </CommandRow>)}
+        {options.length > start + 120 && <CommandRow value="show-more" disabled={!connected} onSelect={() => setOffset(start + 120)}>Show more</CommandRow>}
+      </CommandResults>
+      {highlightedJob && <Inline><Button disabled={!connected} onClick={() => select(highlightedJob)} aria-keyshortcuts="Control+Enter Meta+Enter">Job actions <Kbd>Ctrl/⌘ Enter</Kbd></Button></Inline>}
     </>}
-  </Command>;
+  </CommandSurface>;
 }
 
 export function CommandPalette() {
@@ -113,11 +112,7 @@ export function CommandPalette() {
     return () => window.removeEventListener("keydown", shortcut);
   }, [connected]);
   return <>
-    <button type="button" className={layout.search} disabled={!connected} onClick={() => setOpen(true)} aria-keyshortcuts="Control+k Meta+k">
-      <SearchIcon />
-      <span className={layout.searchLabel}>Search</span>
-      <Kbd>Ctrl K</Kbd>
-    </button>
+    <SearchTrigger label="Search" shortcut="Ctrl K" disabled={!connected} onClick={() => setOpen(true)} />
     <Dialog open={open} onOpenChange={setOpen} title="Command palette" width={640}>
       {open && <PaletteContent close={() => setOpen(false)} />}
     </Dialog>

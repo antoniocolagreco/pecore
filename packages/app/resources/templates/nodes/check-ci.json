@@ -32,7 +32,7 @@
     "intervalSec": 30,
     "timeoutSec": 1800
   },
-  "timeoutSec": 30,
+  "timeoutSec": 1800,
   "outcomes": [
     "success",
     "failure"

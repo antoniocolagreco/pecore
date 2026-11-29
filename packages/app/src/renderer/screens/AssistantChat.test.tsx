@@ -5,8 +5,8 @@ import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatPanel } from "./AssistantChat";
-import chatStyles from "./AssistantChat.module.css?raw";
-import avatarStyles from "../components/ProjectManager.module.css?raw";
+import chatStyles from "../ds/chat.module.css?raw";
+import avatarStyles from "../ds/data.module.css?raw";
 
 const api = vi.hoisted(() => ({ call: vi.fn(), listeners: new Set<(message: LiveMessage) => void>() }));
 const markdown = vi.hoisted(() => ({ renders: [] as string[] }));

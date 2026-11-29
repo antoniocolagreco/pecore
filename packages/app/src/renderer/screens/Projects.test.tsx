@@ -4,8 +4,9 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { SidebarSlot } from "../shell/sidebar";
+import feedbackCss from "../ds/feedback.module.css";
+import textCss from "../ds/text.module.css";
 import { Projects, ProjectsSidebar } from "./Projects";
-import projectStyles from "./Projects.module.css?raw";
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("../api/client", () => ({ call: api.call }));
@@ -58,8 +59,8 @@ it("shows the project name, tinted avatar, branch icon and dot state without a f
   expect(branch.previousElementSibling?.tagName.toLowerCase()).toBe("svg");
   expect(branch.previousElementSibling?.getAttribute("data-icon")).toBe("xs");
   const idle: HTMLElement = screen.getByText("Idle");
-  expect(idle.getAttribute("data-tone")).toBe("success");
-  expect(idle.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+  expect(idle.className).toContain(feedbackCss.success);
+  expect(idle.firstElementChild?.className).toContain(feedbackCss.dot);
 });
 
 it("shows job counts as dot states instead of badges", async () => {
@@ -67,10 +68,10 @@ it("shows job counts as dot states instead of badges", async () => {
   render(<MemoryRouter><ViewHistoryProvider><Projects /></ViewHistoryProvider></MemoryRouter>);
   const running: HTMLElement = await screen.findByText("1 running");
   const failed: HTMLElement = screen.getByText("1 failed");
-  expect(running.getAttribute("data-tone")).toBe("accent");
-  expect(failed.getAttribute("data-tone")).toBe("danger");
-  expect(running.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
-  expect(failed.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+  expect(running.className).toContain(feedbackCss.accent);
+  expect(failed.className).toContain(feedbackCss.danger);
+  expect(running.firstElementChild?.className).toContain(feedbackCss.dot);
+  expect(failed.firstElementChild?.className).toContain(feedbackCss.dot);
   expect(screen.queryByText("Idle")).toBeNull();
 });
 
@@ -83,12 +84,17 @@ it("shows the compact tinted Project Manager avatar in the sidebar", async () =>
   const avatar: HTMLElement = slot.querySelector("[style*='--pm']") as HTMLElement;
   expect(avatar.textContent).toBe("A");
   expect(avatar.style.getPropertyValue("--pm")).toBe("#FBBF24");
-  expect(avatar.className).toMatch(/compact/);
+  expect(avatar.className).toMatch(/avatarCompact/);
   slot.remove();
 });
 
-it("styles the branch in monospace and the state as a dot", () => {
-  expect(projectStyles).toMatch(/\.branch \{[^}]*font-family: var\(--mono\);/s);
-  expect(projectStyles).toMatch(/\.stateDot \{[^}]*width: 8px;[^}]*height: 8px;[^}]*border-radius: 50%;/s);
-  expect(projectStyles).toMatch(/\.card \{[^}]*gap: 5px;/s);
+it("styles the branch in monospace and the state as a dot with the card spacing", async () => {
+  mockProjects();
+  render(<MemoryRouter><ViewHistoryProvider><Projects /></ViewHistoryProvider></MemoryRouter>);
+  const branch: HTMLElement = await screen.findByText("main");
+  expect(branch.className).toContain(textCss.mono);
+  const idle: HTMLElement = screen.getByText("Idle");
+  expect(idle.firstElementChild?.className).toContain(feedbackCss.dot);
+  const card: HTMLElement = screen.getByText("Garden").closest("a")!;
+  expect(card.className).toContain(feedbackCss.cardItem);
 });

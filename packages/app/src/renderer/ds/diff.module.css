@@ -1,7 +1,7 @@
 .diff {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-inline);
 }
 
 .comment {
@@ -17,49 +17,53 @@
   cursor: pointer;
 }
 
+.comment:hover {
+  text-decoration: underline;
+}
+
 .file {
-  border: 1px solid var(--border);
-  border-radius: 8px;
   overflow: hidden;
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
 .fileHeader {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-inline);
   width: 100%;
-  padding: 7px 10px;
+  padding: var(--space-label) var(--space-inline);
   border: 0;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-raised);
+  border-bottom: 1px solid var(--separator);
+  background: var(--control-bg);
   text-align: left;
   cursor: pointer;
 }
 
 .fileName {
+  flex: 1;
   font-family: var(--mono);
   font-weight: 600;
-  flex: 1;
   overflow-wrap: anywhere;
 }
 
 .adds {
-  color: var(--status-success);
+  color: var(--success);
   font-family: var(--mono);
 }
 
 .dels {
-  color: var(--status-failed);
+  color: var(--danger);
   font-family: var(--mono);
 }
 
 .risk {
-  margin-left: 10px;
-  padding: 0 7px;
+  margin-left: var(--space-inline);
+  padding: 0 var(--space-label);
+  border: 1px solid var(--warning);
   border-radius: 999px;
-  border: 1px solid var(--status-warning);
-  color: var(--status-warning);
+  color: var(--warning);
   font-family: var(--font);
   font-size: var(--text-size-sm);
 }
@@ -82,9 +86,9 @@
 }
 
 .num {
-  padding: 0 8px;
+  padding: 0 var(--space-inline);
   text-align: right;
-  color: var(--text-muted);
+  color: var(--text-2);
   user-select: none;
   vertical-align: top;
 }
@@ -96,14 +100,14 @@
 }
 
 .code {
-  padding: 0 8px;
+  padding: 0 var(--space-inline);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .hunkRow td {
-  background: color-mix(in srgb, var(--status-running) 16%, var(--surface));
-  color: var(--text-muted);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--text-2);
   padding-top: 3px;
   padding-bottom: 3px;
 }
@@ -113,48 +117,44 @@
 }
 
 .del td {
-  background: color-mix(in srgb, var(--status-failed) 14%, var(--surface));
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
 }
 
 .del .num,
 .del .sign {
-  background: color-mix(in srgb, var(--status-failed) 26%, var(--surface));
+  background: color-mix(in srgb, var(--danger) 26%, var(--surface));
   color: var(--text);
 }
 
 .add td {
-  background: color-mix(in srgb, var(--status-success) 14%, var(--surface));
+  background: color-mix(in srgb, var(--success) 14%, var(--surface));
 }
 
 .add .num,
 .add .sign {
-  background: color-mix(in srgb, var(--status-success) 26%, var(--surface));
+  background: color-mix(in srgb, var(--success) 26%, var(--surface));
   color: var(--text);
 }
 
 .markDel {
-  background: color-mix(in srgb, var(--status-failed) 48%, transparent);
+  background: color-mix(in srgb, var(--danger) 48%, transparent);
   color: inherit;
   border-radius: 2px;
 }
 
 .markAdd {
-  background: color-mix(in srgb, var(--status-success) 48%, transparent);
+  background: color-mix(in srgb, var(--success) 48%, transparent);
   color: inherit;
   border-radius: 2px;
 }
 
 .meta td {
-  color: var(--text-muted);
+  color: var(--text-2);
   font-style: italic;
 }
 
 .meta {
   margin: 0;
-  padding: 8px 10px;
-  color: var(--text-muted);
-}
-
-.comment:hover {
-  text-decoration: underline;
+  padding: var(--space-inline);
+  color: var(--text-2);
 }

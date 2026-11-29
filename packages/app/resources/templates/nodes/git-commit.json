@@ -13,5 +13,5 @@
     { "exitCode": "other", "outcome": "failure" }
   ],
   "outputRules": { "success": { "stdoutLastLine": "sha" } },
-  "timeoutSec": 120
+  "timeoutSec": 300
 }

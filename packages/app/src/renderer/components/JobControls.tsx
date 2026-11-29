@@ -11,7 +11,7 @@ import { ArrowRightIcon, BoxIcon, MoreIcon, PauseIcon, PlayIcon, RefreshIcon, St
 import { Dialog, Menu } from "../ds/overlay";
 import { readRecipe } from "./JobGraph";
 import { ErrorText } from "./ui";
-import s from "./JobControls.module.css";
+import { RowActions } from "../ds/data";
 
 export function isFinal(job: JobView): boolean {
   return job.state === "succeeded" || job.state === "failed" || job.state === "not_delivered" || job.state === "stopped";
@@ -77,10 +77,10 @@ export function JobControls({ job, compact }: { job: JobView; compact?: boolean 
   const shown: Action[] = primary.filter((route) => enabled[route]);
 
   return (
-    <div
-      className={compact ? s.compact : s.full}
+    <RowActions
+      compact={compact}
+      error={Boolean(action.error || (inspect && (recipe.error || children.error)))}
       data-job-controls
-      data-error={Boolean(action.error || (inspect && (recipe.error || children.error)))}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
@@ -119,6 +119,6 @@ export function JobControls({ job, compact }: { job: JobView; compact?: boolean 
         {dialog === "realignJob" && <TextField label={`Target branch (leave blank to keep ${job.target})`} value={target} onValueChange={setTarget} disabled={busy} mono autoFocus />}
         {dialog && <ErrorText error={action.error} />}
       </Dialog>
-    </div>
+    </RowActions>
   );
 }

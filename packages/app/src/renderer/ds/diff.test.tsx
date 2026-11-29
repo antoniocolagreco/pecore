@@ -2,8 +2,8 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
-import { DiffView } from "./DiffView";
-import { ViewHistoryProvider } from "./ViewHistoryProvider";
+import { DiffView } from "./diff";
+import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 
 afterEach(cleanup);
 

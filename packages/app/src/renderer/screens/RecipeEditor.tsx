@@ -8,13 +8,15 @@ import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { defaultDefinitionIcon, definitionIconName, DefinitionIcon, DefinitionIconField, useDefinitionIcons } from "../components/DefinitionIcon";
 import { AgentSessionField } from "../components/AgentFields";
-import { restorePageScroll, usePageScroll } from "../components/usePageScroll";
+import { usePageScroll } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
 import { ErrorText, Page } from "../components/ui";
 import { Button, IconButton } from "../ds/button";
-import { Checkbox } from "../ds/choice";
+import { Switch } from "../ds/choice";
 import { Card } from "../ds/feedback";
-import { TextArea, TextField } from "../ds/field";
+import { ReadOnlyField, TextArea, TextField } from "../ds/field";
+import { FieldRow, Inline, Stack } from "../ds/layout";
+import { Text } from "../ds/text";
 import { TrashIcon } from "../ds/icons";
 import { Dialog, FieldHelp } from "../ds/overlay";
 import { MultiCombobox, Select } from "../ds/select";
@@ -368,34 +370,32 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const recipeOptions = templateOptions(recipeTemplates.data);
   const nodeOptions = templateOptions(nodeTemplates.data).filter(({ value }) => !palette.some((item) => object(item.value).name === value));
   const title: string = templateTitle(string(draft?.name) || path.split("/").at(-1)?.replace(/\.json$/, "") || "");
-  return <Page fillHeight title={creation ? "New Recipe" : title || "Recipe editor"} actions={<>
+  return <Page fillHeight title={creation ? "New Recipe" : title || "Recipe editor"}
+    back={projectId ? { to: { pathname: `/projects/${encodeURIComponent(projectId)}`, search: recipesSearch }, label: "Back to recipes" }
+      : !knowledgeMode && scope === "templates" ? { to: "/templates?tab=recipes", label: "Back to templates" } : undefined} actions={<>
     {!knowledgeMode && !creation && scope === "templates" && <DeleteTemplateButton path={path} sha256={file.sha256} title={title}
       disabled={!editable || duplicate.busy || file.dirty} />}
     {!knowledgeMode && !creation && scope === "templates" && <Button loading={duplicate.busy} disabled={!editable || !file.ready || !draft || file.dirty}
       onClick={() => void duplicate.run()}>Duplicate</Button>}
     {knowledgeMode ? projectFile.saveButton(!knowledgeEditable) : file.saveButton(importing)}
   </>}>
-    {projectId && <Link to={{ pathname: `/projects/${encodeURIComponent(projectId)}`, search: recipesSearch }} state={restorePageScroll}>Back to recipes</Link>}
-    {!knowledgeMode && scope === "templates" && <Link to="/templates?tab=recipes" state={restorePageScroll}>Back to templates</Link>}
     {file.feedback}
     {knowledgeMode && <>{projectFile.feedback}<ErrorText error={knowledgeFiles.error} /></>}
     <ErrorText error={duplicate.error} />
-    {project && <Card padded><div className={s.importRow}>
+    {project && <Card padded><FieldRow fields={1} action={<Button loading={importRecipe.busy} disabled={!editable || !recipeTemplate} onClick={() => void importRecipe.run()}>Import template</Button>}>
       <Select label="Recipe template" value={recipeTemplate} onValueChange={setRecipeTemplate} options={recipeOptions} disabled={!editable || !recipeOptions.length} placeholder="Choose a template" />
-      <Button loading={importRecipe.busy} disabled={!editable || !recipeTemplate} onClick={() => void importRecipe.run()}>Import template</Button>
-    </div><ErrorText error={recipeTemplates.error ?? importRecipe.error} /></Card>}
+    </FieldRow><ErrorText error={recipeTemplates.error ?? importRecipe.error} /></Card>}
     {file.ready && <div className={s.recipePanel}>
       {draft ? <>
         {!knowledgeMode && <RecipePalette nodes={paletteNodes} defaultAgent={defaultAgent} disabled={!editable} loading={definitions.loading} onAdd={add}>
           <ErrorText error={definitions.error} />
-          {project && <div className={s.projectPalette}>
-            <div className={s.importRow}>
+          {project && <Stack>
+            <FieldRow fields={1} action={<Button loading={importNode.busy} disabled={!editable || !templateNode} onClick={() => void importNode.run()}>Import node</Button>}>
               <Select label="Node template" value={templateNode} onValueChange={setTemplateNode} options={nodeOptions}
                 disabled={!editable || !nodeOptions.length} placeholder="Choose a node" />
-              <Button loading={importNode.busy} disabled={!editable || !templateNode} onClick={() => void importNode.run()}>Import node</Button>
-            </div>
+            </FieldRow>
             <ErrorText error={nodeTemplates.error ?? importNode.error} />
-          </div>}
+          </Stack>}
         </RecipePalette>}
         <div className={s.workspace}>
           <RecipeGraph ref={canvas} steps={[...graphNodes, ...boundaryNodes]} links={[...graphEdges, ...boundaryLinks]}
@@ -403,26 +403,24 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
             start={recipeStart} editable={editable} inspectable={knowledgeMode} selected={selected} onSelect={setSelected}
             onConnect={connect} onReconnect={reconnect} onDelete={deleteConnections} onLayout={(next) => update({ layout: next })} />
            <RecipeInspector title={selected ? templateTitle(string(selectedNode.use) || selected) : knowledgeMode ? "Knowledge" : "Recipe settings"}
-            actions={selected && !knowledgeMode ? <div className={s.inspectorActions}>
-              <IconButton label="Remove node" icon={<TrashIcon />} disabled={!editable} onClick={removeSelected} />
-            </div> : undefined}
+            actions={selected && !knowledgeMode ? <IconButton label="Remove node" icon={<TrashIcon />} disabled={!editable} onClick={removeSelected} /> : undefined}
            >
-            {knowledgeMode ? <div className={s.inspectorFields}>
+            {knowledgeMode ? <Stack>
               {selectedKind === "agent" ? <MultiCombobox label="Knowledge" placeholder="Choose knowledge files"
                 disabled={!knowledgeEditable || !knowledgeFiles.data || !!knowledgeFiles.error} value={knowledge}
                 options={[...new Set([...knowledgeOptions, ...knowledge])].map((name) => ({ value: name, label: name }))}
                 onValueChange={(next) => projectFile.update(JSON.stringify({ ...projectConfig, recipeKnowledge: {
                   ...allKnowledge, [recipeName]: { ...recipeKnowledge, [selected]: next },
                 } }, null, 2) + "\n")} />
-                : <p>Select an agent node to attach project knowledge.</p>}
-            </div> : <fieldset className={s.inspectorFields} disabled={!editable}>
+                : <Text tone="muted">Select an agent node to attach project knowledge.</Text>}
+            </Stack> : <Stack disabled={!editable}>
               {selected ? <>
-                <div className={s.inspectorMeta}>
+                <Inline>
                   <DefinitionIcon icons={icons.data} type="node" name={string(selectedNode.use)} selected={string(nodeValue.icon)} size="sm" />
                   {selectedKind && <RecipeNodeKindBadge kind={selectedKind} agent={agents?.find(({ id }) => id === selectedAgentId)} />}
-                  {humanInterface && <span>{humanInterfaces[humanInterface].label}</span>}
+                  {humanInterface && <Text tone="muted" size="sm">{humanInterfaces[humanInterface].label}</Text>}
                   {definition && file.editable && <Link to={definitionUrl("node", definition.path)}>Edit definition</Link>}
-                </div>
+                </Inline>
                 {selectedKind === "agent" && <>
                   <Select label="Agent card" value={selectedAgentId} options={agentOptions} disabled={!editable || !agents}
                     onValueChange={(id) => { if (id) updateNode("agentId", id === defaultAgentId ? undefined : id); }} />
@@ -431,10 +429,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                     onChange={(value) => updateNode("agentSession", value)} />
                   {stepSession !== undefined && <Button variant="ghost" disabled={!editable} onClick={() => updateNode("agentSession", undefined)}>Use template session</Button>}
                 </>}
-                {!!inspectorOutcomes.length && <div className={s.inspectorOutcomes}>
-                  <strong>Outcomes</strong>
-                  <span>{inspectorOutcomes.join(", ")}</span>
-                </div>}
+                {!!inspectorOutcomes.length && <ReadOnlyField label="Outcomes">{inspectorOutcomes.join(", ")}</ReadOnlyField>}
                 <MultiCombobox label="Reads from" placeholder="Choose nodes" value={reads} disabled={!editable}
                   labelAction={<FieldHelp title="Reads from">Choose steps for their latest output, such as the spec reviewer’s spec or a check’s log.</FieldHelp>}
                   description={("inputs" in nodeValue) && nodeInputs.length ? `This command takes ${nodeInputs.join(", ")}. Read one node for each.` : undefined}
@@ -450,42 +445,40 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                   labelAction={<FieldHelp title="Requires">Steps that must have passed on the current code before this step runs. If the code changed after they passed, this step does not run and ends with stale, which you can connect, for example back to the checks. Commit uses it to commit only checked code.</FieldHelp>}
                   options={stepOptions.filter(({ value }) => value !== selected || required.includes(value))}
                   onValueChange={(next) => updateNode("requires", next)} />
-                <div className={s.checkHelp}>
-                  <Checkbox label="Keep result after a clean rebase" checked={selectedNode.skipWhenUnchanged === true} disabled={!editable} onCheckedChange={(checked) => updateNode("skipWhenUnchanged", checked)} />
-                  <FieldHelp title="Keep result after a clean rebase">After the base branch moves, if the rebase was clean and the job's own changes are the same as before, the step does not run again and keeps its previous result. Use it for reviews and approvals; checks should always run.</FieldHelp>
-                </div>
+                <Switch label="Keep result after a clean rebase" checked={selectedNode.skipWhenUnchanged === true} disabled={!editable} onCheckedChange={(checked) => updateNode("skipWhenUnchanged", checked)}
+                  detail="After a clean rebase with the same changes, the step keeps its previous result. Use it for reviews and approvals; checks should always run." />
                 {edges.map((value, index) => {
                   const edge = object(value);
-                  return edge.from === selected && <div key={index} className={s.inspectorEdge}>
-                    <div className={s.inspectorEdgeHeader}>
-                      <strong>{templateTitle(string(edge.on).replaceAll("_", "-"))} → {templateTitle(string(edge.to))}</strong>
+                  return edge.from === selected && <Stack key={index}>
+                    <Inline justify="between">
+                      <Text weight="strong">{templateTitle(string(edge.on).replaceAll("_", "-"))} → {templateTitle(string(edge.to))}</Text>
                       <IconButton label="Remove edge" icon={<TrashIcon />} disabled={!editable}
                         onClick={() => updateGraph({ edges: edges.filter((_, i) => i !== index) })} />
-                    </div>
+                    </Inline>
                     <NumberField label="Max rounds" min={0} fullWidth disabled={!editable} value={typeof edge.maxRounds === "number" ? edge.maxRounds : 0}
                       unit={typeof edge.maxRounds === "number" ? undefined : "No limit"}
                       labelAction={<FieldHelp title="Max rounds">How many times this arrow can send the job here. When it is reached, the job pauses and asks you whether to allow more rounds or end it. 0 means no limit.</FieldHelp>}
                       onValueChange={(next) => update({ edges: edges.map((item, i) => i === index ? { ...edge, maxRounds: next ? next : undefined } : item) })} />
-                  </div>;
+                  </Stack>;
                 })}
-                {ends.filter(({ from }) => from === selected).map((end) => <div className={s.inspectorEdge} key={end.on}>
-                  <div className={s.inspectorEdgeHeader}>
-                    <strong>{end.on} → End</strong>
+                {ends.filter(({ from }) => from === selected).map((end) => <Stack key={end.on}>
+                  <Inline justify="between">
+                    <Text weight="strong">{end.on} → End</Text>
                     <IconButton label="Remove connection to End" icon={<TrashIcon />} disabled={!editable}
                       onClick={() => updateGraph({ ends: ends.filter((item) => item !== end) })} />
-                  </div>
+                  </Inline>
                   {!standardEndResult(end.on) && <Select label="Job result" value={end.result} disabled={!editable}
                     options={endOptions}
                     onValueChange={(value) => {
                       const result = RecipeEndResult.safeParse(value);
                       if (result.success) updateGraph({ ends: ends.map((item) => item === end ? { ...item, result: result.data } : item) });
                     }} />}
-                </div>)}
+                </Stack>)}
               </> : <>
                 {creation && <TextField label="Name" required disabled={!editable} value={string(draft.name)}
                   onValueChange={(name) => update({ name })} description="Lowercase letters, digits and hyphens. Start with a letter." />}
                 <TextArea label="Description" required disabled={!editable} value={string(draft.description)}
-                  onValueChange={(description) => update({ description })} className={s.recipeDescription} />
+                  onValueChange={(description) => update({ description })} />
                 <DefinitionIconField icons={icons.data} type="recipe" name={string(draft.name)} value={string(draft.icon)} disabled={!editable}
                   onChange={(icon) => update({ icon })} />
                 {entries.length > 0 && <Select label="Base-change step" value={string(draft.onBaseChanged)}
@@ -493,7 +486,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                   description="After a stopped or finished job changes base, restart it at this step."
                   onValueChange={(step) => update({ onBaseChanged: step || undefined })} />}
               </>}
-            </fieldset>}
+            </Stack>}
            </RecipeInspector>
         </div>
       </> : <ErrorText error="Unable to read the recipe definition." />}
@@ -506,18 +499,18 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
         <Button variant="primary" type="submit" form="recipe-connection"
           disabled={!connection || !editable || !Outcome.safeParse(connection.on).success || (connectionEnd && !selectedEndResult)}>{connection?.reconnect ? "Reconnect" : "Connect"}</Button>
       </>}>
-      {connection && <form id="recipe-connection" className={s.inspectorFields} onSubmit={(event) => {
+      {connection && <form id="recipe-connection" onSubmit={(event) => {
         event.preventDefault();
         if (!editable || !Outcome.safeParse(connection.on).success) return;
         writeConnection(connection, selectedEndResult);
-      }}>
+      }}><Stack>
         {!connection.reconnect && (outcomes.length
           ? <Select label="Outcome" disabled={!editable} value={connection.on || null} options={outcomes}
             onValueChange={(on) => chooseOutcome(on ?? "")} />
           : <TextField label="Outcome" disabled={!editable} value={connection.on} onValueChange={chooseOutcome} />)}
         {connectionEnd && !standardResult && connection.on && <Select label="Job result" options={endOptions} value={connection.result ?? null} disabled={!editable}
           onValueChange={(value) => setConnection({ ...connection, result: RecipeEndResult.safeParse(value).data })} />}
-      </form>}
+      </Stack></form>}
     </Dialog>
     {warn}
   </Page>;
