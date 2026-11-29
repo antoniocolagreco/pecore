@@ -22,7 +22,7 @@ import { useConnected, useLive } from "../api/live";
 import { defaultDefinitionIcon, DefinitionIconField, useDefinitionIcons } from "../components/DefinitionIcon";
 import { restorePageScroll } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
-import { ErrorText, Page, ui } from "../components/ui";
+import { ErrorText, Page, pageWidth, ui } from "../components/ui";
 import { Button } from "../ds/button";
 import { Tabs } from "../ds/data";
 import { Alert, Badge, Card } from "../ds/feedback";
@@ -597,7 +597,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
     {fieldErrors("script", "Script")}
   </div>;
   const title: string = templateTitle(string(draft?.name) || path.split("/").at(-1)?.replace(/\.json$/, "") || "");
-  return <Page title={creation ? "New Node" : title || "Node editor"} actions={<>
+  return <Page title={creation ? "New Node" : title || "Node editor"} width={pageWidth} actions={<>
     {!creation && !builtin && path.startsWith("templates/nodes/") && <DeleteTemplateButton path={path} sha256={file.sha256} title={title}
       disabled={!editable || file.dirty || sidecarDirty} />}
     {!builtin && <Button variant="primary" loading={save.busy} disabled={!canSave} onClick={() => void save.run()}>Save</Button>}

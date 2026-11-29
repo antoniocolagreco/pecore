@@ -4,6 +4,7 @@ import { Node } from "@pecore/schemas";
 import type { RouteInput } from "@pecore/schemas";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
+import { pageWidth, ui } from "../components/ui";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { NodeEditor } from "./NodeEditor";
 
@@ -32,6 +33,7 @@ it("shows where to configure Open PR instead of a disabled editor", async () => 
   ], { initialEntries: ["/edit/node/templates/nodes/open-pr.json"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   expect(await screen.findByText(/Connect a repository and select a Git hosting account/)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Open PR" }).closest<HTMLElement>(`.${ui.pageInner}`)!.style.maxWidth).toBe(`${pageWidth}px`);
   expect(screen.getByRole("tab", { name: "Edit" }).getAttribute("aria-selected")).toBe("true");
   expect(screen.getByRole<HTMLAnchorElement>("link", { name: "Git hosting settings" }).getAttribute("href")).toBe("/settings?section=accounts");
   expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull();

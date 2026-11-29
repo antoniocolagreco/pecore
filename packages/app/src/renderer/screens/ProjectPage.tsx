@@ -9,7 +9,7 @@ import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { DefinitionIcon, useDefinitionIcons } from "../components/DefinitionIcon";
 import { PageActions, PageActionsSlot } from "../components/PageActions";
-import { ErrorText, Page, ui } from "../components/ui";
+import { ErrorText, Page, PageContent, ui } from "../components/ui";
 import { useViewState } from "../components/useViewState";
 import { Button, IconButton } from "../ds/button";
 import { RadioGroup } from "../ds/choice";
@@ -445,26 +445,28 @@ function ProjectDetails({ id }: { id: string }) {
                 value: "settings",
                 label: "Settings",
                 content: (
-                  <Card padded className={s.narrow}>
-                    <ProjectSettings
-                      id={id}
-                      onSaved={data.reload}
-                      projectActions={<>
-                        <Button variant="danger" disabled={!connected || !jobs.data || !!jobs.error || running} onClick={() => setDeleting(true)}>Delete project</Button>
-                        <Button disabled={!connected} onClick={() => setExporting(true)}>Export</Button>
-                      </>}
-                      deleteNotice={<>
-                        <ErrorText error={jobs.error} />
-                        {running && <Alert tone="warning">Stop the running jobs, in the Jobs tab, before deleting this project.</Alert>}
-                      </>}
-                    />
-                  </Card>
+                  <PageContent>
+                    <Card padded>
+                      <ProjectSettings
+                        id={id}
+                        onSaved={data.reload}
+                        projectActions={<>
+                          <Button variant="danger" disabled={!connected || !jobs.data || !!jobs.error || running} onClick={() => setDeleting(true)}>Delete project</Button>
+                          <Button disabled={!connected} onClick={() => setExporting(true)}>Export</Button>
+                        </>}
+                        deleteNotice={<>
+                          <ErrorText error={jobs.error} />
+                          {running && <Alert tone="warning">Stop the running jobs, in the Jobs tab, before deleting this project.</Alert>}
+                        </>}
+                      />
+                    </Card>
+                  </PageContent>
                 ),
               },
-              { value: "variables", label: "Variables", content: <Card padded className={s.narrow}><ProjectVariables id={id} onSaved={data.reload} /></Card> },
-              { value: "recipes", label: "Recipes", content: <Card padded className={s.narrow}><Recipes id={id} /></Card> },
+              { value: "variables", label: "Variables", content: <PageContent><Card padded><ProjectVariables id={id} onSaved={data.reload} /></Card></PageContent> },
+              { value: "recipes", label: "Recipes", content: <PageContent><Card padded><Recipes id={id} /></Card></PageContent> },
               { value: "knowledge", label: "Knowledge", content: <KnowledgeBase id={id} /> },
-              { value: "project-manager", label: "PM", content: <div className={s.narrow}><ProjectManagerSettings project={id} /></div> },
+              { value: "project-manager", label: "PM", content: <PageContent><ProjectManagerSettings project={id} /></PageContent> },
             ]}
           />
           <Dialog

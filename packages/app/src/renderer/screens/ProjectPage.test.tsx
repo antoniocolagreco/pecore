@@ -4,6 +4,7 @@ import { Project } from "@pecore/schemas";
 import type { Accounts } from "@pecore/schemas";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
+import { pageWidth, ui } from "../components/ui";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { ProjectPage } from "./ProjectPage";
 
@@ -197,4 +198,40 @@ it("hides the Saved alert three seconds after saving project settings", async ()
   act(() => timers[0]!());
   expect(screen.queryByText("Saved")).toBeNull();
   timeout.mockRestore();
+});
+
+it("centers fixed-width tab content and keeps the project header and tabs full width", async () => {
+  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const view = { id: "garden", project, creating: false, errors: [] };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
+    if (route === "listDefinitions") return [];
+    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
+    if (route === "getActiveJira") return null;
+    if (route === "getChatAgentSettings") return { value: { id: "pm-garden", kind: "pm", name: "Aura", color: "#FBBF24", cardId: "default" }, sha256: "pm" };
+    if (route === "getAgents") return { value: { agents: [] }, sha256: "agents" };
+    if (route === "getAgentContext") return { content: "", sha256: "context" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+  ], { initialEntries: ["/projects/garden"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const header = (await screen.findByRole("heading", { name: "Garden" })).closest<HTMLElement>(`.${ui.pageInner}`)!;
+  expect(header.style.maxWidth).toBe("");
+  expect(screen.getByRole("tablist").closest(`.${ui.pageInner}`)).toBe(header);
+  for (const name of ["Settings", "Variables", "Recipes", "PM"]) {
+    await user.click(screen.getByRole("tab", { name }));
+    const panel = await screen.findByRole("tabpanel", { name });
+    expect(panel.querySelector<HTMLElement>(`.${ui.pageInner}`)!.style.maxWidth).toBe(`${pageWidth}px`);
+  }
+  for (const name of ["Jobs", "Knowledge"]) {
+    await user.click(screen.getByRole("tab", { name }));
+    const panel = await screen.findByRole("tabpanel", { name });
+    expect(panel.querySelector(`.${ui.pageInner}`)).toBeNull();
+  }
 });

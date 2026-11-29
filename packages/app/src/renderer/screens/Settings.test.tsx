@@ -6,7 +6,7 @@ import { Accounts, appName, Settings as SettingsSchema } from "@pecore/schemas";
 import type { LiveMessage, LoginView, RouteInput, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ui } from "../components/ui";
+import { pageWidth, ui } from "../components/ui";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import buttonCss from "../ds/button.module.css";
 import cardCss from "../ds/feedback.module.css";
@@ -435,6 +435,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+it("centers the page at the shared width", () => {
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  expect(screen.getByRole("heading", { name: "Settings", level: 1 }).closest<HTMLElement>(`.${ui.pageInner}`)!.style.maxWidth).toBe(`${pageWidth}px`);
 });
 
 it("turns an account off and on from its row and skips its login check", async () => {

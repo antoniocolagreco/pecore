@@ -7,7 +7,7 @@ import type { Account, HarnessInfo, LiveMessage, LoginView, RouteResult, Setting
 import { call } from "../api/client";
 import { useAction, useAutoSave, useData } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
-import { ErrorText, Page, ui } from "../components/ui";
+import { ErrorText, Page, pageWidth, ui } from "../components/ui";
 import { useOpenLoginUrl } from "../components/useOpenLoginUrl";
 import { scrollToSection } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
@@ -564,7 +564,7 @@ export function Settings() {
     scrollToSection(id, "smooth");
   };
 
-  return <Page title="Settings" width={820} scrollTo={sectionId} scrollReady={!settings.loading && !accounts.loading}>
+  return <Page title="Settings" width={pageWidth} scrollTo={sectionId} scrollReady={!settings.loading && !accounts.loading}>
     <SidebarSection title="Settings" label="Settings sections">
       {sections.map((section) => <SidebarItem key={section.id} active={active === section.id} onClick={() => go(section.id)}>{section.title}</SidebarItem>)}
     </SidebarSection>
