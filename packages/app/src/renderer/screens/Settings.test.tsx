@@ -92,7 +92,7 @@ it("shows a healthy dot, no status badge, the CodeCommit region and monospace ac
 it("draws AI tools, Git hosting and Trackers as sections with a description and a card with a footer", async () => {
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const panels = [
-    { name: "AI tools", description: "The AI tools that run agents and chat.", first: "Show unavailable" },
+    { name: "AI tools", description: "The accounts that run agents and chats.", first: "Show unavailable" },
     { name: "Git hosting", description: "The accounts used to push branches and open pull requests.", first: "Add account" },
     { name: "Trackers", description: "The accounts used to read and update tickets.", first: "Show unavailable" },
   ];
@@ -783,7 +783,7 @@ it("lists the AI tools in Accounts in protected mode and keeps them out of Prote
   await within(aiTools).findByText("ada@example.test");
   expect(within(aiTools).getByText("Pro")).toBeTruthy();
   expect(within(aiTools).getAllByText(/pecore-agent/)).toHaveLength(1);
-  expect(within(aiTools).getByText("Runs as pecore-agent")).toBeTruthy();
+  expect(within(aiTools).getByText("The accounts that run agents and chats, as the pecore-agent user.")).toBeTruthy();
   expect(within(aiTools).getByText("Claude Code").closest("li")!.querySelector('[data-ai-logo="claude"]')).toBeTruthy();
   const codex: HTMLElement = within(aiTools).getByText("Codex").closest("li")!;
   expect(codex.querySelector('[data-ai-logo="openai"]')).toBeTruthy();
@@ -841,12 +841,12 @@ it("keeps the AI tools in Accounts when protected mode changes", async () => {
 
   const toggle: HTMLButtonElement = screen.getByRole("switch", { name: /Protected mode/ });
   await user.click(toggle);
-  await waitFor(() => expect(within(aiTools()).getByText(/Runs as pecore-agent/)).toBeTruthy());
+  await waitFor(() => expect(within(aiTools()).getByText(/as the pecore-agent user/)).toBeTruthy());
   expect(within(protectedSection()).queryByText("Claude Code")).toBeNull();
 
   await user.click(toggle);
   await user.click(await screen.findByRole("button", { name: "Keep user" }));
-  await waitFor(() => expect(within(aiTools()).queryByText(/Runs as pecore-agent/)).toBeNull());
+  await waitFor(() => expect(within(aiTools()).queryByText(/as the pecore-agent user/)).toBeNull());
   expect(within(aiTools()).getByText("Claude Code")).toBeTruthy();
   expect(within(protectedSection()).queryByText("Claude Code")).toBeNull();
 });
