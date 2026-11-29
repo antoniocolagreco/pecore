@@ -391,7 +391,7 @@ export function Surfaces() {
           </FormSection>
         </Example>
         <Example caption="Danger Zone">
-          <FormSection tone="danger" title="Danger Zone" description="Remove arcipelago from PE/CORE. Local repository files on disk will remain intact." actions={<Button variant="danger" icon={<TrashIcon />}>Delete project</Button>}>
+          <FormSection tone="danger" title="Danger Zone" description="Delete arcipelago and its folder on this computer. The remote repository stays." actions={<Button variant="danger" icon={<TrashIcon />}>Delete project</Button>}>
             {null}
           </FormSection>
         </Example>

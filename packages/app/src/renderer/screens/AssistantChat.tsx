@@ -195,18 +195,26 @@ function ActionConfirmation({ action, rows, connected }: { action: ChatActionVie
   const deletingAgent: boolean = action.tool === "delete_agent";
   const deleting: boolean = action.tool === "delete_project" || deletingAgent;
   const updating: boolean = action.tool === "update_project";
+  const requiresName: boolean = action.tool === "delete_project" && target.requiresName === true;
+  const projectName: string = string(target.projectName) || rows.find(({ label }) => label === "Project")?.value || project;
+  const pending: boolean = state === "awaiting_confirmation";
+  const [confirmName, setConfirmName] = useState<string>("");
   const operation: string = deleting ? "Deletion" : updating ? "Update" : "Creation";
   const status: string = state === "failed" ? `${operation} failed`
     : state === "interrupted" ? `${operation} interrupted`
     : deleting && state === "approved" ? deletingAgent ? "Agent deleted" : "Project deleted"
     : updating && state === "approved" ? "Project updated" : confirmationStatuses[state] ?? "";
   const answer = useAction(async (decision: "approve" | "cancel") => {
-    await call(deletingAgent ? "answerChatAgentDeletion" : deleting ? "answerChatProjectDeletion" : updating ? "answerChatProjectUpdate" : "answerChatProjectCreation", { params: { id: action.id }, body: { decision } });
+    await call(deletingAgent ? "answerChatAgentDeletion" : deleting ? "answerChatProjectDeletion" : updating ? "answerChatProjectUpdate" : "answerChatProjectCreation", {
+      params: { id: action.id },
+      body: action.tool === "delete_project" ? { decision, confirmName: requiresName ? confirmName.trim() : "" } : { decision },
+    });
   });
   return (
     <ChatConfirmation title={deletingAgent ? "Delete agent" : deleting ? "Delete project" : updating ? "Change project" : "Create project"} rows={rows} status={status} destructive={deleting}
-      pending={state === "awaiting_confirmation"} disabled={!connected} busy={answer.busy}
+      pending={pending} disabled={!connected} busy={answer.busy} confirmDisabled={requiresName && confirmName.trim() !== projectName}
       error={answer.error ?? (string(target.error) || null)} onDecision={(decision) => void answer.run(decision)}>
+      {requiresName && pending && <TextField label={`Type ${projectName} to confirm`} value={confirmName} onValueChange={setConfirmName} disabled={!connected || answer.busy} />}
       {project && connected && <Link to={target.creating === true ? `/projects/new?resume=${id}` : `/projects/${id}`}>
         {target.creating === true ? "Open project setup" : "Open project"}
       </Link>}

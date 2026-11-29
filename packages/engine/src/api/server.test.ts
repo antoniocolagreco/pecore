@@ -111,7 +111,9 @@ describe("local API (phase 5 decisions 2-5)", () => {
     await expect(call("getArtifact", { params: { job: id, run, name: "../../pecore.db" } })).rejects.toMatchObject({ status: 404 });
     const dir = engine.project("demo").ctx.dir;
     await expect(stat(join(dir, "artifacts"))).rejects.toMatchObject({ code: "ENOENT" });
-    await call("deleteProject", { params: { id: "demo" } });
+    await expect(call("deleteProject", { params: { id: "demo" }, body: { confirmName: "" } })).rejects.toMatchObject({ status: 409 });
+    await expect(call("deleteProject", { params: { id: "demo" }, body: { confirmName: "Wrong" } })).rejects.toMatchObject({ status: 409 });
+    await call("deleteProject", { params: { id: "demo" }, body: { confirmName: "Demo" } });
     await expect(stat(dir)).rejects.toThrow();
     expect(await call("listProjects")).toEqual([]);
     expect(await call("listJobs", { query: {} })).toEqual([]);

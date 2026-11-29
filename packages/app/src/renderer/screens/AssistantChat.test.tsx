@@ -69,6 +69,7 @@ beforeEach(() => {
     if (route === "getChat" || route === "getProjectChat") return chat;
     if (route === "getChatAgentSettings") return { effectiveModel: model ? { account: "test", model: "assistant" } : null };
     if (route === "markChatRead" || route === "markProjectChatRead") return { ok: true };
+    if (route === "answerChatProjectDeletion") return { ok: true };
     if (route === "uploadChatAttachment") return { id: "attachment-1", messageId: null, name: "notes.txt", mime: "text/plain", size: 4 };
     if (route === "retryChatMessage") {
       chat = { ...chat, messages: [request, reply] };
@@ -1014,4 +1015,37 @@ it("keeps the typed text when Escape closes the context menu", async () => {
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("listbox", { name: "Context search" })).toBeNull());
   expect(editor.value).toBe("@sho");
+});
+
+it("asks for the project name before confirming a local-only project deletion in chat", async () => {
+  chat = {
+    ...chat,
+    messages: [request],
+    actions: [{
+      id: "delete-demo", messageId: request.id, tool: "delete_project", createdAt: 2,
+      target: {
+        state: "awaiting_confirmation", project: "demo", projectName: "Demo", requiresName: true,
+        rows: [
+          { label: "Project", value: "Demo" },
+          { label: "Project ID", value: "demo" },
+          { label: "Project folder deleted", value: "/home/alice/demo" },
+          { label: "Code lost", value: "The code in /home/alice/demo exists only there." },
+        ],
+      },
+    }],
+  };
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
+  render(<MemoryRouter><ChatPanel /></MemoryRouter>);
+  const card: HTMLElement = await screen.findByRole("region", { name: "Delete project" });
+  const confirm: HTMLButtonElement = within(card).getByRole("button", { name: "Confirm" }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  await user.type(within(card).getByRole("textbox", { name: "Type Demo to confirm" }), "Wrong");
+  expect(confirm.disabled).toBe(true);
+  await user.clear(within(card).getByRole("textbox", { name: "Type Demo to confirm" }));
+  await user.type(within(card).getByRole("textbox", { name: "Type Demo to confirm" }), "Demo");
+  expect(confirm.disabled).toBe(false);
+  await user.click(confirm);
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("answerChatProjectDeletion", {
+    params: { id: "delete-demo" }, body: { decision: "approve", confirmName: "Demo" },
+  }));
 });

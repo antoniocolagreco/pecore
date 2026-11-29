@@ -228,7 +228,7 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
             action={<Button disabled={disabled} onClick={() => void pickCompose()}>Choose…</Button>} />
         </div>
       </Section>
-      <Section title="Danger Zone" tone="danger" description={`Remove ${current.name || id} from ${appName}. Local repository files on disk will remain intact.`}
+      <Section title="Danger Zone" tone="danger" description={`Delete ${current.name || id} and its folder on this computer. The remote repository stays.`}
         actions={<Button variant="danger" icon={<TrashIcon />} disabled={deleteDisabled} onClick={onDelete}>Delete project</Button>}>
         {deleteNotice}
       </Section>
@@ -420,6 +420,7 @@ function ProjectDetails({ id }: { id: string }) {
   const tab: string | null = query.get("tab");
   const [activeTab, setActiveTab] = useViewState("project.tab", tab === "recipes" || tab === "variables" || tab === "knowledge" || tab === "project-manager" ? tab : "jobs");
   const [deleting, setDeleting] = useState<boolean>(false);
+  const [confirmName, setConfirmName] = useState<string>("");
   const [exporting, setExporting] = useState<boolean>(false);
   const [creatingJob, setCreatingJob] = useState<boolean>(false);
   const [actionSlot, setActionSlot] = useState<HTMLSpanElement | null>(null);
@@ -430,11 +431,14 @@ function ProjectDetails({ id }: { id: string }) {
   const running: boolean = jobs.data?.some((job) => job.state === "running") ?? false;
   const deleteDisabled: boolean = !connected || !jobs.data || !!jobs.error || running;
   const remove = useAction(async () => {
-    await call("deleteProject", { params: { id } });
+    await call("deleteProject", { params: { id }, body: { confirmName: localOnly ? confirmName.trim() : "" } });
     await navigate("/projects");
   });
   const view: ProjectView | undefined = data.data;
   const project: ProjectView["project"] | undefined = view?.project;
+  const folder: string | null = project?.folder ?? null;
+  const localOnly: boolean = project?.repo === null;
+  const deleteReady: boolean = !localOnly || confirmName.trim() === project?.name;
   return (
     <Page title={project?.name ?? id} titleExtra={project?.baseBranch ? <Badge><BranchIcon />{project.baseBranch}</Badge> : undefined} fillHeight={activeTab === "knowledge"} actions={project && !view?.creating && <>
       <span ref={setActionSlot} className={ui.row} />
@@ -467,7 +471,7 @@ function ProjectDetails({ id }: { id: string }) {
                       onSaved={data.reload}
                       headerActions={<Button disabled={!connected} onClick={() => setExporting(true)}>Export</Button>}
                       deleteDisabled={deleteDisabled}
-                      onDelete={() => setDeleting(true)}
+                      onDelete={() => { setConfirmName(""); setDeleting(true); }}
                       deleteNotice={<>
                         <ErrorText error={jobs.error} />
                         {running && <Alert tone="warning">Stop the running jobs, in the Jobs tab, before deleting this project.</Alert>}
@@ -486,15 +490,22 @@ function ProjectDetails({ id }: { id: string }) {
             open={deleting}
             onOpenChange={(open) => { if (!open && !remove.busy) setDeleting(false); }}
             title={`Delete ${project.name}?`}
-            description={`${appName}'s copy of the repository, work folders, artifacts, logs, database, definitions and service containers are removed. Your project folder and the repositories and pull requests on the forge stay.`}
+            description={`${appName}'s copy of the repository, work folders, artifacts, logs, database, definitions and service containers${folder ? " and the project folder" : ""} are removed. The remote repository and its pull requests stay.`}
             width={460}
             footer={<>
               <Button disabled={!connected || remove.busy} onClick={() => setDeleting(false)}>Cancel</Button>
-              <Button variant="dangerSolid" loading={remove.busy} disabled={deleteDisabled} onClick={() => void remove.run()}>Delete project</Button>
+              <Button variant="dangerSolid" loading={remove.busy} disabled={deleteDisabled || !deleteReady} onClick={() => void remove.run()}>Delete project</Button>
             </>}
           >
-            {running && <span>Stop the running jobs first.</span>}
-            <ErrorText error={remove.error} />
+            <div className={ui.stack}>
+              {running && <span>Stop the running jobs first.</span>}
+              {folder
+                ? <span>Folder: <span className={ui.mono}>{folder}</span></span>
+                : <span>This project has no folder on this computer.</span>}
+              {localOnly && <Alert tone="warning">{folder ? `The code in ${folder} exists only there and will be lost.` : "The project has no remote repository. Its code exists only in PE/CORE and will be lost."}</Alert>}
+              {localOnly && <TextField label={`Type ${project.name} to confirm`} value={confirmName} onValueChange={setConfirmName} disabled={remove.busy} />}
+              <ErrorText error={remove.error} />
+            </div>
           </Dialog>
         </PageActionsSlot.Provider>
       )}

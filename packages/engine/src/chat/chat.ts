@@ -583,7 +583,7 @@ export class AgentChats {
     this.changed(chatId);
   }
 
-  async answerAction(tool: keyof typeof confirmationRunning, id: string, decision: "approve" | "cancel"): Promise<void> {
+  async answerAction(tool: keyof typeof confirmationRunning, id: string, decision: "approve" | "cancel", confirmName = ""): Promise<void> {
     const action = this.db.actions(assistantChat).find((entry) => entry.id === id && entry.tool === tool);
     const target = action?.target as { state?: unknown; settings?: unknown; rows?: unknown } | null | undefined;
     if (this.closed || target?.state !== "awaiting_confirmation") throw new HttpError("conflict", "This proposal is no longer pending.");
@@ -593,7 +593,7 @@ export class AgentChats {
     this.changed(assistantChat);
     if (decision === "cancel") return;
 
-    const pending: Promise<void> = this.runAction(tool, id, rows, target.settings);
+    const pending: Promise<void> = this.runAction(tool, id, rows, target.settings, confirmName);
     this.projectActions.add(pending);
     try {
       await pending;
@@ -602,7 +602,7 @@ export class AgentChats {
     }
   }
 
-  private async runAction(tool: keyof typeof confirmationRunning, id: string, rows: ChatConfirmationRow[], settings: unknown): Promise<void> {
+  private async runAction(tool: keyof typeof confirmationRunning, id: string, rows: ChatConfirmationRow[], settings: unknown, confirmName: string): Promise<void> {
     try {
       if (tool === "delete_agent") {
         const expected: NodeAgent = NodeAgent.parse(settings);
@@ -618,7 +618,7 @@ export class AgentChats {
         this.db.finishAction(id, { rows, project: update.project, state: "approved" });
       } else if (tool === "delete_project") {
         const { project, identity } = ProjectDeletion.parse(settings);
-        await definitionOperations(this.engine).removeProject(project, () => {
+        await definitionOperations(this.engine).removeProject(project, confirmName, () => {
           if (projectDeletion(this.engine, project).identity !== identity) throw new Error("The project changed. Ask the Assistant for a new deletion proposal.");
         });
         this.db.finishAction(id, { rows, state: "approved" });

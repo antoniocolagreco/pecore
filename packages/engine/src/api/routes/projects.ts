@@ -83,10 +83,10 @@ export function projectHandlers(engine: Engine) {
         throw error;
       }
     },
-    deleteProject: async ({ params }) => {
+    deleteProject: async ({ params, body }) => {
       if (!engine.projects.has(params.id)) throw new NotFoundError(`project ${params.id} not found`);
       try {
-        await definitionOperations(engine).removeProject(params.id);
+        await definitionOperations(engine).removeProject(params.id, body.confirmName);
       } catch (e) {
         throw new HttpError("conflict", (e as Error).message);
       }

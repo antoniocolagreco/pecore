@@ -1,4 +1,4 @@
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Node, Recipe } from "@pecore/schemas";
@@ -204,6 +204,36 @@ describe("project folder (decision 75)", () => {
     await expect(create(join(root, "dev"))).rejects.toThrow(`step 1: the folder ${join(root, "dev")} has no branch main`);
     expect(engine.projects.has("bad")).toBe(false);
     await engine.shutdown();
+  });
+
+  it("refuses a final symbolic link, a folder inside PE/CORE's data and the user's home", async () => {
+    const { home, templates } = await forgeHome();
+    const root = await tempDir();
+    const linked = join(root, "linked");
+    const link = join(root, "link");
+    await mkdir(linked);
+    await symlink(linked, link, "dir");
+    const engine = await Engine.start({ home, templates });
+    const create = (id: string, folder: string) => engine.createProject({ id, name: id, repo: null, folder });
+    try {
+      await expect(create("link", link)).rejects.toThrow("step 1: the folder");
+      await expect(create("inside", join(home, "inside"))).rejects.toThrow("step 1");
+      const saved: string | undefined = process.env.HOME;
+      const userHome: string = join(root, "user");
+      await mkdir(userHome);
+      await userRepo(userHome);
+      process.env.HOME = userHome;
+      try {
+        await expect(create("home", userHome)).rejects.toThrow("home folder");
+      } finally {
+        process.env.HOME = saved;
+      }
+      expect(engine.projects.has("link")).toBe(false);
+      expect(engine.projects.has("inside")).toBe(false);
+      expect(engine.projects.has("home")).toBe(false);
+    } finally {
+      await engine.shutdown();
+    }
   });
 
   it("an existing remote is cloned into an empty folder with the remote as its origin", async () => {

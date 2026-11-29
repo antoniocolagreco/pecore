@@ -767,12 +767,12 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const proposeDeletion = async (name: string): Promise<string> => {
         expect((await m.tool("delete_project", { project: "managed" })).result?.content?.[0]?.text).toBe('{"state":"awaiting_confirmation"}');
         const action = (await t.call("getChat")).actions.at(-1)!;
-        expect(action.target).toMatchObject({ state: "awaiting_confirmation", rows: expect.arrayContaining([
-          { label: "Project", value: name }, { label: "Project ID", value: "managed" }, { label: "Project folder kept", value: folder },
+        expect(action.target).toMatchObject({ state: "awaiting_confirmation", projectName: name, requiresName: true, rows: expect.arrayContaining([
+          { label: "Project", value: name }, { label: "Project ID", value: "managed" }, { label: "Project folder deleted", value: folder },
         ]) });
         return action.id;
       };
-      const answer = (id: string, decision: "approve" | "cancel") => t.call("answerChatProjectDeletion", { params: { id }, body: { decision } });
+      const answer = (id: string, decision: "approve" | "cancel", confirmName = "") => t.call("answerChatProjectDeletion", { params: { id }, body: { decision, confirmName } });
       const rejected: string = await proposeDeletion("Renamed");
       expect(existsSync(t.engine.projectDir("managed"))).toBe(true);
       const { token } = JSON.parse(await readFile(tokenFile, "utf8")) as { token: string };
@@ -784,19 +784,29 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       await expect(answer(rejected, "approve")).rejects.toThrow("no longer pending");
       expect((await get()).project?.name).toBe("Renamed");
 
+      const emptyName: string = await proposeDeletion("Renamed");
+      await answer(emptyName, "approve");
+      expect((await t.call("getChat")).actions.find(({ id }) => id === emptyName)?.target).toMatchObject({ state: "failed", error: expect.stringContaining("Type Renamed") });
+      expect((await get()).project?.name).toBe("Renamed");
+
+      const wrongName: string = await proposeDeletion("Renamed");
+      await answer(wrongName, "approve", "Wrong");
+      expect((await t.call("getChat")).actions.find(({ id }) => id === wrongName)?.target).toMatchObject({ state: "failed", error: expect.stringContaining("Type Renamed") });
+      expect((await get()).project?.name).toBe("Renamed");
+
       const stale: string = await proposeDeletion("Renamed");
       await answerUpdate(await update({ name: "Demo updated" }), "approve");
-      await answer(stale, "approve");
+      await answer(stale, "approve", "Demo updated");
       expect((await t.call("getChat")).actions.find(({ id }) => id === stale)?.target).toMatchObject({ state: "failed", error: expect.stringContaining("project changed") });
       expect((await get()).project?.name).toBe("Demo updated");
 
       const approved: string = await proposeDeletion("Demo updated");
-      const decisions = await Promise.allSettled([answer(approved, "approve"), answer(approved, "approve")]);
+      const decisions = await Promise.allSettled([answer(approved, "approve", "Demo updated"), answer(approved, "approve", "Demo updated")]);
       expect(decisions.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
       expect((await t.call("getChat")).actions.find(({ id }) => id === approved)?.target).toMatchObject({ state: "approved" });
       expect(existsSync(t.engine.projectDir("managed"))).toBe(false);
       expect(existsSync(t.engine.projectDir("demo"))).toBe(true);
-      expect(existsSync(folder)).toBe(true);
+      expect(existsSync(folder)).toBe(false);
       await writeFile(join(t.root, "done"), "");
     } finally {
       m.close();

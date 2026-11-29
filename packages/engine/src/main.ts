@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, realpath, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, realpath, rename, rm } from "node:fs/promises";
 import { applyTraverseAcls } from "./osuser/acl";
 import { cpus, homedir } from "node:os";
 import { join, relative } from "node:path";
@@ -41,6 +41,8 @@ import { detectHarness, ensureBuiltInAgents, findHarness, registerHarnessAccount
 import { takeLock } from "./home/lock";
 import { beginProject, cancelCreation, finishProject, prepareRepo, readCreation, repoCreated, setupJobId } from "./projects/create";
 import type { CreateOptions } from "./projects/create";
+import { checkProjectFolder, removeStagedProjectFolder, restoreProjectFolder, stageProjectFolder } from "./projects/delete";
+import type { StagedProjectFolder } from "./projects/delete";
 import { appUser, baseEnv } from "./runners/process";
 import { protectedModeScript, protectedUserExists } from "./osuser/protected-mode";
 import { ServicesRuntimeController } from "./services/runtime";
@@ -169,7 +171,7 @@ export class Engine extends EventEmitter {
     if (this.opts.detectRuntime && this.settings.servicesRuntime === null) {
       this.runtimeDetection = this.detectServicesRuntime(this.opts.detectRuntime).catch((error: unknown) => console.error("services runtime detection:", error));
     }
-    for (const id of (await readdir(p.projects).catch(() => [] as string[])).sort()) {
+    for (const id of (await readdir(p.projects).catch(() => [] as string[])).filter((entry) => !entry.startsWith(".")).sort()) {
       await this.openProject(id);
       if (this.projects.has(id)) await this.assignProjectManager(id).catch((e: unknown) => console.error(`project ${id} manager:`, e));
       const creation = await readCreation(this.projectDir(id));
@@ -216,6 +218,28 @@ export class Engine extends EventEmitter {
 
   projectDir(id: string): string {
     return join(homePaths(this.opts.home).projects, id);
+  }
+
+  projectFolders(exceptId?: string): string[] {
+    const folders: Set<string> = new Set<string>();
+    for (const [id, project] of this.projects) {
+      if (id !== exceptId && project.ctx.project.folder !== null) folders.add(project.ctx.project.folder);
+    }
+    for (const id of new Set([...this.creating.keys(), ...this.projectErrors.keys()])) {
+      if (id === exceptId || this.projects.has(id)) continue;
+      try {
+        const db = new ProjectDb(join(this.projectDir(id), "pecore.db"), this.catalog.db);
+        try {
+          const folder: string | null = db.definition.read()?.folder ?? null;
+          if (folder !== null) folders.add(folder);
+        } finally {
+          db.close();
+        }
+      } catch {
+        continue;
+      }
+    }
+    return [...folders];
   }
 
   global(): Global {
@@ -927,7 +951,7 @@ export class Engine extends EventEmitter {
   async createProject(input: ProjectInput): Promise<void> {
     const project = await this.withConfiguration(async () => {
       const pm: ProjectManagerIdentity = { ...this.projectManagerFor(input.pm), agentId: `pm-${randomUUID()}` };
-      const project = await beginProject(this.opts.home, { ...input, pm }, this.createOptions());
+      const project = await beginProject(this.opts.home, { ...input, pm }, this.createOptions(), this.projectFolders(input.id));
       await this.openProject(project.id);
       this.setCreating(project.id, { step: 3, error: null });
       return project;
@@ -1019,27 +1043,74 @@ export class Engine extends EventEmitter {
     this.setCreating(id, null);
   }
 
-  async deleteProject(id: string): Promise<void> {
+  async deleteProject(id: string, confirmName = ""): Promise<void> {
     const p: LoadedProject = this.project(id);
     if (p.deleting) throw new Error(`project ${id} is being deleted`);
     const running = p.executor.jobs().filter((j) => j.state === "running");
     if (running.length > 0) throw new Error(`stop the running jobs first: ${running.map((j) => j.title).join(", ")}`);
+    const project = p.ctx.project;
+    if (project.repo === null && confirmName.trim() !== project.name) {
+      throw new Error(`Type ${project.name} to confirm deleting a project with no remote repository.`);
+    }
+    const others: string[] = this.projectFolders(id);
+    await checkProjectFolder(project.folder, this.opts.home, others);
+    const jobs = p.executor.jobs();
     p.deleting = true;
+    let stagedDir: string | null = null;
+    let stagedFolder: StagedProjectFolder | null = null;
+    let dbClosed: boolean = false;
+    let executorClosed: boolean = false;
+    const failures: string[] = [];
     try {
-      const jobs = p.executor.jobs();
-      for (const j of jobs) if (!isFinal(j.state)) await p.executor.stop(j.id);
-      for (const j of jobs) await p.executor.services.down(j.id).catch((e: unknown) => console.error("services:", e));
+      for (const j of jobs) {
+        if (isFinal(j.state)) continue;
+        try {
+          await p.executor.stop(j.id);
+        } catch (error) {
+          failures.push(`stop job ${j.id}: ${(error as Error).message}`);
+        }
+      }
+      if (failures.length > 0) throw new Error(failures.join("; "));
+      for (const j of jobs) {
+        try {
+          await p.executor.services.down(j.id);
+        } catch (error) {
+          failures.push(`services for job ${j.id}: ${(error as Error).message}`);
+        }
+      }
+      if (failures.length > 0) throw new Error(failures.join("; "));
       await p.executor.close();
+      executorClosed = true;
+      if (p.ctx.user !== appUser) await removeAs(p.ctx.user, p.ctx.dir, "work");
       p.ctx.db.close();
+      dbClosed = true;
+      stagedDir = join(homePaths(this.opts.home).projects, `.delete-${id}-${randomUUID()}`);
+      await rename(p.ctx.dir, stagedDir);
+      stagedFolder = await stageProjectFolder(project.folder, this.opts.home, others);
       this.projects.delete(id);
       this.projectErrors.delete(id);
       this.creating.delete(id);
-      if (p.ctx.user !== appUser) await removeAs(p.ctx.user, p.ctx.dir, "work").catch(() => undefined);
-      await rm(p.ctx.dir, { recursive: true, force: true });
       this.live({ type: "project.updated", projectId: id });
+    } catch (error) {
+      const reported: string[] = [(error as Error).message];
+      if (stagedFolder !== null) await restoreProjectFolder(stagedFolder).catch((failure: unknown) => reported.push(`restore project folder: ${(failure as Error).message}`));
+      if (stagedDir !== null) await rename(stagedDir, p.ctx.dir).catch((failure: unknown) => reported.push(`restore project data: ${(failure as Error).message}`));
+      if (dbClosed) {
+        try {
+          await this.openProject(id);
+        } catch (failure) {
+          reported.push(`reopen project: ${(failure as Error).message}`);
+        }
+      } else if (executorClosed) {
+        p.executor = new JobExecutor(p.ctx);
+      }
+      throw new Error(reported.join("; "), { cause: error });
     } finally {
       delete p.deleting;
     }
+    if (stagedFolder !== null) await removeStagedProjectFolder(stagedFolder).catch((error: unknown) => failures.push(`project folder ${stagedFolder!.staged}: ${(error as Error).message}`));
+    if (stagedDir !== null) await rm(stagedDir, { recursive: true, force: true }).catch((error: unknown) => failures.push(`project data ${stagedDir!}: ${(error as Error).message}`));
+    if (failures.length > 0) throw new Error(`Project ${id} was deleted, but its staged data could not be removed: ${failures.join("; ")}`);
   }
 
   async setProtectedMode(on: boolean, removeUser = false): Promise<void> {

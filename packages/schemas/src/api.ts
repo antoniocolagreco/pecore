@@ -19,6 +19,9 @@ export const CreateProjectBody = z
   .strict();
 export type CreateProjectBody = z.infer<typeof CreateProjectBody>;
 
+export const DeleteProjectBody = z.strictObject({ confirmName: z.string().default("") });
+export type DeleteProjectBody = z.infer<typeof DeleteProjectBody>;
+
 export const ExportProjectBody = z.object({
   path: z.string().min(1),
   history: z.boolean().default(false),
@@ -591,7 +594,7 @@ export const routes = {
   previewProjectImport: { method: "POST", path: "/projects/import/preview", body: ArchiveReviewBody, response: ImportProjectPreview },
   completeProjectImport: { method: "POST", path: "/projects/import/complete", body: CompleteProjectImportBody, response: z.object({ id: ProjectId, differences: z.array(z.string()).optional() }) },
   getProject: { method: "GET", path: "/projects/:id", params: IdParams, response: ProjectView },
-  deleteProject: { method: "DELETE", path: "/projects/:id", params: IdParams, response: Ok },
+  deleteProject: { method: "DELETE", path: "/projects/:id", params: IdParams, body: DeleteProjectBody, response: Ok },
   getArtifact: {
     method: "GET",
     path: "/artifacts/:job/:run/:name",
@@ -631,7 +634,7 @@ export const routes = {
   getChat: { method: "GET", path: "/chat", response: ChatDetail },
   clearChat: { method: "DELETE", path: "/chat", response: Ok },
   answerChatProjectCreation: { method: "POST", path: "/chat/actions/:id/project-creation", params: IdParams, body: z.strictObject({ decision: z.enum(["approve", "cancel"]) }), response: Ok },
-  answerChatProjectDeletion: { method: "POST", path: "/chat/actions/:id/project-deletion", params: IdParams, body: z.strictObject({ decision: z.enum(["approve", "cancel"]) }), response: Ok },
+  answerChatProjectDeletion: { method: "POST", path: "/chat/actions/:id/project-deletion", params: IdParams, body: z.strictObject({ decision: z.enum(["approve", "cancel"]), confirmName: z.string().default("") }), response: Ok },
   answerChatAgentDeletion: { method: "POST", path: "/chat/actions/:id/agent-deletion", params: IdParams, body: z.strictObject({ decision: z.enum(["approve", "cancel"]) }), response: Ok },
   answerChatProjectUpdate: { method: "POST", path: "/chat/actions/:id/project-update", params: IdParams, body: z.strictObject({ decision: z.enum(["approve", "cancel"]) }), response: Ok },
   answerChatProjectImport: { method: "POST", path: "/chat/actions/:id/project-import", params: IdParams, body: z.discriminatedUnion("decision", [

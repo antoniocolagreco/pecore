@@ -269,7 +269,7 @@ it("groups project Settings into panels with the ID and base branch chips", asyn
   expect(within(paths).getByRole("textbox", { name: "Folder" })).toBeTruthy();
   expect(within(paths).getByRole("textbox", { name: "Services compose file" })).toBeTruthy();
   expect(screen.queryByText("ID: garden")).toBeNull();
-  expect(screen.getByText("Remove Garden from PE/CORE. Local repository files on disk will remain intact.")).toBeTruthy();
+  expect(screen.getByText("Delete Garden and its folder on this computer. The remote repository stays.")).toBeTruthy();
   const branch = screen.getByText("dev");
   expect(branch.querySelector("svg")).toBeTruthy();
   expect(within(danger).getByRole("button", { name: "Delete project" })).toBeTruthy();
@@ -462,7 +462,68 @@ it("deletes the project from the Danger Zone", async () => {
   await user.click(within(danger).getByRole("button", { name: "Delete project" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("Delete Garden?")).toBeTruthy();
-  await user.click(within(dialog).getByRole("button", { name: "Delete project" }));
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("deleteProject", { params: { id: "garden" } }));
+  expect(within(dialog).getByText("This project has no folder on this computer.")).toBeTruthy();
+  const confirm = within(dialog).getByRole("button", { name: "Delete project" }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  await user.type(within(dialog).getByRole("textbox", { name: "Type Garden to confirm" }), "Garden");
+  expect(confirm.disabled).toBe(false);
+  await user.click(confirm);
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("deleteProject", { params: { id: "garden" }, body: { confirmName: "Garden" } }));
   expect(await screen.findByRole("heading", { name: "Projects" })).toBeTruthy();
+});
+
+it("names the folder and warns that a local-only project's code will be lost", async () => {
+  const folder: string = "/home/alice/garden";
+  const project = Project.parse({ id: "garden", name: "Garden", repo: null, folder });
+  const view = { id: "garden", project, creating: false, errors: [] };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
+    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
+    if (route === "getActiveJira") return null;
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+  ], { initialEntries: ["/projects/garden"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "Settings" }));
+  const danger = await screen.findByRole("region", { name: "Danger Zone" });
+  await user.click(within(danger).getByRole("button", { name: "Delete project" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText(folder)).toBeTruthy();
+  expect(within(dialog).getByText(`The code in ${folder} exists only there and will be lost.`)).toBeTruthy();
+  expect((within(dialog).getByRole("button", { name: "Delete project" }) as HTMLButtonElement).disabled).toBe(true);
+  await user.type(within(dialog).getByRole("textbox", { name: "Type Garden to confirm" }), "Garden");
+  expect((within(dialog).getByRole("button", { name: "Delete project" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("deletes a project with a remote without asking for the project name", async () => {
+  const folder: string = "/home/alice/garden";
+  const project = Project.parse({ id: "garden", name: "Garden", repo: { url: "https://github.com/alice/garden.git", account: "gh-alice" }, folder });
+  const view = { id: "garden", project, creating: false, errors: [] };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
+    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
+    if (route === "getActiveJira") return null;
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+  ], { initialEntries: ["/projects/garden"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "Settings" }));
+  const danger = await screen.findByRole("region", { name: "Danger Zone" });
+  await user.click(within(danger).getByRole("button", { name: "Delete project" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText(folder)).toBeTruthy();
+  expect(within(dialog).queryByRole("textbox")).toBeNull();
+  expect((within(dialog).getByRole("button", { name: "Delete project" }) as HTMLButtonElement).disabled).toBe(false);
 });

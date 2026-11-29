@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { chmod, cp, lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
@@ -36,6 +36,26 @@ const recipe = {
   successOutcomes: ["commit:success"],
   nodes: { write: { use: "whoami" }, commit: { use: "git-commit" } },
   edges: [{ from: "write", on: "done", to: "commit" }],
+};
+
+const slow = {
+  name: "slow",
+  description: "runs until stopped",
+  kind: "command",
+  script: "sleep 30",
+  outcomes: ["success"],
+  changesFiles: false,
+  outcomeRules: [{ exitCode: 0, outcome: "success" }],
+  timeoutSec: 120,
+};
+
+const slowRecipe = {
+  name: "slow",
+  description: "a job that stays running",
+  start: "slow",
+  successOutcomes: ["slow:success"],
+  nodes: { slow: { use: "slow" } },
+  edges: [],
 };
 
 async function as(user: string, script: string, ...args: string[]): Promise<{ ok: boolean; out: string }> {
@@ -291,4 +311,35 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
       await cleanup(started, root, saved);
     }
   }, 300000);
+
+  it("deletes a local-only project folder and a protected job's workdir in protected mode", async () => {
+    const saved: SavedProcess = saveProcess();
+    let root: string | null = null;
+    let started: Engine | null = null;
+    try {
+      const fixture = await forgeHome();
+      root = join(fixture.home, "..");
+      await chmod(root, 0o711);
+      await writeFile(join(fixture.templates, "nodes", "slow.json"), JSON.stringify(slow));
+      await writeFile(join(fixture.templates, "recipes", "slow.json"), JSON.stringify(slowRecipe));
+      const folder: string = join(root, "local");
+      const engine: Engine = await Engine.start({ home: fixture.home, templates: fixture.templates, admin });
+      started = engine;
+      await createProjectWithRecipes(engine, { id: "local", name: "Local", repo: null, folder }, ["slow"]);
+      await engine.setProtectedMode(true);
+      const job: string = await engine.createJob("local", { title: "Stay running", request: "wait" });
+      await until(() => engine.project("local").executor.job(job).state === "running");
+      await engine.project("local").executor.stop(job);
+      const dir: string = engine.projectDir("local");
+      expect((await lstat(join(dir, "work", job))).isDirectory()).toBe(true);
+      expect((await lstat(folder)).isDirectory()).toBe(true);
+      await expect(engine.deleteProject("local", "Wrong")).rejects.toThrow("Type Local");
+      await engine.deleteProject("local", "Local");
+      await expect(lstat(folder)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(lstat(dir)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(engine.projects.has("local")).toBe(false);
+    } finally {
+      await cleanup(started, root, saved);
+    }
+  }, 120000);
 });

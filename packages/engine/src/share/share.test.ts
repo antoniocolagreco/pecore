@@ -423,7 +423,7 @@ describe("project import (share/, CUJ 7)", () => {
     await p.call("exportProject", { params: { id: "demo" }, body: { path: out } });
     await p.call("importProject", { body: { path: out, id: "copy" } });
     const dir = p.engine.projectDir("copy");
-    await p.call("deleteProject", { params: { id: "copy" } });
+    await p.call("deleteProject", { params: { id: "copy" }, body: { confirmName: "Demo" } });
     await expect(p.call("getProject", { params: { id: "copy" } })).rejects.toMatchObject({ status: 404 });
     expect(lstatSync(dir, { throwIfNoEntry: false })).toBeUndefined();
     expect(await p.call("importProject", { body: { path: out, id: "copy" } })).toMatchObject({ state: "imported", id: "copy" });

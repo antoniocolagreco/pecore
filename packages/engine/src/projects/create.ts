@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, realpath, rm, stat, lstat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -18,6 +18,7 @@ import { ProjectDb } from "../store/project-db";
 import { gitApp, gitAppIn } from "../workdir/git-as";
 import { cloneRepo, createLocalRepo, deleteBranch, jobBranch } from "../workdir/repo";
 import { loadForgeDefaults } from "./defaults";
+import { checkSafeProjectFolder } from "./folders";
 
 const execFileP = promisify(execFile);
 
@@ -88,11 +89,22 @@ async function folderEmpty(folder: string): Promise<boolean> {
   return entries.length === 0;
 }
 
-async function checkFolder(input: string | null, project: Project): Promise<string | null> {
+async function checkFolder(input: string | null, project: Project, home: string, others: readonly string[]): Promise<string | null> {
   if (input === null) return null;
   const expanded: string = input === "~" || input.startsWith("~/") ? join(homedir(), input.slice(1)) : input;
   if (!isAbsolute(expanded)) throw new ProjectCreateError(1, `the folder ${input} is not an absolute path`);
   const folder: string = resolve(expanded);
+  const info = await lstat(folder).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (info?.isSymbolicLink()) throw new ProjectCreateError(1, `the folder ${folder} is a symbolic link`);
+  if (info && !info.isDirectory()) throw new ProjectCreateError(1, `${folder} is not a folder`);
+  try {
+    await checkSafeProjectFolder(folder, home, others);
+  } catch (error) {
+    throw new ProjectCreateError(1, (error as Error).message);
+  }
   const empty: boolean = await folderEmpty(folder).catch(() => {
     throw new ProjectCreateError(1, `${folder} is not a folder`);
   });
@@ -124,10 +136,10 @@ async function setupFolder(repo: string, project: Project): Promise<void> {
   }
 }
 
-export async function beginProject(home: string, input: ProjectInput, opts: CreateOptions): Promise<Project> {
+export async function beginProject(home: string, input: ProjectInput, opts: CreateOptions, otherFolders: readonly string[] = []): Promise<Project> {
   const parsed = Project.safeParse(input);
   if (!parsed.success) throw new ProjectCreateError(1, parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
-  const project: Project = { ...parsed.data, recipes: parsed.data.recipes ?? [], folder: await checkFolder(parsed.data.folder, parsed.data) };
+  const project: Project = { ...parsed.data, recipes: parsed.data.recipes ?? [], folder: await checkFolder(parsed.data.folder, parsed.data, home, otherFolders) };
   if (project.createRepo !== null && legacyForgeOperations.get(project.createRepo) === "create-repo") project.createRepo = "create-repo";
   const account = forgeAccountOf(project, opts.accounts);
   const dir = join(homePaths(home).projects, project.id);
