@@ -3,7 +3,7 @@ import type { ChatActionView, ChatAttachmentView, ChatDetail, ChatFormAnswer, Ch
 import { errorMessage } from "@pecore/agents/error-message";
 import { ProjectManagerAvatar } from "../components/ProjectManager";
 import { Fragment, createContext, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import ReactMarkdown from "react-markdown";
 import { Link, useLocation, useSearchParams } from "react-router";
 import remarkGfm from "remark-gfm";
@@ -335,7 +335,6 @@ function DelegationCard({ project, error, connected }: { project: string; error:
   const name: string = entry?.pm?.name ?? "the Project Manager";
   return (
     <div className={s.action}>
-      {entry?.pm && <ProjectManagerAvatar pm={entry.pm} />}
       <div className={s.delegation}>
         <strong>Order sent to {name}</strong>
         <span className={s.actionMeta}>
@@ -467,10 +466,13 @@ function Message({ message, attachments, actions, connected, reload, working = f
   const reporter: ProjectEntry | undefined = sender === "pm" && project ? projects.get(project) : undefined;
   const job: string | undefined = sender === "job" ? message?.context.find((reference) => reference.jobId)?.jobId : undefined;
   const speaker: ProjectManagerIdentity | null = sender === "pm" ? reporter?.pm ?? null : null;
-  const author: string | null = ticket !== undefined ? `Ticket ${ticket}`
-    : sender === "pm" ? ownProject === null ? `${speaker?.name ?? "Project Manager"} - ${reporter?.name ?? project ?? "Project"}` : null
-    : sender === "assistant" ? "Assistant"
-    : sender === "job" ? "Agent question"
+  const tint: string | null = sender === "pm" && ownProject === null ? speaker?.color ?? null
+    : sender === "assistant" && ownProject !== null ? "var(--accent)"
+    : null;
+  const label: { name: string; detail: string | null } | null = ticket !== undefined ? { name: `Ticket ${ticket}`, detail: null }
+    : sender === "pm" ? ownProject === null ? { name: speaker?.name ?? "Project Manager", detail: reporter?.name ?? project ?? "Project" } : null
+    : sender === "assistant" ? { name: "Assistant", detail: null }
+    : sender === "job" ? { name: "Agent question", detail: null }
     : null;
   const state: StateInfo | null = !message || (message.role === "user" && message.state === "running") ? null : messageStates[message.state];
   const text: string = message?.text ?? "";
@@ -489,10 +491,12 @@ function Message({ message, attachments, actions, connected, reload, working = f
     }}>{shown}</ReactMarkdown>
   </div>;
   return (
-    <article className={`${s.message} ${user ? s.user : s.assistant} ${sender && sender !== "pm" ? s.forwarded : ""}`}>
+    <article className={`${s.message} ${user ? s.user : s.assistant} ${tint ? s.tinted : ""} ${sender === "job" ? s.forwarded : ""}`}
+      style={tint ? { "--bubble-tint": tint } as CSSProperties : undefined}>
       <div className={s.body}>
-        {author && <div className={s.meta}>
-          <span className={s.author}>{author}</span>
+        {label && <div className={s.meta}>
+          <span className={tint ? s.speaker : s.author}>{label.name}</span>
+          {label.detail && <span className={s.project}>{label.detail}</span>}
         </div>}
         {job && (connected ? <Link to={`/jobs/${encodeURIComponent(job)}`}>Open job {job}</Link> : <span>Job {job}</span>)}
         {ticket === undefined && sender !== "job" && bubble}
@@ -978,7 +982,9 @@ function Chat({ project }: { project: string | null }) {
     <ChatContext.Provider value={people}>
     <aside className={s.panel} aria-label={agent}><section ref={pane} className={s.pane}>
       <div className={s.toolbar} role="group" aria-label="Conversation controls">
-        {(pm || project === null) && <span className={s.avatar} aria-hidden>{pm ? pm.name.slice(0, 1).toUpperCase() : <SparkIcon />}</span>}
+        {(pm || project === null) && (pm
+          ? <ProjectManagerAvatar pm={pm} />
+          : <span className={s.avatar} aria-hidden><SparkIcon /></span>)}
         <h2 className={s.title}>{title}</h2>
         <IconButton label="Compact conversation" icon={<CompactIcon />} disabled={!canCompact} loading={compact.busy} onClick={() => void compact.run()} />
         <IconButton label="Clear conversation" icon={<TrashIcon />} disabled={!canManage || !chat?.messages.length} loading={clear.busy} onClick={() => {
