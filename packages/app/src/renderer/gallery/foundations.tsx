@@ -5,10 +5,9 @@ import { AgentCard } from "../components/AgentCard";
 import { BoundaryCard, NodeCard } from "../components/NodeCard";
 import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
 import { Button } from "../ds/button";
-import { CopyChip } from "../ds/choice";
 import { Badge, Card, Section as FormSection } from "../ds/feedback";
 import * as icons from "../ds/icons";
-import { PlusIcon, RefreshIcon, SparkIcon } from "../ds/icons";
+import { PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";
 import g from "./gallery.module.css";
 
 export function slug(title: string): string {
@@ -387,13 +386,13 @@ export function Surfaces() {
       </Example>
       <div className={g.wide}>
         <Example caption="Form panel">
-          <FormSection separated title="General" description="The project's name and the branch new jobs start from." actions={<CopyChip label="ID" value="arcipelago" />}>
+          <FormSection title="General" description="The project's name and the branch new jobs start from.">
             <span className={g.muted}>Fields sit under the panel header.</span>
           </FormSection>
         </Example>
         <Example caption="Danger Zone">
-          <FormSection separated tone="danger" title="Danger Zone" description="Remove arcipelago from PE/CORE. Local repository files on disk will remain intact.">
-            <div className={g.dangerActions}><Button variant="danger">Delete project</Button></div>
+          <FormSection tone="danger" title="Danger Zone" description="Remove arcipelago from PE/CORE. Local repository files on disk will remain intact." actions={<Button variant="danger" icon={<TrashIcon />}>Delete project</Button>}>
+            {null}
           </FormSection>
         </Example>
       </div>

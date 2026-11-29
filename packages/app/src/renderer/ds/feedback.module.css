@@ -294,12 +294,6 @@
   gap: 16px;
 }
 
-.sectionHeader[data-separated] {
-  padding-bottom: 12px;
-  margin-bottom: 14px;
-  border-bottom: 1px solid var(--separator);
-}
-
 .sectionHeading {
   min-width: 0;
 }
@@ -326,8 +320,12 @@
   color: var(--danger);
 }
 
-.sectionDanger .sectionHeader[data-separated] {
-  border-bottom-color: color-mix(in srgb, var(--danger) 35%, transparent);
+.sectionDanger .sectionHeader {
+  align-items: center;
+}
+
+.sectionDanger .sectionDescription {
+  margin-bottom: 0;
 }
 
 .sectionCardDanger {

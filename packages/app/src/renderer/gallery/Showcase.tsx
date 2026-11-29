@@ -6,7 +6,7 @@ import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { applyTheme, builtInThemes, defaultTheme } from "../theme/themes";
 import type { Mode } from "../theme/themes";
 import { Button, IconButton } from "../ds/button";
-import { Checkbox, Chip, Chips, CopyChip, RadioGroup, Switch } from "../ds/choice";
+import { Checkbox, Chip, Chips, RadioGroup, Switch } from "../ds/choice";
 import { Details, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
 import { Alert, Badge, Card, Count, EmptyState, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
 import { FieldLabel, PasswordField, SearchField, TextArea, TextField } from "../ds/field";
@@ -269,9 +269,6 @@ export function Showcase() {
             ))}
             <Chip pressed={false} aria-disabled>Blocked</Chip>
           </Chips>
-        </Example>
-        <Example caption="Copyable chip">
-          <CopyChip label="ID" value="arcipelago" />
         </Example>
       </Section>
 

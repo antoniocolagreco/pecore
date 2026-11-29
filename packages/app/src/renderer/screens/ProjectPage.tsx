@@ -12,7 +12,6 @@ import { PageActions, PageActionsSlot } from "../components/PageActions";
 import { ErrorText, Page, PageContent, ui } from "../components/ui";
 import { useViewState } from "../components/useViewState";
 import { Button, IconButton } from "../ds/button";
-import { CopyChip } from "../ds/choice";
 import { Table, Tabs } from "../ds/data";
 import { Alert, Badge, Card, EmptyState, Section, Spinner } from "../ds/feedback";
 import { FieldLabel, TextArea, TextField } from "../ds/field";
@@ -188,17 +187,17 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
   };
   return (
     <form id="project-settings" className={`${s.form} ${s.settingsForm}`} onSubmit={(e) => { e.preventDefault(); if (dirty && valid && !disabled) void save.run(); }}>
-      <Section separated title="General" description="The project's name and the branch new jobs start from." actions={<CopyChip label="ID" value={id} />}>
+      <Section title="General" description="The project's name and the branch new jobs start from.">
         <div className={s.pair}>
           <TextField label="Name" value={value.name} onValueChange={(name) => set({ name })} disabled={disabled} error={value.name.trim() ? undefined : "Give the project a name."} />
           <TextField label="Base branch" mono value={value.baseBranch} onValueChange={(baseBranch) => set({ baseBranch })} disabled={disabled} description="New jobs start from here." />
         </div>
       </Section>
-      <Section separated title="Source & Tracker" description="Where the code lives and the accounts that deliver and read its work.">
+      <Section title="Source & Tracker" description="Where the code lives and the accounts that deliver and read its work.">
         <div className={s.group}>
           <div className={s.field}>
             <FieldLabel disabled={disabled}>Repository</FieldLabel>
-            <Segmented label="Repository" value={value.remote ? "remote" : "local"} disabled={disabled}
+            <Segmented wide label="Repository" value={value.remote ? "remote" : "local"} disabled={disabled}
               options={[{ value: "local", label: <><FolderIcon />Local only</> }, { value: "remote", label: <><LinkIcon />Existing remote repository</> }]}
               onValueChange={(mode) => set({ remote: mode === "remote", account: value.account || (forgeAccounts.length === 1 ? forgeAccounts[0]!.id : "") })} />
           </div>
@@ -219,7 +218,7 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
             onValueChange={(tracker) => set({ tracker: tracker ?? "project.account" })} />
         </div>
       </Section>
-      <Section separated title="Paths & Runtime" description="The local checkout and the Compose file that starts the project's services.">
+      <Section title="Paths & Runtime" description="The local checkout and the Compose file that starts the project's services.">
         <div className={s.group}>
           <TextField label="Folder" mono value={value.folder} onValueChange={(folder) => set({ folder })} disabled={disabled}
             description={folder ? "Enter a new path or choose an empty folder to move your copy of the code." : "Choose an existing checkout or an empty folder to create a local copy."}
@@ -229,10 +228,8 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
             action={<Button disabled={disabled} onClick={() => void pickCompose()}>Choose…</Button>} />
         </div>
       </Section>
-      <Section separated title="Danger Zone" tone="danger" description={`Remove ${current.name || id} from ${appName}. Local repository files on disk will remain intact.`}>
-        <div className={s.dangerActions}>
-          <Button variant="danger" disabled={deleteDisabled} onClick={onDelete}>Delete project</Button>
-        </div>
+      <Section title="Danger Zone" tone="danger" description={`Remove ${current.name || id} from ${appName}. Local repository files on disk will remain intact.`}
+        actions={<Button variant="danger" icon={<TrashIcon />} disabled={deleteDisabled} onClick={onDelete}>Delete project</Button>}>
         {deleteNotice}
       </Section>
       <ErrorText error={save.error} />

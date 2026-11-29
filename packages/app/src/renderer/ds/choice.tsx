@@ -2,10 +2,9 @@ import { Checkbox as BaseCheckbox } from "@base-ui/react/checkbox";
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup as BaseRadioGroup } from "@base-ui/react/radio-group";
 import { Switch as BaseSwitch } from "@base-ui/react/switch";
-import { forwardRef, useEffect, useId, useState } from "react";
+import { forwardRef, useId } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import s from "./choice.module.css";
-import { CheckIcon, CopyIcon } from "./icons";
 
 type Toggle = {
   checked?: boolean;
@@ -88,35 +87,7 @@ export function Chips({ label, children }: { label: string; children: ReactNode 
   return <div className={s.chips} role="group" aria-label={label}>{children}</div>;
 }
 
-export const Chip = forwardRef<HTMLButtonElement, Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { pressed?: boolean; variant?: "copy" }>(function Chip({ pressed, variant, ...rest }, ref) {
-  return <button ref={ref} type="button" className={variant === "copy" ? `${s.chip} ${s.copyChip}` : s.chip} aria-pressed={pressed} {...rest} />;
+export const Chip = forwardRef<HTMLButtonElement, Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { pressed?: boolean }>(function Chip({ pressed, ...rest }, ref) {
+  return <button ref={ref} type="button" className={s.chip} aria-pressed={pressed} {...rest} />;
 });
 
-export function CopyChip({ label, value }: { label: string; value: string }) {
-  const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
-  useEffect(() => {
-    if (status === "idle") return;
-    const timer = window.setTimeout(() => setStatus("idle"), 3000);
-    return () => window.clearTimeout(timer);
-  }, [status]);
-  const copy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setStatus("copied");
-    } catch {
-      setStatus("failed");
-    }
-  };
-  return (
-    <>
-      <Chip variant="copy" aria-label={`Copy ${label}: ${value}`} title={`Copy ${label}: ${value}`}
-        data-copied={status === "copied" || undefined} data-failed={status === "failed" || undefined} onClick={() => void copy()}>
-        <span className={s.copyChipText}>{label}: {value}</span>
-        {status === "copied" ? <CheckIcon size="xs" /> : <CopyIcon size="xs" />}
-      </Chip>
-      <span className={s.copyChipStatus} data-tone={status === "failed" ? "danger" : status === "copied" ? "success" : undefined} role="status" aria-live="polite">
-        {status === "copied" ? "Copied to clipboard" : status === "failed" ? "Could not copy to clipboard." : ""}
-      </span>
-    </>
-  );
-}

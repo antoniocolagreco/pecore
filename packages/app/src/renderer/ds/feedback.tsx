@@ -83,27 +83,40 @@ export function Card({ title, description, actions, footer, padded, className, c
   );
 }
 
-export function Section({ id, title, description, actions, plain, separated, tone, children }: {
+export function Section({ id, title, description, actions, plain, tone, children }: {
   id?: string;
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   plain?: boolean;
-  separated?: boolean;
   tone?: "danger";
   children: ReactNode;
 }) {
   const headingId = useId();
+  if (tone === "danger") return (
+    <section id={id} className={`${s.section} ${s.sectionDanger}`} aria-labelledby={headingId}>
+      <Card padded className={s.sectionCardDanger}>
+        <header className={s.sectionHeader}>
+          <div className={s.sectionHeading}>
+            <h2 id={headingId} className={s.sectionTitle}>{title}</h2>
+            {description && <p className={s.sectionDescription}>{description}</p>}
+          </div>
+          {actions && <div className={s.sectionActions}>{actions}</div>}
+        </header>
+        {children}
+      </Card>
+    </section>
+  );
   return (
-    <section id={id} className={`${s.section} ${tone === "danger" ? s.sectionDanger : ""}`} aria-labelledby={headingId}>
-      <header className={s.sectionHeader} data-separated={separated || undefined}>
+    <section id={id} className={s.section} aria-labelledby={headingId}>
+      <header className={s.sectionHeader}>
         <div className={s.sectionHeading}>
           <h2 id={headingId} className={s.sectionTitle}>{title}</h2>
           {description && <p className={s.sectionDescription}>{description}</p>}
         </div>
         {actions && <div className={s.sectionActions}>{actions}</div>}
       </header>
-      {plain ? children : <Card padded className={tone === "danger" ? s.sectionCardDanger : undefined}>{children}</Card>}
+      {plain ? children : <Card padded>{children}</Card>}
     </section>
   );
 }

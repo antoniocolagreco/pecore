@@ -31,10 +31,6 @@
   align-items: start;
 }
 
-.dangerActions {
-  display: flex;
-  justify-content: flex-end;
-}
 
 .formActions {
   display: flex;

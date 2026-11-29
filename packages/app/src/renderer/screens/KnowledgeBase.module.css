@@ -18,7 +18,16 @@
   gap: 8px;
   min-height: 0;
   padding: 12px;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.list > * {
+  min-width: 0;
+}
+
+.list li > button {
+  font-size: calc(var(--text-size-sm) - 1px);
 }
 
 .removed {

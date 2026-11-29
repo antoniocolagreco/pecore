@@ -191,7 +191,7 @@ export function KnowledgeBase({ id }: { id: string }) {
       {entries.loading && !entries.data && <Spinner />}
       {entries.data && !files.length && !selected?.creating && <p className={ui.muted}>No knowledge files yet.</p>}
       <List label="Knowledge files">
-        {files.map(({ name }) => <ListItem key={name} mono active={selected?.name === name} disabled={!connected || busy} onClick={() => choose({ name, creating: false })}>{name}</ListItem>)}
+        {files.map(({ name }) => <ListItem key={name} mono tooltip={name} active={selected?.name === name} disabled={!connected || busy} onClick={() => choose({ name, creating: false })}>{name}</ListItem>)}
         {selected?.creating && <ListItem mono active>{selected.name}</ListItem>}
       </List>
     </Card>

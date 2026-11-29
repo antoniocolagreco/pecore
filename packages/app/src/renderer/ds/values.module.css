@@ -194,7 +194,20 @@
 }
 
 .segment[data-pressed] {
-  color: var(--on-accent);
+  color: var(--text);
+}
+
+.segment[data-pressed] svg {
+  color: var(--accent);
+}
+
+.segmentedWide {
+  display: flex;
+  align-self: stretch;
+}
+
+.segmentedWide .segment {
+  flex: 1;
 }
 
 .segment:active {
@@ -228,7 +241,7 @@
   left: 0;
   height: calc(var(--control-h) - 4px);
   border-radius: 6px;
-  background: var(--accent-fill);
+  background: var(--surface);
   box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 2px 4px rgb(0 0 0 / 0.1), 0 1px 1px rgb(0 0 0 / 0.06);
   transition:
     translate var(--spring-time) var(--spring),

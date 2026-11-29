@@ -16,7 +16,6 @@ vi.mock("../api/live", () => ({ useConnected: () => live.connected, onLive: () =
 afterEach(() => {
   cleanup();
   live.connected = true;
-  Reflect.deleteProperty(navigator, "clipboard");
 });
 
 it("restores the project's tab and expanded variable on Forward", async () => {
@@ -76,7 +75,7 @@ it("labels every account in project Settings with one format", async () => {
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("tab", { name: "Settings" }));
-  await screen.findByText("ID: garden");
+  await screen.findByRole("region", { name: "General" });
   await user.click(screen.getByRole("combobox", { name: "Tracker account" }));
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
     "Use repository account",
@@ -118,7 +117,7 @@ it("leaves disabled accounts out of the project pickers", async () => {
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("tab", { name: "Settings" }));
-  await screen.findByText("ID: garden");
+  await screen.findByRole("region", { name: "General" });
   await user.click(screen.getByRole("combobox", { name: "Tracker account" }));
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
     "Use repository account",
@@ -156,7 +155,7 @@ it("offers the active Jira login only when the CLI is logged in", async () => {
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("tab", { name: "Settings" }));
-  await screen.findByText("ID: garden");
+  await screen.findByRole("region", { name: "General" });
   await user.click(screen.getByRole("combobox", { name: "Tracker account" }));
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
     "Use repository account",
@@ -269,62 +268,12 @@ it("groups project Settings into panels with the ID and base branch chips", asyn
   expect(within(source).getByRole("button", { name: "Local only" })).toBeTruthy();
   expect(within(paths).getByRole("textbox", { name: "Folder" })).toBeTruthy();
   expect(within(paths).getByRole("textbox", { name: "Services compose file" })).toBeTruthy();
-  expect(screen.getByText("ID: garden")).toBeTruthy();
+  expect(screen.queryByText("ID: garden")).toBeNull();
   expect(screen.getByText("Remove Garden from PE/CORE. Local repository files on disk will remain intact.")).toBeTruthy();
   const branch = screen.getByText("dev");
   expect(branch.querySelector("svg")).toBeTruthy();
   expect(within(danger).getByRole("button", { name: "Delete project" })).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Delete project" })).toHaveLength(1);
-});
-
-it("copies the project ID from the General panel header", async () => {
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
-  const view = { id: "garden", project, creating: false, errors: [] };
-  api.call.mockImplementation(async (route: string) => {
-    if (route === "getProject") return view;
-    if (route === "listProjects") return [view];
-    if (route === "listJobs") return [];
-    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
-    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
-    if (route === "getActiveJira") return null;
-    throw new Error(`Unexpected route ${route}`);
-  });
-  const router = createMemoryRouter([
-    { path: "/projects/:id", element: <ProjectPage /> },
-  ], { initialEntries: ["/projects/garden"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
-  const user = userEvent.setup();
-  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-  await user.click(await screen.findByRole("tab", { name: "Settings" }));
-  await user.click(await screen.findByRole("button", { name: "Copy ID: garden" }));
-  await waitFor(() => expect(writeText).toHaveBeenCalledWith("garden"));
-  expect(await screen.findByText("Copied to clipboard")).toBeTruthy();
-});
-
-it("reports a clipboard failure when copying the project ID", async () => {
-  const writeText = vi.fn().mockRejectedValue(new Error("Clipboard access was denied."));
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
-  const view = { id: "garden", project, creating: false, errors: [] };
-  api.call.mockImplementation(async (route: string) => {
-    if (route === "getProject") return view;
-    if (route === "listProjects") return [view];
-    if (route === "listJobs") return [];
-    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
-    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
-    if (route === "getActiveJira") return null;
-    throw new Error(`Unexpected route ${route}`);
-  });
-  const router = createMemoryRouter([
-    { path: "/projects/:id", element: <ProjectPage /> },
-  ], { initialEntries: ["/projects/garden"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
-  const user = userEvent.setup();
-  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-  await user.click(await screen.findByRole("tab", { name: "Settings" }));
-  await user.click(await screen.findByRole("button", { name: "Copy ID: garden" }));
-  expect(await screen.findByText("Could not copy to clipboard.")).toBeTruthy();
-  expect(screen.getByRole("status").textContent).toBe("Could not copy to clipboard.");
 });
 
 it("chooses the repository type with a segmented control", async () => {

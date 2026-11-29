@@ -116,7 +116,7 @@ export function Slider({
 }
 
 export function Segmented({
-  options, value, defaultValue, onValueChange, label, disabled,
+  options, value, defaultValue, onValueChange, label, disabled, wide,
 }: {
   options: { value: string; label: ReactNode }[];
   value?: string;
@@ -124,6 +124,7 @@ export function Segmented({
   onValueChange?: (value: string) => void;
   label?: string;
   disabled?: boolean;
+  wide?: boolean;
 }) {
   const [own, setOwn] = useState(defaultValue ?? options[0]?.value ?? "");
   const current = value ?? own;
@@ -147,7 +148,7 @@ export function Segmented({
   return (
     <ToggleGroup
       ref={root}
-      className={s.segmented}
+      className={wide ? `${s.segmented} ${s.segmentedWide}` : s.segmented}
       value={[current]}
       aria-label={label}
       disabled={disabled}

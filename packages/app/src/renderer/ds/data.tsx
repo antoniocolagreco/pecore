@@ -1,6 +1,7 @@
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import type { ReactNode } from "react";
 import s from "./data.module.css";
+import { Tooltip } from "./overlay";
 
 export function Tabs({
   tabs, value, defaultValue, onValueChange, fill, keepMounted,
@@ -96,15 +97,14 @@ export function listItemClass(active?: boolean, mono?: boolean): string {
   return [s.listItem, active ? s.listItemActive : "", mono ? s.listItemMono : ""].join(" ");
 }
 
-export function ListItem({ active, mono, trailing, disabled, onClick, children }: { active?: boolean; mono?: boolean; trailing?: ReactNode; disabled?: boolean; onClick?(): void; children: ReactNode }) {
-  return (
-    <li>
-      <button type="button" className={listItemClass(active, mono)} aria-current={active ? "true" : undefined} disabled={disabled} onClick={onClick}>
-        <span className={s.listLabel}>{children}</span>
-        {trailing}
-      </button>
-    </li>
+export function ListItem({ active, mono, trailing, disabled, tooltip, onClick, children }: { active?: boolean; mono?: boolean; trailing?: ReactNode; disabled?: boolean; tooltip?: ReactNode; onClick?(): void; children: ReactNode }) {
+  const button = (
+    <button type="button" className={listItemClass(active, mono)} aria-current={active ? "true" : undefined} disabled={disabled} onClick={onClick}>
+      <span className={s.listLabel}>{children}</span>
+      {trailing}
+    </button>
   );
+  return <li>{tooltip ? <Tooltip content={tooltip} side="right">{button}</Tooltip> : button}</li>;
 }
 
 export function ListLabel({ children }: { children: ReactNode }) {
