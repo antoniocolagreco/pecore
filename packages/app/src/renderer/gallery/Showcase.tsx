@@ -291,7 +291,7 @@ export function Showcase() {
           <div className={g.stack}>
             <Segmented options={[{ value: "all", label: "All" }, { value: "running", label: "Running" }, { value: "waiting", label: "Waiting" }, { value: "done", label: "Done" }]} />
             <Segmented options={[{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }]} defaultValue="week" />
-            <Segmented label="Repository" options={[
+            <Segmented wide label="Repository" options={[
               { value: "local", label: <><FolderIcon />Local only</> },
               { value: "remote", label: <><LinkIcon />Existing remote repository</> },
             ]} />
