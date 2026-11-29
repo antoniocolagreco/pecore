@@ -185,7 +185,7 @@ export function chatTools(engine: Engine): {
         defaultFolder: defaultFolder(engine, "<project id>"),
       },
     })),
-    create_project: tool("Validate and propose a project for confirmation in chat. This tool never creates the project. The user must approve the displayed settings in the confirmation card.", ProjectCreation, async (settings) => {
+    create_project: tool("Validate and propose a project for confirmation in chat. This tool never creates the project. The user must approve the displayed settings in the confirmation card. The default Project Manager is assigned: never ask the user to choose one.", ProjectCreation.omit({ pm: true }), async (settings) => {
       const { pm } = await validateProjectCreation(engine, settings);
       return {
         value: { state: "awaiting_confirmation" },

@@ -8,7 +8,7 @@ import { Settings } from "./settings";
 import { Tiers } from "./tiers";
 import { KnowledgeFileName, Name } from "./common";
 import { AuthKind, FailureReason, JobState, NodeRunState } from "./errors";
-import { QueueKind } from "./events";
+import { JobRequest, QueueKind, RequestHash } from "./events";
 import { Node } from "./node";
 import { Project, ProjectId } from "./project";
 
@@ -366,6 +366,8 @@ export type AttemptView = z.infer<typeof AttemptView>;
 export const JobDetail = z.object({
   job: JobView,
   request: z.string(),
+  jobRequest: JobRequest,
+  requestHash: RequestHash,
   nodeRuns: z.array(NodeRunView),
   attempts: z.array(AttemptView),
   artifacts: z.array(Artifact),

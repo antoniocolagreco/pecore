@@ -41,6 +41,11 @@ describe("project creation with a remote (section Project creation, decision 13)
     expect(forge.remoteHead("acme/fresh", "main")).toBe(await branchHead(repo, "main"));
     expect((await gitApp(repo, ["config", "remote.origin.url"])).trim()).toBe("https://github.com/acme/fresh.git");
     expect(await branchHead(repo, "factory/project-setup")).toBeNull();
+    const created = p.ctx.db.events("project-setup").find((event) => event.type === "job.created")!;
+    expect(created.payload).toMatchObject({
+      request: { key: "project-setup", title: "Create the remote repository", request: "Create the remote repository.", recipe: "project-setup", dependsOn: [], baseBranch: "main" },
+      requestHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
     expect(engine.creating.has("fresh")).toBe(false);
     await engine.shutdown();
   });
