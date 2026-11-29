@@ -52,7 +52,7 @@ export function NodeCard({ icon, title, kind, badge, agent, wait }: { icon: Reac
   const description: string | undefined = wait && waitDescription(wait);
   return <Card className={[s.card, kind && s[kind]].filter(Boolean).join(" ")}>
     {description && <Tooltip content={description} side="top">
-      <span className={s.wait} aria-label={description} tabIndex={0}><ClockIcon size="xs" /></span>
+      <span className={s.wait} aria-label={description} tabIndex={0}><ClockIcon size="md" /></span>
     </Tooltip>}
     <span className={s.glyph}>{icon}</span>
     <strong title={title}><span>{title}</span></strong>

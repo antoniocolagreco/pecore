@@ -1032,8 +1032,7 @@ it("closes the login panel after success and refreshes the account row", async (
   act(() => {
     for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "claude:local", text: "Login successful.", url: null, done: true, readsCode: false });
   });
-  expect(await within(claude).findByText("Claude Code is logged in.")).toBeTruthy();
-  expect(api.call).toHaveBeenCalledWith("recheckLogin", { params: { id: "claude:local" } });
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("recheckLogin", { params: { id: "claude:local" } }));
   expect(await within(claude).findByText("ada@example.test")).toBeTruthy();
   expect(within(claude).queryByLabelText("Login progress")).toBeNull();
   expect(within(claude).queryByText("Sign in in your browser.")).toBeNull();
@@ -1073,7 +1072,6 @@ it("clears a failed login when Check finds the account logged in", async () => {
   const check: HTMLButtonElement = within(aiTools).getByRole("button", { name: "Check" });
   await waitFor(() => expect(check.disabled).toBe(false));
   await user.click(check);
-  expect(await within(claude).findByText("Claude Code is logged in.")).toBeTruthy();
   expect(within(claude).queryByText("The login did not complete. Try again.")).toBeNull();
   expect(within(claude).getByText("ada@example.test")).toBeTruthy();
 });
@@ -1107,13 +1105,11 @@ it("drops a successful login when Check finds the account logged out", async () 
   act(() => {
     for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "claude:local", text: "Login successful.", url: null, done: true, readsCode: false });
   });
-  expect(await within(claude).findByText("Claude Code is logged in.")).toBeTruthy();
   const aiTools: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("section")!;
   const check: HTMLButtonElement = within(aiTools).getByRole("button", { name: "Check" });
   await waitFor(() => expect(check.disabled).toBe(false));
   await user.click(check);
   expect(await within(claude).findByText("Logged out")).toBeTruthy();
-  await waitFor(() => expect(within(claude).queryByText("Claude Code is logged in.")).toBeNull());
 });
 
 it("shows the login code field only when the connector reads a code", async () => {

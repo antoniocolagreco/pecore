@@ -38,10 +38,10 @@
   right: 5px;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-sm);
-  color: var(--text-2);
+  color: var(--warning);
 }
 
 .wait:focus-visible {

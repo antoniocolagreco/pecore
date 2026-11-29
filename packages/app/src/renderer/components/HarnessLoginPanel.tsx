@@ -6,16 +6,14 @@ import { LinkIcon } from "../ds/icons";
 import { ui } from "./ui";
 import s from "./HarnessLogin.module.css";
 
-export function HarnessLoginPanel({ show, active, checking, success, failure, lines, readsCode, url, name, code, onCodeChange, onSend, onOpen, onCopy, onCancel, connected = true, busy = false, sending = false }: {
+export function HarnessLoginPanel({ show, active, checking, failure, lines, readsCode, url, code, onCodeChange, onSend, onOpen, onCopy, onCancel, connected = true, busy = false, sending = false }: {
   show: boolean;
   active: boolean;
   checking: boolean;
-  success: boolean;
   failure: string | null;
   lines: string[];
   readsCode: boolean;
   url?: string;
-  name?: string;
   code: string;
   onCodeChange(code: string): void;
   onSend(): void;
@@ -62,6 +60,5 @@ export function HarnessLoginPanel({ show, active, checking, success, failure, li
         <Button variant="ghost" disabled={!connected || busy} onClick={onCancel}>Cancel</Button>
       </div>
     </div>}
-    {success && <Alert tone="success">{name ? `${name} is logged in.` : "Logged in."}</Alert>}
   </>;
 }

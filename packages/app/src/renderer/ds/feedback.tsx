@@ -96,11 +96,13 @@ export function Card({
   );
 }
 
-export function Section({ id, title, description, actions, plain, tone, children }: {
+export function Section({ id, title, description, actions, leading, badge, plain, tone, children }: {
   id?: string;
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
+  leading?: ReactNode;
+  badge?: ReactNode;
   plain?: boolean;
   tone?: "danger";
   children: ReactNode;
@@ -111,7 +113,9 @@ export function Section({ id, title, description, actions, plain, tone, children
       <Card padded className={s.sectionCardDanger}>
         <header className={s.sectionHeader}>
           <div className={s.sectionHeading}>
-            <h2 id={headingId} className={s.sectionTitle}>{title}</h2>
+            <div className={s.sectionTitleRow}>
+              <h2 id={headingId} className={s.sectionTitle}>{title}</h2>
+            </div>
             {description && <p className={s.sectionDescription}>{description}</p>}
           </div>
           {actions && <div className={s.sectionActions}>{actions}</div>}
@@ -124,7 +128,11 @@ export function Section({ id, title, description, actions, plain, tone, children
     <section id={id} className={s.section} aria-labelledby={headingId}>
       <header className={s.sectionHeader}>
         <div className={s.sectionHeading}>
-          <h2 id={headingId} className={s.sectionTitle}>{title}</h2>
+          <div className={s.sectionTitleRow}>
+            {leading}
+            <h2 id={headingId} className={s.sectionTitle}>{title}</h2>
+            {badge}
+          </div>
           {description && <p className={s.sectionDescription}>{description}</p>}
         </div>
         {actions && <div className={s.sectionActions}>{actions}</div>}
@@ -134,16 +142,6 @@ export function Section({ id, title, description, actions, plain, tone, children
   );
 }
 
-export function FieldGroup({ title, description, leading, badge, actions, flush, className, children }: {
-  title: ReactNode; description?: ReactNode; leading?: ReactNode; badge?: ReactNode; actions?: ReactNode; flush?: boolean; className?: string; children: ReactNode;
-}) {
-  return (
-    <Card title={title} description={description} leading={leading} badge={badge} actions={actions} headingLevel={4}
-      className={[s.group, className ?? ""].join(" ")} bodyClassName={flush ? s.groupBodyFlush : s.groupBody}>
-      {children}
-    </Card>
-  );
-}
 
 export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className={s.kbd}>{children}</kbd>;

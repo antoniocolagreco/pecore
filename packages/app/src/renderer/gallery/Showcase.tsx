@@ -418,12 +418,10 @@ function MoreComponents() {
             show
             active
             checking={false}
-            success={false}
             failure={null}
             lines={["Starting login…", "Open the page and sign in."]}
             readsCode={false}
             url="https://claude.example.test/login"
-            name="Claude Code"
             code=""
             onCodeChange={() => undefined}
             onSend={() => undefined}
@@ -437,12 +435,10 @@ function MoreComponents() {
             show
             active
             checking={false}
-            success={false}
             failure={null}
             lines={["Enter the code from the page."]}
             readsCode
             url="https://opencode.example.test/login"
-            name="OpenCode"
             code={loginCode}
             onCodeChange={setLoginCode}
             onSend={() => setLoginCode("")}
@@ -456,29 +452,9 @@ function MoreComponents() {
             show
             active={false}
             checking={false}
-            success={false}
             failure="The login did not complete. Try again."
             lines={["login ended (exit 1); state: logged_out"]}
             readsCode={false}
-            name="Claude Code"
-            code=""
-            onCodeChange={() => undefined}
-            onSend={() => undefined}
-            onOpen={() => undefined}
-            onCopy={() => undefined}
-            onCancel={() => undefined}
-          />
-        </Example>
-        <Example caption="Done">
-          <HarnessLoginPanel
-            show={false}
-            active={false}
-            checking={false}
-            success
-            failure={null}
-            lines={[]}
-            readsCode={false}
-            name="Claude Code"
             code=""
             onCodeChange={() => undefined}
             onSend={() => undefined}

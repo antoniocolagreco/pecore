@@ -26,7 +26,7 @@ import { useViewState } from "../components/useViewState";
 import { ErrorText, Page, pageWidth, ui } from "../components/ui";
 import { Button, IconButton } from "../ds/button";
 import { Tabs } from "../ds/data";
-import { Alert, Badge, Card, FieldGroup } from "../ds/feedback";
+import { Alert, Badge, Card, Section } from "../ds/feedback";
 import { Checkbox, Chip, Chips, Switch } from "../ds/choice";
 import { FieldFrame, ReadOnlyField, TextArea, TextField } from "../ds/field";
 import { NumberField } from "../ds/values";
@@ -444,11 +444,11 @@ function Inputs({ inputs, optional, inputsError, optionalInputsError, disabled, 
           onClick={() => set(selected.includes(type) ? selected.filter((t) => t !== type) : [...selected, type], other.filter((t) => t !== type))}>{typeLabels[type]}</Chip>)}
       </Chips>
     </FieldFrame>;
-  return <FieldGroup title="Inputs" description="What this command works on. The recipe chooses where each input comes from.">
+  return <Section title="Inputs" description="What this command works on. The recipe chooses where each input comes from.">
     {group("Required inputs", inputsError, required, extra, (next, rest) => onChange(next, rest))}
     {group("Optional inputs", optionalInputsError, extra, required, (next, rest) => onChange(rest, next))}
     <p className={ui.muted}>The recipe chooses where each input comes from. The script receives a JSON object on stdin with one key per input type, for example <code>jq '.spec'</code>.</p>
-  </FieldGroup>;
+  </Section>;
 }
 
 function renameKey<T>(record: Record<string, T>, from: string, to: string): Record<string, T> {
@@ -978,10 +978,10 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                 </div>
               </div>
             </Card>}
-            {!builtin && <Card padded>
+            {!builtin && <div className={ui.stack}>
               {draft ? (
                 <fieldset className={s.fields} disabled={!editable}>
-                  <FieldGroup title="Node" description="What this node is and how people find it.">
+                  <Section title="Node" description="What this node is and how people find it.">
                     {creation ? <>
                       <TextField label="Name" required value={string(draft.name)} disabled={sidecarDirty} error={nameError}
                         labelAction={help("Name", "Recipes use this name to refer to the node template.")}
@@ -1011,9 +1011,9 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                     <DefinitionIconField icons={icons.data} type="node" name={string(draft.name)} value={string(draft.icon)} disabled={!editable}
                       onChange={(value) => update("icon", value)} />
                     <DefinitionErrors errors={iconErrorList} showPath={false} />
-                  </FieldGroup>
+                  </Section>
 
-                  {(agent || command) && <FieldGroup title="Run" description="How the node runs.">
+                  {(agent || command) && <Section title="Run" description="How the node runs.">
                     <NumberField label="Node timeout" unit="sec" fullWidth min={1} error={timeoutError}
                       description="Stops the node if a single run takes longer than this."
                       value={typeof draft.timeoutSec === "number" ? draft.timeoutSec : null}
@@ -1051,16 +1051,17 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                         } },
                       })} />}
                     <DefinitionErrors errors={runGroupErrors} showPath={false} />
-                  </FieldGroup>}
+                  </Section>}
 
                   {(agent || command) && <Collapsible.Root open={waiting && waitOpen} onOpenChange={setWaitOpen}>
-                    <FieldGroup title="Wait and check again" flush
+                    <Section title="Wait and check again" plain
                       leading={<Checkbox ariaLabel="Wait and check again" checked={waiting} disabled={!editable} onCheckedChange={toggleWait} />}
                       badge={waiting && <Badge tone="accent">Polling enabled</Badge>}
                       description="Re-run check automatically when the command exits with a pending status."
                       actions={waiting && <Collapsible.Trigger render={<IconButton label={waitOpen ? "Collapse wait settings" : "Expand wait settings"}
                         icon={<ChevronDownIcon style={waitOpen ? { rotate: "180deg" } : undefined} />} />} />}>
                       <Collapsible.Panel className={s.waitPanel}>
+                        <Card padded>
                         <div className={s.waitBody}>
                           <div className={s.waitFields}>
                             <NumberField label="Check interval" unit="sec" fullWidth min={minimum} error={intervalError}
@@ -1082,15 +1083,16 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                               ])} />}
                           <DefinitionErrors errors={waitGroupErrors} showPath={false} />
                         </div>
+                        </Card>
                       </Collapsible.Panel>
-                    </FieldGroup>
+                    </Section>
                   </Collapsible.Root>}
 
                   {command && <Inputs inputs={draft.inputs} optional={draft.optionalInputs} inputsError={inputsError} optionalInputsError={optionalInputsError}
                     disabled={!editable}
                     onChange={(commandInputs, optionalInputs) => updateFields({ inputs: commandInputs.length ? commandInputs : undefined, optionalInputs: optionalInputs.length ? optionalInputs : undefined })} />}
 
-                  {kind && <FieldGroup title={resultTitle} description={resultDescription}
+                  {kind && <Section title={resultTitle} description={resultDescription}
                     actions={<>
                       <FieldHelp title={resultTitle}>{resultsHelp}</FieldHelp>
                       {(!human || iface === "decision") && <Button size="sm" icon={<PlusIcon />} disabled={!editable} onClick={addOutcome}>{human ? "Add choice" : "Add result"}</Button>}
@@ -1132,7 +1134,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                       })}
                     </div>
                     <DefinitionErrors errors={resultsGroupErrors} showPath={false} />
-                  </FieldGroup>}
+                  </Section>}
 
                   {command && scriptEditor()}
                 </fieldset>
@@ -1141,7 +1143,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
               {sidecarDirty && sidecarName !== validSidecar && <Alert tone="warning">Save the open file before switching.</Alert>}
               {sidecarPath && <SidecarFile key={sidecarPath} ref={sidecar} path={sidecarPath}
                 disabled={!editable} onStatus={setSidecarStatus} />}
-            </Card>}
+            </div>}
           </>,
         },
         {

@@ -94,14 +94,13 @@ it("asks for the code only when the tool does and sends it", async () => {
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("loginCode", { params: { id: "claude:local" }, body: { code: "secret" } }));
 });
 
-it("checks the finished login and closes the panel with a success alert", async () => {
+it("checks the finished login and closes the panel", async () => {
   const user = userEvent.setup();
   render(<Login />);
   await user.click(screen.getByRole("button", { name: "Log in" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "claude-code" }, body: {} }));
   emit({ type: "login.progress", loginId: "claude:local", text: "Login successful.", url: null, done: true, readsCode: false });
-  expect(await screen.findByText("Claude Code is logged in.")).toBeTruthy();
-  expect(api.call).toHaveBeenCalledWith("recheckLogin", { params: { id: "claude:local" } });
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("recheckLogin", { params: { id: "claude:local" } }));
   expect(screen.queryByText("Sign in in your browser.")).toBeNull();
   expect(screen.queryByText("Details")).toBeNull();
 });
@@ -198,7 +197,6 @@ it("ignores a cancelled attempt's completion after a retry starts", async () => 
   await screen.findByText("Sign in in your browser.");
   emit({ type: "login.progress", loginId: "claude:local", attempt: 1, text: "login ended (exit 0); state: logged_in", url: null, done: true, readsCode: true });
   expect(screen.getByText("Sign in in your browser.")).toBeTruthy();
-  expect(screen.queryByText("Claude Code is logged in.")).toBeNull();
   expect(screen.queryByText("The login did not complete. Try again.")).toBeNull();
   expect(screen.queryByText("Checking the login…")).toBeNull();
 });

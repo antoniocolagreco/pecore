@@ -256,12 +256,10 @@ export function HarnessLogin({ flow, state, name, running = false, compact = fal
       show={show}
       active={active}
       checking={checking}
-      success={success}
       failure={failure}
       lines={current?.lines ?? []}
       readsCode={current?.readsCode === true}
       url={url}
-      name={name}
       code={code}
       onCodeChange={setCode}
       onSend={() => void submit()}

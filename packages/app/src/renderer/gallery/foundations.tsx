@@ -6,7 +6,7 @@ import { BoundaryCard, NodeCard } from "../components/NodeCard";
 import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
 import { Button } from "../ds/button";
 import { Checkbox, Switch } from "../ds/choice";
-import { Badge, Card, FieldGroup, Section as FormSection } from "../ds/feedback";
+import { Badge, Card, Section as FormSection } from "../ds/feedback";
 import { ReadOnlyField, TextField } from "../ds/field";
 import * as icons from "../ds/icons";
 import { PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";
@@ -354,7 +354,7 @@ export function Surfaces() {
   const [polling, setPolling] = useState(true);
   const [output, setOutput] = useState("spec");
   return (
-    <Section title="Cards and panels" note="Surfaces are --surface with a --separator outline. A FieldGroup adds a thin inner frame for related fields. Never draw a new frame with its own border and shadow in a screen.">
+    <Section title="Cards and panels" note="Surfaces are --surface with a --separator outline. Each group of related fields is a Section: title and description above, fields in its own card. Never draw a new frame with its own border and shadow in a screen.">
       <div className={g.wide}>
         <Example caption="Page header (Page)">
           <div className={g.pageHeader}>
@@ -391,16 +391,17 @@ export function Surfaces() {
         </Card>
       </Example>
       <Example caption="Field group">
-        <FieldGroup title="Run" description="How the node runs.">
+        <FormSection title="Run" description="How the node runs.">
           <TextField label="Node timeout" defaultValue="120" suffix="sec" />
           <Switch label="Can edit files" detail="Allow this node to edit the job's files." defaultChecked />
-        </FieldGroup>
+        </FormSection>
       </Example>
       <Example caption="Field group with a wait box header">
-        <FieldGroup title="Wait and check again" description="Re-run check automatically when the command exits with a pending status."
+        <FormSection title="Wait and check again" description="Re-run check automatically when the command exits with a pending status."
           leading={<Checkbox ariaLabel="Wait and check again" checked={polling} onCheckedChange={setPolling} />}
           badge={polling && <Badge tone="accent">Polling enabled</Badge>}
-          actions={<Button size="sm" variant="ghost">Collapse</Button>} flush>
+          actions={<Button size="sm" variant="ghost">Collapse</Button>} plain>
+          <Card padded>
           <div className={g.panelBody}>
             <div className={g.fieldRow}>
               <NumberField label="Check interval" defaultValue={30} unit="sec" fullWidth description="Minimum 30 seconds." />
@@ -409,10 +410,11 @@ export function Surfaces() {
             <NumberField label="Pending exit code" defaultValue={75} min={1} max={255} fullWidth placeholder="e.g. 75"
               description="The command returns this exit code to schedule another check." />
           </div>
-        </FieldGroup>
+          </Card>
+        </FormSection>
       </Example>
       <Example caption="Field group with result rows">
-        <FieldGroup title="Results" description="How this node can end. Each result is a path you connect in the recipe.">
+        <FormSection title="Results" description="How this node can end. Each result is a path you connect in the recipe.">
           <div className={g.fieldRow}>
             <TextField label="Result" defaultValue="success" />
             <Select label="Hands on" value={output} onValueChange={(value) => setOutput(value ?? "")}
@@ -422,7 +424,7 @@ export function Surfaces() {
             <ReadOnlyField label="Result">approved</ReadOnlyField>
             <Switch label="Allow a note" defaultChecked />
           </div>
-        </FieldGroup>
+        </FormSection>
       </Example>
       <div className={g.wide}>
         <Example caption="Form panel">
