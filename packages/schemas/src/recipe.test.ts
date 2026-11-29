@@ -21,7 +21,7 @@ const feature = {
   onBaseChanged: "rebase",
   successOutcomes: ["pr:opened"],
   nodes: {
-    spec: { use: "spec-writer" },
+    spec: { use: "spec-reviewer" },
     tests: { use: "tests-writer" },
     "tests-check": { use: "typecheck" },
     code: { use: "builder" },
@@ -96,12 +96,12 @@ describe("recipe schema", () => {
   });
 
   it("rejects two edges with the same from and on", () => {
-    expect(issues({ ...feature, edges: [...feature.edges, { from: "spec", on: "accepted", to: "code" }] })).toContain("edges.22: Spec Writer has two connections for Accepted. Keep only one.");
+    expect(issues({ ...feature, edges: [...feature.edges, { from: "spec", on: "accepted", to: "code" }] })).toContain("edges.22: Spec Reviewer has two connections for Accepted. Keep only one.");
   });
 
   it("rejects edges, start and requires that name missing nodes", () => {
     expect(issues({ ...feature, start: "nope" })).toContain("start: Start points to Nope, which is missing. Connect Start to an existing step.");
-    expect(issues({ ...feature, edges: [{ from: "spec", on: "accepted", to: "nope" }] })).toContain("edges.0.to: Spec Writer connects to Nope, which is missing. Choose another destination.");
+    expect(issues({ ...feature, edges: [{ from: "spec", on: "accepted", to: "nope" }] })).toContain("edges.0.to: Spec Reviewer connects to Nope, which is missing. Choose another destination.");
     expect(issues({ ...feature, nodes: { ...feature.nodes, commit: { use: "git-commit", requires: ["nope"] } } })).toContain("nodes.commit.requires.0: Git Commit requires Nope, which is missing. Choose an existing step in Requires.");
   });
 

@@ -314,6 +314,45 @@ describe("project import (share/, CUJ 7)", () => {
     }
   });
 
+  it("imports a pre-upgrade Spec Writer archive as the shipped Spec Reviewer", async () => {
+    const receiver = await secondHome(shippedTemplates);
+    try {
+      const archive: string = rawArchive(join(await tempDir(), "legacy-spec.tar.zst"), [
+        manifest(false),
+        { name: "project.json", body: JSON.stringify({ id: "demo", name: "Demo", repo: null, recipes: ["legacy-spec"] }) },
+        { name: "nodes/spec-writer.json", body: JSON.stringify({
+          name: "spec-writer", kind: "agent", description: "Writes the spec", prompt: "spec-writer.md", agent: { tier: "strong" },
+          outcomes: ["accepted", "rejected"], outputs: { accepted: "spec", rejected: "feedback" }, changesFiles: false, timeoutSec: 600,
+        }) },
+        { name: "nodes/spec-writer.md", body: "Act as the spec writer.\n" },
+        { name: "recipes/legacy-spec.json", body: JSON.stringify({
+          name: "legacy-spec", description: "Legacy spec", start: "spec-writer", onBaseChanged: "spec-writer",
+          successOutcomes: ["spec-writer:accepted"],
+          nodes: { "spec-writer": { use: "spec-writer" } },
+          edges: [], layout: { "spec-writer": { x: 0, y: 0 } },
+        }) },
+      ]);
+      await expect(receiver.call("importProject", { body: { path: archive } })).resolves.toMatchObject({ state: "imported", id: "demo" });
+      const { catalog } = receiver.engine;
+      expect(catalog.node("spec-writer")).toBeNull();
+      expect(catalog.node("spec-reviewer")).toMatchObject({
+        name: "spec-reviewer", prompt: "spec-reviewer.md",
+        description: "Checks the job's spec against the code: completes acceptance criteria, test cases and interfaces, asks when something is unclear, or rejects it with the reason.",
+        outcomes: ["success", "rejected"], outputs: { success: "spec", rejected: "feedback" },
+      });
+      expect(catalog.content("spec-writer.md")).toBeNull();
+      const recipe: Recipe = receiver.engine.project("demo").ctx.defs.recipes.get("legacy-spec")!;
+      expect(recipe).toMatchObject({
+        start: "spec-reviewer", onBaseChanged: "spec-reviewer", successOutcomes: ["spec-reviewer:success"],
+        nodes: { "spec-reviewer": { use: "spec-reviewer" } },
+        layout: { "spec-reviewer": { x: 0, y: 0 } },
+      });
+      expect(recipe.nodes["spec-writer"]).toBeUndefined();
+    } finally {
+      await receiver.close();
+    }
+  });
+
   it("the same archive with history imported ten times gives ten independent copies, each with its own job ids, artifacts and logs", async () => {
     const p = await apiProject();
     const done = await finishedJob(p);

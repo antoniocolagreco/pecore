@@ -443,7 +443,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                   <span>{inspectorOutcomes.join(", ")}</span>
                 </div>}
                 <MultiCombobox label="Reads from" placeholder="Choose nodes" value={reads} disabled={!editable}
-                  labelAction={<FieldHelp title="Reads from">Choose steps for their latest output, such as the spec writer’s spec or a check’s log.</FieldHelp>}
+                  labelAction={<FieldHelp title="Reads from">Choose steps for their latest output, such as the spec reviewer’s spec or a check’s log.</FieldHelp>}
                   description={("inputs" in nodeValue) && nodeInputs.length ? `This command takes ${nodeInputs.join(", ")}. Read one node for each.` : undefined}
                   options={readOptions}
                   onValueChange={(next) => updateNode("reads", next.length ? next : undefined)} />

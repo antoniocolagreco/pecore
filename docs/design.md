@@ -175,7 +175,7 @@ Project Settings shows the fixed project ID and lets the user edit the name, bas
 *   **Then**:
     1.  The Assistant passes the order to progetto-1's Project Manager, which reads the issue, picks the recipe and starts a job.
     2.  The engine creates a workdir and branch.
-    3.  The spec writer writes acceptance criteria; the tests node writes a failing test; the builder fixes the code.
+    3.  The spec reviewer checks the request's spec against the code and completes it; the tests node writes a failing test; the builder fixes the code.
     4.  Checks pass on the workdir content; the code reviewer approves; the user approves in the human review node.
     5.  Git Commit commits, Git Push pushes with `account-1`, Open PR opens the GitHub pull request and the ticket Agent posts its link.
     6.  The engine removes the workdir.
@@ -356,7 +356,7 @@ Open PR (`open-pr`) is a read-only recipe template. Project setup uses its own r
 
 A recipe is a graph. Shared recipes refer to nodes in the global database. The project database stores the ordered list of selected recipes. A step can set parameters directly or use a value from the project's `variables` object, for example `"directory": "{project.vars.rust-path}"`. Each step can pass a different value to the same node. Job creation checks the resolved parameters and which inputs reach each step.
 
-The outcome migration updates shared templates, project definitions, saved job recipes and node snapshots, run and attempt outcomes, and pending review choices. Edge order and End results stay the same. Custom names stay when a rename would merge two outcomes.
+The outcome migration updates shared templates, project definitions, saved job recipes and node snapshots, run and attempt outcomes, and pending review choices. Edge order and End results stay the same. Custom names stay when a rename would merge two outcomes. Renaming a shipped template updates shared user recipes and saved project definitions to the new id through the same migrations; job snapshots keep the id they were created with.
 
 A project export serializes its project definition, templates, and script and prompt bodies from SQLite. On import PE/CORE adds the project record and reuses matching local templates, adds missing ones and reports conflicts while keeping the local versions. Legacy home configuration files are ignored.
 
@@ -381,7 +381,7 @@ A GitHub recipe can use Write PR to draft a title and description and Open PR to
     { "from": "pr", "on": "failure", "result": "failed" }
   ],
   "nodes": {
-    "spec":    { "use": "spec-writer" },
+    "spec":    { "use": "spec-reviewer" },
     "tests":   { "use": "tests-writer", "reads": ["spec", "tests-check", "code"] },
     "tests-check": { "use": "typecheck" },
     "code":    { "use": "builder", "reads": ["spec", "lint", "types", "test", "review", "human"] },
@@ -452,7 +452,7 @@ Notes on the example:
 *   `git-rebase` stashes uncommitted changes including untracked files, runs `git rebase --onto {job.base} {job.oldBase}` and restores the changes. `--onto` moves only the job's own commits, so after a squash merge of the parent its original commits are not replayed. A conflict at any step gives the outcome `rebase_conflict`.
 *   After a rebase the job runs again through `commit`, `push` and `pr`. `git-commit` with nothing new to commit ends with `success` on the current commit. `git-push` pushes `{job.commit}` with `--force-with-lease`; its probe compares the remote branch head with `{job.commit}`, so a rebased commit is always pushed. `github-pr` finds the existing PR through its probe and does not open a second one (4.8).
 *   Tests Writer writes tests named after the BDD scenarios and stubs for any new interfaces. TypeScript checks the tests and stubs. Builder fills the stubs and leaves the tests unchanged.
-*   `spec: rejected` means the spec writer found the ticket unclear or not feasible; the job ends and the reason is the `feedback` output of `rejected`. `code: tests_disputed` means the builder reports a test as wrong; the job goes back to the tests node, which reads `code` and so receives the builder's `feedback` with the reason.
+*   `spec: rejected` means the spec reviewer found that the request cannot be implemented as specified; the job ends and the reason is the `feedback` output of `rejected`. `code: tests_disputed` means the builder reports a test as wrong; the job goes back to the tests node, which reads `code` and so receives the builder's `feedback` with the reason.
 *   The connections to End give `human:rejected` the result `not_delivered` and `pr:failure` the result `failed`.
 
 #### 3.3 Artifacts
@@ -467,13 +467,13 @@ Each artifact type has one purpose. The recipe connects a Command input only to 
 
 | Type | Structure | Examples in the default templates |
 |---|---|---|
-| `spec` | `feature`, `scenarios[]` with `name`, `given[]`, `when`, `then[]` and optional `examples[]` | Spec Writer |
+| `spec` | `feature`, `scenarios[]` with `name`, `given[]`, `when`, `then[]` and optional `examples[]` | Spec Reviewer |
 | `diff` | Git patch | Engine after a node that can edit files |
 | `code_review` | `body` and `comments[]` with `file`, a `line` or `hunk`, and `text` | Code Reviewer and Human Review |
 | `code_analysis` | `summary` and `hunks[]` with `file`, `hunk`, `level` (risky or safe), and `text` | Approver |
 | `sha` | Commit SHA | Git Commit |
 | `pull_request` | `title`, `body` and optional `url` | Write PR drafts it, GitHub PR and GitLab MR add the URL |
-| `feedback` | Text for whoever needs to revise work | Spec Writer rejection, disputed tests, conflict resolution |
+| `feedback` | Text for whoever needs to revise work | Spec Reviewer rejection, disputed tests, conflict resolution |
 | `log` | Execution output | Commands and CI reports |
 
 Job attachments are stored separately from node outputs. Agents receive a workdir copy of each attachment with its path listed in the prompt.
@@ -571,7 +571,7 @@ Pause waits for the running node run to finish, then holds. Play moves a paused 
 
 #### 4.2 Graph rules
 
-*   **Start** runs nothing. The job runs `start` first, which is Spec Writer in every shipped recipe. Job creation stores the title, request and optional `ticketId`. The tracker ID is used for tracker actions.
+*   **Start** runs nothing. The job runs `start` first, which is Spec Reviewer in every shipped recipe. Job creation stores the title, request and optional `ticketId`. The tracker ID is used for tracker actions.
 *   **One node at a time**: a job has one workdir and runs one node at a time (4.5).
 *   **Edges**: when a node run ends with an outcome, the edge `from` that node `on` that outcome starts its target. The validator rejects two edges with the same `from` and `on`.
 *   **End**: a step outcome either continues along an edge or reaches End with the result recorded in `ends`. The empty recipe goes directly from Start to End and succeeds. An unrouted outcome in an explicit recipe is a validation error. A previously saved recipe without `ends` retains its terminal rules based on `failOutcomes`, `successOutcomes` and `not_delivered`.
@@ -766,7 +766,7 @@ Each built-in connector ships with recorded ACP traffic of these cases, used by 
 
 #### 5.8 Prompt and output
 
-*   The engine sends the prompt as the text of `session/prompt` and records it in the attempt log. The prompt includes the job request, current diff, read artifacts and knowledge documents under their own headings. It lists worktree paths for the selected original files, including images. Spec Writer uses these inputs without fetching the ticket or web pages again. The prompt includes the JSON Schema built from the node's `outcomes` and `outputs`.
+*   The engine sends the prompt as the text of `session/prompt` and records it in the attempt log. The prompt includes the job request, current diff, read artifacts and knowledge documents under their own headings. It lists worktree paths for the selected original files, including images. Spec Reviewer uses these inputs without fetching the ticket or web pages again. The prompt includes the JSON Schema built from the node's `outcomes` and `outputs`.
 *   The agent ends its turn with a final message containing only its result or question. The engine reads the last ACP message, accepts a plain JSON object or one JSON code fence, and validates it with Zod. Missing or invalid JSON follows the correction flow in 5.4. Each correction includes the expected shape again.
 
 #### 5.9 Logins
@@ -1365,7 +1365,7 @@ Stored in the repository under `packages/app/resources/` and bundled with the ap
 
 | File | What and why |
 |---|---|
-| `templates/nodes/spec-writer.json` + `.md` | writes the feature and BDD scenarios |
+| `templates/nodes/spec-reviewer.json` + `.md` | checks the request's spec against the code, completes its acceptance criteria, test cases and interfaces, asks when a decision is missing, or rejects with the reason |
 | `templates/nodes/tests-writer.json` + `.md` | writes tests and stubs that throw "not implemented" |
 | `templates/nodes/builder.json` + `.md` | fills the stubs; never edits tests |
 | `templates/nodes/code-reviewer.json` + `.md` | writes `code_review` |

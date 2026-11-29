@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Node, Recipe } from "@pecore/schemas";
 import type { Artifact } from "@pecore/schemas";
@@ -7,6 +7,7 @@ import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { seedTemplates } from "../definitions/seed";
+import { loadProject } from "../definitions/load";
 import { definitionHash, jobDefinitions, snapshotDefinitions } from "../definitions/snapshot";
 import { nextStep } from "../graph/rules";
 import { humanItem } from "../runners/human";
@@ -49,6 +50,24 @@ const created = {
   type: "job.created" as const,
   payload: { title: "Fix login", recipe: { name: "empty" }, request: "", parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${job}` },
 };
+
+function savedSpecWriter(file: string, timeoutSec: number): void {
+  const old: ChatsDb = new ChatsDb(file);
+  const catalog: Catalog = new Catalog(old.db);
+  catalog.saveNode(Node.parse({
+    name: "spec-writer", description: "Writes the spec", kind: "agent", prompt: "spec-writer.md", agent: { tier: "strong" },
+    outcomes: ["success", "rejected"], outputs: { success: "spec", rejected: "feedback" }, changesFiles: false, timeoutSec,
+  }));
+  catalog.saveContent("spec-writer.md", "Act as the spec writer.\n");
+  catalog.saveRecipe(Recipe.parse({
+    name: "mine", description: "My spec recipe", start: "spec-writer", onBaseChanged: "spec-writer",
+    layout: { "spec-writer": { x: 0, y: 0 } },
+    nodes: { "spec-writer": { use: "spec-writer" } },
+    ends: [{ from: "spec-writer", on: "success", result: "succeeded" }, { from: "spec-writer", on: "rejected", result: "not_delivered" }],
+  }));
+  old.db.prepare("UPDATE schema_version SET version = 44").run();
+  old.close();
+}
 
 describe("pecore.db", () => {
   it("migrates saved forge steps and project setup while preserving captured jobs", async () => {
@@ -98,6 +117,90 @@ describe("pecore.db", () => {
       expect(project.catalog.recipe("custom")?.nodes.apply?.use).toBe("open-pr-custom");
       expect(project.catalog.content("write-pr.md")).toBe(library.content("write-pr.md"));
       expect(project.events(job).find(({ type }) => type === "job.created")?.payload).toMatchObject({ recipe: legacy });
+    } finally {
+      project.close();
+      templates.close();
+    }
+  });
+
+  it("renames saved Spec Writer step ids and recipes while keeping job history", async () => {
+    const dir: string = join(await tempDir(), "demo");
+    await mkdir(dir, { recursive: true });
+    const path: string = join(dir, "pecore.db");
+    const templates: ChatsDb = new ChatsDb(":memory:");
+    const library: Catalog = new Catalog(templates.db);
+    await seedTemplates(library, shippedTemplates);
+    const writer: Node = Node.parse({
+      name: "spec-writer", description: "Writes the spec", kind: "agent", prompt: "spec-writer.md", agent: { tier: "strong" },
+      outcomes: ["success", "rejected"], outputs: { success: "spec", rejected: "feedback" }, changesFiles: false, timeoutSec: 600,
+    });
+    const prompt: string = "Act as the spec writer.\n";
+    const recipe: Recipe = Recipe.parse({
+      name: "local-feature", description: "Local feature", start: "spec-writer", onBaseChanged: "spec-writer",
+      layout: { "spec-writer": { x: 0, y: 0 }, review: { x: 400, y: 0 } },
+      nodes: {
+        "spec-writer": { use: "spec-writer", params: { focus: "tests" } },
+        review: { use: "spec-writer", reads: ["spec-writer"], requires: ["spec-writer"], agent: { providerNot: ["spec-writer"] } },
+      },
+      edges: [{ from: "spec-writer", on: "success", to: "review" }],
+      ends: [
+        { from: "spec-writer", on: "rejected", result: "not_delivered" },
+        { from: "review", on: "success", result: "succeeded" },
+        { from: "review", on: "rejected", result: "not_delivered" },
+        { from: "review", on: "stale", result: "failed" },
+      ],
+    });
+    const successRecipe: Recipe = Recipe.parse({
+      name: "local-success", description: "Local success", start: "spec-writer", successOutcomes: ["spec-writer:success"],
+      nodes: { "spec-writer": { use: "spec-writer" } }, layout: { "spec-writer": { x: 0, y: 0 } },
+    });
+    const definitions = await snapshotDefinitions(recipe, new Map([["spec-writer", writer]]), "", { "spec-writer.md": prompt });
+    const old: ProjectDb = new ProjectDb(path);
+    old.definition.write({ id: "demo", name: "Demo", repo: null, folder: null, createRepo: null, baseBranch: "main", services: null, pm: null, tracker: null });
+    old.catalog.saveNode(writer);
+    old.catalog.saveContent("spec-writer.md", prompt);
+    old.catalog.saveRecipe(recipe);
+    old.catalog.saveRecipe(successRecipe);
+    old.append([{ ...created, payload: { ...created.payload, recipe, definitions } }]);
+    old.db.prepare("UPDATE schema_version SET version = 44").run();
+    old.close();
+    const project: ProjectDb = new ProjectDb(path, templates.db);
+    try {
+      expect(project.catalog.node("spec-writer")).toBeNull();
+      expect(project.catalog.recipe("local-feature")).toMatchObject({
+        start: "spec-reviewer", onBaseChanged: "spec-reviewer",
+        nodes: {
+          "spec-reviewer": { use: "spec-reviewer", params: { focus: "tests" } },
+          review: { use: "spec-reviewer", reads: ["spec-reviewer"], requires: ["spec-reviewer"], agent: { providerNot: ["spec-reviewer"] } },
+        },
+        edges: [{ from: "spec-reviewer", on: "success", to: "review" }],
+        layout: { "spec-reviewer": { x: 0, y: 0 }, review: { x: 400, y: 0 } },
+      });
+      expect(project.catalog.recipe("local-feature")?.nodes["spec-writer"]).toBeUndefined();
+      expect(project.catalog.recipe("local-success")).toMatchObject({
+        start: "spec-reviewer", successOutcomes: ["spec-reviewer:success"], nodes: { "spec-reviewer": { use: "spec-reviewer" } },
+      });
+      expect(project.catalog.node("spec-reviewer")).toMatchObject({
+        description: library.node("spec-reviewer")?.description,
+        prompt: "spec-reviewer.md",
+        outcomes: ["success", "rejected"],
+        outputs: { success: "spec", rejected: "feedback" },
+      });
+      expect(project.catalog.content("spec-reviewer.md")).toBe(library.content("spec-reviewer.md"));
+      expect(project.catalog.content("spec-writer.md")).toBeNull();
+      expect(project.events(job).find(({ type }) => type === "job.created")?.payload).toMatchObject({
+        recipe: { nodes: { "spec-writer": { use: "spec-writer" } } },
+        definitions: { nodes: { "spec-writer": { definition: { name: "spec-writer" } } } },
+      });
+      expect(jobDefinitions(project, job)?.nodes["spec-writer"]?.definition).toMatchObject({ name: "spec-writer" });
+      const loaded = await loadProject(dir, shippedTemplates, project.definition.read(), { global: library, project: project.catalog });
+      expect(loaded.errors).toEqual([]);
+      expect(nextStep(loaded.recipes.get("local-feature")!, loaded.nodes, [])).toEqual({ kind: "run", nodeId: "spec-reviewer", round: 0, viaEdge: null });
+      const snapshot = await snapshotDefinitions(loaded.recipes.get("local-feature")!, loaded.nodes, "", {
+        "spec-reviewer.md": project.catalog.content("spec-reviewer.md")!,
+      });
+      expect(snapshot.nodes["spec-reviewer"]?.definition).toMatchObject({ name: "spec-reviewer" });
+      expect(snapshot.nodes["spec-reviewer"]?.hash).toBe(definitionHash({ definition: snapshot.nodes["spec-reviewer"]!.definition, sidecars: snapshot.nodes["spec-reviewer"]!.sidecars }));
     } finally {
       project.close();
       templates.close();
@@ -175,7 +278,7 @@ describe("pecore.db", () => {
     old.close();
     const db: ProjectDb = new ProjectDb(path);
     try {
-      expect(db.version()).toBe(44);
+      expect(db.version()).toBe(45);
       expect(db.catalog.recipe(current.name)).toEqual(current);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipes') WHERE name LIKE '%port%'").all()).toEqual([]);
       expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipe_edges') WHERE name LIKE '%port%'").all()).toEqual([]);
@@ -193,7 +296,7 @@ describe("pecore.db", () => {
   it("applies the migrations once, in WAL mode", async () => {
     const path = join(await tempDir(), "pecore.db");
     const db = new ProjectDb(path);
-    expect(db.version()).toBe(44);
+    expect(db.version()).toBe(45);
     expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_nodes') WHERE name IN ('tracker_provider', 'tracker_script', 'tracker_account')").all()).toEqual([]);
     expect(db.db.prepare("SELECT name FROM sqlite_master WHERE name = 'catalog_tracker_arguments'").get()).toBeUndefined();
     expect(() => db.db.exec("INSERT INTO catalog_nodes (name, description, kind, shipped) VALUES ('legacy', 'Old tracker', 'tracker', 0)")).toThrow(/CHECK constraint failed/);
@@ -202,7 +305,7 @@ describe("pecore.db", () => {
     expect(db.db.pragma("journal_mode", { simple: true })).toBe("wal");
     db.close();
     const again = new ProjectDb(path);
-    expect(again.version()).toBe(44);
+    expect(again.version()).toBe(45);
     const tables = again.db.prepare<[], string>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'catalog_%' ORDER BY name").pluck().all();
     expect(tables).toEqual([
       "artifacts", "attempt_logs", "attempts", "events", "human_queue", "jobs", "node_runs",
@@ -818,6 +921,63 @@ describe("chats.db", () => {
     }
   });
 
+  it("replaces a saved Spec Writer node with the shipped Spec Reviewer", async () => {
+    const file: string = join(await tempDir(), "chats.db");
+    savedSpecWriter(file, 600);
+    const db: ChatsDb = new ChatsDb(file);
+    const templates: ChatsDb = new ChatsDb(":memory:");
+    const library: Catalog = new Catalog(templates.db);
+    try {
+      await seedTemplates(library, shippedTemplates);
+      const catalog = new Catalog(db.db);
+      await seedTemplates(catalog, shippedTemplates);
+      const shipped: Node = library.node("spec-reviewer")!;
+      if (shipped.kind !== "agent") throw new Error("spec-reviewer is not an agent");
+      expect(catalog.node("spec-writer")).toBeNull();
+      expect(catalog.node("spec-reviewer")).toMatchObject({
+        name: "spec-reviewer", prompt: "spec-reviewer.md", description: shipped.description,
+        outcomes: shipped.outcomes, outputs: shipped.outputs, timeoutSec: shipped.timeoutSec,
+      });
+      expect(catalog.content("spec-reviewer.md")).toBe(library.content("spec-reviewer.md"));
+      expect(catalog.content("spec-writer.md")).toBeNull();
+      expect(catalog.recipe("mine")).toMatchObject({
+        start: "spec-reviewer", onBaseChanged: "spec-reviewer",
+        nodes: { "spec-reviewer": { use: "spec-reviewer" } },
+        ends: [{ from: "spec-reviewer", on: "success", result: "succeeded" }, { from: "spec-reviewer", on: "rejected", result: "not_delivered" }],
+        layout: { "spec-reviewer": { x: 0, y: 0 } },
+      });
+      expect(catalog.recipe("mine")?.nodes["spec-writer"]).toBeUndefined();
+    } finally {
+      templates.close();
+      db.close();
+    }
+  });
+
+  it("replaces a saved Spec Writer node whose shipped timeout was edited", async () => {
+    const file: string = join(await tempDir(), "chats.db");
+    savedSpecWriter(file, 1200);
+    const db: ChatsDb = new ChatsDb(file);
+    const templates: ChatsDb = new ChatsDb(":memory:");
+    const library: Catalog = new Catalog(templates.db);
+    try {
+      await seedTemplates(library, shippedTemplates);
+      const catalog = new Catalog(db.db);
+      await seedTemplates(catalog, shippedTemplates);
+      const shipped: Node = library.node("spec-reviewer")!;
+      const reviewer: Node | null = catalog.node("spec-reviewer");
+      if (shipped.kind !== "agent" || reviewer?.kind !== "agent") throw new Error("spec-reviewer is not an agent");
+      expect(reviewer).toMatchObject({
+        description: shipped.description, prompt: "spec-reviewer.md", timeoutSec: shipped.timeoutSec,
+      });
+      expect(reviewer.timeoutSec).not.toBe(1200);
+      expect(catalog.content("spec-reviewer.md")).toBe(library.content("spec-reviewer.md"));
+      expect(catalog.content("spec-writer.md")).toBeNull();
+    } finally {
+      templates.close();
+      db.close();
+    }
+  });
+
   it("drops the AI tool colours saved by an older database", async () => {
     const file: string = join(await tempDir(), "chats.db");
     const old: Database.Database = new Database(file);
@@ -829,7 +989,7 @@ describe("chats.db", () => {
     old.close();
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(44);
+      expect(db.version()).toBe(45);
       expect(db.db.prepare("SELECT count(*) FROM sqlite_schema WHERE name = 'harness_colors'").pluck().get()).toBe(0);
       expect(new Configuration(db.db).settings()).not.toHaveProperty("harnessColors");
     } finally {
@@ -847,7 +1007,7 @@ describe("chats.db", () => {
 
     const db = new ChatsDb(file);
     try {
-      expect(db.version()).toBe(44);
+      expect(db.version()).toBe(45);
       expect(new Configuration(db.db).accounts().accounts).toEqual([
         { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription", email: null, maxParallel: 2, enabled: true },
       ]);
@@ -871,7 +1031,7 @@ describe("chats.db", () => {
 
   it("applies its migrations and keeps the last notifications", async () => {
     const db = new ChatsDb(join(await tempDir(), "chats.db"));
-    expect(db.version()).toBe(44);
+    expect(db.version()).toBe(45);
     expect(db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'catalog_node_waits'").get()).toEqual({ name: "catalog_node_waits" });
     for (let i = 0; i < notificationsKept + 3; i++) db.addNotification({ kind: "job", title: `n${i}`, body: "" }, 1000 + i);
     const kept = db.notifications();
@@ -894,7 +1054,7 @@ describe("chats.db", () => {
       UPDATE schema_version SET version = 5`);
     old.close();
     const db = new ChatsDb(file);
-    expect(db.version()).toBe(44);
+    expect(db.version()).toBe(45);
     expect(db.messages(assistantChat)).toEqual([]);
     db.close();
   });

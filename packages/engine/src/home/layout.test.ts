@@ -41,7 +41,7 @@ describe("PECORE_HOME layout", () => {
       expect(catalog.content("custom.md")).toBe("My context");
       expect(catalog.recipe("old-shipped")).toBeNull();
       expect(catalog.recipe("my-recipe")).toMatchObject({ description: "Kept" });
-      expect(catalog.content("spec-writer.md")).toContain("Open relevant attachments");
+      expect(catalog.content("spec-reviewer.md")).toContain("Open relevant attachments");
       expect(db.db.prepare("SELECT format FROM catalog_version").pluck().get()).toBe(templatesFormat);
     } finally {
       db.close();
