@@ -7,7 +7,7 @@ import { ProjectManagerAvatar } from "../components/ProjectManager";
 import { Button } from "../ds/button";
 import { Badge, Card } from "../ds/feedback";
 import * as icons from "../ds/icons";
-import { PlusIcon, SparkIcon } from "../ds/icons";
+import { PlusIcon, RefreshIcon, SparkIcon } from "../ds/icons";
 import g from "./gallery.module.css";
 
 export function slug(title: string): string {
@@ -343,6 +343,14 @@ export function Surfaces() {
       <Example caption="Card with title and action">
         <Card title="Recent jobs" actions={<Button size="sm" variant="ghost">View all</Button>}>
           <span className={g.muted}>Content sits in the card body.</span>
+        </Card>
+      </Example>
+      <Example caption="Card with a description and a footer">
+        <Card title="Accounts" description="The accounts this app uses." footer={<>
+          <Button size="sm">Show unavailable</Button>
+          <Button size="sm" icon={<RefreshIcon />}>Check</Button>
+        </>}>
+          <span className={g.muted}>A panel puts its actions in a footer, aligned right.</span>
         </Card>
       </Example>
       <Example caption="Card, padded">

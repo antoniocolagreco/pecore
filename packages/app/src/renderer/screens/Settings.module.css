@@ -57,38 +57,7 @@
 .groups {
   display: flex;
   flex-direction: column;
-  gap: 32px;
-}
-
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.groupHeader {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.groupHeading {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.groupTitle {
-  margin: 0;
-  font-size: var(--text-size-lg);
-  font-weight: 650;
-}
-
-.groupDescription {
-  margin: 0;
-  color: var(--text-2);
+  gap: 16px;
 }
 
 .groupText {
@@ -155,7 +124,17 @@
 }
 
 .rowTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-weight: 600;
+}
+
+.rowName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rowDetail {
@@ -177,12 +156,6 @@
   height: 8px;
   border-radius: 50%;
   background: var(--success);
-}
-
-.panelActions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .rowActions {

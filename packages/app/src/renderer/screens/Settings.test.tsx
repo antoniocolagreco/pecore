@@ -6,6 +6,8 @@ import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ui } from "../components/ui";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
+import buttonCss from "../ds/button.module.css";
+import cardCss from "../ds/feedback.module.css";
 import { Settings } from "./Settings";
 import css from "./Settings.module.css";
 
@@ -36,7 +38,7 @@ it("shows the logged-in Jira account in Trackers and refreshes it with the group
     site, account: { id: "jira-login", kind: "service", service: "Jira", tool: "acli", user: "alice@example.test" },
   } : fallback(route));
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("header")!;
+  const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   await screen.findByText("alice@example.test");
   expect(screen.queryByRole("heading", { name: "Atlassian" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Jira" })).toBeNull();
@@ -85,6 +87,62 @@ it("shows a healthy dot, no status badge, the CodeCommit region and monospace ac
 
   const github: HTMLElement = within(forge).getByText("GitHub").closest("li")!;
   expect(within(github).getByText("github.com").className).toContain(css.mono);
+});
+
+it("draws AI tools, Git hosting and Trackers as cards with a description and a footer", async () => {
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const panels = [
+    { name: "AI tools", description: "The AI tools that run agents and chat.", first: "Show unavailable" },
+    { name: "Git hosting", description: "The accounts used to push branches and open pull requests.", first: "Add account" },
+    { name: "Trackers", description: "The accounts used to read and update tickets.", first: "Show unavailable" },
+  ];
+  for (const { name, description, first } of panels) {
+    const panel: HTMLElement = (await screen.findByRole("heading", { name })).closest("section")!;
+    expect(panel.className).toContain(cardCss.card);
+    expect(within(panel).getByText(description)).toBeTruthy();
+    const footer: HTMLElement = panel.lastElementChild as HTMLElement;
+    expect(footer.tagName).toBe("FOOTER");
+    const buttons: string[] = within(footer).getAllByRole("button").map((button) => button.textContent ?? "");
+    expect(buttons).toEqual([first, "Check"]);
+  }
+});
+
+it("puts the state next to the name, Edit before the switch and the switch last in every row", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
+    { id: "atlassian", kind: "service", service: "Atlassian", tool: "atlassian", user: "Atlassian account", site: "team.atlassian.net" },
+  ] });
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"recheckAccount">) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getActiveJira") return null;
+    if (route === "recheckAccount") return { state: input?.params?.id === "atlassian" ? "logged_out" : "logged_in" };
+    return fallback(route);
+  });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
+  const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
+  const github: HTMLElement = (await within(forge).findByText("GitHub")).closest("li")!;
+  const jira: HTMLElement = (await within(trackers).findByText("Jira")).closest("li")!;
+  const githubName: HTMLElement = within(github).getByText("GitHub");
+  const githubDot: HTMLElement = await within(github).findByRole("img", { name: "Logged in" });
+  expect(githubDot.parentElement).toBe(githubName.parentElement);
+  const jiraName: HTMLElement = within(jira).getByText("Jira");
+  const jiraState: HTMLElement = await within(jira).findByText("Logged out");
+  expect(jiraState.previousElementSibling).toBe(jiraName);
+
+  const edit: HTMLButtonElement = within(github).getByRole("button", { name: "Edit" });
+  expect(edit.className).toContain(buttonCss.ghost);
+  expect(edit.className).toContain(buttonCss.iconOnly);
+  expect(edit.querySelector("svg")).toBeTruthy();
+  expect(edit.textContent).toBe("");
+  expect(within(jira).queryByRole("button", { name: "Edit" })).toBeNull();
+
+  for (const row of [github, jira]) {
+    const actions: HTMLElement = row.firstElementChild!.lastElementChild as HTMLElement;
+    const toggle: HTMLElement = within(row).getByRole("switch");
+    expect(actions.lastElementChild!.contains(toggle)).toBe(true);
+  }
 });
 
 it("shows one Jira row with its site when the CLI login and the Jira account match", async () => {
@@ -322,7 +380,7 @@ it("finds a Jira CLI login with Trackers Check without reopening Settings", asyn
   let active: RouteResult<"getActiveJira"> = null;
   api.call.mockImplementation(async (route: string) => route === "getActiveJira" ? active : fallback(route));
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("header")!;
+  const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   const check: HTMLButtonElement = within(trackers).getByRole("button", { name: "Check" });
   expect(check.disabled).toBe(false);
   active = {
@@ -446,7 +504,7 @@ it("restores the Settings filter and scroll without jumping to the original sect
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const viewport = () => screen.getByRole("heading", { name: "Settings", level: 1 }).closest<HTMLElement>(`.${ui.page}`)!;
   await screen.findByRole("heading", { name: "Appearance" });
-  const aiTools: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("header")!;
+  const aiTools: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("section")!;
   await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
   viewport().scrollTop = 760;
   fireEvent.scroll(viewport());
@@ -454,7 +512,7 @@ it("restores the Settings filter and scroll without jumping to the original sect
   await act(() => router.navigate("/elsewhere"));
   await act(() => router.navigate(-1));
   await screen.findByRole("heading", { name: "Appearance" });
-  expect(within(screen.getByRole("heading", { name: "AI tools" }).closest("header")!).getByRole("button", { name: "Hide unavailable" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(screen.getByRole("heading", { name: "AI tools" }).closest("section")!).getByRole("button", { name: "Hide unavailable" }).getAttribute("aria-pressed")).toBe("true");
   expect(viewport().scrollTop).toBe(760);
 });
 
@@ -515,7 +573,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
   });
   const user = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("header")!;
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   expect(screen.queryByText("Pi")).toBeNull();
 
   await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
@@ -567,7 +625,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
     }
   });
   expect(within((await screen.findByRole("img", { name: "Logged in" })).closest("li")!).queryByLabelText("Login progress")).toBeNull();
-  const header: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("header")!;
+  const header: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("section")!;
   const check: HTMLButtonElement = within(header).getByRole("button", { name: "Check" });
   await waitFor(() => expect(check.disabled).toBe(false));
   api.call.mockClear();
@@ -659,7 +717,7 @@ it("starts only one login from a missing AI tool row", async () => {
   });
   const user = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("header")!;
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
   const codex: HTMLElement = (await screen.findByText("Codex")).closest("li")!;
   const button: HTMLButtonElement = within(codex).getByRole("button", { name: "Log in" });
@@ -735,7 +793,7 @@ it("lists the AI tools in Accounts in protected mode and keeps them out of Prote
   expect(within(protectedSection).queryByRole("list")).toBeNull();
   expect(within(protectedSection).queryByRole("button", { name: "Log in" })).toBeNull();
 
-  const header: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("header")!;
+  const header: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("section")!;
   const check: HTMLButtonElement = within(header).getByRole("button", { name: "Check" });
   await waitFor(() => expect(check.disabled).toBe(false));
   api.call.mockClear();
@@ -791,7 +849,7 @@ it("keeps the AI tools in Accounts when protected mode changes", async () => {
   expect(within(protectedSection()).queryByText("Claude Code")).toBeNull();
 });
 
-it("keeps AI tool colours fixed and puts the state badge last", async () => {
+it("keeps AI tool colours fixed and puts the state next to the name", async () => {
   const fallback = api.call.getMockImplementation()!;
   api.call.mockImplementation(async (route: string) => {
     if (route === "getSetup") return { workingAccounts: [], harnesses: [
@@ -804,7 +862,7 @@ it("keeps AI tool colours fixed and puts the state badge last", async () => {
   });
   const user = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("header")!;
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
   const codex: HTMLElement = (await screen.findByText("Codex")).closest("li")!;
   expect(within(codex).queryByRole("button", { name: "Colour" })).toBeNull();
@@ -812,15 +870,13 @@ it("keeps AI tool colours fixed and puts the state badge last", async () => {
   expect(codexLogo).toBeTruthy();
   expect((codexLogo.parentElement as HTMLElement).getAttribute("style")).toBeNull();
   const badge: HTMLElement = within(codex).getByText("Logged out");
-  const actions: HTMLElement = within(codex).getByRole("button", { name: "Log in" }).parentElement!;
-  expect(actions.contains(badge)).toBe(true);
-  expect(actions.lastElementChild).toBe(badge);
-  expect(codex.firstElementChild!.lastElementChild).toBe(actions);
+  expect(badge.previousElementSibling).toBe(within(codex).getByText("Codex"));
+  expect(codex.firstElementChild!.lastElementChild).toBe(within(codex).getByRole("button", { name: "Log in" }).parentElement);
   const grok: HTMLElement = (await screen.findByText("Grok")).closest("li")!;
   expect(grok.querySelector('[data-ai-logo="grok"]')).toBeTruthy();
   expect(within(grok).queryByRole("button")).toBeNull();
   const grokBadge: HTMLElement = within(grok).getByText("Coming soon");
-  expect(grokBadge.parentElement).toBe(grok.firstElementChild!.lastElementChild);
+  expect(grokBadge.previousElementSibling).toBe(within(grok).getByText("Grok"));
 });
 
 it.each([
@@ -874,8 +930,8 @@ it("checks only the accounts in the selected panel and keeps Check out of accoun
   });
   const user = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const modelHeader: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("header")!;
-  const forgeHeader: HTMLElement = screen.getByRole("heading", { name: "Git hosting" }).closest("header")!;
+  const modelHeader: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
+  const forgeHeader: HTMLElement = screen.getByRole("heading", { name: "Git hosting" }).closest("section")!;
   const modelCheck: HTMLButtonElement = within(modelHeader).getByRole("button", { name: "Check" });
   const forgeCheck: HTMLButtonElement = within(forgeHeader).getByRole("button", { name: "Check" });
   await waitFor(() => {
@@ -898,7 +954,7 @@ it("checks only the accounts in the selected panel and keeps Check out of accoun
     ["recheckAccount", { params: { id: "gitlab" } }],
   ]);
 
-  const trackerHeader: HTMLElement = screen.getByRole("heading", { name: "Trackers" }).closest("header")!;
+  const trackerHeader: HTMLElement = screen.getByRole("heading", { name: "Trackers" }).closest("section")!;
   const trackerCheck: HTMLButtonElement = within(trackerHeader).getByRole("button", { name: "Check" });
   await waitFor(() => expect(trackerCheck.disabled).toBe(false));
   api.call.mockClear();
@@ -978,7 +1034,7 @@ it.each([
 ])("only asks for the fields needed by $service", async ({ service, placeholder, server, aws, required }) => {
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const forgeHeader: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("header")!;
+  const forgeHeader: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   const add: HTMLButtonElement = within(forgeHeader).getByRole("button", { name: "Add account" });
   await waitFor(() => expect(add.disabled).toBe(false));
   await user.click(add);
@@ -1038,7 +1094,7 @@ it.each([
   });
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const forgeHeader: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("header")!;
+  const forgeHeader: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   const add: HTMLButtonElement = within(forgeHeader).getByRole("button", { name: "Add account" });
   await waitFor(() => expect(add.disabled).toBe(false));
   await user.click(add);

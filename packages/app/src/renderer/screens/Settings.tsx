@@ -13,11 +13,11 @@ import { useViewState } from "../components/useViewState";
 import { AiLogo } from "../components/AiLogo";
 import { harnessName } from "../components/AgentFields";
 import { HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
-import { Button } from "../ds/button";
+import { Button, IconButton } from "../ds/button";
 import { Switch } from "../ds/choice";
 import { Alert, Badge, Card } from "../ds/feedback";
 import { PasswordField, TextField } from "../ds/field";
-import { CheckCircleIcon, AlertIcon, EyeIcon, EyeOffIcon, PlusIcon, RefreshIcon } from "../ds/icons";
+import { CheckCircleIcon, AlertIcon, EyeIcon, EyeOffIcon, PencilIcon, PlusIcon, RefreshIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
 import { NumberField, Segmented } from "../ds/values";
@@ -153,14 +153,17 @@ function AccountRow({ name, detail, state, checking, badge, actions, logo, muted
     <div className={s.rowMain}>
       <span className={s.avatar} aria-hidden>{logo ? <AiLogo logo={logo} size="md" /> : initials(name)}</span>
       <div className={s.rowText}>
-        <span className={s.rowTitle}>{name}</span>
+        <span className={s.rowTitle}>
+          <span className={s.rowName}>{name}</span>
+          {badge}{stateBadge(state, checking)}
+        </span>
         {detail && <span className={s.rowDetail}>{detail}</span>}
       </div>
-      <div className={s.rowActions}>
+      {(actions || (enabled !== undefined && onEnabledChange && switchLabel)) && <div className={s.rowActions}>
+        {actions}
         {enabled !== undefined && onEnabledChange && switchLabel &&
           <Switch label={<span className={s.visuallyHidden}>{switchLabel}</span>} checked={enabled} disabled={toggleDisabled} onCheckedChange={onEnabledChange} />}
-        {actions}{badge}{stateBadge(state, checking)}
-      </div>
+      </div>}
     </div>
     {children && <div className={s.rowExtra}>{children}</div>}
   </li>;
@@ -201,7 +204,7 @@ function MissingHarnessRow({ harness, detail, state, checking, locked, canLogin 
 }
 
 function LoginControls({ title, description, actions, children, accounts, protectedMode = false, kind = "model", hideMissing = false, pendingLogin, onLoginStarted, onEdit, extra, rowOverrides, refresh, onStateChange, onLoginComplete, autoCheckKinds = ["forge", "service"], pendingTracker, onPendingDismiss, onEnabledChange, toggleDisabled = false }: {
-  title?: string; description?: ReactNode; actions?: ReactNode; children?: ReactNode;
+  title: string; description?: ReactNode; actions?: ReactNode; children?: ReactNode;
   accounts: Account[]; protectedMode?: boolean; kind?: "model" | "tool"; hideMissing?: boolean;
   pendingLogin?: string; onLoginStarted?(): void; onEdit?(account: ForgeAccount): void; extra?: ExtraAccountRow[];
   rowOverrides?: Record<string, RowOverride>; refresh?(): Promise<unknown> | void; onStateChange?(id: string, state: string): void; onLoginComplete?(id: string): void; autoCheckKinds?: ("forge" | "service")[];
@@ -353,8 +356,8 @@ function LoginControls({ title, description, actions, children, accounts, protec
           actions={<>
             {enabled && (account.tool === "gh" || account.tool === "glab" || account.tool === "atlassian" || account.tool === "linear") && state !== "logged_in" &&
               <Button size="sm" variant="primary" disabled={locked || busy} onClick={() => void start.run(account)}>Log in</Button>}
-            {account.kind === "forge" && onEdit && <Button size="sm" variant="ghost" disabled={locked || busy} onClick={() => onEdit(account)}>Edit</Button>}
             {enabled && override?.actions}
+            {account.kind === "forge" && onEdit && <IconButton label="Edit" icon={<PencilIcon />} disabled={locked || busy} onClick={() => onEdit(account)} />}
           </>}>
           {id && <LoginOutput id={id} progress={output} running={!output?.done && account.tool !== "atlassian" && account.tool !== "linear"} />}
         </AccountRow>;
@@ -378,17 +381,7 @@ function LoginControls({ title, description, actions, children, accounts, protec
     </ul>}
     {children}
   </>;
-  if (title) return <section className={s.group}>
-    <header className={s.groupHeader}>
-      <div className={s.groupHeading}>
-        <h3 className={s.groupTitle}>{title}</h3>
-        {description && <p className={s.groupDescription}>{description}</p>}
-      </div>
-      <div className={s.panelActions}>{actions}{checkButton}</div>
-    </header>
-    {rows}
-  </section>;
-  return <>{visible.length > 0 && <div className={s.sectionActions}>{checkButton}</div>}{rows}</>;
+  return <Card title={title} description={description} footer={<>{actions}{checkButton}</>}>{rows}</Card>;
 }
 
 function ForgeAccountDialog({ account, onClose, onSave, taken }: { account?: ForgeAccount; onClose(): void; onSave(account: ForgeAccount): Promise<boolean>; taken: string[] }) {
@@ -579,7 +572,7 @@ export function Settings() {
         <Section id="accounts" title="Accounts" description={`The AI tools, code hosting and tracker accounts ${appName} works with.`} plain>
           <ErrorText error={accounts.error ?? accounts.loadError ?? discovery.error} />
           <div className={s.groups}>
-            <LoginControls title="AI tools" description={actualProtected ? "Runs as pecore-agent" : undefined} accounts={accounts.value?.accounts ?? []} protectedMode={actualProtected} hideMissing={!showUnavailable}
+            <LoginControls title="AI tools" description={actualProtected ? "Runs as pecore-agent" : "The AI tools that run agents and chat."} accounts={accounts.value?.accounts ?? []} protectedMode={actualProtected} hideMissing={!showUnavailable}
               onEnabledChange={toggleAccount} toggleDisabled={!connected || accounts.saving}
               actions={<Button size="sm" icon={showUnavailable ? <EyeOffIcon /> : <EyeIcon />} aria-pressed={showUnavailable}
                 onClick={() => setShowUnavailable(!showUnavailable)}>{showUnavailable ? "Hide unavailable" : "Show unavailable"}</Button>}>
@@ -588,7 +581,7 @@ export function Settings() {
               {!showUnavailable && <DiscoveringProviders providers={pendingHarnesses} />}
               {showUnavailable && <ComingSoonTools />}
             </LoginControls>
-            <LoginControls title="Git hosting" accounts={accounts.value?.accounts.filter(({ kind }) => kind === "forge") ?? []} kind="tool" pendingLogin={pendingLogin}
+            <LoginControls title="Git hosting" description="The accounts used to push branches and open pull requests." accounts={accounts.value?.accounts.filter(({ kind }) => kind === "forge") ?? []} kind="tool" pendingLogin={pendingLogin}
               onEnabledChange={toggleAccount} toggleDisabled={!connected || accounts.saving}
               onLoginStarted={() => setPendingLogin(undefined)} onEdit={setForgeDialog} rowOverrides={forgeRows}
               onStateChange={(id, state) => setAccountStates((old) => ({ ...old, [id]: state }))}
@@ -598,7 +591,7 @@ export function Settings() {
                 <p className={s.groupText}>Add an account, on a public service or on your own server, to push branches and open pull requests.</p>}
               <DiscoveringProviders providers={pendingForges} />
             </LoginControls>
-            <LoginControls title="Trackers" accounts={visibleTrackers} kind="tool" pendingTracker={trackerLogin}
+            <LoginControls title="Trackers" description="The accounts used to read and update tickets." accounts={visibleTrackers} kind="tool" pendingTracker={trackerLogin}
               onEnabledChange={toggleAccount} toggleDisabled={!connected || accounts.saving}
               onPendingDismiss={() => { trackerChecked.current = null; setTrackerLogin(undefined); setTrackerDone(null); startTracker.clear(); }}
               refresh={async () => { await call("discoverAccounts"); await jira.reload(); }}
