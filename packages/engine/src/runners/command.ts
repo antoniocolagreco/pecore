@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { artifactTypes } from "@pecore/schemas";
-import type { ArtifactType, CommandNode, FailureReason, OutcomeRule, OutputRule, RepositoryNode } from "@pecore/schemas";
+import type { ArtifactType, CommandNode, FailureReason, OutcomeRule, OutputRule } from "@pecore/schemas";
 import { FsAsError, readFileAs } from "../workdir/fs-as";
 import { gitIdentityEnv } from "../workdir/git-as";
 import { placeholderEnv, placeholderValues, substituteArgv } from "./placeholders";
@@ -16,7 +16,7 @@ import type { ProbeResult } from "./probe";
 export type CommandInput = { type: ArtifactType; content: string };
 
 export type CommandRun<Output extends string = ArtifactType> = {
-  node: Pick<CommandNode, "name" | "timeoutSec" | "script" | "outcomeRules"> & Pick<RepositoryNode, "probe" | "probeRules" | "mergedCheck" | "mergedCheckRules">;
+  node: Pick<CommandNode, "name" | "timeoutSec" | "script" | "outcomeRules" | "probe" | "probeRules" | "mergedCheck" | "mergedCheckRules">;
   outputs: (outcome: string) => [Output, OutputRule][];
   nodeDir: string;
   sidecars?: Readonly<Record<string, string>> | undefined;

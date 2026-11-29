@@ -1,8 +1,9 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { z } from "zod";
-import { Node, Project, Recipe, unknownPlaceholders, upgradeLegacyNode } from "@pecore/schemas";
+import { hasCommandAccount, Node, Project, Recipe, unknownPlaceholders, upgradeLegacyNode } from "@pecore/schemas";
 import type { Accounts, AgentDefinitions, Profiles, Settings, Tiers } from "@pecore/schemas";
+import { chooseCheckCi, legacyCiSetting, migrateCiRecipe } from "./check-ci";
 import { checkRecipe } from "./recipe-check";
 import type { Catalog } from "../store/catalog";
 
@@ -47,7 +48,7 @@ async function parseFile<S extends z.ZodType>(file: string, schema: S, prepare?:
 export function nodeSidecars(node: Node): [string, string][] {
   const sidecars: [string, string][] = [];
   if (node.kind === "agent") sidecars.push(["prompt", node.prompt]);
-  if (node.kind === "repository") {
+  if (hasCommandAccount(node)) {
     if (node.probe && !Array.isArray(node.probe)) sidecars.push(["repeat check", node.probe.script]);
     if (node.mergedCheck && !Array.isArray(node.mergedCheck)) sidecars.push(["merge check", node.mergedCheck.script]);
   }
@@ -142,11 +143,29 @@ export async function loadDefinitions(dir: string, opts: { checkRecipes: boolean
     errors.push(...r.errors);
     if (r.value) nodes.set(r.value.name, r.value);
   }
+  const installCi = (ci?: Parameters<typeof chooseCheckCi>[1]): string => {
+    const node = chooseCheckCi((name) => nodes.get(name), ci);
+    nodes.set(node.name, node);
+    return node.name;
+  };
+  if (opts.legacyProject && hasCommandAccount(nodes.get("wait-for-ci"))) {
+    installCi();
+    nodes.delete("wait-for-ci");
+  }
   const recipeFiles = await jsonFiles(join(dir, "recipes"));
   for (const file of recipeFiles) {
-    const r = await loadRecipeFile(file);
+    const r = !opts.legacyProject ? await loadRecipeFile(file) : await parseFile(file, Recipe, (value) => {
+      if (!value || typeof value !== "object") return value;
+      const { ci, ...recipe } = value as { ci?: unknown };
+      const parsed = Recipe.safeParse(recipe);
+      const config = legacyCiSetting.safeParse(ci);
+      if (!parsed.success || (ci !== undefined && !config.success)) return value;
+      return migrateCiRecipe(parsed.data, installCi, config.data).recipe;
+    });
     errors.push(...r.errors);
-    if (r.value) recipes.set(r.value.name, r.value);
+    if (r.value && !opts.legacyProject && r.value.name !== basename(file, ".json")) {
+      errors.push({ file, path: "name", message: `name must match the file name ${basename(file, ".json")}` });
+    } else if (r.value) recipes.set(r.value.name, r.value);
   }
   if (opts.checkRecipes) {
     for (const file of recipeFiles) {

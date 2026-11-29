@@ -1,5 +1,5 @@
 import { monotonicFactory } from "ulid";
-import { isForgeOperation, templateTitle } from "@pecore/schemas";
+import { hasCommandAccount, isForgeOperation, templateTitle } from "@pecore/schemas";
 import type { Artifact, JobDefinitions, Node, Recipe } from "@pecore/schemas";
 import { checkRecipe, hasCommitNode, recipeParameterIssues } from "../definitions/recipe-check";
 import { definitionHash, jobDefinitions, jobNodes, snapshotNode } from "../definitions/snapshot";
@@ -67,7 +67,7 @@ export async function prepareJob(ctx: ProjectContext, name: string): Promise<{ r
   const uses: Set<string> = new Set(Object.values(recipe.nodes).map(({ use }) => use));
   for (const use of uses) {
     const node: Node | undefined = nodes.get(use);
-    if (node?.kind !== "repository" || node.script || !isForgeOperation(use)) continue;
+    if (!hasCommandAccount(node) || node.script || !isForgeOperation(use)) continue;
     try {
       const entry = await repositoryDefinition(ctx, node, repositoryAccount(ctx, node));
       entries[use] = entry;
@@ -83,7 +83,7 @@ export async function prepareJob(ctx: ProjectContext, name: string): Promise<{ r
     if (Object.hasOwn(entries, use)) continue;
     const node: Node = nodes.get(use)!;
     try {
-      entries[use] = await (node.kind === "repository"
+      entries[use] = await (hasCommandAccount(node)
         ? repositoryDefinition(ctx, node, repositoryAccount(ctx, node), sidecars)
         : snapshotNode(node, nodeDir, sidecars));
     } catch (error) {

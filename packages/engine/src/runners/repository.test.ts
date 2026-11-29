@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Node, Recipe } from "@pecore/schemas";
+import { hasCommandAccount, Node, Recipe } from "@pecore/schemas";
 import { afterEach, expect, it, vi } from "vitest";
 import { apiProject } from "../../test/api-project";
 import { forgeAccount } from "../../test/fake-forge";
@@ -28,7 +28,7 @@ it("verifies branch delivery against the actual remote job commit", async () => 
   try {
     const { ctx } = engine.project("demo");
     const template: Node | undefined = ctx.defs.nodes.get("open-pr");
-    if (template?.kind !== "repository") throw new Error("Expected Open PR");
+    if (!hasCommandAccount(template)) throw new Error("Expected Open PR");
     const { definition, sidecars } = await repositoryDefinition(ctx, template, { ...forgeAccount, forge: "git", tool: "git", host: "git.example.com" });
     const run: CommandRun = {
       node: definition, outputs: outcomeOutputs(definition), inlineScript: definition.script, sidecars,
@@ -51,7 +51,7 @@ it("passes the repository path to the CodeCommit credential helper", () => {
   expect(credentialHelper("!aws codecommit credential-helper $@")).toContain("credential.useHttpPath=true");
 });
 
-it("requires a Repository account and passes its credentials only to the Repository step", async () => {
+it("passes credentials only to a Command with an account and runs it in an empty folder", async () => {
   const bin: string = await tempDir();
   await writeFile(join(bin, "gh"), '#!/bin/sh\ntest "$*" = "auth token --user tester --hostname github.com" && printf fixture-token\n', { mode: 0o700 });
   vi.stubEnv("PATH", bin + ":" + process.env.PATH);
@@ -62,9 +62,10 @@ it("requires a Repository account and passes its credentials only to the Reposit
   try {
     const { ctx, executor } = engine.project("demo");
     const publish: Node = Node.parse({
-      name: "publish", kind: "repository", description: "Publish a branch", account: forgeAccount.id,
-      script: 'test "$GH_TOKEN" = fixture-token && test "$GH_HOST" = github.com && test ! -e .git',
+      name: "publish", kind: "command", timeoutSec: 120, changesFiles: false, description: "Publish a branch", account: forgeAccount.id,
+      script: 'test "$GH_TOKEN" = fixture-token && test "$GH_HOST" = github.com && test -z "$(ls -A)" && test "$PECORE_WORKDIR" = "$PWD" && echo "$GH_TOKEN"',
       outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
+      outputs: { done: "log" }, outputRules: { done: { stdoutLastLine: "" } },
     });
     const check: Node = Node.parse({
       name: "check", kind: "command", description: "Check the worktree", timeoutSec: 30, changesFiles: false,
@@ -95,6 +96,16 @@ it("requires a Repository account and passes its credentials only to the Reposit
     ctx.forgeAccount = (id) => id === forgeAccount.id ? forgeAccount : undefined;
     await executor.tick(id);
     await expect.poll(() => executor.job(id).state).toBe("succeeded");
+    const report = executor.artifacts(id).find(({ type, run }) => type === "log" && run.startsWith("publish"));
+    expect(ctx.db.requireArtifact(report!).toString("utf8")).toBe("[redacted]");
+    if (!hasCommandAccount(publish)) throw new Error("Expected a Command with an account");
+    const resolved = await repositoryDefinition(ctx, publish, forgeAccount);
+    await expect(runCommandNode({
+      node: resolved.definition, outputs: outcomeOutputs(resolved.definition), nodeDir: ctx.defs.nodeDir,
+      params: {}, user: "pecore-agent", workdir: ctx.dir, inputs: [], remote: true, inlineScript: resolved.definition.script,
+      context: { project: { repoDir: join(ctx.dir, "repo.git"), repoUrl: null, baseBranch: "main" }, ticketId: null },
+      extraEnv: { GH_TOKEN: "fixture-token", GH_HOST: "github.com" },
+    })).resolves.toMatchObject({ outcome: "done", outputs: [{ type: "log", content: "[redacted]" }] });
   } finally {
     await close();
   }

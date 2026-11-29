@@ -38,7 +38,7 @@ export function recipeForBranchDelivery(input: Recipe): Recipe {
     const edges = recipe.edges.filter(({ from }) => from === id);
     const delivery = edges[0]?.to;
     if (!delivery || !deliveryIds.has(delivery) || edges.length !== 1 || edges[0]?.on !== "success") continue;
-    if (recipe.ends?.some(({ from }) => from === id) || recipe.successOutcomes.some((outcome) => outcome.startsWith(id + ":")) || recipe.ci?.after === id) continue;
+    if (recipe.ends?.some(({ from }) => from === id) || recipe.successOutcomes.some((outcome) => outcome.startsWith(id + ":"))) continue;
     if (Object.entries(recipe.nodes).some(([consumer, node]) => node.requires.includes(id) || (consumer !== delivery && node.reads.includes(id)))) continue;
     recipe.edges = recipe.edges.filter(({ from }) => from !== id).map((edge) => edge.to === id ? { ...edge, to: delivery } : edge);
     if (recipe.start === id) recipe.start = delivery;

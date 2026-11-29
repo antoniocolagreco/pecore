@@ -69,6 +69,12 @@ const local = {
 };
 
 describe("recipe check", () => {
+  it("rejects the retired recipe CI setting", () => {
+    expect(Recipe.safeParse({
+      name: "old-ci", description: "Old CI setting",
+      ci: { after: "pr", on: "success", intervalSec: 30, timeoutSec: 120, maxCorrections: 0, checks: ["tests"] },
+    }).success).toBe(false);
+  });
   it("accepts a valid recipe and knows it has a commit node", () => {
     expect(checkRecipe(recipe(local), nodes, false)).toEqual([]);
     expect(hasCommitNode(recipe(local), nodes)).toBe(true);
@@ -76,16 +82,8 @@ describe("recipe check", () => {
 
   it("produces no artifacts for the wait timeout outcome", () => {
     const wait = check("poll", ["success"], { wait: { intervalSec: 30, timeoutSec: 300 } });
-    const r = recipe({
-      start: "poll",
-      nodes: { poll: { use: "poll" } },
-      ends: [
-        { from: "poll", on: "success", result: "succeeded" },
-        { from: "poll", on: "timeout", result: "failed" },
-      ],
-    });
-    expect(producedOn(r, "poll", wait, "timeout")).toEqual([]);
-    expect(producedOn(r, "poll", wait, "success")).toEqual(["log"]);
+    expect(producedOn(wait, "timeout")).toEqual([]);
+    expect(producedOn(wait, "success")).toEqual(["log"]);
   });
 
   it("requires each outcome to continue or reach End", () => {
@@ -164,15 +162,15 @@ describe("recipe check", () => {
     expect(() => recipe({ ...local, nodes: { ...local.nodes, lint: { use: "lint", optional: true } } })).toThrow(/optional/);
   });
 
-  it("rejects params overrides on Repository nodes", () => {
-    const repository: Node = Node.parse({ name: "push", description: "Push", kind: "repository", script: "true", account: "project.account",
+  it("rejects params overrides on Commands with an account", () => {
+    const repository: Node = Node.parse({ name: "push", description: "Push", kind: "command", timeoutSec: 120, changesFiles: false, script: "true", account: "project.account",
       outcomes: ["pushed", "failed"], outcomeRules: [{ exitCode: 0, outcome: "pushed" }] });
     const r = recipe({ start: "push", successOutcomes: ["push:pushed"], nodes: { push: { use: "push", params: { x: 1 } } } });
-    expect(checkRecipe(r, new Map([["push", repository]]), true)).toContainEqual({ path: "nodes.push.params", message: "Recipes cannot change parameters for Repository nodes." });
+    expect(checkRecipe(r, new Map([["push", repository]]), true)).toContainEqual({ path: "nodes.push.params", message: "Recipes cannot change parameters for Commands with an account." });
   });
 
   it("rejects a node that needs the project's remote repository only when the project has none (decision 72)", () => {
-    const push: Node = Node.parse({ name: "git-push", description: "Push a branch", kind: "repository", script: "true", account: "project.account",
+    const push: Node = Node.parse({ name: "git-push", description: "Push a branch", kind: "command", timeoutSec: 120, changesFiles: false, script: "true", account: "project.account",
       outcomes: ["pushed", "failed"], outcomeRules: [{ exitCode: 0, outcome: "pushed" }] });
     const r = recipe({ start: "push", successOutcomes: ["push:pushed"], nodes: { push: { use: "git-push" } } });
     const pushNodes = new Map<string, Node>([["git-push", push]]);
@@ -313,7 +311,7 @@ describe("phase 1 gate: shipped templates", () => {
     const { nodes } = await loadTemplates(shippedTemplates);
     const commands: Extract<Node, { kind: "command" }>[] = [...nodes.values()].filter((node): node is Extract<Node, { kind: "command" }> => node.kind === "command");
     expect(commands.length).toBeGreaterThan(0);
-    expect(commands.every((node) => node.script.trim() !== "")).toBe(true);
+    expect(commands.filter((node) => !node.script).map(({ name }) => name)).toEqual(["open-pr"]);
     expect(nodes.get("vitest")).toMatchObject({ kind: "command", script: expect.stringContaining("$PECORE_PARAMS_SUITE") });
     expect(nodes.get("vitest")).not.toHaveProperty("command");
   });

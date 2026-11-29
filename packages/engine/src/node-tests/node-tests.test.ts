@@ -788,15 +788,15 @@ describe("node tests", () => {
     }
   });
 
-  it("explains that Repository nodes cannot be tested", async () => {
+  it("explains that Commands with an account cannot be tested", async () => {
     const { call, close } = await setup();
     try {
       const node = Node.parse({
-        name: "publish", description: "Publish", kind: "repository", account: "project.account",
-        script: "git status", outcomes: ["success"], changesFiles: false,
+        name: "publish", description: "Publish", kind: "command", changesFiles: false, timeoutSec: 120, account: "project.account",
+        script: "git status", outcomes: ["success"],
         outcomeRules: [{ exitCode: 0, outcome: "success" }],
       });
-      await expect(call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("Repository nodes") });
+      await expect(call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("Commands with an account") });
     } finally {
       await close();
     }

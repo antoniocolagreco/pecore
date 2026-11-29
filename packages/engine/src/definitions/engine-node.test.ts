@@ -19,8 +19,8 @@ async function setup() {
     join(lib, "nodes", "notify.json"),
     JSON.stringify({
       name: "notify",
-      description: "a repository node",
-      kind: "repository",
+      description: "a Command with an account",
+      kind: "command",
       account: "git-fixture",
       script: `echo first >> ${marker(root)}`,
       probe: ["/bin/sh", "-c", "exit 0"],
@@ -34,7 +34,7 @@ async function setup() {
       timeoutSec: 30,
     }),
   );
-  await writeFile(join(lib, "recipes", "notify.json"), JSON.stringify({ name: "notify", description: "one repository node", start: "n", successOutcomes: ["n:done"], nodes: { n: { use: "notify" } } }));
+  await writeFile(join(lib, "recipes", "notify.json"), JSON.stringify({ name: "notify", description: "one Command with an account", start: "n", successOutcomes: ["n:done"], nodes: { n: { use: "notify" } } }));
   const home: string = join(root, "home");
   await setTestConfiguration(home, "accounts", { accounts: [{ id: "git-fixture", kind: "forge", forge: "git", tool: "git", host: "forge.example.com", user: "", author: { name: "", email: "" } }] });
   const engine = await Engine.start({ home, templates: lib });
@@ -52,7 +52,7 @@ async function until<T>(fn: () => T | undefined | false, ms = 10000): Promise<T>
   }
 }
 
-describe("repository nodes", () => {
+describe("commands with an account", () => {
   it("closes obsolete approval items on restart without starting a queued draft", async () => {
     const { home, lib, engine, p } = await setup();
     const ulid = monotonicFactory();

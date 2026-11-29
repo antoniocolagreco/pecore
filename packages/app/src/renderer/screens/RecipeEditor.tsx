@@ -33,7 +33,7 @@ import { templateTitle } from "../components/templateTitle";
 import s from "./Editors.module.css";
 
 const failureOutcomes: ReadonlySet<string> = new Set<string>([
-  "failure", "failed", "rebase_conflict", "conflict", "unexpected_pass", "stale", "ci_failed", "ci_exhausted", "ci_timeout",
+  "failure", "failed", "rebase_conflict", "conflict", "unexpected_pass", "stale",
 ]);
 const endLabels: Record<RecipeEndResult, string> = { succeeded: "Success", failed: "Failure", not_delivered: "Not delivered" };
 const endOptions: Option[] = Object.entries(endLabels).map(([value, label]) => ({ value, label }));
@@ -123,7 +123,6 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const editable: boolean = file.editable && !importing && !knowledgeMode;
   const draft = parseDraft(file.content);
   const nodes = object(draft?.nodes);
-  const ci = object(draft?.ci);
   const entries = Object.entries(nodes);
   const edges: unknown[] = Array.isArray(draft?.edges) ? draft.edges : [];
   const selectedNode = object(nodes[selected]);
@@ -187,8 +186,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       const node = object(nodeDefinitions.get(string(object(value).use))?.value);
       const declared: unknown = node.failOutcomes;
       return outcomesFor(from).filter((on) => !edges.some((edge) => object(edge).from === from && object(edge).on === on)).map((on) => {
-        const failed: boolean = on === "stale" || (Array.isArray(declared) && declared.includes(on))
-          || (from === ci.after && ["ci_failed", "ci_exhausted", "ci_timeout"].includes(on));
+        const failed: boolean = on === "stale" || (Array.isArray(declared) && declared.includes(on));
         const succeeded: boolean = Array.isArray(draft?.successOutcomes) && draft.successOutcomes.includes(`${from}:${on}`);
         return { from, on, result: failed ? "failed" : succeeded ? "succeeded" : "not_delivered" };
       });
@@ -279,7 +277,6 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       layout: Object.fromEntries(Object.entries(graphLayout).filter(([id]) => id !== selected)),
       start: draft.start === selected ? undefined : draft.start,
       onBaseChanged: draft.onBaseChanged === selected ? undefined : draft.onBaseChanged,
-      ci: ci.after === selected ? undefined : draft.ci,
       ends: ends.filter(({ from }) => from !== selected),
     });
     setSelected("");
@@ -300,11 +297,6 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     const declared: string[] = Array.isArray(definition.outcomes) ? definition.outcomes.map(string).filter(Boolean) : [];
     const outcomes: string[] = recipeNodeOutcomes(declared, Boolean(definition.wait));
     if (Array.isArray(node.requires) && node.requires.length) outcomes.push("stale");
-    if (id === ci.after) {
-      const trigger: number = outcomes.indexOf(string(ci.on));
-      if (trigger >= 0) outcomes.splice(trigger, 1);
-      outcomes.push("ci_passed", "ci_failed", "ci_exhausted", "ci_timeout");
-    }
     return outcomes;
   }
   const outcomes: Option[] = connection ? outcomesFor(connection.from).map((outcome) => ({ value: outcome, label: templateTitle(outcome.replaceAll("_", "-")) })) : [];
@@ -316,7 +308,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     const failures: unknown = definition.failOutcomes;
     const saved: RecipeEndResult | undefined = ends.find((end) => end.from === from && end.on === on)?.result;
     const failed: boolean = failureOutcomes.has(on) || (Array.isArray(failures) && failures.includes(on));
-    const positive: boolean = ["approved", "yes", "ci_passed"].includes(on);
+    const positive: boolean = ["approved", "yes"].includes(on);
     return saved ?? (failed ? "failed" : positive ? "succeeded" : "not_delivered");
   };
   const chooseOutcome = (on: string): void => {
@@ -367,7 +359,6 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     const source = Node.safeParse(nodeDefinitions.get(string(object(nodes[value]).use))?.value);
     if (!source.success) return false;
     const outputs = [...Object.values(source.data.outputs), ...automaticOutputs(source.data)];
-    if (object(draft?.ci).after === value) outputs.push("log");
     return outputs.some((type) => !("inputs" in nodeValue) || nodeInputs.includes(type));
   });
   const humanInterface: HumanInterface | undefined = nodeValue.kind === "human" ? HumanInterface.safeParse(nodeValue.interface).data : undefined;

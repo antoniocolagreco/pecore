@@ -1,5 +1,5 @@
 import { Ajv } from "ajv";
-import { automaticOutputs, recipeNodeOutcomes, recipeStart, templateTitle } from "@pecore/schemas";
+import { automaticOutputs, hasCommandAccount, recipeNodeOutcomes, recipeStart, templateTitle } from "@pecore/schemas";
 import type { ArtifactType, Node, Recipe } from "@pecore/schemas";
 import { paramsWithDefaults } from "../runners/placeholders";
 
@@ -41,20 +41,18 @@ export function nodeOutcomes(recipe: Recipe, id: string, node: Node): string[] {
   const r = recipe.nodes[id];
   const out: string[] = recipeNodeOutcomes(node.outcomes, "wait" in node && node.wait !== undefined);
   if (r && r.requires.length > 0) out.push("stale");
-  if (recipe.ci?.after === id) out.push("ci_passed", "ci_failed", "ci_exhausted", "ci_timeout");
   return out;
 }
 
-export function producedOn(recipe: Recipe, id: string, node: Node, outcome: string): ArtifactType[] {
+export function producedOn(node: Node, outcome: string): ArtifactType[] {
   if (outcome === "stale") return [];
   if (outcome === "timeout" && "wait" in node && node.wait) return [];
-  if (recipe.ci?.after === id && outcome.startsWith("ci_")) return [...new Set([...producedOn(recipe, id, node, recipe.ci.on), "log" as const])];
   const declared: ArtifactType | undefined = node.outputs[outcome];
   return [...new Set([...(declared ? [declared] : []), ...automaticOutputs(node)])];
 }
 
 export function producedTypes(recipe: Recipe, id: string, node: Node): ArtifactType[] {
-  return [...new Set(nodeOutcomes(recipe, id, node).flatMap((outcome) => producedOn(recipe, id, node, outcome)))];
+  return [...new Set(nodeOutcomes(recipe, id, node).flatMap((outcome) => producedOn(node, outcome)))];
 }
 
 export function availableOutputs(recipe: Recipe, byId: Map<string, Node>, includeBaseChange: boolean = true): Map<string, Set<string>> {
@@ -81,7 +79,7 @@ export function availableOutputs(recipe: Recipe, byId: Map<string, Node>, includ
       if (entry.has(id)) sources.push(new Set(entry.get(id)));
       for (const { from, on } of incoming.get(id)!) {
         const node = byId.get(from);
-        sources.push(new Set([...avail.get(from)!, ...(node ? producedOn(recipe, from, node, on).map((type) => pair(from, type)) : [])]));
+        sources.push(new Set([...avail.get(from)!, ...(node ? producedOn(node, on).map((type) => pair(from, type)) : [])]));
       }
       if (sources.length === 0) continue;
       const next = new Set([...sources[0]!].filter((t) => sources.every((s) => s.has(t))));
@@ -148,7 +146,7 @@ export function reachable(recipe: Recipe): Set<string> {
 export function remoteIssues(recipe: Recipe, nodes: Map<string, Node>): RecipeIssue[] {
   return Object.entries(recipe.nodes).flatMap(([id, r]) => {
     const node = nodes.get(r.use);
-    return node?.kind === "repository" && node.account === "project.account"
+    return hasCommandAccount(node) && node.account === "project.account"
       ? [{ path: `nodes.${id}.use`, message: `${stepTitle(recipe, id)} needs a remote repository. Add one in Project Settings or remove this step.` }]
       : [];
   });
@@ -164,7 +162,7 @@ export function checkRecipe(recipe: Recipe, nodes: Map<string, Node>, remote: bo
       continue;
     }
     resolved.set(id, node);
-    if (r.params && node.kind === "repository") issues.push({ path: `nodes.${id}.params`, message: "Recipes cannot change parameters for Repository nodes." });
+    if (r.params && hasCommandAccount(node)) issues.push({ path: `nodes.${id}.params`, message: "Recipes cannot change parameters for Commands with an account." });
     const agentOnly: string = `Choose an Agent node to use agent settings. ${stepTitle(recipe, id)} is a different kind of node.`;
     if (r.agent && node.kind !== "agent") issues.push({ path: `nodes.${id}.agent`, message: agentOnly });
     if (r.agentId !== undefined && node.kind !== "agent") issues.push({ path: `nodes.${id}.agentId`, message: agentOnly });
@@ -178,15 +176,6 @@ export function checkRecipe(recipe: Recipe, nodes: Map<string, Node>, remote: bo
   if (resolved.size !== Object.keys(recipe.nodes).length) return issues;
   const edgeKeys = new Set(recipe.edges.map((e) => `${e.from}:${e.on}`));
   const endKeys = new Set((recipe.ends ?? []).map((e) => `${e.from}:${e.on}`));
-  if (recipe.ci) {
-    const producer: Node | undefined = resolved.get(recipe.ci.after);
-    if (!remote || producer?.kind !== "repository" || producer.outputs[recipe.ci.on] !== "pull_request") {
-      issues.push({ path: "ci", message: "Choose a Repository delivery step and an outcome that returns a pull request or merge request for CI to check." });
-    }
-    if (edgeKeys.has(`${recipe.ci.after}:${recipe.ci.on}`) || endKeys.has(`${recipe.ci.after}:${recipe.ci.on}`)) {
-      issues.push({ path: "ci.on", message: "Connect the CI results to another step or End." });
-    }
-  }
   for (const [i, e] of recipe.edges.entries()) {
     const outcomes = nodeOutcomes(recipe, e.from, resolved.get(e.from)!);
     if (!outcomes.includes(e.on)) issues.push({ path: `edges.${i}.on`, message: `${stepTitle(recipe, e.from)} has no ${outcomeTitle(e.on)} outcome. Choose another outcome for this connection.` });
@@ -196,9 +185,6 @@ export function checkRecipe(recipe: Recipe, nodes: Map<string, Node>, remote: bo
     const node = resolved.get(id);
     if (!node) continue;
     if (!nodeOutcomes(recipe, id, node).includes(outcome)) issues.push({ path: `successOutcomes.${i}`, message: `${stepTitle(recipe, id)} has no ${outcomeTitle(outcome)} outcome. Choose another outcome for this connection.` });
-    if (recipe.ci?.after === id && [recipe.ci.on, "ci_failed", "ci_timeout", "ci_exhausted"].includes(outcome)) {
-      issues.push({ path: `successOutcomes.${i}`, message: "Choose CI Passed to end a job successfully after CI." });
-    }
     if (node.failOutcomes.includes(outcome)) issues.push({ path: `successOutcomes.${i}`, message: `${stepTitle(recipe, id)} reports ${outcomeTitle(outcome)} as a failure. Choose another outcome to end the job successfully.` });
   }
   const live = reachable(recipe);
@@ -221,7 +207,6 @@ export function checkRecipe(recipe: Recipe, nodes: Map<string, Node>, remote: bo
     for (const id of live) {
       const outcomes: string[] = nodeOutcomes(recipe, id, resolved.get(id)!);
       const missing: string[] = outcomes.filter((outcome) => {
-        if (id === recipe.ci?.after && outcome === recipe.ci.on) return false;
         const key: string = `${id}:${outcome}`;
         return !edgeKeys.has(key) && !endKeys.has(key);
       });

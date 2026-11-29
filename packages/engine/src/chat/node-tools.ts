@@ -154,6 +154,7 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
   })).catch(() => {
     throw new Error(node.name + " could not run. Check the account and node settings.");
   });
+  if (result.kind === "completed" && result.outcome === "pending") throw new Error(node.name + " is still pending. Run it again when the check finishes, or use it in a job.");
   if (result.kind !== "completed" || node.failOutcomes.includes(result.outcome)) throw new Error(node.name + " did not complete. Check the inputs and account.");
   return result.outputs.map(({ type, content }) => {
     if (outputProblem(type, content)) throw new Error(node.name + " returned invalid output.");

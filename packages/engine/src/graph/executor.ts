@@ -3,14 +3,13 @@ import { basename, join } from "node:path";
 import { monotonicFactory } from "ulid";
 import type { Usage } from "@pecore/agents";
 import type { AgentSession, AgentNode, Artifact, ArtifactType, CodeReviewArtifact, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
-import { artifactContentProblem, artifactTypes, accountEnabled, defaultAgentId, isHumanNode, Recipe } from "@pecore/schemas";
+import { artifactContentProblem, artifactTypes, accountEnabled, defaultAgentId, hasCommandAccount, isHumanNode, Recipe } from "@pecore/schemas";
 import { spawnFor } from "../accounts/agents";
 import type { AgentServices } from "../accounts/agents";
 import { knowledgeClosure } from "../definitions/knowledge";
 import type { Definitions } from "../definitions/load";
 import { definitionHash, jobDefinitions, jobNodes } from "../definitions/snapshot";
 import { effectRecorder } from "../jobs/effects";
-import { checkGithubCi, githubHead } from "../jobs/github-ci";
 import type { JobAttachment } from "../jobs/create";
 import { runAgentNode } from "../runners/agent";
 import type { AgentChats } from "../chat/chat";
@@ -107,7 +106,6 @@ export type ProjectContext = {
   live?: (attemptId: string, line: LogLine) => void;
   orderAttachments?: (orderId: string, attachmentIds: string[]) => Promise<JobAttachment[]>;
   agentQuestion?: (itemId: string) => void;
-  ciScheduled?: () => void;
 };
 
 type AttemptExtra = { usage?: Usage; model?: string; cost?: number | null; log: string };
@@ -131,7 +129,6 @@ type QuestionSubject = AgentQuestion & {
   retries: number;
 };
 type QueueItem = Omit<Extract<NewEvent, { type: "queue.added" }>["payload"], "itemId">;
-type CiCheck = Extract<NewEvent, { type: "job.ci_check" }>["payload"];
 
 const backoffMs = [60_000, 120_000, 240_000, 480_000];
 const waitingNodeChecks = `SELECT j.id, CASE WHEN j.waiting_reason = 'node_wait'
@@ -317,14 +314,7 @@ export class JobExecutor {
         continue;
       }
       const history: RunRecord[] = this.history(jobId);
-      const last: RunRecord | undefined = history.at(-1);
       const reentry: boolean = reentryPending(this.ctx.db.events(jobId), recipe.onBaseChanged);
-      if (!reentry && recipe.ci && last?.nodeId === recipe.ci.after && last.outcome === recipe.ci.on) {
-        const run: NodeRunRow = runs.findLast((entry) => entry.node === last.nodeId && entry.state === "completed")!;
-        const check: CiCheck | null = await this.waitForCi(job, recipe.ci, run.id);
-        if (!check || check.result === "pending") return;
-        last.outcome = check.result;
-      }
       const d = reentry
         ? reenterOnBaseChange(recipe, history)!
         : nextStep(recipe, this.byId(recipe, nodes), history, this.allowances(jobId));
@@ -364,7 +354,7 @@ export class JobExecutor {
     const nodes: Map<string, Node> = jobNodes(definitions, this.ctx.defs.nodes);
     for (const use of new Set(Object.values(this.recipe(job).nodes).map((step) => step.use))) {
       const node: Node | undefined = nodes.get(use);
-      if (node?.kind !== "repository") continue;
+      if (!hasCommandAccount(node)) continue;
       try {
         repositoryAccount(this.ctx, node);
       } catch (error) {
@@ -446,7 +436,7 @@ export class JobExecutor {
     if (createRepo === "create-repo") definition = await repositorySetupDefinition(this.ctx);
     else {
       const custom = this.ctx.defs.nodes.get(createRepo);
-      if (custom?.kind !== "repository") throw new Error(`repo creation node ${createRepo} not found`);
+      if (!hasCommandAccount(custom)) throw new Error(`repo creation node ${createRepo} not found`);
       definition = await repositoryDefinition(this.ctx, custom, repositoryAccount(this.ctx, custom), this.ctx.defs.sidecars);
     }
     const node = definition.definition;
@@ -580,105 +570,6 @@ export class JobExecutor {
     }));
   }
 
-  async checkCi(): Promise<void> {
-    for (const job of this.jobs()) {
-      if (job.state !== "waiting" || job.waiting_reason !== "ci") continue;
-      await this.pollCi(job.id).catch((error: unknown) => {
-        if (error instanceof ProjectLocationConflict) return;
-        const current: JobRow = this.job(job.id);
-        if (current.state === "waiting" && current.waiting_reason === "ci") this.setState(job.id, "running", null);
-        this.crash(job.id, error);
-      });
-    }
-  }
-
-  nextCiCheck(): number | null {
-    const row = this.ctx.db.db.prepare(`SELECT min(next_check) AS next_check FROM (
-      SELECT (SELECT min(payload ->> '$.nextCheck', payload ->> '$.deadline') FROM events
-        WHERE job_id = j.id AND type = 'job.ci_check' ORDER BY id DESC LIMIT 1) AS next_check
-      FROM jobs j WHERE state = 'waiting' AND waiting_reason = 'ci'
-    )`).get() as { next_check: number | null };
-    return row.next_check;
-  }
-
-  private ciCheck(jobId: string): CiCheck | null {
-    const row = this.ctx.db.db.prepare("SELECT payload FROM events WHERE job_id = ? AND type = 'job.ci_check' ORDER BY id DESC LIMIT 1").get(jobId) as { payload: string } | undefined;
-    return row ? JSON.parse(row.payload) as CiCheck : null;
-  }
-
-  private async waitForCi(job: JobRow, ci: NonNullable<Recipe["ci"]>, runId: string): Promise<CiCheck | null> {
-    const previous: CiCheck | null = this.ciCheck(job.id);
-    if (previous?.runId === runId && previous.result !== "pending") return previous;
-    if (previous?.runId !== runId) {
-      const events = this.ctx.db.events(job.id);
-      const commit: string | null = jobCommit(this.ctx.db, events);
-      const link: string | undefined = latestPullRequest(this.ctx.db, jobArtifacts(events), ci.after)?.url;
-      const pullRequest: number = Number(link ? /\/pull\/(\d+)\/?$/.exec(link)?.[1] : undefined);
-      const account: ForgeAccount | undefined = this.ctx.project.repo ? this.ctx.forgeAccount(this.ctx.project.repo.account) : undefined;
-      if (!commit || !Number.isSafeInteger(pullRequest) || pullRequest < 1 || account?.forge !== "github") {
-        throw new Error("CI needs a saved commit and a GitHub pull request");
-      }
-      const now: number = Date.now();
-      this.ctx.db.append([{ jobId: job.id, type: "job.ci_check", payload: {
-        runId, commit, pullRequest, deadline: previous?.deadline ?? now + ci.timeoutSec * 1000, nextCheck: now,
-        corrections: previous?.corrections ?? 0, result: "pending",
-      } }]);
-    }
-    this.setState(job.id, "waiting", "ci");
-    this.ctx.ciScheduled?.();
-    return null;
-  }
-
-  private async pollCi(jobId: string): Promise<void> {
-    await this.exclusive(jobId, () => withProjectLocation(this.ctx, async () => {
-      const job: JobRow = this.job(jobId);
-      const check: CiCheck | null = this.ciCheck(jobId);
-      const config: Recipe["ci"] = this.recipe(job).ci;
-      if (job.state !== "waiting" || job.waiting_reason !== "ci" || !check || !config) return;
-      const now: number = Date.now();
-      if (check.result !== "pending") {
-        this.setState(jobId, "running", null);
-        void this.tick(jobId);
-        return;
-      }
-      if (check.deadline > now && check.nextCheck > now) return;
-      const repo: Project["repo"] = this.ctx.project.repo;
-      const account: ForgeAccount | undefined = repo ? this.ctx.forgeAccount(repo.account) : undefined;
-      const result = now < check.deadline && repo && account?.forge === "github"
-        ? await checkGithubCi({ account, url: repo.url, dir: this.ctx.dir, pullRequest: check.pullRequest, commit: check.commit,
-          checks: config.checks, timeoutMs: Math.min(30_000, check.deadline - now) }).catch(() => ({ state: "pending" as const }))
-        : { state: "pending" as const };
-      if (this.closing) return;
-      if (result.state === "changed") {
-        this.holdCiHead(job, check, result.head);
-        return;
-      }
-      const next: CiCheck = { ...check, nextCheck: Date.now() + config.intervalSec * 1000 };
-      if (Date.now() >= check.deadline) next.result = "ci_timeout";
-      else if (result.state === "passed") next.result = "ci_passed";
-      else if (result.state === "failed") {
-        next.result = check.corrections >= config.maxCorrections ? "ci_exhausted" : "ci_failed";
-        if (next.result === "ci_failed") next.corrections += 1;
-        next.log = this.saveArtifact(jobId, `${runDirName(check.runId)}-ci`, "log", result.report, null);
-      }
-      this.ctx.db.append([{ jobId, type: "job.ci_check", payload: next }]);
-      if (next.result !== "pending") {
-        this.setState(jobId, "running", null);
-        void this.tick(jobId);
-      }
-    }));
-  }
-
-  private holdCiHead(job: JobRow, check: CiCheck, actual: string): void {
-    const subject = { expected: check.commit, actual, pullRequest: check.pullRequest };
-    this.ctx.db.append([
-      { jobId: job.id, type: "queue.added", payload: { itemId: ulid(), kind: "ci-head", subject, subjectHash: subjectHash(subject), choices: ["recheck", "stop"] } },
-      { jobId: job.id, type: "job.state_changed", payload: { state: "waiting", reason: "ci_head" } },
-    ]);
-    this.ctx.changed(job.id);
-    this.ctx.notify({ kind: "needs-user", title: job.title, body: "The pull request head changed", jobId: job.id });
-  }
-
   async checkMerge(jobId: string): Promise<boolean> {
     return withProjectLocation(this.ctx, async () => {
       const job = this.job(jobId);
@@ -698,12 +589,12 @@ export class JobExecutor {
       if (event.type !== "node_run.completed" || (event.payload.outcome !== "success" && !event.payload.artifacts.some(({ type }) => type === "pull_request"))) return false;
       const id = nodeOfRun(event.payload.nodeRunId);
       const node = recipe.nodes[id] && this.nodeFor(recipe, id, nodes);
-      return node?.kind === "repository" && node.mergedCheck !== undefined;
+      return hasCommandAccount(node) && node.mergedCheck !== undefined;
     });
     if (!delivered || delivered.type !== "node_run.completed") return null;
     const nodeId: string = nodeOfRun(delivered.payload.nodeRunId);
     const node = this.nodeFor(recipe, nodeId, nodes);
-    if (node.kind !== "repository" || !node.mergedCheck) return null;
+    if (!hasCommandAccount(node) || !node.mergedCheck) return null;
     const pullRequest = latestPullRequest(this.ctx.db, jobArtifacts(this.ctx.db.events(parent.id)), nodeId);
     const env: Record<string, string> = await repositoryEnv(this.ctx, repositoryAccount(this.ctx, node));
     const result = await runMergedCheck({
@@ -806,7 +697,7 @@ export class JobExecutor {
       return false;
     }
     let repository: ForgeAccount | undefined;
-    if (node.kind === "repository") {
+    if (hasCommandAccount(node)) {
       try {
         repository = repositoryAccount(this.ctx, node);
       } catch (error) {
@@ -814,17 +705,6 @@ export class JobExecutor {
         return false;
       }
     }
-    const previousCi: CiCheck | null = recipe.ci && node.kind === "repository" && node.name === "git-push" ? this.ciCheck(job.id) : null;
-    const repo: Project["repo"] = this.ctx.project.repo;
-    if (previousCi && repo && repository?.forge === "github") {
-      const updated: string | null = jobCommit(this.ctx.db, this.ctx.db.events(job.id));
-      const actual: string | null = await githubHead({ account: repository, url: repo.url, dir: this.ctx.dir, pullRequest: previousCi.pullRequest, timeoutMs: 15_000 }).catch(() => null);
-      if (actual && actual !== updated && actual !== previousCi.commit) {
-        this.holdCiHead(job, previousCi, actual);
-        return false;
-      }
-    }
-
     let profile: AgentProfile | null = null;
     let pools: string[] = ["jobs"];
     const agentId: string = recipeNode.agentId ?? defaultAgentId;
@@ -894,14 +774,15 @@ export class JobExecutor {
           deadline = Math.min(Number.MAX_SAFE_INTEGER, now + wait.timeoutSec * 1000);
           startingWait.push({ jobId: job.id, type: "node_run.wait_started", payload: { nodeRunId: run.id, deadline } });
         }
-        this.setRun(job.id, run.id, "running", null, { osUser: this.ctx.user });
+        const osUser: string = repository ? appUser : this.ctx.user;
+        this.setRun(job.id, run.id, "running", null, { osUser });
         const attemptId = ulid();
         this.ctx.db.append([
           ...startingWait,
           {
             jobId: job.id,
             type: "attempt.started",
-            payload: { attemptId, nodeRunId: run.id, profile: profile?.profile ?? null, connector: profile ? (this.ctx.agents!.account(profile.account)?.connector ?? null) : null, harnessVersion: null, connectorVersion: null, account: profile?.account ?? null, osUser: this.ctx.user, ...(agentSession && { agentId, agentSession }) },
+            payload: { attemptId, nodeRunId: run.id, profile: profile?.profile ?? null, connector: profile ? (this.ctx.agents!.account(profile.account)?.connector ?? null) : null, harnessVersion: null, connectorVersion: null, account: profile?.account ?? null, osUser, ...(agentSession && { agentId, agentSession }) },
           },
         ]);
         const context = this.placeholderContext(this.job(job.id));
@@ -922,10 +803,10 @@ export class JobExecutor {
         };
         this.running.set(job.id, null);
         const result: Attempt =
-          node.kind === "command" || node.kind === "repository"
+          node.kind === "command"
             ? await runCommandNode({
                 node,
-                ...(node.kind === "repository" ? { inlineScript: node.script, remote: true } : {}),
+                ...(repository ? { inlineScript: node.script, remote: true } : {}),
                 outputs: outcomeOutputs(node),
                 nodeDir: this.ctx.defs.nodeDir,
                 sidecars,
@@ -935,7 +816,7 @@ export class JobExecutor {
                 context,
                 inputs: commandInputs,
                 waitDeadline: deadline,
-                extraEnv: { ...servicesEnv, ...toolEnv, ...(previousCi ? { PECORE_CI_EXPECTED_HEAD: previousCi.commit } : {}) },
+                extraEnv: { ...servicesEnv, ...toolEnv },
                 onStart,
                 stopping: () => this.stopRequested.has(job.id) || this.closing,
                 effect: effectRecorder(this.ctx.db, job.id, run.id, run.node),
@@ -1043,7 +924,7 @@ export class JobExecutor {
           if (this.pauseRequested.delete(job.id)) this.setState(job.id, "paused", "user");
           return false;
         }
-        const artifacts: Artifact[] = node.kind === "command" && node.outputs[result.outcome] !== "log" ? [this.saveArtifact(job.id, runDir, "log", result.log, after, "log")] : [];
+        const artifacts: Artifact[] = node.kind === "command" && !repository && node.outputs[result.outcome] !== "log" ? [this.saveArtifact(job.id, runDir, "log", result.log, after, "log")] : [];
         let committed: string | null = null;
         for (const o of result.outputs) {
           const content: string = o.content;
@@ -1308,16 +1189,6 @@ export class JobExecutor {
         }
         return;
       }
-      if (item.kind === "ci-head") {
-        const pending = this.ctx.db.db.prepare("SELECT 1 FROM human_queue WHERE id = ? AND state = 'open'").get(itemId);
-        if (!pending || (job.state !== "paused" && job.waiting_reason !== "ci_head")) throw new Error("the item changed or was resolved");
-        this.ctx.db.append([{ jobId, type: "queue.resolved", payload: { itemId, state: "resolved", choice, note } }]);
-        if (choice === "stop") {
-          this.setState(jobId, "stopped", null);
-          this.ended(jobId);
-        } else if (job.state === "waiting") this.setState(jobId, "running", null);
-        return;
-      }
       if (item.kind !== "human-node") return;
       const subject = JSON.parse(item.subject) as { nodeRunId: string; node: string; filesHash: string | null };
       const recipe = this.recipe(job);
@@ -1365,10 +1236,8 @@ export class JobExecutor {
       if (job.state !== "paused") return;
       const open = this.runs(jobId).find((r) => r.state === "waiting" && (r.waiting_reason === "human" || r.waiting_reason === "round_limit"));
       const roundLimit = this.ctx.db.db.prepare("SELECT 1 FROM human_queue WHERE job_id = ? AND kind = 'round-limit' AND state = 'open'").get(jobId);
-      const ciHead = this.ctx.db.db.prepare("SELECT 1 FROM human_queue WHERE job_id = ? AND kind = 'ci-head' AND state = 'open'").get(jobId);
       if (open) this.setState(jobId, "waiting", open.waiting_reason);
       else if (roundLimit) this.setState(jobId, "waiting", "round_limit");
-      else if (ciHead) this.setState(jobId, "waiting", "ci_head");
       else this.setState(jobId, "running", null);
     });
     void this.tick(jobId);
@@ -1441,7 +1310,6 @@ export class JobExecutor {
         this.setState(job.id, "waiting", "node_wait");
         continue;
       }
-      if (job.state === "waiting" && (job.waiting_reason === "ci" || job.waiting_reason === "ci_head")) continue;
       if (job.state === "running" || job.state === "waiting") this.setState(job.id, "paused", "quit");
     }
   }

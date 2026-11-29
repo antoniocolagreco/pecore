@@ -64,6 +64,5 @@ export function renameRouteReason(reason: string, lookup: OutcomeLookup): string
 export function renameRecipeOutcomes(recipe: Recipe, lookup: OutcomeLookup): void {
   const atStep: OutcomeLookup = recipeStepOutcomes(recipe, lookup);
   for (const edge of [...(recipe.edges ?? []), ...(recipe.ends ?? [])]) edge.on = atStep(edge.from, edge.on);
-  if (recipe.ci) recipe.ci.on = atStep(recipe.ci.after, recipe.ci.on);
   if (recipe.successOutcomes) recipe.successOutcomes = recipe.successOutcomes.map((value) => renameRouteReason(value, atStep));
 }

@@ -44,5 +44,5 @@ export function jobDefinitions(db: ProjectDb, jobId: string): JobDefinitions | n
 
 export function jobNodes(snapshot: JobDefinitions | null, fallback: Map<string, Node>): Map<string, Node> {
   if (!snapshot) return fallback;
-  return new Map(Object.entries(snapshot.nodes).map(([name, entry]) => [name, entry.definition]));
+  return new Map([...fallback, ...Object.entries(snapshot.nodes).map(([name, entry]) => [name, entry.definition] as const)]);
 }

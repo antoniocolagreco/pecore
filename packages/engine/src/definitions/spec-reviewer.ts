@@ -25,7 +25,6 @@ export function migrateSpecWriterSteps(recipe: Recipe): boolean {
     if (recipe.ends) recipe.ends = recipe.ends.map((end) => ({ ...end, from: rename(end.from) }));
     if (recipe.start) recipe.start = rename(recipe.start);
     if (recipe.onBaseChanged) recipe.onBaseChanged = rename(recipe.onBaseChanged);
-    if (recipe.ci) recipe.ci.after = rename(recipe.ci.after);
     if (recipe.layout) recipe.layout = Object.fromEntries(Object.entries(recipe.layout).map(([id, point]) => [rename(id), point]));
     recipe.successOutcomes = recipe.successOutcomes.map((value) => {
       const separator: number = value.indexOf(":");

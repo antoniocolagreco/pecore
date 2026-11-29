@@ -1,4 +1,4 @@
-import { Recipe } from "@pecore/schemas";
+import { hasCommandAccount, Recipe } from "@pecore/schemas";
 import type { JobDefinitions, Node } from "@pecore/schemas";
 import type { Catalog } from "../store/catalog";
 import type { NewEvent, ProjectDb } from "../store/project-db";
@@ -18,7 +18,7 @@ function chooseContent(catalog: Catalog, name: string, alternate: string, conten
 
 function rewriteSidecar(node: Node, field: string, file: string): void {
   if (node.kind === "agent") node.prompt = file;
-  if (node.kind === "repository") {
+  if (hasCommandAccount(node)) {
     if (field === "repeat check") node.probe = { script: file };
     else node.mergedCheck = { script: file };
   }

@@ -76,7 +76,7 @@ describe("project creation with a remote (section Project creation, decision 13)
     const engine = await Engine.start({ home, templates });
     try {
       const { value } = await loadNodeFile(join(templates, "forges", "nodes", "github-create-repo.json"));
-      if (value?.kind !== "repository") throw new Error("Expected a repository node");
+      if (value?.kind !== "command" || !value.account) throw new Error("Expected a Command with an account");
       engine.catalog.saveNode(Node.parse({ ...value, name: "custom-setup", probe: undefined, script: value.script + "\nprintf 'custom setup\\n'\n" }));
       await engine.createProject({ id: "custom", name: "Custom", repo: { url: "https://github.com/acme/custom.git", account: "gh-test" }, createRepo: "custom-setup" });
       const { ctx } = engine.project("custom");

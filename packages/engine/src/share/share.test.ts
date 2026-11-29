@@ -353,6 +353,29 @@ describe("project import (share/, CUJ 7)", () => {
     }
   });
 
+  it("imports a legacy recipe whose file name differs from its name", async () => {
+    const receiver = await secondHome(shippedTemplates);
+    try {
+      const archive: string = rawArchive(join(await tempDir(), "legacy-recipe-name.tar.zst"), [
+        manifest(false),
+        { name: "project.json", body: JSON.stringify({ id: "demo", name: "Demo", repo: null, recipes: ["legacy-review"] }) },
+        { name: "nodes/human-review.json", body: JSON.stringify({
+          name: "human-review", kind: "human", interface: "code-review", description: "Review the change",
+          outcomes: ["approve", "changes", "reject"], outputs: { changes: "code_review" },
+        }) },
+        { name: "recipes/review.json", body: JSON.stringify({
+          name: "legacy-review", description: "Review the change", start: "review", nodes: { review: { use: "human-review" } },
+          ends: [{ from: "review", on: "approve", result: "succeeded" }, { from: "review", on: "changes", result: "failed" },
+            { from: "review", on: "reject", result: "not_delivered" }],
+        }) },
+      ]);
+      await expect(receiver.call("importProject", { body: { path: archive } })).resolves.toMatchObject({ state: "imported", id: "demo" });
+      expect(receiver.engine.project("demo").ctx.defs.recipes.has("legacy-review")).toBe(true);
+    } finally {
+      await receiver.close();
+    }
+  });
+
   it("the same archive with history imported ten times gives ten independent copies, each with its own job ids, artifacts and logs", async () => {
     const p = await apiProject();
     const done = await finishedJob(p);

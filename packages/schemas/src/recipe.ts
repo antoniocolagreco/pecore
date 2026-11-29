@@ -68,14 +68,6 @@ const RecipeDefinition = z
     icon: Name.optional(),
     start: NodeId.optional(),
     onBaseChanged: NodeId.optional(),
-    ci: z.object({
-      after: NodeId,
-      on: Outcome,
-      intervalSec: z.number().int().positive().default(30),
-      timeoutSec: z.number().int().positive(),
-      maxCorrections: z.number().int().nonnegative(),
-      checks: z.array(z.string().trim().min(1)).min(1),
-    }).strict().optional(),
     successOutcomes: z.array(z.string().regex(/^[a-z][a-z0-9-]*:[a-z][a-z0-9_]*$/)).default([]),
     ends: z.array(RecipeEnd).optional(),
     layout: z.record(z.union([NodeId, z.literal(recipeStart), z.literal("@end")]), z.object({ x: z.number(), y: z.number() }).strict()).optional(),
@@ -97,7 +89,6 @@ const RecipeDefinition = z
     if (r.start === undefined) issue(["start"], "Connect Start to the first step.");
     else if (!ids.has(r.start)) issue(["start"], `Start points to ${title(r.start)}, which is missing. Connect Start to an existing step.`);
     if (r.onBaseChanged !== undefined && !ids.has(r.onBaseChanged)) issue(["onBaseChanged"], `The base-change step ${title(r.onBaseChanged)} is missing. Choose an existing step in Recipe settings.`);
-    if (r.ci && !ids.has(r.ci.after)) issue(["ci", "after"], `The step ${title(r.ci.after)} is missing. Choose an existing delivery step for CI.`);
     if (r.ends === undefined && r.successOutcomes.length === 0) issue(["successOutcomes"], "Choose at least one outcome that ends the job successfully.");
     if (r.ends?.length === 0) issue(["ends"], "Connect at least one outcome to End.");
     if (r.ends !== undefined && r.successOutcomes.length) issue(["successOutcomes"], "Set the job results on the connections to End.");
