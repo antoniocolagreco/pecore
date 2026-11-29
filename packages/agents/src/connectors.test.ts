@@ -94,6 +94,22 @@ describe("shipped connector files", () => {
     expect(files).toEqual(["claude-code.json", "codex.json", "opencode.json", "pi.json"]);
     for (const f of files) expect({ file: f, errors: parseConnector(JSON.parse(readFileSync(join(dir, f), "utf8"))).errors }).toEqual({ file: f, errors: [] });
   });
+
+  it("describe provider discovery in the opencode and pi connector files", () => {
+    const read = (name: string) => parseConnector(JSON.parse(readFileSync(join(dir, name), "utf8"))).connector!;
+    expect(read("opencode.json").providers).toEqual({
+      command: ["{harnessPath}", "auth", "list", "--standalone"],
+      path: null,
+      defaultPath: null,
+      pattern: "^(.+?)\\s{2,}\\S.*(?:stored|environment)\\s*$",
+    });
+    expect(read("pi.json").providers).toEqual({
+      command: ["jq", "-r", "keys[]", "{path}"],
+      path: "auth.json",
+      defaultPath: ".pi/agent/auth.json",
+      pattern: null,
+    });
+  });
 });
 
 describe("codex and opencode connectors: recorded traffic through their readers", () => {

@@ -1,8 +1,10 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { checkLogin, listOptions } from "./index";
+import { checkLogin, connectedProviders, listOptions } from "./index";
+import type { Spawn } from "./types";
 import { login, processSpawn, resolved } from "../test/helpers";
 
 const harness = String.raw`#!/usr/bin/env node
@@ -132,5 +134,130 @@ describe("connector login checks", () => {
     const probe = setup();
     const connector = resolved({ command: probe.command, loginCheck: { kind: "models", source: "session", command: null, pattern: null } });
     expect(await checkLogin({ connector, login: probe, spawn: processSpawn() })).toEqual({ state: "unknown" });
+  });
+});
+
+describe("connected providers", () => {
+  function outputSpawn(output: string, code: number | null = 0) {
+    const calls: { argv: string[]; env: Record<string, string>; cwd: string }[] = [];
+    const spawn: Spawn = async (p) => {
+      calls.push(p);
+      const stdin = new PassThrough();
+      const stdout = new PassThrough();
+      const stderr = new PassThrough();
+      let finish!: (v: { code: number | null; signal: string | null }) => void;
+      const exited = new Promise<{ code: number | null; signal: string | null }>((r) => (finish = r));
+      setImmediate(() => {
+        stdout.end(output);
+        stderr.end();
+        finish({ code, signal: null });
+      });
+      return { stdin, stdout, stderr, pgid: 1, exited, stop: async () => finish({ code, signal: null }) };
+    };
+    return { spawn, calls };
+  }
+
+  const opencodeProviders = {
+    command: ["{harnessPath}", "auth", "list", "--standalone"],
+    path: null,
+    defaultPath: null,
+    pattern: "^(.+?)\\s{2,}\\S.*(?:stored|environment)\\s*$",
+  };
+
+  it("reads opencode's provider names through the connector command and environment", async () => {
+    const probe = setup();
+    const connector = resolved({ name: "opencode", env: { OPENCODE_DISABLE_CLAUDE_CODE: "1" }, providers: opencodeProviders });
+    const output = [
+      "OpenCode Go  OpenCode Go                 stored",
+      "OpenRouter   API key                      stored",
+      "GitHub Copilot  work                     environment",
+      "OpenRouter   other                      stored",
+      "Anthropic    a-very-long-credential-label-xstored",
+    ].join("\n");
+    const { spawn, calls } = outputSpawn(output);
+    expect(await connectedProviders({ connector, login: probe, spawn })).toEqual(["OpenCode Go", "OpenRouter", "GitHub Copilot", "Anthropic"]);
+    expect(calls).toEqual([{
+      argv: [process.execPath, "auth", "list", "--standalone"],
+      env: { OPENCODE_DISABLE_CLAUDE_CODE: "1" },
+      cwd: probe.home,
+    }]);
+  });
+
+  it("returns no opencode providers for an empty list or other output", async () => {
+    const probe = setup();
+    const connector = resolved({ name: "opencode", providers: opencodeProviders });
+    for (const output of ["No authenticated integrations\n", "", "● old-format api_key\n"]) {
+      expect(await connectedProviders({ connector, login: probe, spawn: outputSpawn(output).spawn })).toEqual([]);
+    }
+  });
+
+  it("runs a keys-only extractor for pi's auth file and never receives its values", async () => {
+    const root = mkdtempSync(join(tmpdir(), "pecore-pi-auth-"));
+    const home = join(root, "home");
+    mkdirSync(join(home, ".pi", "agent"), { recursive: true });
+    const secret = "sk-live-very-secret-value";
+    const file = join(home, ".pi", "agent", "auth.json");
+    writeFileSync(file, JSON.stringify({ openrouter: { type: "api_key", key: secret }, anthropic: { type: "oauth", access: secret } }));
+    const connector = resolved({
+      name: "pi",
+      providers: { command: ["jq", "-r", "keys[]", "{path}"], path: "auth.json", defaultPath: ".pi/agent/auth.json", pattern: null },
+    });
+    const calls: { argv: string[]; env: Record<string, string>; cwd: string }[] = [];
+    const spawn: Spawn = async (p) => {
+      calls.push(p);
+      return processSpawn()(p);
+    };
+    const providers: string[] = await connectedProviders({ connector, login: { ...login, home }, spawn });
+    expect(providers).toEqual(["anthropic", "openrouter"]);
+    expect(calls).toEqual([{ argv: ["jq", "-r", "keys[]", file], env: {}, cwd: home }]);
+    expect(JSON.stringify({ providers, calls })).not.toContain(secret);
+  });
+
+  it("reads pi's auth file for a managed login from the account config directory", async () => {
+    const configDir = mkdtempSync(join(tmpdir(), "pecore-pi-config-"));
+    const secret = "sk-live-very-secret-value";
+    writeFileSync(join(configDir, "auth.json"), JSON.stringify({ "openai-codex": { type: "oauth", access: secret } }));
+    const connector = resolved({
+      name: "pi",
+      providers: { command: ["jq", "-r", "keys[]", "{path}"], path: "auth.json", defaultPath: ".pi/agent/auth.json", pattern: null },
+    });
+    const calls: string[][] = [];
+    const spawn: Spawn = async (p) => {
+      calls.push(p.argv);
+      return processSpawn()(p);
+    };
+    expect(await connectedProviders({ connector, login: { ...login, configDir, defaultDir: false }, spawn })).toEqual(["openai-codex"]);
+    expect(calls).toEqual([["jq", "-r", "keys[]", join(configDir, "auth.json")]]);
+  });
+
+  it("returns no pi providers when the file is missing, invalid or empty", async () => {
+    const home = mkdtempSync(join(tmpdir(), "pecore-pi-auth-"));
+    const connector = resolved({
+      name: "pi",
+      providers: { command: ["jq", "-r", "keys[]", "{path}"], path: "auth.json", defaultPath: ".pi/agent/auth.json", pattern: null },
+    });
+    const probe = { ...setup(), home };
+    const providers = async (): Promise<string[]> => connectedProviders({ connector, login: probe, spawn: processSpawn() });
+    expect(await providers()).toEqual([]);
+    mkdirSync(join(home, ".pi", "agent"), { recursive: true });
+    writeFileSync(join(home, ".pi", "agent", "auth.json"), "not json");
+    expect(await providers()).toEqual([]);
+    writeFileSync(join(home, ".pi", "agent", "auth.json"), "{}");
+    expect(await providers()).toEqual([]);
+  });
+
+  it("returns no providers when the command fails or cannot start", async () => {
+    const probe = setup();
+    const connector = resolved({ name: "opencode", providers: opencodeProviders });
+    expect(await connectedProviders({ connector, login: probe, spawn: outputSpawn("", 1).spawn })).toEqual([]);
+    const failing: Spawn = async () => {
+      throw new Error("could not read the login's environment");
+    };
+    expect(await connectedProviders({ connector, login: probe, spawn: failing })).toEqual([]);
+  });
+
+  it("returns no providers for a connector that lists none", async () => {
+    const probe = setup();
+    expect(await connectedProviders({ connector: resolved(), login: probe, spawn: outputSpawn("ignored").spawn })).toEqual([]);
   });
 });

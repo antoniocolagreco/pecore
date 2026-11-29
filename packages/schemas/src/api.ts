@@ -531,6 +531,7 @@ export const LoginView = z.object({
   state: z.enum(["logged_in", "logged_out", "unknown", "unchecked"]),
   email: z.string().nullable(),
   plan: z.string().nullable(),
+  providers: z.array(z.string()).optional(),
   running: z.boolean(),
 });
 export type LoginView = z.infer<typeof LoginView>;

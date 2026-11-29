@@ -1,8 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiClient } from "@pecore/schemas";
-import type { LiveMessage, NodeAgent } from "@pecore/schemas";
+import { Accounts, Settings, apiClient } from "@pecore/schemas";
+import type { LiveMessage, LoginView, NodeAgent } from "@pecore/schemas";
 import { setTestConfiguration, testConfiguration } from "../../test/configuration";
 import { fakeHarnesses } from "../../test/fake-harness";
 import type { FakeHarness } from "../../test/fake-harness";
@@ -12,6 +12,7 @@ import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
 import { Engine } from "../main";
 import { AgentServices } from "../accounts/agents";
+import { findHarness } from "./autosetup";
 
 type Notice = { kind: string; title: string; body: string };
 
@@ -165,6 +166,62 @@ describe("auto-setup", () => {
       workingAccounts: ["claude-code", "codex", "opencode"],
     });
     await app.close();
+  });
+
+  it("shows the connected providers of OpenCode and Pi without reading their credentials", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", { ...opencode, authList: "opencode-go  opencode-go                 stored\nopenrouter   API key                      stored" });
+    await s.harnesses.set("pi", pi);
+    const secret = "sk-live-very-secret-value";
+    await mkdir(join(process.env.HOME!, ".pi", "agent"), { recursive: true });
+    await writeFile(join(process.env.HOME!, ".pi", "agent", "auth.json"), JSON.stringify({
+      "openai-codex": { type: "oauth", access: secret },
+      anthropic: { type: "api_key", key: secret },
+    }));
+    const app = await s.start();
+    try {
+      await vi.waitFor(async () => {
+        const logins: LoginView[] = await app.call("listLogins");
+        expect(logins.find((login) => login.connector === "opencode")).toMatchObject({ state: "logged_in", providers: ["opencode-go", "openrouter"] });
+        expect(logins.find((login) => login.connector === "pi")).toMatchObject({ state: "logged_in", providers: ["anthropic", "openai-codex"] });
+        expect(JSON.stringify(logins)).not.toContain(secret);
+      }, { timeout: 15_000 });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("checks a harness for setup without reading its connected providers", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", opencode);
+    const agents = new AgentServices(
+      { connectorsDir: s.harnesses.connectorsDir, adaptersDir: join(s.home, "adapters"), adapters: {} },
+      s.home,
+      () => Settings.parse({}),
+      () => Accounts.parse({ accounts: [] }),
+    );
+    expect(await agents.loadConnectors()).toEqual([]);
+    const check = vi.spyOn(agents, "check");
+    const finding = await findHarness(agents, "opencode");
+    expect(finding.harness.loggedIn).toBe(true);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(check.mock.calls[0]).toHaveLength(1);
+  });
+
+  it("shows connected providers when a model-only login lists no models", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", { ...opencode, cliModels: undefined, authList: "opencode-go  OpenCode Go                 stored\nopenrouter  API key                      stored" });
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start(false, false);
+    try {
+      const login = (await app.engine.loginViews())[0]!;
+      expect(await app.call("recheckLogin", { params: { id: login.id } })).toMatchObject({
+        state: "unknown",
+        providers: ["opencode-go", "openrouter"],
+      });
+    } finally {
+      await app.close();
+    }
   });
 
   it("a second start with the same harnesses changes nothing", async () => {

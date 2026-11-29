@@ -208,7 +208,10 @@ export class Engine extends EventEmitter {
     this.stopNodeWaitWatch = nodeWaitWatch.stop;
     this.wakeNodeWaitWatch = nodeWaitWatch.wake;
     if (this.agents && this.opts.checkLogins !== false) {
-      this.startupReads = this.modelSetupDone.then(() => this.checkAllLogins()).then(() => this.emit("logins")).catch((error: unknown) => console.error("login check:", error))
+      this.startupReads = this.modelSetupDone.then(() => this.checkAllLogins()).then(() => {
+        this.configurationChanged("accounts");
+        this.emit("logins");
+      }).catch((error: unknown) => console.error("login check:", error))
         .then(async () => {
           if (this.shuttingDown) return;
           const reads: Promise<unknown>[] = this.accounts.accounts.filter(({ kind }) => kind === "model").map(({ id }) => this.accountOptions(id));
@@ -472,6 +475,7 @@ export class Engine extends EventEmitter {
       state: s.state,
       email: s.state === "logged_in" && s.email ? s.email : null,
       plan: s.state === "logged_in" ? (s.plan ?? null) : null,
+      providers: "providers" in s ? (s.providers ?? []) : [],
       running: this.loginRunner.isActive(l.id),
     };
   }
@@ -496,7 +500,7 @@ export class Engine extends EventEmitter {
   }
 
   private async checkLoginInfo(l: LoginInfo): Promise<LoginState> {
-    const state = await this.agents!.check(l);
+    const state = await this.agents!.check(l, { providers: true });
     if (state.state !== "logged_out") await this.releaseAuth(l.account, l.osUser);
     return state;
   }

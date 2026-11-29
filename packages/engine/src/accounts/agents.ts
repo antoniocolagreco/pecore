@@ -6,7 +6,7 @@ import { basename, delimiter, dirname, join, relative } from "node:path";
 import { privateDirectory } from "../osuser/acl";
 import { FsAsError, mkdirAs, readFileAs, writeFileAs } from "../workdir/fs-as";
 import { promisify } from "node:util";
-import { checkLogin, loginConfigFiles, parseConnector } from "@pecore/agents";
+import { checkLogin, connectedProviders, loginConfigFiles, parseConnector } from "@pecore/agents";
 import type { Login, LoginState, ResolvedConnector, Spawn } from "@pecore/agents";
 import type { Accounts, Connector, ModelAccount, Settings } from "@pecore/schemas";
 import { accountEnabled } from "@pecore/schemas";
@@ -192,12 +192,19 @@ export class AgentServices {
     return a?.kind === "model" ? a : undefined;
   }
 
-  async check(l: LoginInfo): Promise<LoginState> {
+  async check(l: LoginInfo, options: { providers?: boolean } = {}): Promise<LoginState> {
     await this.ensureProbeDir(l);
     const connector = await this.resolve(l.connector);
     const state = await checkLogin({ connector, login: l, spawn: spawnFor(l.osUser) }).catch((): LoginState => ({ state: "unknown" }));
     const expected = this.account(l.account)?.email;
-    const final: LoginState = state.state === "logged_in" && expected && state.email && state.email.toLowerCase() !== expected.toLowerCase() ? { state: "logged_out" } : state;
+    let final: LoginState = state.state === "logged_in" && expected && state.email && state.email.toLowerCase() !== expected.toLowerCase() ? { state: "logged_out" } : state;
+    if (options.providers) {
+      const providers: string[] = await connectedProviders({ connector, login: l, spawn: spawnFor(l.osUser) });
+      if (providers.length) final = { ...final, providers };
+    } else {
+      const cached = this.loginStates.get(l.id);
+      if (cached && "providers" in cached && cached.providers?.length) final = { ...final, providers: cached.providers };
+    }
     this.loginStates.set(l.id, final);
     return final;
   }
@@ -205,7 +212,7 @@ export class AgentServices {
   async checkAll(): Promise<void> {
     for (const l of await this.logins()) {
       const account = this.account(l.account);
-      if (!account || accountEnabled(account)) await this.check(l);
+      if (!account || accountEnabled(account)) await this.check(l, { providers: true });
     }
   }
 

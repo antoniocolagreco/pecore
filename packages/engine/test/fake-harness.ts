@@ -12,6 +12,8 @@ export type FakeHarness = {
   variants?: boolean;
   cliModels?: string[];
   modelsLog?: string;
+  authList?: string;
+  authListLog?: string;
 };
 
 const harness = String.raw`#!/usr/bin/env node
@@ -30,6 +32,11 @@ if (args[0] === "models") {
   process.exit(0);
 }
 if (args[0] === "login" && args[1] === "status") { process.stdout.write(c.email ? "Logged in\n" : "Not logged in\n"); process.exit(c.email ? 0 : 1); }
+if (args[0] === "auth" && args[1] === "list") {
+  if (c.authListLog) fs.appendFileSync(c.authListLog, "auth\n");
+  process.stdout.write((c.authList ?? "") + "\n");
+  process.exit(0);
+}
 if (args[0] === "auth" && args[2] === "?") {
   const selected = process.env.PI_LOGIN_TEST_DIR ? ", selected-login" : "";
   process.stdout.write('Unknown provider "?".\nProviders: openai-codex, anthropic, openai-codex' + selected + '\n');
@@ -97,6 +104,7 @@ export async function fakeHarnesses(root: string): Promise<{ connectorsDir: stri
     name: "opencode", title: "OpenCode", kind: "native",
     harness: { program: join(bin, "opencode"), versionArgs: ["--version"], versionRange: ">=2.3.0" },
     command: ["{harnessPath}", "acp"], reader: "opencode", ...login,
+    providers: { command: ["{harnessPath}", "auth", "list", "--standalone"], pattern: "^(.+?)\\s{2,}\\S.*(?:stored|environment)\\s*$" },
     loginCheck: { kind: "models", source: "command", command: ["{harnessPath}", "models", "--standalone"], pattern: "^[\\w.-]+/\\S+$" },
   }));
   await writeFile(join(connectorsDir, "pi.json"), JSON.stringify({
@@ -104,6 +112,7 @@ export async function fakeHarnesses(root: string): Promise<{ connectorsDir: stri
     harness: { program: join(bin, "pi"), versionArgs: ["--version"], versionRange: ">=0.81.0" },
     command: ["{harnessPath}", "acp"], reader: "pi", ...login,
     configDirEnv: "PI_LOGIN_TEST_DIR",
+    providers: { command: ["jq", "-r", "keys[]", "{path}"], path: "auth.json", defaultPath: ".pi/agent/auth.json" },
     loginCommand: ["{harnessPath}", "auth", "login", "{provider}"], loginReadsCode: true,
     loginProviders: { command: ["{harnessPath}", "auth", "login", "?"], pattern: "Providers: (.+)" },
     loginCheck: { kind: "models", source: "session" },

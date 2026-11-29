@@ -11,6 +11,10 @@
   "loginCommand": ["{harnessPath}", "auth", "login", "opencode", "--method", "device", "--standalone"],
   "loginUrlPattern": "https://\\S+",
   "loginReadsCode": false,
+  "providers": {
+    "command": ["{harnessPath}", "auth", "list", "--standalone"],
+    "pattern": "^(.+?)\\s{2,}\\S.*(?:stored|environment)\\s*$"
+  },
   "loginCheck": {
     "kind": "models",
     "source": "command",

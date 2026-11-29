@@ -122,6 +122,7 @@ function forgeDetail(account: ForgeAccount, note?: string): ReactNode {
 function loginDetail(login: LoginView, name: string, state: string): ReactNode {
   const parts: (DetailPart | null | undefined)[] = [];
   if (login.email) parts.push(mono(login.email), login.plan);
+  else if (login.providers?.length) parts.push(login.providers.join(", "));
   else if (state === "no_models") parts.push(`Open ${name} and set up a model provider, then check again.`);
   else if (state === "logged_out" && login.defaultDir) parts.push(`Log in with ${name} on this computer, then check again.`);
   return details(parts);
