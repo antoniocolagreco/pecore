@@ -8,6 +8,7 @@ import vitest from "../../../resources/templates/nodes/vitest.json";
 import { ArtifactView } from "../ds/artifacts";
 import { CommandEmpty, CommandInput, CommandResults, CommandRow, CommandSurface } from "../ds/command";
 import { CodeSnapshot } from "../components/CodeSnapshot";
+import { TextTable } from "../ds/data";
 import { DiffView } from "../ds/diff";
 import { SearchTrigger } from "../ds/field";
 import { Dialog } from "../ds/overlay";
@@ -147,8 +148,10 @@ export function JobGraphs() {
       <Example caption="Job controls">
         <JobControls job={job} />
       </Example>
-      <Example caption="Job controls, compact">
-        <JobControls job={{ ...job, state: "stopped" }} compact />
+      <Example caption="Job controls, compact (hover the row)">
+        <TextTable hover>
+          <tbody><tr><td>{job.title}</td><td><JobControls job={job} compact /></td></tr></tbody>
+        </TextTable>
       </Example>
     </Section>
   );
