@@ -64,10 +64,10 @@ it("offers only Agent, Command and Human", async () => {
   await user.click(await screen.findByRole("combobox", { name: "Kind" }));
   await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Agent", "Command", "Human"]));
   await user.click(await screen.findByRole("option", { name: "Command" }));
-  const outputs = screen.getAllByRole("combobox", { name: "Hands on" });
+  const outputs = screen.getAllByRole("combobox", { name: "Output" });
   expect(outputs).toHaveLength(2);
   await user.click(outputs[0]!);
-  await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Nothing", "Spec", "Code review", "Code analysis", "Commit SHA", "Pull request", "Feedback", "Log"]));
+  await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["None", "Spec", "Code review", "Code analysis", "Commit SHA", "Pull request", "Feedback", "Log"]));
 });
 
 it("sets Tracker access and account on an Agent", async () => {
@@ -486,8 +486,8 @@ it("edits the template's agent session and keeps the changesFiles field", async 
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Job", "Node", "New"]);
   await user.click(await screen.findByRole("option", { name: "Node" }));
   await user.click(screen.getByRole("switch", { name: "Can edit files" }));
-  await user.click(screen.getByRole("switch", { name: "Check again while pending" }));
-  expect(screen.getByText("Minimum 600 seconds. Each agent check costs tokens.")).toBeTruthy();
+  await user.click(screen.getByRole("switch", { name: "Repeat while pending" }));
+  expect(screen.getByText("At least 600 seconds. Each run of an agent costs tokens.")).toBeTruthy();
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
@@ -517,8 +517,8 @@ it("edits a Command wait and maps a pending exit code", async () => {
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("switch", { name: "Check again while pending" }));
-  expect(screen.getByText("Minimum 30 seconds.")).toBeTruthy();
+  await user.click(await screen.findByRole("switch", { name: "Repeat while pending" }));
+  expect(screen.getByText("At least 30 seconds.")).toBeTruthy();
   expect(screen.queryByText(/Each agent check costs tokens/)).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Outcomes (comma separated)" })).toBeNull();
   expect(screen.getByRole("group", { name: "Result success" })).toBeTruthy();
@@ -533,4 +533,38 @@ it("edits a Command wait and maps a pending exit code", async () => {
     wait: { intervalSec: 30, timeoutSec: 1800 },
     outcomeRules: [{ exitCode: 3, outcome: "pending" }, { exitCode: 0, outcome: "success" }],
   });
+});
+
+it("saves Stop after in seconds", async () => {
+  const node: Node = Node.parse({
+    name: "poll", description: "Poll a condition", kind: "command", script: "true",
+    changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    wait: { intervalSec: 30, timeoutSec: 60 },
+  });
+  const path: string = "templates/nodes/poll.json";
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
+    if (route === "listDefinitions") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
+    if (route === "validateDefinition") {
+      const parsed = Node.safeParse(JSON.parse(input?.body.content ?? ""));
+      return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
+    }
+    if (route === "saveDefinition") return { sha256: "node-v2" };
+    if (route === "getNodeTemplateUsage") return [];
+    if (route === "getActiveNodeTest") return null;
+    if (route === "getAccounts") return { value: { accounts: [] } };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const stopAfter: HTMLElement = await screen.findByRole("textbox", { name: "Stop after" });
+  expect((stopAfter as HTMLInputElement).value).toBe("1");
+  await user.clear(stopAfter);
+  await user.type(stopAfter, "30");
+  const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  await user.click(save);
+  const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
+  expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({ wait: { intervalSec: 30, timeoutSec: 1800 } });
 });

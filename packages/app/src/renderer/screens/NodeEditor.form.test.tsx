@@ -12,6 +12,7 @@ import humanDecisionRaw from "../../../resources/templates/nodes/human-decision.
 import humanReview from "../../../resources/templates/nodes/human-code-review.json";
 import humanReviewRaw from "../../../resources/templates/nodes/human-code-review.json?raw";
 import field from "../ds/field.module.css";
+import layout from "../ds/layout.module.css";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { NodeEditor } from "./NodeEditor";
 
@@ -68,6 +69,13 @@ function renderNode(name: string) {
   return userEvent.setup();
 }
 
+async function rowList(name: string): Promise<HTMLElement> {
+  const groups = await screen.findAllByRole("group", { name });
+  const list = groups.find((group) => group.classList.contains(`${layout.rowList}`));
+  expect(list, name).toBeTruthy();
+  return list!;
+}
+
 const poll = Node.parse({
   name: "poll", description: "Poll a condition", kind: "command", script: "true",
   changesFiles: false, timeoutSec: 30, outcomes: ["success", "failure"],
@@ -89,8 +97,8 @@ it("groups an Agent's settings and shows switches instead of checkboxes", async 
   expect(within(form).getByRole("combobox", { name: "Agent session" })).toBeTruthy();
   expect(within(form).getByRole("combobox", { name: "Tracker" })).toBeTruthy();
   expect(within(form).queryByRole("combobox", { name: "Account" })).toBeNull();
-  expect(within(form).getByRole("switch", { name: "Check again while pending" })).toBeTruthy();
-  const results = within(form).getByRole("group", { name: "Results" });
+  expect(within(form).getByRole("switch", { name: "Repeat while pending" })).toBeTruthy();
+  const results = await rowList("Results");
   expect(within(results).getByRole("group", { name: "Result success" })).toBeTruthy();
   expect(within(results).getByRole("group", { name: "Result tests_disputed" })).toBeTruthy();
   expect(within(form).queryByRole("group", { name: "Required inputs" })).toBeNull();
@@ -99,7 +107,7 @@ it("groups an Agent's settings and shows switches instead of checkboxes", async 
   expect(within(form).queryByText("Notes")).toBeNull();
 });
 
-it("shows the Command boxes and the wait box", async () => {
+it("shows the Command boxes and the Repeat box", async () => {
   stubNode(checkCi);
   renderNode("check-ci");
   const form = await screen.findByRole("tabpanel", { name: "Edit" });
@@ -109,38 +117,39 @@ it("shows the Command boxes and the wait box", async () => {
   expect(within(form).getByRole("textbox", { name: "Checks" })).toBeTruthy();
   expect(within(form).getByRole("group", { name: "Required inputs" })).toBeTruthy();
   expect(within(form).getByRole("group", { name: "Optional inputs" })).toBeTruthy();
-  expect(within(form).getByRole("group", { name: "Results" })).toBeTruthy();
+  expect(await rowList("Results")).toBeTruthy();
   expect(within(form).queryByRole("group", { name: "Choices" })).toBeNull();
   expect(within(form).queryByRole("combobox", { name: "Agent session" })).toBeNull();
   expect(within(form).queryByRole("combobox", { name: "Tracker" })).toBeNull();
-  expect(within(form).getByRole("switch", { name: "Check again while pending" }).getAttribute("aria-checked")).toBe("true");
-  expect(within(form).getByText("Minimum 30 seconds.")).toBeTruthy();
-  expect(within(form).getByText("From first check.")).toBeTruthy();
-  expect(within(form).getAllByText("sec")).toHaveLength(2);
+  expect(within(form).getByRole("switch", { name: "Repeat while pending" }).getAttribute("aria-checked")).toBe("true");
+  expect(within(form).getByText("At least 30 seconds.")).toBeTruthy();
+  expect(within(form).getByText("Counted from the first repeat.")).toBeTruthy();
+  expect(within(form).getAllByText("sec")).toHaveLength(1);
+  expect(within(form).getAllByText("min")).toHaveLength(2);
   expect(within(form).getByRole("textbox", { name: "Pending exit code" }).getAttribute("placeholder")).toBe("e.g. 75");
   expect(within(form).getByText("1-255")).toBeTruthy();
   expect(within(form).getByText("The command returns this exit code to schedule another check.")).toBeTruthy();
 });
 
-it("turns polling on and off from the wait box", async () => {
+it("turns polling on and off from the Repeat box", async () => {
   stubNode(poll);
   const user = renderNode("poll");
   const form = await screen.findByRole("tabpanel", { name: "Edit" });
-  const toggle = within(form).getByRole("switch", { name: "Check again while pending" });
+  const toggle = within(form).getByRole("switch", { name: "Repeat while pending" });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
-  expect(within(form).queryByRole("textbox", { name: "Check interval" })).toBeNull();
+  expect(within(form).queryByRole("textbox", { name: "Every" })).toBeNull();
   await user.click(toggle);
-  expect(within(form).getByRole("textbox", { name: "Check interval" })).toBeTruthy();
+  expect(within(form).getByRole("textbox", { name: "Every" })).toBeTruthy();
   await user.click(toggle);
-  expect(within(form).queryByRole("textbox", { name: "Check interval" })).toBeNull();
+  expect(within(form).queryByRole("textbox", { name: "Every" })).toBeNull();
 });
 
-it("shows the Agent wait hints without a pending exit code", async () => {
+it("shows the Agent Repeat hints without a pending exit code", async () => {
   stubNode(builder, { sidecar: "Build the change" });
   const user = renderNode("builder");
   const form = await screen.findByRole("tabpanel", { name: "Edit" });
-  await user.click(within(form).getByRole("switch", { name: "Check again while pending" }));
-  expect(within(form).getByText("Minimum 600 seconds. Each agent check costs tokens.")).toBeTruthy();
+  await user.click(within(form).getByRole("switch", { name: "Repeat while pending" }));
+  expect(within(form).getByText("At least 600 seconds. Each run of an agent costs tokens.")).toBeTruthy();
   expect(within(form).queryByRole("textbox", { name: "Pending exit code" })).toBeNull();
 });
 
@@ -161,10 +170,10 @@ it("shows plain errors under node fields", async () => {
   const timeout = screen.getByRole("textbox", { name: "Timeout" });
   await user.clear(timeout);
   expect(await within(frame(timeout)).findByText("Enter a number of minutes.")).toBeTruthy();
-  const interval = screen.getByRole("textbox", { name: "Check interval" });
+  const interval = screen.getByRole("textbox", { name: "Every" });
   await user.clear(interval);
   expect(await within(frame(interval)).findByText("Enter a check interval in seconds.")).toBeTruthy();
-  const waitTimeout = screen.getByRole("textbox", { name: "Wait timeout" });
+  const waitTimeout = screen.getByRole("textbox", { name: "Stop after" });
   await user.clear(waitTimeout);
   expect(await within(frame(waitTimeout)).findByText("Enter a number of seconds.")).toBeTruthy();
   expect(screen.queryByText(/Too small|Invalid input/)).toBeNull();
@@ -174,7 +183,7 @@ it("renames a Command result and keeps every other field", async () => {
   const node = { ...poll, outcomes: ["success", "failure"] };
   stubNode(node);
   const user = renderNode("poll");
-  const results = await screen.findByRole("group", { name: "Results" });
+  const results = await rowList("Results");
   expect(within(results).queryByRole("textbox", { name: /Outcomes|Choices/ })).toBeNull();
   const input = within(within(results).getByRole("group", { name: "Result success" })).getByRole("textbox", { name: "Result" });
   await user.clear(input);
@@ -194,7 +203,7 @@ it("adds and removes result rows", async () => {
   const node = { ...poll, outcomes: ["success", "failure"] };
   stubNode(node);
   const user = renderNode("poll");
-  const results = await screen.findByRole("group", { name: "Results" });
+  const results = await rowList("Results");
   await user.click(within(results).getByRole("button", { name: "Add result" }));
   expect(within(results).getByRole("group", { name: "Result result" })).toBeTruthy();
   await user.click(within(results).getByRole("button", { name: "Remove result success" }));
@@ -206,10 +215,26 @@ it("adds and removes result rows", async () => {
   expect(Node.parse(JSON.parse(saved!))).toMatchObject({ outcomes: ["failure", "result"] });
 });
 
+it("shows one alert when two results get the same name", async () => {
+  const node = { ...poll, outcomes: ["success", "failure"] };
+  stubNode(node);
+  const user = renderNode("poll");
+  const results = await rowList("Results");
+  await user.click(within(results).getByRole("button", { name: "Add result" }));
+  const input = within(within(results).getByRole("group", { name: "Result result" })).getByRole("textbox", { name: "Result" });
+  await user.clear(input);
+  await user.type(input, "success");
+  expect(within(results).getAllByRole("group", { name: "Result success" })).toHaveLength(2);
+  const alerts = await screen.findAllByRole("alert");
+  expect(alerts).toHaveLength(1);
+  expect(within(alerts[0]!).getByText("Each result needs a different name.")).toBeTruthy();
+  expect(screen.queryByText(/outcomes:/)).toBeNull();
+});
+
 it("keeps a wait-enabled Command's rules and outcomes when results change", async () => {
   stubNode(checkCi, { content: checkCiRaw });
   const user = renderNode("check-ci");
-  const results = await screen.findByRole("group", { name: "Results" });
+  const results = await rowList("Results");
   const success = within(results).getByRole("group", { name: "Result success" });
   const input = within(success).getByRole("textbox", { name: "Result" });
   await user.clear(input);
@@ -229,47 +254,57 @@ it("keeps a wait-enabled Command's rules and outcomes when results change", asyn
   });
 });
 
-const namedResults: { kind: string; node: unknown; name: string; label: string; from: string; to: string; sidecar?: string }[] = [
-  { kind: "Agent", node: builder, name: "builder", label: "Result", from: "success", to: "Bad Name", sidecar: "Build the change" },
-  { kind: "Command", node: poll, name: "poll", label: "Result", from: "success", to: "Bad Name" },
-  { kind: "Human decision", node: humanDecision, name: "human-decision", label: "Choice", from: "yes", to: "Yes" },
+const namedResults: { kind: string; node: unknown; name: string; label: string; from: string; typed: string; expected: string; sidecar?: string }[] = [
+  { kind: "Agent", node: builder, name: "builder", label: "Result", from: "success", typed: "Bad Name", expected: "bad_name", sidecar: "Build the change" },
+  { kind: "Command", node: poll, name: "poll", label: "Result", from: "success", typed: "Bad Name", expected: "bad_name" },
+  { kind: "Human decision", node: humanDecision, name: "human-decision", label: "Choice", from: "yes", typed: "Yes", expected: "yes" },
 ];
 
-it.each(namedResults)("shows a plain error under an invalid $kind result row", async ({ node, name, label, from, to, sidecar }) => {
+it.each(namedResults)("normalises an invalid $kind result name while typing", async ({ node, name, label, from, typed, expected, sidecar }) => {
   stubNode(node, { sidecar });
   const user = renderNode(name);
-  const results = await screen.findByRole("group", { name: label === "Choice" ? "Choices" : "Results" });
+  const results = await rowList(label === "Choice" ? "Choices" : "Results");
   const input = within(within(results).getByRole("group", { name: `${label} ${from}` })).getByRole("textbox", { name: label });
   await user.clear(input);
-  await user.type(input, to);
-  const row = await screen.findByRole("group", { name: `${label} ${to}` });
-  expect(await within(row).findByText("Use lowercase letters, digits and underscores, starting with a letter.")).toBeTruthy();
+  await user.type(input, typed);
+  const row = await within(results).findByRole("group", { name: `${label} ${expected}` });
+  expect((within(row).getByRole("textbox", { name: label }) as HTMLInputElement).value).toBe(expected);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText(/Use lowercase letters, digits and underscores, starting with a letter\./)).toBeNull();
   expect(screen.queryByText(/outcomes\.\d+:/)).toBeNull();
 });
 
-it("shows a plain error under a Human review row", async () => {
+it("shows a Human review output problem once in the results box alert", async () => {
   stubNode({ ...humanReview, outputs: { approved: "spec" } });
   renderNode("human-review");
-  const results = await screen.findByRole("group", { name: "Results" });
+  const results = await rowList("Results");
   const row = within(results).getByRole("group", { name: "Result approved" });
-  expect(await within(row).findByText("Choose feedback or a code review for human input.")).toBeTruthy();
+  const alerts = await screen.findAllByRole("alert");
+  expect(alerts).toHaveLength(1);
+  expect(within(alerts[0]!).getByText("Result “approved”, output: Choose feedback or a code review for human input.")).toBeTruthy();
+  expect(within(row).queryByText("Choose feedback or a code review for human input.")).toBeNull();
   expect(screen.queryByText(/outputs\.approved:/)).toBeNull();
 });
 
-it("shows an invalid Human review result under its read-only row", async () => {
+it("shows an invalid Human review result once in the results box alert", async () => {
   const node = { ...humanReview, outcomes: ["Bad Name", "changes_requested", "rejected"] };
   stubNode(node);
   renderNode("human-review");
-  const results = await screen.findByRole("group", { name: "Results" });
+  const results = await rowList("Results");
   const row = within(results).getByRole("group", { name: "Result Bad Name" });
-  expect(await within(row).findByText("Use lowercase letters, digits and underscores, starting with a letter.")).toBeTruthy();
+  const alerts = await screen.findAllByRole("alert");
+  expect(alerts).toHaveLength(1);
+  const alert = within(alerts[0]!);
+  expect(alert.getByText("Result “Bad Name”: Use lowercase letters, digits and underscores, starting with a letter.")).toBeTruthy();
+  expect(alert.getByText("Code review needs approved, changes_requested, rejected")).toBeTruthy();
+  expect(within(row).queryByText(/Use lowercase letters, digits and underscores, starting with a letter\./)).toBeNull();
   expect(screen.queryByText(/outcomes\.0:/)).toBeNull();
 });
 
 it("shows a Choices box with one Allow a note switch per choice", async () => {
   stubNode(humanDecision);
   const user = renderNode("human-decision");
-  const choices = await screen.findByRole("group", { name: "Choices" });
+  const choices = await rowList("Choices");
   expect(within(choices).getByRole("group", { name: "Choice yes" })).toBeTruthy();
   expect(within(choices).getByRole("group", { name: "Choice no" })).toBeTruthy();
   expect(within(choices).getAllByRole("switch", { name: "Allow a note" })).toHaveLength(2);
@@ -277,7 +312,7 @@ it("shows a Choices box with one Allow a note switch per choice", async () => {
   expect(screen.queryByRole("group", { name: "Results" })).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Timeout" })).toBeNull();
   expect(screen.queryByRole("switch", { name: "Can edit files" })).toBeNull();
-  expect(screen.queryByRole("switch", { name: "Check again while pending" })).toBeNull();
+  expect(screen.queryByRole("switch", { name: "Repeat while pending" })).toBeNull();
   await user.click(within(choices).getByRole("button", { name: "Add choice" }));
   expect(within(choices).getByRole("group", { name: "Choice choice" })).toBeTruthy();
   await user.click(within(choices).getByRole("button", { name: "Remove choice choice" }));
@@ -293,14 +328,14 @@ it("shows a Choices box with one Allow a note switch per choice", async () => {
 it("shows a Results box with a note switch per review outcome", async () => {
   stubNode(humanReview);
   const user = renderNode("human-review");
-  const results = await screen.findByRole("group", { name: "Results" });
+  const results = await rowList("Results");
   expect(within(results).getByRole("group", { name: "Result approved" })).toBeTruthy();
   expect(within(results).getByRole("group", { name: "Result changes_requested" })).toBeTruthy();
   expect(within(results).getByRole("group", { name: "Result rejected" })).toBeTruthy();
   expect(within(results).queryAllByRole("textbox")).toHaveLength(0);
   expect(within(results).queryByRole("button", { name: "Add result" })).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Timeout" })).toBeNull();
-  expect(screen.queryByRole("switch", { name: "Check again while pending" })).toBeNull();
+  expect(screen.queryByRole("switch", { name: "Repeat while pending" })).toBeNull();
   expect(screen.queryByRole("group", { name: "Required inputs" })).toBeNull();
   expect(screen.queryByRole("group", { name: "Optional inputs" })).toBeNull();
   const approved = within(results).getByRole("group", { name: "Result approved" });
@@ -316,7 +351,7 @@ it("shows a Results box with a note switch per review outcome", async () => {
 it("shows a Results box with feedback for a report review", async () => {
   stubNode(humanReport, { content: humanReportRaw });
   const user = renderNode("human-report");
-  const results = await screen.findByRole("group", { name: "Results" });
+  const results = await rowList("Results");
   expect(within(results).getByRole("group", { name: "Result approved" })).toBeTruthy();
   expect(within(results).getByRole("group", { name: "Result changes_requested" })).toBeTruthy();
   expect(within(results).getByRole("group", { name: "Result rejected" })).toBeTruthy();
@@ -347,7 +382,7 @@ it.each(unchanged)("opens an unchanged $kind node without rewriting it", async (
   stubNode(node, { sidecar, content });
   const user = renderNode(name);
   const form = await screen.findByRole("tabpanel", { name: "Edit" });
-  const region = scope === "Form" ? form : within(form).getByRole("group", { name: scope });
+  const region = scope === "Form" ? form : await rowList(scope);
   const holder = row ? within(region).getByRole("group", { name: row }) : region;
   const toggle = within(holder).getByRole("switch", { name: switchName });
   await user.click(toggle);
@@ -376,12 +411,12 @@ const labelLayout: {
 }[] = [
   {
     kind: "Agent", node: builder, content: builderRaw, name: "builder", sidecar: "Build the change",
-    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Agent session", "Tracker", "Result", "Hands on"],
+    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Agent session", "Tracker", "Result", "Output"],
   },
   {
     kind: "Command", node: checkCi, content: checkCiRaw, name: "check-ci",
-    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Account", "Checks", "Check interval", "Wait timeout",
-      "Pending exit code", "Required inputs", "Optional inputs", "Script", "Result", "Hands on", "Read it from"],
+    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Account", "Checks", "Every", "Stop after",
+      "Pending exit code", "Required inputs", "Optional inputs", "Script", "Result", "Output", "Read it from"],
   },
   {
     kind: "Human decision", node: humanDecision, content: humanDecisionRaw, name: "human-decision",
