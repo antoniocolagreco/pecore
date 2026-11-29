@@ -231,21 +231,21 @@ export function NewProjectWizard() {
                 {loginHosts.map((loginHost) => <Button key={loginHost} size="sm" variant="primary" loading={forgeLogin.busy}
                   disabled={!connected || (!!forgeLogin.loginId && loginRunning)} onClick={() => forgeLogin.start(loginHost)}>{loginHost}</Button>)}
               </>}>
-                <div className={ui.stack}>
+                <Stack>
                   <span>The login adds the account; then choose it here.</span>
                   {forgeLogin.loginId && <AccountLoginOutput id={forgeLogin.loginId} progress={loginProgress} running={loginRunning} openUrl />}
                   <ErrorText error={forgeLogin.error} />
-                </div>
+                </Stack>
               </Alert>}
               {inputs.mode === "new" && available.length === 0 && !loginHosts.length && <Alert tone="warning">
                 Add a GitHub or GitLab login in <Link to="/settings">Settings</Link>.
               </Alert>}
               {inputs.mode === "existing" && !!host && hostForge === "git" && !account && <Alert tone="warning"
                 actions={<Button size="sm" loading={useGit.busy} disabled={!connected || useGit.busy} onClick={() => void useGit.run()}>Use Git credentials</Button>}>
-                <div className={ui.stack}>
+                <Stack>
                   <span>This host uses your Git credentials. No login is needed.</span>
                   <ErrorText error={useGit.error} />
-                </div>
+                </Stack>
               </Alert>}
             </Stack>
           )}

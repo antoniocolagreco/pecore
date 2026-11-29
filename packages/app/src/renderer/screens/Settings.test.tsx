@@ -11,6 +11,7 @@ import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import buttonCss from "../ds/button.module.css";
 import cardCss from "../ds/feedback.module.css";
 import dataCss from "../ds/data.module.css";
+import textCss from "../ds/text.module.css";
 import { SidebarSlot } from "../shell/sidebar";
 import { Settings } from "./Settings";
 
@@ -85,17 +86,17 @@ it("shows a healthy dot, no status badge, the CodeCommit region and monospace ac
   expect(within(claude).getByRole("img", { name: "Logged in" })).toBeTruthy();
   expect(within(claude).queryByText("Logged in")).toBeNull();
   expect(within(claude).queryByText(/Runs as/)).toBeNull();
-  expect(within(claude).getByText("ada@example.test").className).toContain(ui.mono);
-  expect(within(claude).getByText("Pro").className).not.toContain(ui.mono);
+  expect(within(claude).getByText("ada@example.test").className).toContain(textCss.mono);
+  expect(within(claude).getByText("Pro").className).not.toContain(textCss.mono);
 
   const aws: HTMLElement = within(forge).getByText("AWS CodeCommit").closest("li")!;
   expect(within(aws).getByText("eu-south-1")).toBeTruthy();
-  expect(within(aws).getByText("eu-south-1").className).toContain(ui.mono);
-  expect(within(aws).getByText("ada").className).toContain(ui.mono);
+  expect(within(aws).getByText("eu-south-1").className).toContain(textCss.mono);
+  expect(within(aws).getByText("ada").className).toContain(textCss.mono);
   expect(within(aws).queryByText(/git-codecommit/)).toBeNull();
 
   const github: HTMLElement = within(forge).getByText("GitHub").closest("li")!;
-  expect(within(github).getByText("github.com").className).toContain(ui.mono);
+  expect(within(github).getByText("github.com").className).toContain(textCss.mono);
 });
 
 it("shows the connected providers in the OpenCode and Pi rows", async () => {

@@ -4,6 +4,7 @@ import { call } from "../api/client";
 import { useAction } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
 import { Button } from "../ds/button";
+import { CodeBlock } from "../ds/data";
 import { PasswordField } from "../ds/field";
 import { LoginPanel } from "../ds/login";
 import { Inline } from "../ds/layout";
@@ -11,7 +12,6 @@ import { Text } from "../ds/text";
 import { ProviderPicker } from "./LoginProviders";
 import { ErrorText } from "./ui";
 import { useOpenLoginUrl } from "./useOpenLoginUrl";
-import s from "./HarnessLogin.module.css";
 
 export type LoginProgress = { lines: string[]; url: string | null; done: boolean; readsCode: boolean; attempt?: number };
 export type AccountLoginProgress = { lines: string[]; url: string | null; done: boolean };
@@ -27,10 +27,12 @@ export function AccountLoginOutput({ id, progress, running, openUrl = false }: {
   useOpenLoginUrl(id, openUrl && running ? url : undefined);
   return <>
     {url && connected && <a href={url} target="_blank" rel="noreferrer">Open login URL</a>}
-    {!!progress?.lines.length && <pre className={s.log} aria-label="Login progress">{progress.lines.join("\n")}</pre>}
-    {running && <form className={ui.row} onSubmit={(event) => { event.preventDefault(); if (connected && !send.busy && code.trim()) void send.run(); }}>
-      <PasswordField label="Login code" disabled={!connected || send.busy} value={code} onValueChange={setCode} />
-      <Button type="submit" size="sm" disabled={!connected || send.busy || !code.trim()}>Send code</Button>
+    {!!progress?.lines.length && <CodeBlock label="Login progress">{progress.lines.join("\n")}</CodeBlock>}
+    {running && <form onSubmit={(event) => { event.preventDefault(); if (connected && !send.busy && code.trim()) void send.run(); }}>
+      <Inline>
+        <PasswordField label="Login code" disabled={!connected || send.busy} value={code} onValueChange={setCode} />
+        <Button type="submit" size="sm" disabled={!connected || send.busy || !code.trim()}>Send code</Button>
+      </Inline>
     </form>}
     <ErrorText error={send.error} />
   </>;

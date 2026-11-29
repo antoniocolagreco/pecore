@@ -418,11 +418,11 @@ function ForgeLoginNotice({ forge, onLoggedIn }: { forge: ProjectForgeView; onLo
   return <Alert tone="warning" title={`Log in to ${forge.host}`} actions={
     <Button size="sm" variant="primary" loading={login.busy} disabled={!connected || running} onClick={() => login.start(forge.host)}>Log in</Button>
   }>
-    <div className={ui.stack}>
+    <Stack>
       <span>The project's Git host has no login yet. Logging in adds the account and lets jobs push branches and open pull requests there.</span>
       {login.loginId && <AccountLoginOutput id={login.loginId} progress={progress} running={running} openUrl />}
       <ErrorText error={login.error} />
-    </div>
+    </Stack>
   </Alert>;
 }
 

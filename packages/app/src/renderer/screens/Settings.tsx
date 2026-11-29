@@ -7,7 +7,7 @@ import type { Account, HarnessInfo, LiveMessage, LoginView, RouteResult, Setting
 import { call } from "../api/client";
 import { useAction, useAutoSave, useData } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
-import { ErrorText, Page, pageWidth, ui } from "../components/ui";
+import { ErrorText, Page, pageWidth } from "../components/ui";
 import { scrollToSection } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
 import { AiLogo } from "../ds/ai-logo";
@@ -18,11 +18,12 @@ import { Button, IconButton } from "../ds/button";
 import { Switch } from "../ds/choice";
 import { Alert, Badge, Card, Section, StatusDot, StatusIcon, StickyBar } from "../ds/feedback";
 import { Avatar, CodeBlock, Item, ItemList } from "../ds/data";
-import { FieldFrame, FieldLabel, PasswordField, TextField } from "../ds/field";
+import { FieldFrame, TextField } from "../ds/field";
 import { Columns, Inline, Stack } from "../ds/layout";
-import { AlertIcon, CheckCircleIcon, EyeIcon, EyeOffIcon, PencilIcon, PlusIcon, RefreshIcon } from "../ds/icons";
+import { EyeIcon, EyeOffIcon, PencilIcon, RefreshIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
+import { Text } from "../ds/text";
 import { NumberField, Segmented } from "../ds/values";
 import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { builtInThemes, themePrefs } from "../theme/themes";
@@ -32,7 +33,7 @@ import { settingUrl } from "./NodeEditor";
 type Snapshot<T> = { value: T; sha256: string };
 type LoginProgress = Extract<LiveMessage, { type: "login.progress" }>;
 type Progress = AccountLoginProgress;
-type ExtraAccountRow = { key: string; name: string; logo: AiLogoName; detail?: ReactNode; state: string; checking?: boolean; actions?: ReactNode; children?: ReactNode };
+type ExtraAccountRow = { key: string; name: string; logo: AiLogoName; detail?: ReactNode; state: string; actions?: ReactNode; children?: ReactNode };
 type RowOverride = { detail?: ReactNode; state?: string; badge?: ReactNode; actions?: ReactNode };
 
 const serviceLogos: Readonly<Record<string, AiLogoName>> = { github: "github", gitlab: "gitlab", codecommit: "aws", git: "git", atlassian: "jira", linear: "linear" };
@@ -72,7 +73,7 @@ function details(parts: (DetailPart | null | undefined | false)[]): ReactNode {
   const shown: DetailPart[] = parts.filter((part): part is DetailPart => !!part);
   return shown.map((part, index) => <Fragment key={index}>
     {index > 0 ? " · " : null}
-    {typeof part === "string" ? <span>{part}</span> : <span className={ui.mono}>{part.text}</span>}
+    {typeof part === "string" ? <span>{part}</span> : <Text mono>{part.text}</Text>}
   </Fragment>);
 }
 
@@ -120,13 +121,13 @@ function initials(name: string): string {
 function ComingSoonTools() {
   return <ItemList label="Coming soon">
     {harnesses.filter(({ supported }) => !supported).map((harness) => (
-      <AccountRow key={harness.id} name={harness.name} detail="Not supported yet." state="coming_soon" checking={false} logo={harnessLogo(harness.id)} muted actions={null} />
+      <AccountRow key={harness.id} name={harness.name} detail="Not supported yet." state="coming_soon" logo={harnessLogo(harness.id)} muted actions={null} />
     ))}
   </ItemList>;
 }
 
-function AccountRow({ name, detail, state, checking, badge, actions, logo, muted, enabled, switchLabel, onEnabledChange, toggleDisabled, children }: {
-  name: string; detail?: ReactNode; state: string; checking: boolean; badge?: ReactNode; actions: ReactNode; logo?: AiLogoName | null; muted?: boolean;
+function AccountRow({ name, detail, state, badge, actions, logo, muted, enabled, switchLabel, onEnabledChange, toggleDisabled, children }: {
+  name: string; detail?: ReactNode; state: string; badge?: ReactNode; actions: ReactNode; logo?: AiLogoName | null; muted?: boolean;
   enabled?: boolean; switchLabel?: string; onEnabledChange?(enabled: boolean): void; toggleDisabled?: boolean; children?: ReactNode;
 }) {
   const toggle: ReactNode = enabled !== undefined && onEnabledChange && switchLabel &&
@@ -144,7 +145,7 @@ function ModelLoginRow({ login, name, detail, state, checking, locked, enabled, 
 }) {
   const flow = useHarnessLogin(login.id, onStarted, () => onChecked());
   const canLogin: boolean = enabled && !login.defaultDir && canLogIn(state, checking);
-  return <AccountRow name={name} logo={harnessLogo(login.connector)} detail={detail} state={enabled ? state : "disabled"} checking={checking} muted={!enabled}
+  return <AccountRow name={name} logo={harnessLogo(login.connector)} detail={detail} state={enabled ? state : "disabled"} muted={!enabled}
     enabled={enabled} switchLabel={switchLabel} onEnabledChange={onEnabledChange} toggleDisabled={toggleDisabled} actions={
     canLogin && <Button size="sm" variant="primary" disabled={locked || login.running || flow.busy || flow.active}
       onClick={() => flow.begin(login.connector, name, login.id)}>Log in</Button>
@@ -153,9 +154,9 @@ function ModelLoginRow({ login, name, detail, state, checking, locked, enabled, 
   </AccountRow>;
 }
 
-function MissingHarnessRow({ harness, detail, state, checking, locked, canLogin, onChecked }: { harness: HarnessInfo; detail: string; state: string; checking: boolean; locked: boolean; canLogin: boolean; onChecked(): void }) {
+function MissingHarnessRow({ harness, detail, state, locked, canLogin, onChecked }: { harness: HarnessInfo; detail: string; state: string; locked: boolean; canLogin: boolean; onChecked(): void }) {
   const flow = useHarnessLogin(undefined, undefined, () => onChecked());
-  return <AccountRow name={harness.name} logo={harnessLogo(harness.id)} detail={detail} state={state} checking={checking} actions={
+  return <AccountRow name={harness.name} logo={harnessLogo(harness.id)} detail={detail} state={state} actions={
     canLogin && <Button size="sm" variant="primary" disabled={locked || flow.busy || flow.active} onClick={() => flow.begin(harness.id, harness.name)}>Log in</Button>
   }>
     <HarnessLogin flow={flow} state={state} name={harness.name} disabled={locked} />
@@ -284,7 +285,7 @@ function LoginControls({ id, title, description, actions, children, accounts, st
       {pendingTracker && (() => {
         const pendingProgress: Progress | undefined = progress[pendingTracker.loginId];
         return <AccountRow key={`pending:${pendingTracker.loginId}`} name={pendingTracker.account.tool === "atlassian" ? "Jira" : pendingTracker.account.service} logo={serviceLogos[pendingTracker.account.tool]} detail={pendingProgress?.done ? "Sign-in finished." : "Signing in…"}
-          state={pendingProgress?.done ? "logged_out" : "unchecked"} checking={!pendingProgress?.done}
+          state={pendingProgress?.done ? "logged_out" : "unchecked"}
           actions={pendingProgress?.done ? <Button size="sm" variant="ghost" onClick={onPendingDismiss}>Dismiss</Button> : null}>
           {pendingProgress && <AccountLoginOutput id={pendingTracker.loginId} progress={pendingProgress} running={false} />}
         </AccountRow>;
@@ -295,7 +296,7 @@ function LoginControls({ id, title, description, actions, children, accounts, st
           const enabled: boolean = accountEnabled(account);
           const items = modelLogins.filter((login) => login.account === account.id);
           if (!items.length && !logins.loading && hideMissing) return null;
-          if (!items.length) return <AccountRow key={account.id} name={name} logo={harnessLogo(account.connector)} detail={logins.loading ? "Loading…" : "No login found."} state={enabled ? "unknown" : "disabled"} checking={logins.loading} actions={null}
+          if (!items.length) return <AccountRow key={account.id} name={name} logo={harnessLogo(account.connector)} detail={logins.loading ? "Loading…" : "No login found."} state={enabled ? "unknown" : "disabled"} actions={null}
             enabled={enabled} switchLabel={`Enable ${name}`} onEnabledChange={(next) => changeEnabled(account, next)} toggleDisabled={toggleDisabled} muted={!enabled} />;
           return items.map((login) => {
             const state: string = login.loginCheck === "models" && login.state === "unknown" ? "no_models" : login.state;
@@ -318,7 +319,7 @@ function LoginControls({ id, title, description, actions, children, accounts, st
         return <AccountRow key={account.id} logo={serviceLogos[account.kind === "forge" ? account.forge : account.tool]}
           name={name}
           detail={override?.detail ?? (account.kind === "forge" ? forgeDetail(account) : account.tool === "atlassian" ? details([mono(account.site)]) : details([mono(account.user)]))}
-          state={enabled ? state : "disabled"} checking={isChecking} badge={enabled ? override?.badge : undefined} muted={!enabled}
+          state={enabled ? state : "disabled"} badge={enabled ? override?.badge : undefined} muted={!enabled}
           enabled={enabled} switchLabel={`Enable ${switchName}`} onEnabledChange={(next) => changeEnabled(account, next)} toggleDisabled={toggleDisabled}
           actions={<>
             {enabled && (account.tool === "gh" || account.tool === "glab" || account.tool === "atlassian" || account.tool === "linear") && canLogIn(state, isChecking) &&
@@ -339,10 +340,10 @@ function LoginControls({ id, title, description, actions, children, accounts, st
         const detail: string = loading ? "Loading…" : !installed ? `Install ${harness.name}, then check again.`
           : models ? `Log in or set up a model provider in ${harness.name}, then check again.`
           : `Log in with ${harness.name}, then check again.`;
-        return <MissingHarnessRow key={`harness:${harness.id}`} harness={harness} detail={detail} state={label} checking={loading}
+        return <MissingHarnessRow key={`harness:${harness.id}`} harness={harness} detail={detail} state={label}
           locked={locked} canLogin={!loading && installed && !loggedIn} onChecked={() => { logins.reload(); setup.reload(); }} />;
       })}
-      {extra?.map((row) => <AccountRow key={row.key} name={row.name} logo={row.logo} detail={row.detail} state={row.state} checking={row.checking ?? false} actions={row.actions}>
+      {extra?.map((row) => <AccountRow key={row.key} name={row.name} logo={row.logo} detail={row.detail} state={row.state} actions={row.actions}>
         {row.children}
       </AccountRow>)}
     </ItemList>}
