@@ -26,7 +26,8 @@
   user-select: none;
 }
 
-.field[data-disabled] .label {
+.field[data-disabled] .label,
+.label[data-disabled] {
   color: var(--text-3);
 }
 

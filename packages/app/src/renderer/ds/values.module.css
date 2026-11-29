@@ -162,6 +162,10 @@
   isolation: isolate;
 }
 
+.segmented[data-disabled] {
+  opacity: 0.45;
+}
+
 .segment {
   position: relative;
   z-index: 1;

@@ -16,8 +16,8 @@ import { harnessName } from "../components/AgentFields";
 import { HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
 import { Button, IconButton } from "../ds/button";
 import { Switch } from "../ds/choice";
-import { Alert, Badge, Card } from "../ds/feedback";
-import { PasswordField, TextField } from "../ds/field";
+import { Alert, Badge, Card, Section } from "../ds/feedback";
+import { FieldLabel, PasswordField, TextField } from "../ds/field";
 import { CheckCircleIcon, AlertIcon, EyeIcon, EyeOffIcon, PencilIcon, PlusIcon, RefreshIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
@@ -56,16 +56,6 @@ function useGlobalFile<T>(name: string, get: () => Promise<Snapshot<T>>, put: (b
     loadError: remote.error,
     loading: remote.loading,
   };
-}
-
-function Section({ id, title, description, plain, children }: { id: string; title: string; description?: ReactNode; plain?: boolean; children: ReactNode }) {
-  return (
-    <section id={id} className={s.section}>
-      <h2 className={s.sectionTitle}>{title}</h2>
-      {description && <p className={s.sectionText}>{description}</p>}
-      {plain ? children : <Card padded>{children}</Card>}
-    </section>
-  );
 }
 
 function Issues({ issues }: { issues: { path: PropertyKey[]; message: string }[] | undefined }) {
@@ -660,7 +650,7 @@ export function Settings() {
 
           <Section id="appearance" title="Appearance" description={`The look of ${appName} in light and dark mode.`}>
             <div className={ui.stack}>
-              <span className={s.label}>Mode</span>
+              <FieldLabel>Mode</FieldLabel>
               <Segmented label="Mode" value={prefs.mode}
                 onValueChange={(mode) => update({ ...value, ui: { ...value.ui, mode, theme: prefs.theme } })}
                 options={[{ value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />

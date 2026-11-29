@@ -6,10 +6,10 @@ import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { applyTheme, builtInThemes, defaultTheme } from "../theme/themes";
 import type { Mode } from "../theme/themes";
 import { Button, IconButton } from "../ds/button";
-import { Checkbox, Chip, Chips, RadioGroup, Switch } from "../ds/choice";
+import { Checkbox, Chip, Chips, CopyChip, RadioGroup, Switch } from "../ds/choice";
 import { Details, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
 import { Alert, Badge, Card, Count, EmptyState, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
-import { PasswordField, SearchField, TextArea, TextField } from "../ds/field";
+import { FieldLabel, PasswordField, SearchField, TextArea, TextField } from "../ds/field";
 import { ArrowUpIcon, BellIcon, ChatIcon, FolderIcon, InboxIcon, LinkIcon, MonitorIcon, MoonIcon, MoreIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, StopIcon, SunIcon, TrashIcon } from "../ds/icons";
 import { Dialog, Menu, useToasts } from "../ds/overlay";
 import { Combobox, MultiCombobox, Select } from "../ds/select";
@@ -180,6 +180,12 @@ export function Showcase() {
         <Example caption="Small">
           <TextField label="Tag" size="sm" leading={<LinkIcon />} placeholder="v1.2.0" />
         </Example>
+        <Example caption="Field label">
+          <div className={g.stack}>
+            <FieldLabel>Repository</FieldLabel>
+            <FieldLabel disabled>Repository</FieldLabel>
+          </div>
+        </Example>
       </Section>
 
       <Section title="Text areas, password, search" note="The text area grows with its content. Search: Ctrl K focuses it, Esc clears it.">
@@ -264,6 +270,9 @@ export function Showcase() {
             <Chip pressed={false} aria-disabled>Blocked</Chip>
           </Chips>
         </Example>
+        <Example caption="Copyable chip">
+          <CopyChip label="ID" value="arcipelago" />
+        </Example>
       </Section>
 
       <Section title="Numbers and ranges" note="Drag the number field label left or right to change the value.">
@@ -285,6 +294,10 @@ export function Showcase() {
           <div className={g.stack}>
             <Segmented options={[{ value: "all", label: "All" }, { value: "running", label: "Running" }, { value: "waiting", label: "Waiting" }, { value: "done", label: "Done" }]} />
             <Segmented options={[{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }]} defaultValue="week" />
+            <Segmented label="Repository" options={[
+              { value: "local", label: <><FolderIcon />Local only</> },
+              { value: "remote", label: <><LinkIcon />Existing remote repository</> },
+            ]} />
           </div>
         </Example>
         <Example caption="Colour">

@@ -31,6 +31,10 @@ function cx(...names: (string | false | undefined)[]): string {
   return names.filter(Boolean).join(" ");
 }
 
+export function FieldLabel({ children, disabled }: { children: ReactNode; disabled?: boolean }) {
+  return <span className={s.label} data-disabled={disabled ? "" : undefined}>{children}</span>;
+}
+
 function useText(props: { value?: string; defaultValue?: string; onValueChange?: (value: string) => void }): [string, (value: string) => void] {
   const [own, setOwn] = useState(props.defaultValue ?? "");
   const value = props.value ?? own;

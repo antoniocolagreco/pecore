@@ -228,3 +228,47 @@
 .chip:focus-visible {
   box-shadow: 0 0 0 3.5px var(--ring);
 }
+
+.copyChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+  color: var(--text-2);
+}
+
+.copyChip:hover:not([aria-disabled="true"]) {
+  color: var(--text);
+}
+
+.copyChipText {
+  font-family: var(--mono);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.copyChip svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.copyChip[data-copied] svg {
+  color: var(--success);
+}
+
+.copyChip[data-failed] svg {
+  color: var(--danger);
+}
+
+.copyChipStatus {
+  font-size: var(--text-size-sm);
+  color: var(--text-2);
+}
+
+.copyChipStatus[data-tone="success"] {
+  color: var(--success);
+}
+
+.copyChipStatus[data-tone="danger"] {
+  color: var(--danger);
+}
