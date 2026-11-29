@@ -114,7 +114,7 @@ it("uploads a selected attachment and sends the draft when Enter is pressed", as
   expect(await screen.findByText("Review this")).toBeTruthy();
 });
 
-const assistantWelcome: string[] = ["Create a new project", "Show running jobs", "Review notifications"];
+const assistantWelcome: string[] = ["Create a new project", "Create a new node", "Create a new recipe"];
 
 it("shows the Assistant welcome with its avatar and suggestions", async () => {
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);
@@ -132,12 +132,12 @@ it("sends an Assistant suggestion and hides the welcome", async () => {
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);
   await screen.findByRole("heading", { name: "Welcome" });
-  await user.click(screen.getByRole("button", { name: "Show running jobs" }));
+  await user.click(screen.getByRole("button", { name: "Create a new node" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendChatMessage", {
-    body: { text: "Show running jobs", attachmentIds: [] },
+    body: { text: "Create a new node", attachmentIds: [] },
   }));
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Welcome" })).toBeNull());
-  expect(screen.getByText("Show running jobs")).toBeTruthy();
+  expect(screen.getByText("Create a new node")).toBeTruthy();
 });
 
 it("retries an interrupted turn, displays the reply as a table, and clears the conversation", async () => {
