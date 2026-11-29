@@ -37,7 +37,9 @@ const serviceLogos: Readonly<Record<string, AiLogoName>> = { github: "github", g
 
 const sections: { id: string; title: string }[] = [
   { id: "you", title: "You" },
-  { id: "accounts", title: "Accounts" },
+  { id: "accounts", title: "AI tools" },
+  { id: "gitHosting", title: "Git hosting" },
+  { id: "trackers", title: "Trackers" },
   { id: "projects", title: "Projects" },
   { id: "limits", title: "Limits" },
   { id: "protectedMode", title: "Protected mode" },
@@ -203,8 +205,8 @@ function MissingHarnessRow({ harness, detail, state, checking, locked, canLogin 
   </AccountRow>;
 }
 
-function LoginControls({ title, description, actions, children, accounts, protectedMode = false, kind = "model", hideMissing = false, pendingLogin, onLoginStarted, onEdit, extra, rowOverrides, refresh, onStateChange, onLoginComplete, autoCheckKinds = ["forge", "service"], pendingTracker, onPendingDismiss, onEnabledChange, toggleDisabled = false }: {
-  title: string; description?: ReactNode; actions?: ReactNode; children?: ReactNode;
+function LoginControls({ id, title, description, actions, children, accounts, protectedMode = false, kind = "model", hideMissing = false, pendingLogin, onLoginStarted, onEdit, extra, rowOverrides, refresh, onStateChange, onLoginComplete, autoCheckKinds = ["forge", "service"], pendingTracker, onPendingDismiss, onEnabledChange, toggleDisabled = false }: {
+  id: string; title: string; description?: ReactNode; actions?: ReactNode; children?: ReactNode;
   accounts: Account[]; protectedMode?: boolean; kind?: "model" | "tool"; hideMissing?: boolean;
   pendingLogin?: string; onLoginStarted?(): void; onEdit?(account: ForgeAccount): void; extra?: ExtraAccountRow[];
   rowOverrides?: Record<string, RowOverride>; refresh?(): Promise<unknown> | void; onStateChange?(id: string, state: string): void; onLoginComplete?(id: string): void; autoCheckKinds?: ("forge" | "service")[];
@@ -381,7 +383,7 @@ function LoginControls({ title, description, actions, children, accounts, protec
     </ul>}
     {children}
   </>;
-  return <Card title={title} description={description} footer={<>{actions}{checkButton}</>}>{rows}</Card>;
+  return <Section id={id} title={title} description={description} plain><Card footer={<>{actions}{checkButton}</>}>{rows}</Card></Section>;
 }
 
 function ForgeAccountDialog({ account, onClose, onSave, taken }: { account?: ForgeAccount; onClose(): void; onSave(account: ForgeAccount): Promise<boolean>; taken: string[] }) {
@@ -569,10 +571,8 @@ export function Settings() {
         {value && <Section id="you" title="You" description="How the Assistant and the Project Managers call you.">
           <TextField label="Your name" value={value.user.name ?? ""} disabled={!connected}            onValueChange={(name) => update({ ...value, user: { name: name.trim() ? name : null } })} />
         </Section>}
-        <Section id="accounts" title="Accounts" description={`The AI tools, code hosting and tracker accounts ${appName} works with.`} plain>
-          <ErrorText error={accounts.error ?? accounts.loadError ?? discovery.error} />
-          <div className={s.groups}>
-            <LoginControls title="AI tools" description={actualProtected ? "Runs as pecore-agent" : "The AI tools that run agents and chat."} accounts={accounts.value?.accounts ?? []} protectedMode={actualProtected} hideMissing={!showUnavailable}
+        <ErrorText error={accounts.error ?? accounts.loadError ?? discovery.error} />
+            <LoginControls id="accounts" title="AI tools" description={actualProtected ? "Runs as pecore-agent" : "The AI tools that run agents and chat."} accounts={accounts.value?.accounts ?? []} protectedMode={actualProtected} hideMissing={!showUnavailable}
               onEnabledChange={toggleAccount} toggleDisabled={!connected || accounts.saving}
               actions={<Button size="sm" icon={showUnavailable ? <EyeOffIcon /> : <EyeIcon />} aria-pressed={showUnavailable}
                 onClick={() => setShowUnavailable(!showUnavailable)}>{showUnavailable ? "Hide unavailable" : "Show unavailable"}</Button>}>
@@ -581,7 +581,7 @@ export function Settings() {
               {!showUnavailable && <DiscoveringProviders providers={pendingHarnesses} />}
               {showUnavailable && <ComingSoonTools />}
             </LoginControls>
-            <LoginControls title="Git hosting" description="The accounts used to push branches and open pull requests." accounts={accounts.value?.accounts.filter(({ kind }) => kind === "forge") ?? []} kind="tool" pendingLogin={pendingLogin}
+            <LoginControls id="gitHosting" title="Git hosting" description="The accounts used to push branches and open pull requests." accounts={accounts.value?.accounts.filter(({ kind }) => kind === "forge") ?? []} kind="tool" pendingLogin={pendingLogin}
               onEnabledChange={toggleAccount} toggleDisabled={!connected || accounts.saving}
               onLoginStarted={() => setPendingLogin(undefined)} onEdit={setForgeDialog} rowOverrides={forgeRows}
               onStateChange={(id, state) => setAccountStates((old) => ({ ...old, [id]: state }))}
@@ -591,7 +591,7 @@ export function Settings() {
                 <p className={s.groupText}>Add an account, on a public service or on your own server, to push branches and open pull requests.</p>}
               <DiscoveringProviders providers={pendingForges} />
             </LoginControls>
-            <LoginControls title="Trackers" description="The accounts used to read and update tickets." accounts={visibleTrackers} kind="tool" pendingTracker={trackerLogin}
+            <LoginControls id="trackers" title="Trackers" description="The accounts used to read and update tickets." accounts={visibleTrackers} kind="tool" pendingTracker={trackerLogin}
               onEnabledChange={toggleAccount} toggleDisabled={!connected || accounts.saving}
               onPendingDismiss={() => { trackerChecked.current = null; setTrackerLogin(undefined); setTrackerDone(null); startTracker.clear(); }}
               refresh={async () => { await call("discoverAccounts"); await jira.reload(); }}
@@ -606,8 +606,6 @@ export function Settings() {
                 <p className={s.groupText}>No tracker accounts yet. Log in to GitHub, GitLab, Jira or Linear on this computer; they show up here on their own. Use Show unavailable to see every provider.</p>}
               <DiscoveringProviders providers={pendingTrackers} />
             </LoginControls>
-          </div>
-        </Section>
         {forgeDialog && <ForgeAccountDialog account={forgeDialog === "new" ? undefined : forgeDialog} onClose={() => setForgeDialog(undefined)}
           taken={(accounts.value?.accounts ?? []).map(({ id }) => id)} onSave={async (account) => {
             if (!accounts.value) return false;

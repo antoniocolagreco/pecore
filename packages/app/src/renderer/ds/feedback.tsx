@@ -66,7 +66,7 @@ export function EmptyState({ icon, title, children, action }: { icon?: ReactNode
 
 export function Card({ title, description, actions, footer, padded, className, children, ref, bodyRef }: { title?: ReactNode; description?: ReactNode; actions?: ReactNode; footer?: ReactNode; padded?: boolean; className?: string; children: ReactNode; ref?: Ref<HTMLElement>; bodyRef?: Ref<HTMLDivElement> }) {
   return (
-    <section ref={ref} className={[s.card, padded && !title ? s.cardPadded : "", className ?? ""].join(" ")}>
+    <section ref={ref} className={[s.card, padded && !title && !footer ? s.cardPadded : "", className ?? ""].join(" ")}>
       {title !== undefined && (
         <header className={s.cardHeader}>
           <div className={s.cardHeading}>
@@ -76,7 +76,7 @@ export function Card({ title, description, actions, footer, padded, className, c
           {actions}
         </header>
       )}
-      {title !== undefined ? <div ref={bodyRef} className={padded === false ? undefined : s.cardBody}>{children}</div> : children}
+      {title !== undefined || footer ? <div ref={bodyRef} className={padded === false ? undefined : s.cardBody}>{children}</div> : children}
       {footer && <footer className={s.cardFooter}>{footer}</footer>}
     </section>
   );

@@ -89,7 +89,7 @@ it("shows a healthy dot, no status badge, the CodeCommit region and monospace ac
   expect(within(github).getByText("github.com").className).toContain(css.mono);
 });
 
-it("draws AI tools, Git hosting and Trackers as cards with a description and a footer", async () => {
+it("draws AI tools, Git hosting and Trackers as sections with a description and a card with a footer", async () => {
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const panels = [
     { name: "AI tools", description: "The AI tools that run agents and chat.", first: "Show unavailable" },
@@ -97,9 +97,11 @@ it("draws AI tools, Git hosting and Trackers as cards with a description and a f
     { name: "Trackers", description: "The accounts used to read and update tickets.", first: "Show unavailable" },
   ];
   for (const { name, description, first } of panels) {
-    const panel: HTMLElement = (await screen.findByRole("heading", { name })).closest("section")!;
-    expect(panel.className).toContain(cardCss.card);
-    expect(within(panel).getByText(description)).toBeTruthy();
+    const section: HTMLElement = (await screen.findByRole("heading", { name })).closest("section")!;
+    expect(within(section).getByText(description)).toBeTruthy();
+    const panel: HTMLElement = section.querySelector(`.${cardCss.card}`)!;
+    expect(panel.querySelector(`.${cardCss.cardHeader}`)).toBeNull();
+    expect(panel.firstElementChild!.className).toContain(cardCss.cardBody);
     const footer: HTMLElement = panel.lastElementChild as HTMLElement;
     expect(footer.tagName).toBe("FOOTER");
     const buttons: string[] = within(footer).getAllByRole("button").map((button) => button.textContent ?? "");
