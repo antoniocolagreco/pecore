@@ -19,6 +19,7 @@ import { Columns, Disclosure, FieldRow, Inline, Stack } from "../ds/layout";
 import { BranchIcon, FolderIcon, LinkIcon, PlusIcon, TrashIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
+import { Text } from "../ds/text";
 import { Segmented } from "../ds/values";
 import { JobTable, useJobs } from "./Jobs";
 import { KnowledgeBase } from "./KnowledgeBase";
@@ -488,15 +489,15 @@ function ProjectDetails({ id }: { id: string }) {
               <Button variant="dangerSolid" loading={remove.busy} disabled={deleteDisabled || !deleteReady} onClick={() => void remove.run()}>Delete project</Button>
             </>}
           >
-            <div className={ui.stack}>
+            <Stack>
               {running && <span>Stop the running jobs first.</span>}
               {folder
-                ? <span>Folder: <span className={ui.mono}>{folder}</span></span>
+                ? <span>Folder: <Text mono size="sm">{folder}</Text></span>
                 : <span>This project has no folder on this computer.</span>}
               {localOnly && <Alert tone="warning">{folder ? `The code in ${folder} exists only there and will be lost.` : "The project has no remote repository. Its code exists only in PE/CORE and will be lost."}</Alert>}
               {localOnly && <TextField label={`Type ${project.name} to confirm`} value={confirmName} onValueChange={setConfirmName} disabled={remove.busy} />}
               <ErrorText error={remove.error} />
-            </div>
+            </Stack>
           </Dialog>
         </PageActionsSlot.Provider>
       )}
