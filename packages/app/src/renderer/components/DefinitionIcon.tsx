@@ -48,7 +48,7 @@ export function DefinitionIcon({ icons, type, name, selected, size = "md" }: {
   const glyphSize: IconSize = size === "lg" ? "md" : size;
   const glyph = image ? <MaskIcon image={image} size={glyphSize} />
     : <Glyph size={glyphSize} />;
-  return type === "node" ? <NodeIconTile size={size}>{glyph}</NodeIconTile> : glyph;
+  return <NodeIconTile size={size}>{glyph}</NodeIconTile>;
 }
 
 export function DefinitionIconField({ icons, type, name, value, disabled, labelAction, onChange }: {

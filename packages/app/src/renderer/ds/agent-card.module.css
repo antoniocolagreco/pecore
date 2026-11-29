@@ -1,4 +1,5 @@
 .entry {
+  --agent-ink: light-dark(oklch(from var(--agent-color) calc(l * 0.7) calc(c * 1.6) h), var(--agent-color));
   display: block;
   min-width: 0;
   aspect-ratio: 5 / 7;
@@ -25,7 +26,9 @@ a.entry:focus-visible {
   gap: var(--gap);
   height: 100%;
   padding: var(--gap);
-  background-image: linear-gradient(155deg, color-mix(in srgb, var(--agent-color) 12%, transparent), transparent 60%);
+  background-image: linear-gradient(155deg,
+    light-dark(color-mix(in srgb, var(--agent-ink) 55%, transparent), color-mix(in srgb, var(--agent-ink) 12%, transparent)),
+    light-dark(color-mix(in srgb, var(--agent-ink) 25%, transparent), transparent) 60%);
   transition: background-color var(--fast) ease;
 }
 
@@ -66,7 +69,7 @@ a.entry:is(:hover, :focus-visible) .card {
 }
 
 .art {
-  --grid-ink: color-mix(in srgb, var(--agent-color) 13%, transparent);
+  --grid-ink: color-mix(in srgb, var(--agent-ink) 13%, transparent);
 
   position: relative;
   isolation: isolate;
@@ -82,7 +85,7 @@ a.entry:is(:hover, :focus-visible) .card {
   background:
     linear-gradient(90deg, var(--grid-ink) 1px, transparent 1px) center / 16px 16px,
     linear-gradient(var(--grid-ink) 1px, transparent 1px) center / 16px 16px,
-    radial-gradient(ellipse at 70% 24%, color-mix(in srgb, var(--agent-color) 30%, var(--surface)), var(--surface) 145%);
+    radial-gradient(ellipse at 70% 24%, color-mix(in srgb, var(--agent-ink) 30%, var(--surface)), var(--surface) 145%);
 }
 
 .art::before {
@@ -99,10 +102,10 @@ a.entry:is(:hover, :focus-visible) .card {
   justify-self: center;
   width: 56px;
   height: 56px;
-  border: 1px solid color-mix(in srgb, var(--agent-color) 34%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--agent-ink) 34%, var(--surface));
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--agent-color) 12%, var(--surface));
-  color: color-mix(in srgb, var(--agent-color) 50%, var(--text));
+  background: color-mix(in srgb, var(--agent-ink) 12%, var(--surface));
+  color: color-mix(in srgb, var(--agent-ink) 50%, var(--text));
   transform: rotate(-12deg);
 }
 
