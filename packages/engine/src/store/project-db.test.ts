@@ -559,7 +559,7 @@ describe("pecore.db", () => {
     again.close();
   });
 
-  it("adds the new Jira MCP failure route to recipes using a shipped template only", async () => {
+  it("deletes old Jira MCP tracker nodes and their recipes from an old database", async () => {
     const path: string = join(await tempDir(), "chats.db");
     const old: ChatsDb = new ChatsDb(path);
     const catalog: Catalog = new Catalog(old.db);
@@ -582,16 +582,10 @@ describe("pecore.db", () => {
     old.close();
     const db: ChatsDb = new ChatsDb(path);
     try {
-      const updated: Recipe = new Catalog(db.db).recipe("jira")!;
-      expect(updated.edges).toEqual([{ from: "read", on: "success", to: "search" }]);
-      expect(updated.ends).toEqual([
-        { from: "search", on: "success", result: "succeeded" },
-        { from: "read", on: "failure", result: "failed" },
-      ]);
       const migrated = new Catalog(db.db);
-      expect(migrated.node("jira-mcp-ticket-read")).toMatchObject({
-        kind: "agent", tracker: { access: "read", account: "atlassian" }, outcomes: ["success", "failure"],
-      });
+      expect(migrated.recipe("jira")).toBeNull();
+      expect(migrated.node("jira-mcp-ticket-read")).toBeNull();
+      expect(migrated.node("jira-mcp-ticket-search")).toBeNull();
     } finally {
       db.close();
     }
@@ -601,7 +595,7 @@ describe("pecore.db", () => {
     const path: string = join(await tempDir(), "pecore.db");
     const old: ProjectDb = new ProjectDb(path);
     const read = {
-      name: "github-ticket-read", description: "Read a ticket", kind: "tracker", provider: "github", account: "project.account",
+      name: "team-ticket-read", description: "Read a ticket", kind: "tracker", provider: "github", account: "project.account",
       script: "echo ticket", readOnly: true, outcomes: ["success", "failure"], failOutcomes: ["failure"],
       outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
       outputs: { success: "code_review" }, outputRules: { success: { stdoutJson: "" } },
@@ -618,10 +612,10 @@ describe("pecore.db", () => {
     });
     await restoreTrackerColumns(old.db);
     old.db.exec(`INSERT INTO catalog_nodes (name, description, kind, shipped, timeout_sec, changes_files, retry, tracker_provider, tracker_account, tracker_script, reads_only)
-      VALUES ('github-ticket-read', 'Read a ticket', 'tracker', 1, 120, 0, 1, 'github', 'project.account', 'echo ticket', 1);
-      INSERT INTO catalog_node_lists VALUES ('github-ticket-read', 'outcomes', 0, 'success'), ('github-ticket-read', 'outcomes', 1, 'failure'),
-        ('github-ticket-read', 'failOutcomes', 0, 'failure');
-      INSERT INTO catalog_node_outputs VALUES ('github-ticket-read', 'success', 'code_review');`);
+      VALUES ('team-ticket-read', 'Read a ticket', 'tracker', 1, 120, 0, 1, 'github', 'project.account', 'echo ticket', 1);
+      INSERT INTO catalog_node_lists VALUES ('team-ticket-read', 'outcomes', 0, 'success'), ('team-ticket-read', 'outcomes', 1, 'failure'),
+        ('team-ticket-read', 'failOutcomes', 0, 'failure');
+      INSERT INTO catalog_node_outputs VALUES ('team-ticket-read', 'success', 'code_review');`);
     new Catalog(old.db).saveNode(next);
     old.catalog.saveRecipe(recipe);
     const [first, last] = old.append([
@@ -648,7 +642,7 @@ describe("pecore.db", () => {
         kind: "agent", tracker: { account: "project.account", access: "read" },
         outputs: { success: "code_review" }, outcomes: ["success", "failure"],
       });
-      expect(db.catalog.content("github-ticket-read-tracker-agent.md")).toContain("Read the specified ticket");
+      expect(db.catalog.content("team-ticket-read-tracker-agent.md")).toContain("formerly ran a custom tracker action");
       const history = db.events(job).find((event) => event.type === "job.created");
       expect(history?.payload.definitions?.nodes[read.name]?.definition).toMatchObject({ kind: "agent", outputs: { success: "code_review" } });
       const snapshot = jobDefinitions(db, job)!;
