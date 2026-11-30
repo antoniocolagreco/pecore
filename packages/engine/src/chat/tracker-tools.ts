@@ -72,7 +72,9 @@ function atlassianAccounts(ctx: TrackerContext): ServiceAccount[] {
     const account: ServiceAccount | undefined = ctx.serviceAccount?.("atlassian");
     return account?.tool === "atlassian" ? [account] : [];
   })();
-  const preferred: string | undefined = ctx.project?.tracker?.provider === "jira" ? ctx.project.tracker.account : undefined;
+  const choice: string | undefined = ctx.project?.tracker?.provider === "jira" ? ctx.project.tracker.account : undefined;
+  const resolved: string | undefined = choice ? ctx.project?.credentials?.[choice] ?? choice : undefined;
+  const preferred: string | undefined = resolved && resolved !== "active-jira" ? resolved : undefined;
   return preferred ? [...list].sort((a, b) => a.id === preferred ? -1 : b.id === preferred ? 1 : 0) : list;
 }
 

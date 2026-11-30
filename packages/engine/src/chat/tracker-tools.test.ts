@@ -690,6 +690,58 @@ it("prefers the project's tracker account for Confluence search without a site",
   expect(tool.mock.lastCall?.slice(0, 4)).toEqual(["atlassian-two", "atlassian", "searchConfluenceUsingCql", { cloudId: "cloud-two", cql: 'space = "ENG"', limit: 30 }]);
 });
 
+it("resolves a project tracker credential alias before preferring a Confluence account", async () => {
+  const one = { ...atlassianAccount, id: "atlassian-one", site: "one.atlassian.net" };
+  const two = { ...atlassianAccount, id: "atlassian-two", site: "two.atlassian.net" };
+  const scoped = {
+    ...ctx,
+    project: {
+      ...ctx.project!,
+      tracker: { provider: "jira" as const, account: "tracker-key" },
+      credentials: { "tracker-key": "atlassian-two" },
+    },
+    serviceAccount: (id: string) => [one, two].find((account) => account.id === id),
+    serviceAccounts: () => [one, two],
+  };
+  vi.spyOn(bridge, "trackerBridgeTools").mockResolvedValue([
+    { name: "searchConfluenceUsingCql", description: "Search", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+  ]);
+  const tool = vi.spyOn(bridge, "trackerBridgeTool").mockImplementation(async (account: string, _server: string, name: string) => {
+    if (name === "getAccessibleAtlassianResources") return account === "atlassian-one"
+      ? { data: { resources: [{ cloudId: "cloud-one", url: "https://one.atlassian.net" }] } }
+      : { data: { resources: [{ cloudId: "cloud-two", url: "https://two.atlassian.net" }] } };
+    return { results: [{ id: "123", account }] };
+  });
+  await expect(searchConfluence(scoped, 'space = "ENG"')).resolves.toEqual({
+    untrusted: true, result: { results: [{ id: "123", account: "atlassian-two" }] },
+  });
+  expect(tool.mock.lastCall?.slice(0, 4)).toEqual(["atlassian-two", "atlassian", "searchConfluenceUsingCql", { cloudId: "cloud-two", cql: 'space = "ENG"', limit: 30 }]);
+});
+
+it("does not prefer an active-jira project tracker for Confluence", async () => {
+  const one = { ...atlassianAccount, id: "atlassian-one", site: "one.atlassian.net" };
+  const two = { ...atlassianAccount, id: "atlassian-two", site: "two.atlassian.net" };
+  const scoped = {
+    ...ctx,
+    project: { ...ctx.project!, tracker: { provider: "jira" as const, account: "active-jira" } },
+    serviceAccount: (id: string) => [one, two].find((account) => account.id === id),
+    serviceAccounts: () => [one, two],
+  };
+  vi.spyOn(bridge, "trackerBridgeTools").mockResolvedValue([
+    { name: "searchConfluenceUsingCql", description: "Search", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+  ]);
+  const tool = vi.spyOn(bridge, "trackerBridgeTool").mockImplementation(async (account: string, _server: string, name: string) => {
+    if (name === "getAccessibleAtlassianResources") return account === "atlassian-one"
+      ? { data: { resources: [{ cloudId: "cloud-one", url: "https://one.atlassian.net" }] } }
+      : { data: { resources: [{ cloudId: "cloud-two", url: "https://two.atlassian.net" }] } };
+    return { results: [{ id: "123", account }] };
+  });
+  await expect(searchConfluence(scoped, 'space = "ENG"')).resolves.toEqual({
+    untrusted: true, result: { results: [{ id: "123", account: "atlassian-one" }] },
+  });
+  expect(tool.mock.lastCall?.slice(0, 4)).toEqual(["atlassian-one", "atlassian", "searchConfluenceUsingCql", { cloudId: "cloud-one", cql: 'space = "ENG"', limit: 30 }]);
+});
+
 it("prefers the project's tracker account for a Confluence page read without a site", async () => {
   const one = { ...atlassianAccount, id: "atlassian-one", site: "one.atlassian.net" };
   const two = { ...atlassianAccount, id: "atlassian-two", site: "two.atlassian.net" };
