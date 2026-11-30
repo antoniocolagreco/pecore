@@ -942,17 +942,21 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                         detail="Allow this node to edit the job's files. PE/CORE records those edits as a diff for the nodes that read it. If this is off, edits fail the step."
                         onCheckedChange={(checked) => update("changesFiles", checked)} />
                     </FieldFrame>}
-                    {command && <Select label="Account" value={string(draft.account) || "@none"} options={options} error={accountError}
-                      description="An account runs this command as the app user in an empty temporary folder."
-                      onValueChange={(value) => {
-                        if (value && value !== "@none") updateFields({ account: value, changesFiles: false });
-                        else updateFields({ account: undefined, readOnly: undefined, probe: undefined, probeRules: undefined, mergedCheck: undefined, mergedCheckRules: undefined });
-                      }} />}
-                    {remote && <FieldFrame error={readOnlyError}>
-                      <Switch label="Reads only" checked={draft.readOnly === true} disabled={!editable}
-                        detail="Run this node from chat without asking for confirmation. Protected mode still requires script approval."
-                        onCheckedChange={(checked) => update("readOnly", checked ? true : undefined)} />
-                    </FieldFrame>}
+                    {command && <FieldGroup label="Access">
+                      <RowList label="Access"><Stack>
+                        <Select label="Account" value={string(draft.account) || "@none"} options={options} error={accountError}
+                          description="An account runs this command as the app user in an empty temporary folder."
+                          onValueChange={(value) => {
+                            if (value && value !== "@none") updateFields({ account: value, changesFiles: false, ...(accountCommand || (draft?.name === "open-pr" && !draft.script) ? {} : { readOnly: true }) });
+                            else updateFields({ account: undefined, readOnly: undefined, probe: undefined, probeRules: undefined, mergedCheck: undefined, mergedCheckRules: undefined });
+                          }} />
+                        {remote && <FieldFrame error={readOnlyError}>
+                          <Switch label="Allow writes" checked={draft.readOnly !== true} disabled={!editable}
+                            detail="Off: the node only reads, and chats run it without asking. On: chats ask you before each run."
+                            onCheckedChange={(checked) => update("readOnly", checked ? undefined : true)} />
+                        </FieldFrame>}
+                      </Stack></RowList>
+                    </FieldGroup>}
                     {agent && <>
                       <AgentSessionField value={AgentSession.safeParse(draft.agentSession).data ?? "job"} disabled={!editable} error={sessionError}
                         onChange={(value) => update("agentSession", value)} />

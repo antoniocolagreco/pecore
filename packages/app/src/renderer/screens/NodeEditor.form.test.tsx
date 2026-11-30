@@ -372,7 +372,7 @@ const unchanged: {
   kind: string; node: unknown; content: string; name: string; scope: string; row?: string; switchName: string; sidecar?: string;
 }[] = [
   { kind: "Agent", node: builder, content: builderRaw, name: "builder", scope: "Form", switchName: "Can edit files", sidecar: "Build the change" },
-  { kind: "Command", node: checkCi, content: checkCiRaw, name: "check-ci", scope: "Form", switchName: "Reads only" },
+  { kind: "Command", node: checkCi, content: checkCiRaw, name: "check-ci", scope: "Form", switchName: "Allow writes" },
   { kind: "Human decision", node: humanDecision, content: humanDecisionRaw, name: "human-decision", scope: "Choices", row: "Choice yes", switchName: "Allow a note" },
   { kind: "Human review", node: humanReview, content: humanReviewRaw, name: "human-review", scope: "Results", row: "Result approved", switchName: "Allow a note" },
   { kind: "Human report review", node: humanReport, content: humanReportRaw, name: "human-report", scope: "Results", row: "Result approved", switchName: "Allow a note" },
