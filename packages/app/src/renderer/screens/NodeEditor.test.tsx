@@ -89,7 +89,7 @@ it("sets Tracker access and account on an Agent", async () => {
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: ["/edit/node/" + path] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
-  const permission: HTMLElement = await screen.findByRole("combobox", { name: "Tracker" });
+  const permission: HTMLElement = await screen.findByRole("combobox", { name: "Mode" });
   expect(permission.textContent).toContain("None");
   expect(screen.queryByRole("combobox", { name: "Tracker account" })).toBeNull();
   await user.click(permission);

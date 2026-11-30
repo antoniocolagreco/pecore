@@ -956,11 +956,15 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                     {agent && <>
                       <AgentSessionField value={AgentSession.safeParse(draft.agentSession).data ?? "job"} disabled={!editable} error={sessionError}
                         onChange={(value) => update("agentSession", value)} />
-                      <Select label="Tracker" value={trackerAccess} error={trackerError} options={[
-                        { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "read-write", label: "Read and write" },
-                      ]} onValueChange={(access) => update("tracker", access === "none" || !access ? undefined : { access, account: tracker.account ?? "project.account" })} />
-                      {trackerAccess !== "none" && <Select label="Tracker account" value={selectedAccount || null} options={options} error={trackerAccountError}
-                        onValueChange={(account) => update("tracker", { access: trackerAccess, account: account ?? "" })} />}
+                      <FieldGroup label="Tracker">
+                        <RowList label="Tracker"><Stack>
+                          <Select label="Mode" value={trackerAccess} error={trackerError} options={[
+                            { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "read-write", label: "Read and write" },
+                          ]} onValueChange={(access) => update("tracker", access === "none" || !access ? undefined : { access, account: tracker.account ?? "project.account" })} />
+                          {trackerAccess !== "none" && <Select label="Tracker account" value={selectedAccount || null} options={options} error={trackerAccountError}
+                            onValueChange={(account) => update("tracker", { access: trackerAccess, account: account ?? "" })} />}
+                        </Stack></RowList>
+                      </FieldGroup>
                     </>}
                     {checksShown && <TextArea key={file.sha256 ?? ""} label="Checks" description="Enter one check name per line. Leave empty to wait for all checks." error={checksError}
                       defaultValue={Array.isArray(checkNames.default) ? checkNames.default.map(string).join("\n") : ""}
