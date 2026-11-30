@@ -56,5 +56,5 @@
 }
 
 .markdown :global(.cm-editor .cm-content) {
-  padding: 0 var(--gap);
+  padding: 0 var(--space-gap);
 }

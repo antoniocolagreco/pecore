@@ -23,7 +23,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-inline);
-  padding: 0 var(--gap);
+  padding: 0 var(--space-gap);
 }
 
 .title {
@@ -80,7 +80,7 @@
 .suggestions {
   display: flex;
   flex-direction: column;
-  gap: var(--gap);
+  gap: var(--space-gap);
   width: 100%;
   margin: 0;
   padding: 0;
@@ -93,7 +93,7 @@
   gap: var(--space-inline);
   width: 100%;
   height: var(--row-h-lg);
-  padding: 0 var(--gap);
+  padding: 0 var(--space-gap);
   border: 0;
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -139,7 +139,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-field);
-  padding: var(--space-field) var(--space-field) var(--gap);
+  padding: var(--space-field) var(--space-field) var(--space-gap);
 }
 
 .message {
@@ -208,7 +208,7 @@
 .thinking {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   height: var(--tag-h);
 }
 
@@ -246,7 +246,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   overflow-wrap: anywhere;
   font-size: var(--text-size-sm);
   color: var(--text-3);
@@ -272,7 +272,7 @@
 }
 
 .bubble {
-  padding: 9px 13px;
+  padding: var(--space-2) var(--space-3);
   border-radius: 16px;
   font-size: var(--text-size-sm);
   line-height: var(--line-height);
@@ -310,7 +310,7 @@
 }
 
 .forwarded .bubble {
-  padding: 2px 0 2px var(--gap);
+  padding: 2px 0 2px var(--space-gap);
   box-shadow: inset 2px 0 0 var(--separator);
 }
 
@@ -324,7 +324,7 @@
 }
 
 .tinted .bubble {
-  padding: 9px 13px;
+  padding: var(--space-2) var(--space-3);
   background: color-mix(in srgb, var(--bubble-tint) 14%, transparent);
   color: var(--text);
 }
@@ -343,7 +343,7 @@
 }
 
 .bubble pre {
-  padding: var(--space-inline) var(--gap);
+  padding: var(--space-inline) var(--space-gap);
   border-radius: var(--radius);
   background: var(--fill);
   overflow-x: auto;
@@ -384,14 +384,14 @@
 
 .chipRemove {
   flex: none;
-  margin-right: -4px;
+  margin-right: calc(-1 * var(--space-1));
 }
 
 .triggerMenu {
   max-width: 780px;
   max-height: 280px;
   margin: 0 auto var(--space-label);
-  padding: 4px;
+  padding: var(--space-1);
   overflow-y: auto;
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -460,11 +460,11 @@
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
   max-width: 100%;
   min-height: var(--mini-h);
-  padding: 0 4px 0 9px;
+  padding: 0 var(--space-1) 0 var(--space-2);
   border-radius: 7px;
   background: var(--fill);
   font-size: var(--text-size-sm);
@@ -474,7 +474,7 @@
 }
 
 .chip:not(:has(button)) {
-  padding-right: 9px;
+  padding-right: var(--space-2);
 }
 
 @keyframes chip-in {
@@ -488,9 +488,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
+  gap: var(--space-1) var(--space-3);
   min-width: 0;
-  padding: var(--space-label) 10px;
+  padding: var(--space-label) var(--space-3);
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: 0 0 0 0.5px var(--separator), 0 1px 3px rgb(0 0 0 / 0.05);
@@ -500,7 +500,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px var(--space-label);
+  gap: var(--space-1) var(--space-label);
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: var(--text-size-sm);
@@ -509,8 +509,8 @@
 .form {
   flex-direction: column;
   align-items: stretch;
-  gap: var(--gap);
-  padding: var(--space-inline) var(--gap) var(--gap);
+  gap: var(--space-gap);
+  padding: var(--space-inline) var(--space-gap) var(--space-gap);
 }
 
 .formQuestion {
@@ -566,7 +566,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 4px;
+  gap: 2px var(--space-1);
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -583,7 +583,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-label);
-  padding: 3px var(--space-label);
+  padding: var(--space-1) var(--space-label);
   border-radius: var(--radius-sm);
   font-family: var(--mono);
   font-size: var(--text-size-sm);
@@ -596,7 +596,7 @@
 }
 
 .composerWrap {
-  padding: var(--space-inline) var(--gap) var(--gap);
+  padding: var(--space-inline) var(--space-gap) var(--space-gap);
 }
 
 .composer {
@@ -624,7 +624,7 @@
   min-height: 24px;
   max-height: 220px;
   margin: 0;
-  padding: 4px 0;
+  padding: var(--space-1) 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -662,7 +662,7 @@
 }
 
 .footnote {
-  padding: var(--space-label) var(--gap) 0;
+  padding: var(--space-label) var(--space-gap) 0;
   font-size: var(--text-size-sm);
 }
 
@@ -670,7 +670,7 @@
   display: grid;
   gap: var(--space-inline);
   min-width: 0;
-  padding: var(--gap);
+  padding: var(--space-gap);
   border: 1px solid var(--separator);
   border-radius: var(--radius-lg);
   background: var(--surface);

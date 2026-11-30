@@ -3,7 +3,7 @@
   flex-direction: column;
   gap: var(--space-field);
   min-height: 0;
-  padding: var(--gap) var(--space-inline) var(--space-inline);
+  padding: var(--space-gap) var(--space-inline) var(--space-inline);
   border-right: 1px solid var(--separator);
   background: color-mix(in srgb, var(--surface) 55%, var(--bg));
   overflow-y: auto;
@@ -48,7 +48,7 @@
 .group {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 
 .groupTitle {
@@ -120,7 +120,7 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-height: 0;
 }
 
@@ -142,14 +142,14 @@
   justify-content: center;
   gap: var(--space-inline);
   height: calc(var(--control-h) + 16px);
-  padding: 0 var(--gap);
+  padding: 0 var(--space-gap);
 }
 
 .alerts {
   display: flex;
   flex-direction: column;
   gap: var(--space-inline);
-  padding: var(--gap) var(--space-panel) 0;
+  padding: var(--space-gap) var(--space-panel) 0;
 }
 
 .alerts:empty {

@@ -25,9 +25,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--gap);
+  gap: var(--space-gap);
   min-height: var(--row-h);
-  padding: 4px var(--space-inline);
+  padding: var(--space-1) var(--space-inline);
   border-radius: var(--radius-sm);
   cursor: default;
   user-select: none;

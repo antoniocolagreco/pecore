@@ -7,7 +7,7 @@
 }
 
 .item {
-  padding: 10px 0;
+  padding: var(--space-3) 0;
 }
 
 .item:first-child {
@@ -24,8 +24,8 @@
 }
 
 .items + .items {
-  margin-top: 10px;
-  padding-top: 10px;
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
 }
 
 .item[data-muted] .itemText,
@@ -36,7 +36,7 @@
 .itemMain {
   display: flex;
   align-items: center;
-  gap: var(--gap);
+  gap: var(--space-gap);
   min-height: var(--control-h);
 }
 
@@ -44,14 +44,14 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
 
 .itemTitle {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   min-width: 0;
   font-weight: 600;
 }
@@ -82,7 +82,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-inline);
-  margin: 10px 0 0 calc(var(--avatar-size) + var(--gap));
+  margin: var(--space-3) 0 0 calc(var(--avatar-size) + var(--space-gap));
 }
 
 .navList {
@@ -90,14 +90,14 @@
   flex-direction: column;
   gap: 2px;
   margin: 0;
-  padding: 6px;
+  padding: var(--space-2);
   list-style: none;
 }
 
 .navRow {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .navItem {
@@ -106,7 +106,7 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding: 9px 12px;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   color: var(--text);
   text-decoration: none;
@@ -140,7 +140,7 @@
 .navTitle {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-2);
   min-width: 0;
   font-weight: 500;
 }
@@ -172,9 +172,9 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--gap);
+  gap: var(--space-gap);
   height: 100%;
-  padding: 9px;
+  padding: var(--space-2);
   border-radius: var(--radius-lg);
   color: var(--text);
   text-decoration: none;
@@ -203,7 +203,7 @@
   max-height: 28rem;
   overflow: auto;
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-3);
   border: 1px solid var(--separator);
   border-radius: var(--radius);
   background: var(--fill);
@@ -252,9 +252,9 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   height: var(--row-h);
-  padding: 0 10px;
+  padding: 0 var(--space-3);
   border: 0;
   background: transparent;
   color: var(--text-2);
@@ -293,7 +293,7 @@
 }
 
 .tabPanel {
-  padding-top: 16px;
+  padding-top: var(--space-4);
   outline: 0;
   animation: panel-in var(--medium) var(--ease-out);
 }
@@ -333,7 +333,7 @@
   top: 0;
   z-index: 1;
   height: var(--row-h-sm);
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   border-bottom: 1px solid var(--separator);
   background: var(--surface);
   color: var(--text-3);
@@ -345,7 +345,7 @@
 
 .table td {
   height: var(--row-h-lg);
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   border-bottom: 1px solid var(--separator);
   vertical-align: middle;
 }
@@ -357,7 +357,7 @@
 .details {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 6px 16px;
+  gap: var(--space-2) var(--space-4);
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -432,14 +432,14 @@
 .stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 10px;
+  gap: var(--space-3);
 }
 
 .stat {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 12px 14px;
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: 0 0 0 0.5px var(--separator), 0 1px 2px rgb(0 0 0 / 0.04);
@@ -490,7 +490,7 @@ button.stat:active {
 .list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -499,10 +499,10 @@ button.stat:active {
 .listItem {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
   height: var(--row-h);
-  padding: 0 8px 0 10px;
+  padding: 0 var(--space-2) 0 var(--space-3);
   border: 0;
   border-radius: var(--radius);
   background: transparent;

@@ -17,7 +17,7 @@ import g from "./gallery.module.css";
 export function Layouts() {
   const [open, setOpen] = useState(false);
   return (
-    <Section title="Layout" note="Pages place content only with these components. Spacing comes from --space-panel, --space-field, --space-inline and --gap; no page writes its own gap, padding or grid.">
+    <Section title="Layout" note="Pages place content only with these components. Spacing comes from the role tokens --space-panel, --space-field, --space-card, --space-gap, --space-inline and --space-label; no page writes its own gap, padding or grid.">
       <Example caption="Stack: fields one under another">
         <Card padded>
           <Stack>

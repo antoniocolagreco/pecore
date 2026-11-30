@@ -22,9 +22,9 @@ a.entry:focus-visible {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: var(--gap);
+  gap: var(--space-gap);
   height: 100%;
-  padding: var(--gap);
+  padding: var(--space-gap);
   background-color: light-dark(var(--surface), var(--bg));
   background-image: linear-gradient(155deg,
     light-dark(color-mix(in srgb, var(--agent-color) 44%, transparent), color-mix(in srgb, var(--agent-color) 28%, transparent)),
@@ -41,7 +41,7 @@ a.entry:is(:hover, :focus-visible) .card {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-inline);
-  padding: 1px 2px;
+  padding: 2px 2px;
 }
 
 .header h2 {
@@ -131,7 +131,7 @@ a.entry:is(:hover, :focus-visible) .card {
 .details {
   display: flex;
   flex-direction: column;
-  gap: var(--gap);
+  gap: var(--space-gap);
 }
 
 .settings,
@@ -143,7 +143,7 @@ a.entry:is(:hover, :focus-visible) .card {
 
 .settings {
   grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-label) var(--gap);
+  gap: var(--space-label) var(--space-gap);
   padding-inline: 2px;
 }
 

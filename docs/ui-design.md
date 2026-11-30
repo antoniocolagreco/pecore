@@ -454,11 +454,26 @@ Every page follows these rules; an exception is written in that page's section.
 
 ### Controls
 
-*   Every control comes from the design system in `packages/app/src/renderer/ds/`. The Showcase page (menu item Showcase; also `pnpm showcase` in a browser, without the engine) is the design system's reference for people and coding agents: its rules, every colour, text and size token with its use, the icons, cards and panels, and every component, with a theme preview (App, Light, Dark and each built-in theme) that is restored on leaving the page. Its source is `src/renderer/gallery/`. Read it before any UI change. The Showcase reflects everything in the app: no page may contain a component, variant or pattern that is not in the Showcase. A UI change starts in the design system and the Showcase, then reaches the pages through the same components, in the same commit. One reference stops screens from drifting into their own colours, sizes and controls.
+*   Every control comes from the design system in `packages/app/src/renderer/ds/`. The Showcase page (menu item Showcase; also `pnpm showcase` in a browser, without the engine) is the design system's reference for people and coding agents: its rules, every colour, text, size and spacing token with its use, the icons, cards and panels, and every component, with a theme preview (App, Light, Dark and each built-in theme) that is restored on leaving the page. Its source is `src/renderer/gallery/`. Read it before any UI change. The Showcase reflects everything in the app: no page may contain a component, variant or pattern that is not in the Showcase. A UI change starts in the design system and the Showcase, then reaches the pages through the same components, in the same commit. One reference stops screens from drifting into their own colours, sizes and controls.
 *   One component per kind: `Button` (with `variant="link"` for a link in text or a table), `List` and `ListItem` for a list to pick from, `Chip` for an on/off tag, `Card`, `Section` for a titled group of related fields (title and description above, fields in its own card), `ReadOnlyField` for a value without an input, `Dialog`, `EmptyState`, `Alert`, `Table` or `TextTable`, `Details`, `PasswordField` for secrets. Screens have no native buttons or inputs. Two components for the same thing drift apart in look and behaviour.
-*   A label sits 6 px above its control, through the design system field layout. A screen never makes its own heading above a control.
+*   A label sits 8 px above its control, through the design system field layout. A screen never makes its own heading above a control.
 *   A select and a combobox look the same: same arrow, no clear button. A focused field shows one focus ring.
 *   Engine or WebSocket disconnected: a banner "Disconnected, reconnecting", every control disabled, data marked stale. On reconnect the GUI refetches every open view.
+
+### Spacing
+
+Spacing has two levels in `ds/tokens.css`.
+
+*   **Scale:** `--space-1` to `--space-8` are 4, 8, 12, 16, 20, 24, 28 and 32 px. A `ds/` component uses a scale step directly only for an internal detail with no role, such as the inside of a chip. Pages do not use the scale directly.
+*   **Roles:** components and pages use the role tokens, and each role points to a scale step.
+    *   `--space-label` (`--space-2`, 8 px): between a label and its control, and between tightly stacked lines of text.
+    *   `--space-inline` (`--space-2`, 8 px): between items in a row, such as an icon and its text.
+    *   `--space-gap` (`--space-3`, 12 px): between toolbar, list or row-group items.
+    *   `--space-field` (`--space-5`, 20 px): between fields in a panel.
+    *   `--space-card` (`--space-5`, 20 px): between cards in a grid.
+    *   `--space-panel` (`--space-7`, 28 px): between panels and sections.
+*   A 2 px hairline is allowed only for borders and tight chips.
+*   Every padding, gap and margin in the app CSS uses a token. `pnpm lint` runs Stylelint and fails on a raw px value in any of them.
 
 ### Missing configuration and warnings
 
