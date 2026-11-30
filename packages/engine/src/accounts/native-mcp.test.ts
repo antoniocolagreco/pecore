@@ -488,6 +488,31 @@ it("rejects a callback whose state does not match", async () => {
   })).rejects.toThrow("state did not match");
 });
 
+it("shows a provider error as escaped text on the callback page", async () => {
+  const mock = await mockMcp();
+  const home = await tempDir();
+  trackerServers.atlassian.url = `${mock.base}/mcp`;
+  trackerServers.atlassian.authHost = new URL(mock.base).hostname;
+  setMcpHome(home);
+  let page: Promise<Response> | undefined;
+  const check = checkTrackerBridge("atlassian", "atlassian", {
+    interactive: true,
+    onAuthorize: (url) => {
+      const callback = new URL(new URL(url ?? "").searchParams.get("redirect_uri") ?? "");
+      callback.searchParams.set("error", "<script>alert(1)</script>");
+      page = fetch(callback);
+    },
+  });
+  await expect(check).rejects.toThrow("OAuth error");
+  const response: Response = await page!;
+  const body: string = await response.text();
+  expect(response.status).toBe(400);
+  expect(response.headers.get("content-type")).toContain("text/html");
+  expect(body).toContain("Authorization failed");
+  expect(body).toContain("&#60;script&#62;");
+  expect(body).not.toContain("<script>");
+});
+
 it("cancels an interactive sign-in", async () => {
   const mock = await mockMcp();
   const home = await tempDir();

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import type { ServerResponse } from "node:http";
 import { access, chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -211,6 +212,25 @@ class FileOAuthProvider implements OAuthClientProvider {
 
 type Callback = { url: string; code: Promise<{ code: string; state: string | null }>; close(): void; cancel(): void };
 
+const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
+function callbackPage(title: string, message: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} · PE/CORE</title><style>
+:root{color-scheme:light dark;--bg:#ececef;--surface:#f6f6f8;--text:#1d1d1f;--text-2:#6e6e73;--separator:#d2d2d7;--accent:#0062cc}
+@media (prefers-color-scheme:dark){:root{--bg:#161618;--surface:#1f1f22;--text:#f5f5f7;--text-2:#a1a1a6;--separator:#38383c;--accent:#0a84ff}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--text);font:15px/1.5 "Inter",-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
+main{width:min(420px,calc(100% - 40px));padding:28px;border:1px solid var(--separator);border-radius:12px;background:var(--surface)}
+.brand{margin:0 0 20px;color:var(--accent);font-size:14px;font-weight:600;letter-spacing:.04em}
+h1{margin:0 0 8px;font-size:26px;font-weight:600}
+p{margin:0;color:var(--text-2)}
+</style></head><body><main><p class="brand">PE/CORE</p><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p></main></body></html>`;
+}
+
+function sendPage(response: ServerResponse, status: number, title: string, message: string): void {
+  response.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
+  response.end(callbackPage(title, message));
+}
+
 function startCallback(): Promise<Callback> {
   let resolveCode: (value: { code: string; state: string | null }) => void = () => undefined;
   let rejectCode: (error: Error) => void = () => undefined;
@@ -228,20 +248,17 @@ function startCallback(): Promise<Callback> {
     }
     const error: string | null = url.searchParams.get("error");
     if (error) {
-      response.writeHead(400, { "Content-Type": "text/plain" });
-      response.end(`Authorization failed: ${error}`);
+      sendPage(response, 400, "Authorization failed", `${error}. Close this window and try again in PE/CORE.`);
       rejectCode(new Error(`OAuth error: ${error}`));
       return;
     }
     const value: string | null = url.searchParams.get("code");
     if (!value) {
-      response.writeHead(400);
-      response.end("No authorization code");
+      sendPage(response, 400, "Authorization failed", "The provider sent no authorization code. Close this window and try again in PE/CORE.");
       rejectCode(new Error("No authorization code"));
       return;
     }
-    response.writeHead(200, { "Content-Type": "text/html" });
-    response.end("<h1>Authorized</h1><p>You can close this window and return to PE/CORE.</p>");
+    sendPage(response, 200, "Authorized", "You can close this window and return to PE/CORE.");
     resolveCode({ code: value, state: url.searchParams.get("state") });
   });
   return new Promise((resolve, reject) => {
