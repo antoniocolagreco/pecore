@@ -26,6 +26,7 @@ afterEach(async () => {
   trackerServers.atlassian.authHost = original.authHost;
   trackerServers.linear.url = originalLinear.url;
   trackerServers.linear.authHost = originalLinear.authHost;
+  trackerServers.linear.readUrl = originalLinear.readUrl;
   server?.closeAllConnections();
   await new Promise<void>((resolve) => server ? server.close(() => resolve()) : resolve());
   server = undefined;
@@ -308,6 +309,26 @@ it("opens the browser for a Linear sign-in and combines user and workspace in th
   opened.mockClear();
   await trackerBridgeTool("linear", "linear", "list_issues", { limit: 1 });
   expect(opened).not.toHaveBeenCalled();
+});
+
+it("uses the flat Atlassian v2 catalog and the Linear read-only endpoint for read calls", async () => {
+  expect(trackerServers.atlassian.url).toBe("https://mcp.atlassian.com/v2/mcp?tools=all");
+  expect(trackerServers.linear.readUrl).toBe("https://mcp.linear.app/mcp/readonly");
+  setBrowserOpener(() => undefined);
+  const mock = await mockMcp();
+  trackerServers.linear.url = `${mock.base}/mcp`;
+  trackerServers.linear.authHost = new URL(mock.base).hostname;
+  const home = await tempDir();
+  setMcpHome(home);
+  await checkTrackerBridge("linear", "linear", {
+    interactive: true,
+    onAuthorize: (url) => { if (url) void fetch(url); },
+  });
+  trackerServers.linear.url = `${mock.base}/full`;
+  trackerServers.linear.readUrl = `${mock.base}/mcp`;
+  expect((await trackerBridgeTools("linear", "linear", { readOnly: true })).map(({ name }) => name))
+    .toEqual(["atlassianUserInfo", "getAccessibleAtlassianResources", "forbidden"]);
+  await expect(trackerBridgeTools("linear", "linear")).rejects.toBeTruthy();
 });
 
 it("uses the Atlassian email, then the display name, then the account ID as the identity", async () => {

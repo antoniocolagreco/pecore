@@ -298,7 +298,8 @@ async function withNative<T>(account: string, server: TrackerBridge, options: Br
   const timeoutMs: number = options.timeoutMs ?? (interactive ? 195_000 : 20_000);
 
   const connect = async (): Promise<void> => {
-    transport = new StreamableHTTPClientTransport(new URL(trackerServers[server].url), { authProvider: provider, fetch: trackedFetch(fetchState) });
+    const endpoint: string = options.readOnly && trackerServers[server].readUrl ? trackerServers[server].readUrl : trackerServers[server].url;
+    transport = new StreamableHTTPClientTransport(new URL(endpoint), { authProvider: provider, fetch: trackedFetch(fetchState) });
     await timeout(client.connect(transport), timeoutMs, `The ${name} MCP server did not respond.`);
   };
 

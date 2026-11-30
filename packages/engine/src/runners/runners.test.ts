@@ -71,6 +71,12 @@ describe("process", () => {
     expect(r.timedOut).toBe(true);
   });
 
+  it("caps output bytes and stops the process group", async () => {
+    const r = await run({ user: u, argv: ["/bin/sh", "-c", "head -c 500000 /dev/zero | tr '\\0' x"], env: { PATH: "/usr/bin:/bin" }, cwd: "/", maxOutputBytes: 1_000 });
+    expect(r.truncated).toBe(true);
+    expect(r.stdout).toHaveLength(1_000);
+  });
+
   it("kills the processes that carry the job id, detached ones included, and leaves the user's own processes in the workdir (decision 16)", async () => {
     const wd = join(await tempDir(), "work", "J1");
     await mkdir(wd, { recursive: true });
