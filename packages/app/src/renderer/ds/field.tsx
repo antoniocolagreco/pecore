@@ -1,5 +1,5 @@
 import { Field } from "@base-ui/react/field";
-import { forwardRef, useEffect, useId, useRef, useState } from "react";
+import { createContext, forwardRef, useContext, useEffect, useId, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 import s from "./field.module.css";
 import { AlertIcon, EyeIcon, EyeOffIcon, SearchIcon, XIcon } from "./icons";
@@ -31,6 +31,8 @@ function cx(...names: (string | false | undefined)[]): string {
   return names.filter(Boolean).join(" ");
 }
 
+export const FieldRowContext = createContext(false);
+
 export function FieldLabel({ id, children, disabled, action }: { id?: string; children: ReactNode; disabled?: boolean; action?: ReactNode }) {
   const label: ReactNode = <span id={id} className={s.label} data-disabled={disabled ? "" : undefined}>{children}</span>;
   return action ? <div className={s.labelRow}>{label}{action}</div> : label;
@@ -57,10 +59,11 @@ function useText(props: { value?: string; defaultValue?: string; onValueChange?:
 export function FieldFrame({ label, labelAction, description, error, disabled, className, footer, children }: FieldProps & { footer?: ReactNode; children: ReactNode }) {
   const message: ReactNode = error === true ? null : error;
   const shown = useRef<ReactNode>(message);
+  const inRow: boolean = useContext(FieldRowContext);
   if (message) shown.current = message;
   const title: ReactNode = label && <Field.Label className={s.label}>{label}</Field.Label>;
   return (
-    <Field.Root className={cx(s.field, className)} disabled={disabled} invalid={Boolean(error)}>
+    <Field.Root className={cx(s.field, inRow && s.subgrid, className)} disabled={disabled} invalid={Boolean(error)}>
       {labelAction ? <div className={s.labelRow}>{title}{labelAction}</div> : title}
       {children}
       <Field.Error className={s.error} match={Boolean(message)}>
