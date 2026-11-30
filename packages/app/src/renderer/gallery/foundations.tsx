@@ -32,9 +32,9 @@ export function Section({ title, note, children }: { title: string; note?: strin
   );
 }
 
-export function Example({ caption, children }: { caption: string; children: ReactNode }) {
+export function Example({ caption, double, children }: { caption: string; double?: boolean; children: ReactNode }) {
   return (
-    <div className={g.example}>
+    <div className={double ? `${g.example} ${g.double}` : g.example}>
       <span className={g.caption}>{caption}</span>
       {children}
     </div>

@@ -80,7 +80,7 @@
   --text-2: rgb(60 60 67 / 0.82);
   --text-3: rgb(60 60 67 / 0.62);
   --separator: rgb(0 0 0 / 0.1);
-  --recipe-grid: var(--separator);
+  --recipe-grid: color-mix(in srgb, var(--separator) 50%, transparent);
 
   --control-bg: #ffffff;
   --control-bg-hover: #ffffff;

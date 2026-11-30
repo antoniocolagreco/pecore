@@ -203,7 +203,7 @@ it("creates a Command with an optional Git hosting account", async () => {
   await user.click(screen.getByRole("combobox", { name: "Account" }));
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["None", "Project account", "GitHub · CLI · alice · github.com"]);
   await user.click(await screen.findByRole("option", { name: "GitHub · CLI · alice · github.com" }));
-  expect(screen.getByRole("switch", { name: "Changes something" }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("switch", { name: "Allow writes" }).getAttribute("aria-checked")).toBe("false");
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
@@ -213,7 +213,7 @@ it("creates a Command with an optional Git hosting account", async () => {
   }));
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
   expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({
-    kind: "command", account: "gh-alice", script: "echo checked",
+    kind: "command", account: "gh-alice", script: "echo checked", readOnly: true,
   });
 });
 
