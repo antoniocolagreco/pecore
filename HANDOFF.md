@@ -29,6 +29,10 @@ Close #144 when this section is done.
 | #169 no legacy code | `../pecore-169` | The #169 work is in commit 1dd6c76. A merge of dev is halfway: the 15 conflicts are resolved in the files but not committed. Commit that merge, then merge current dev (about 55 newer commits; expect conflicts on colours, schema and node fields), run checks, review. |
 | #142 spacing scale | `../pecore-142` | Superseded by the design system. 50 uncommitted files there; Antonio must choose whether to drop them. |
 
+Other agents: #169 merge fix `ses_dd22c370effe9GAbfmVKy2EORd` (`../pecore-169`), #171 `ses_dd22c364affewF2Q6mSuvnTuIn` (`../pecore-171`, `fix/171-node-editor`), #142 `ses_dd22948fdffeGlrJsLMKnsDzxD` (`../pecore-142b`, `refactor/142-spacing-scale-v2`). Prompts, logs and review reports are in `~/.claude/jobs/7cc40c34/tmp/`.
+
+Merge rule (Antonio, 2026-11-30): merge each branch into dev as soon as its review finds no medium or high problems; put the remaining low edge cases in a follow-up issue.
+
 Loop rules: never restart a review from scratch; send corrections back to the same sessions; compact a session with `/compact` between rounds when it is idle.
 
 ## 3. Other open issues
