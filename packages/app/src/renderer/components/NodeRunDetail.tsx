@@ -78,11 +78,14 @@ export function NodeRunDetail({ detail, run, nodeName, icon, onSelect }: {
       icons={icons.data}
       connected={connected}
       earlier={earlierPage.map((entry) => ({ id: entry.id, label: `Round ${entry.round} · ${entry.outcome ?? entry.state}` }))}
+      hasEarlier={earlier.length > 0}
       earlierPages={<Pages page={runPage} count={earlier.length} onChange={setRunPage} />}
       onSelectRun={onSelect}
       attempts={attemptItems}
+      hasAttempts={attempts.length > 0}
       attemptPages={<Pages page={attemptPage} count={attempts.length} onChange={setAttemptPage} />}
       artifacts={artifactItems}
+      hasArtifacts={artifacts.length > 0}
       artifactPages={<Pages page={artifactPage} count={artifacts.length} onChange={setArtifactPage} />}
       selectedArtifact={selected}
       onSelectArtifact={(key) => setSelected(key === selected ? null : key)}

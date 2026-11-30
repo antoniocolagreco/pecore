@@ -216,10 +216,10 @@ export function Domain() {
           <NodeRunDetail
             summary={{ title: "builder · Round 1", duration: "2m 10s", state: "completed", outcome: "success", failure: null, waiting: null }}
             nodeName="builder" icons={undefined} connected
-            earlier={[{ id: "run-0", label: "Round 0 · stale" }]} earlierPages={null} onSelectRun={noop}
+            earlier={[{ id: "run-0", label: "Round 0 · stale" }]} hasEarlier earlierPages={null} onSelectRun={noop}
             attempts={[{ id: "attempt-1", label: "Attempt 1", profile: "Claude Code", model: "opus", tokens: "12,400 in · 1,830 out", cost: "$0.21", endReason: "success" }]}
-            attemptPages={null}
-            artifacts={[{ key: "artifact-1", label: "diff" }]} artifactPages={null} selectedArtifact={null} onSelectArtifact={noop}
+            hasAttempts attemptPages={null}
+            artifacts={[{ key: "artifact-1", label: "diff" }]} hasArtifacts artifactPages={null} selectedArtifact={null} onSelectArtifact={noop}
             artifactContent={<Text tone="muted">Artifact content</Text>} log={<Text tone="muted">Attempt log</Text>} />
         </Example>
       </div>

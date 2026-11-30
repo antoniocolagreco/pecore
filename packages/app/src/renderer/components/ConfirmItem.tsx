@@ -29,24 +29,23 @@ function humanInterface(subject: Record<string, unknown>): HumanInterface | unde
   return HumanInterface.safeParse(subject.interface).data;
 }
 
-export function ConfirmItem({ itemId, onDone }: { itemId: string; onDone?(): void }) {
+function ItemDetail({ item, replacement, reload, onDone }: {
+  item: QueueItemView;
+  replacement: QueueItemView | undefined;
+  reload(): void;
+  onDone?(): void;
+}) {
   const connected: boolean = useConnected();
   const [line, setLine] = useState<ReviewLine | null>(null);
   const [comments, setComments] = useState<CodeReviewArtifact["comments"]>([]);
   const [inline, setInline] = useState<string>("");
   const [note, setNote] = useState<string>("");
   const [submitted, setSubmitted] = useState<string | null>(null);
-  const queue = useData(() => call("listQueue", { query: {} }), [], (m) => m.type === "queue.updated");
-  const item: QueueItemView | undefined = queue.data?.find((entry) => entry.id === itemId);
-  const replacement: QueueItemView | undefined = item?.jobId ? queue.data?.findLast(
-    (entry) => entry.id !== item.id && entry.projectId === item.projectId && entry.jobId === item.jobId && entry.state === "open",
-  ) : undefined;
-  const subject: Record<string, unknown> = item ? record(item.subject) : {};
-  const notes: string[] = item?.kind === "human-node" && Array.isArray(subject.notes) ? subject.notes.filter((outcome): outcome is string => typeof outcome === "string") : [];
-  const iface: HumanInterface | undefined = item?.kind === "human-node" ? humanInterface(subject) : undefined;
+  const subject: Record<string, unknown> = record(item.subject);
+  const notes: string[] = item.kind === "human-node" && Array.isArray(subject.notes) ? subject.notes.filter((outcome): outcome is string => typeof outcome === "string") : [];
+  const iface: HumanInterface | undefined = item.kind === "human-node" ? humanInterface(subject) : undefined;
   const inlineReview: boolean = iface === "code-review" && subject.inlineReview === true;
   const answer = useAction(async (choice: string) => {
-    if (!item) return;
     try {
       await call("answerQueue", {
         params: { id: item.id },
@@ -57,10 +56,10 @@ export function ConfirmItem({ itemId, onDone }: { itemId: string; onDone?(): voi
       setSubmitted(choice);
       onDone?.();
     } finally {
-      queue.reload();
+      reload();
     }
   });
-  const locked: boolean = !item || item.state !== "open" || submitted !== null;
+  const locked: boolean = item.state !== "open" || submitted !== null;
   const closeComment = (): void => {
     setInline("");
     setLine(null);
@@ -70,34 +69,42 @@ export function ConfirmItem({ itemId, onDone }: { itemId: string; onDone?(): voi
     setComments([...comments, { ...line, text: inline.trim() }]);
     closeComment();
   };
+  return <ConfirmItemDetail
+    item={item}
+    replacement={replacement}
+    connected={connected}
+    locked={locked}
+    submitted={submitted}
+    title={iface ? humanInterfaces[iface].label : queueKindLabel[item.kind]}
+    line={line}
+    comments={comments}
+    inline={inline}
+    note={note}
+    noteDescription={`Sent with ${notes.join(", ")}`}
+    acceptsNote={notes.length > 0}
+    busy={answer.busy}
+    error={answer.error}
+    onComment={inlineReview && !locked && connected && !answer.busy ? setLine : undefined}
+    onCloseComment={closeComment}
+    onInlineChange={setInline}
+    onAddComment={addComment}
+    onRemoveComment={(index) => setComments(comments.filter((_, i) => i !== index))}
+    onNoteChange={setNote}
+    onAnswer={(choice) => void answer.run(choice)}
+    renderArtifact={(artifact, analysis, onComment) => <ArtifactLoader artifact={artifact} analysis={analysis} onComment={onComment} />}
+  />;
+}
+
+export function ConfirmItem({ itemId, onDone }: { itemId: string; onDone?(): void }) {
+  const queue = useData(() => call("listQueue", { query: {} }), [], (m) => m.type === "queue.updated");
+  const item: QueueItemView | undefined = queue.data?.find((entry) => entry.id === itemId);
+  const replacement: QueueItemView | undefined = item?.jobId ? queue.data?.findLast(
+    (entry) => entry.id !== item.id && entry.projectId === item.projectId && entry.jobId === item.jobId && entry.state === "open",
+  ) : undefined;
   return (
     <>
       <ErrorText error={queue.error} />
-      {item ? <ConfirmItemDetail
-        key={item.id}
-        item={item}
-        replacement={replacement}
-        connected={connected}
-        locked={locked}
-        submitted={submitted}
-        title={iface ? humanInterfaces[iface].label : queueKindLabel[item.kind]}
-        line={line}
-        comments={comments}
-        inline={inline}
-        note={note}
-        noteDescription={`Sent with ${notes.join(", ")}`}
-        acceptsNote={notes.length > 0}
-        busy={answer.busy}
-        error={answer.error}
-        onComment={inlineReview && !locked && connected && !answer.busy ? setLine : undefined}
-        onCloseComment={closeComment}
-        onInlineChange={setInline}
-        onAddComment={addComment}
-        onRemoveComment={(index) => setComments(comments.filter((_, i) => i !== index))}
-        onNoteChange={setNote}
-        onAnswer={(choice) => void answer.run(choice)}
-        renderArtifact={(artifact, analysis, onComment) => <ArtifactLoader artifact={artifact} analysis={analysis} onComment={onComment} />}
-      /> : !queue.error && <EmptyState title={queue.loading ? "Loading item…" : "Item not found"} />}
+      {item ? <ItemDetail key={item.id} item={item} replacement={replacement} reload={queue.reload} onDone={onDone} /> : !queue.error && <EmptyState title={queue.loading ? "Loading item…" : "Item not found"} />}
     </>
   );
 }

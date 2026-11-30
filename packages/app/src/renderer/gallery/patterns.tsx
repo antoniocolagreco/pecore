@@ -8,8 +8,7 @@ import { BellIcon, BranchIcon, FactoryIcon, FolderIcon, LinkIcon, ListIcon, Plus
 import { CardGrid, Columns, Disclosure, FieldRow, Inline, Split, Stack, Toolbar } from "../ds/layout";
 import { SearchField } from "../ds/field";
 import { Select } from "../ds/select";
-import { Sidebar, SidebarBrand, SidebarGroup, SidebarLink } from "../ds/nav";
-import { PanelResizer } from "../ds/nav";
+import { Sidebar, SidebarBrand, SidebarGroup, SidebarLink, PanelResizer } from "../ds/nav";
 import { BulletList, IconText, Text } from "../ds/text";
 import { NodeCard } from "../ds/node-card";
 import { Example, Section } from "./foundations";

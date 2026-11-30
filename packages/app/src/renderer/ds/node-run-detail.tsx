@@ -28,18 +28,21 @@ export type NodeRunDetailAttempt = {
 export type NodeRunDetailLink = { id: string; label: string };
 export type NodeRunDetailArtifact = { key: string; label: string };
 
-export function NodeRunDetail({ summary, nodeName, icon, icons, connected, earlier, earlierPages, onSelectRun, attempts, attemptPages, artifacts, artifactPages, selectedArtifact, onSelectArtifact, artifactContent, log }: {
+export function NodeRunDetail({ summary, nodeName, icon, icons, connected, earlier, hasEarlier, earlierPages, onSelectRun, attempts, hasAttempts, attemptPages, artifacts, hasArtifacts, artifactPages, selectedArtifact, onSelectArtifact, artifactContent, log }: {
   summary: NodeRunDetailSummary;
   nodeName: string;
   icon?: string;
   icons: ReadonlyMap<string, string> | undefined;
   connected: boolean;
   earlier: NodeRunDetailLink[];
+  hasEarlier: boolean;
   earlierPages: ReactNode;
   onSelectRun(id: string): void;
   attempts: NodeRunDetailAttempt[];
+  hasAttempts: boolean;
   attemptPages: ReactNode;
   artifacts: NodeRunDetailArtifact[];
+  hasArtifacts: boolean;
   artifactPages: ReactNode;
   selectedArtifact: string | null;
   onSelectArtifact(key: string): void;
@@ -56,7 +59,7 @@ export function NodeRunDetail({ summary, nodeName, icon, icons, connected, earli
           {summary.failure && <><dt>Failure</dt><dd>{summary.failure}</dd></>}
           {summary.waiting && <><dt>Waiting</dt><dd>{summary.waiting}</dd></>}
         </Details>
-        {!!earlier.length && (
+        {hasEarlier && (
           <FieldGroup label="Earlier runs">
             <Inline>
               {earlier.map((entry) => (
@@ -67,7 +70,7 @@ export function NodeRunDetail({ summary, nodeName, icon, icons, connected, earli
           </FieldGroup>
         )}
         <FieldGroup label="Attempts">
-          {attempts.length === 0 ? <EmptyState title="No attempts for this run." /> : attempts.map((attempt) => (
+          {!hasAttempts ? <EmptyState title="No attempts for this run." /> : attempts.map((attempt) => (
             <FieldGroup key={attempt.id} label={attempt.label}>
               <Details>
                 <dt>Profile</dt><dd>{attempt.profile}</dd>
@@ -80,7 +83,7 @@ export function NodeRunDetail({ summary, nodeName, icon, icons, connected, earli
           ))}
           {attemptPages}
         </FieldGroup>
-        {!!artifacts.length && (
+        {hasArtifacts && (
           <FieldGroup label="Artifacts">
             <Inline>
               {artifacts.map((entry) => (
