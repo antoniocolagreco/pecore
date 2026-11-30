@@ -3,7 +3,8 @@ import { builtInAgentNames } from "@pecore/schemas";
 import type { Artifact, AttemptView, JobDetail, NodeRunView } from "@pecore/schemas";
 import { useConnected } from "../api/live";
 import { artifactKey, ArtifactLoader, latestAnalysis } from "./ArtifactView";
-import { DefinitionIcon, useDefinitionIcons } from "./DefinitionIcon";
+import { useDefinitionIcons } from "./useDefinitionIcons";
+import { DefinitionIcon } from "../ds/definition-icon";
 import { LogView } from "./LogView";
 import { duration } from "./ui";
 import { useViewState } from "./useViewState";
@@ -12,7 +13,7 @@ import { Details } from "../ds/data";
 import { Card, EmptyState } from "../ds/feedback";
 import { FieldGroup } from "../ds/field";
 import { Inline, Stack } from "../ds/layout";
-import { reasonLabel } from "./states";
+import { reasonLabel } from "../ds/states";
 
 const pageSize: number = 25;
 

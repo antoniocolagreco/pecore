@@ -1,11 +1,17 @@
 import { cloneElement, useId } from "react";
 import type { CSSProperties, ReactElement, ReactNode, Ref } from "react";
+import { errorMessage } from "@pecore/agents/error-message";
 import { IconButton } from "./button";
 import s from "./feedback.module.css";
 import { AlertIcon, CheckCircleIcon, InfoIcon, XIcon } from "./icons";
 import type { IconSize } from "./icons";
 
 export type Tone = "neutral" | "accent" | "success" | "warning" | "danger";
+
+export function ErrorText({ error }: { error: string | Error | null | undefined }) {
+  if (!error) return null;
+  return <Alert tone="danger">{errorMessage(typeof error === "string" ? error : error.message)}</Alert>;
+}
 
 export function Spinner({ size = "sm" }: { size?: IconSize }) {
   return (
@@ -54,9 +60,9 @@ export function Alert({ tone = "accent", title, children, actions, onClose }: {
   );
 }
 
-export function EmptyState({ icon, title, children, action }: { icon?: ReactNode; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
+export function EmptyState({ icon, title, children, action, size = "default" }: { icon?: ReactNode; title: ReactNode; children?: ReactNode; action?: ReactNode; size?: "default" | "compact" }) {
   return (
-    <div className={s.empty}>
+    <div className={s.empty} data-size={size === "compact" ? "compact" : undefined}>
       {icon && <div className={s.emptyIcon}>{icon}</div>}
       <div className={s.emptyTitle}>{title}</div>
       {children && <div className={s.emptyText}>{children}</div>}

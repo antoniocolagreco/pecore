@@ -8,14 +8,13 @@ import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { artifactKey, ArtifactLoader } from "./ArtifactView";
-import { CodeSnapshot } from "./CodeSnapshot";
+import { CodeSnapshot } from "../ds/code-snapshot";
 import { Button } from "../ds/button";
 import { CodeBlock, Details, Item, ItemList } from "../ds/data";
-import { Alert, EmptyState } from "../ds/feedback";
+import { Alert, EmptyState, ErrorText } from "../ds/feedback";
 import { FieldGroup, TextArea } from "../ds/field";
 import { Inline, Stack } from "../ds/layout";
 import { Text } from "../ds/text";
-import { ErrorText } from "./ui";
 
 const positive: ReadonlySet<string> = new Set(["approved", "approve", "confirm", "accept", "yes", "continue", "retry", "allow", "start", "post"]);
 const negative: ReadonlySet<string> = new Set(["rejected", "reject", "deny", "stop", "no", "abort", "cancel", "fail"]);

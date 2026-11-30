@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Button } from "../ds/button";
-import { Inline } from "../ds/layout";
-import { Combobox } from "../ds/select";
+import { Button } from "./button";
+import { Inline } from "./layout";
+import { Combobox } from "./select";
 
 export function ProviderPicker({ name, providers, disabled, onPick, onCancel }: { name: string; providers: string[]; disabled: boolean; onPick(provider: string): void; onCancel(): void }) {
   const [provider, setProvider] = useState<string | null>(null);

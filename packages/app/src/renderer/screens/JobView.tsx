@@ -5,12 +5,18 @@ import { useNavigate, useParams } from "react-router";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { artifactKey, ArtifactLoader, diffFiles, latestAnalysis, readArtifact, PullRequestLink, useDelivery } from "../components/ArtifactView";
+import { artifactKey, ArtifactLoader, diffFiles, latestAnalysis, readArtifact, useDelivery } from "../components/ArtifactView";
+import { PullRequestLink } from "../ds/artifacts";
 import { isFinal, JobControls } from "../components/JobControls";
-import { JobGraph, latestRuns, useRecipe } from "../components/JobGraph";
+import { useRecipe } from "../components/useRecipe";
+import { useDefinitionIcons } from "../components/useDefinitionIcons";
+import { useNodeAgents } from "../components/useNodeAgents";
+import { JobGraph, latestRuns } from "../ds/job-graph";
 import { NodeRunDetail } from "../components/NodeRunDetail";
-import { jobState, StateLabel } from "../components/states";
-import { duration, ErrorText, Page, time } from "../components/ui";
+import { jobState, StateLabel } from "../ds/states";
+import { duration, time } from "../components/ui";
+import { ErrorText } from "../ds/feedback";
+import { Page } from "../ds/page";
 import { useViewState } from "../components/useViewState";
 import { Button } from "../ds/button";
 import { Item, ItemList, Tabs, TextTable } from "../ds/data";
@@ -89,7 +95,7 @@ function Result({ detail, definitions }: { detail: JobDetail; definitions: Retur
           <ItemList label="Checks">{checks.map((run) => <Item key={run.node} title={run.node} detail={run.outcome ?? run.failureReason ?? run.state} />)}</ItemList>
         </FieldGroup>}
         {review && <FieldGroup label="Latest code review"><ArtifactLoader scope="result" artifact={review} /></FieldGroup>}
-        {(delivered.data || branchDelivered) && <FieldGroup label="Delivery">{delivered.data ? <PullRequestLink url={delivered.data} /> : <Text mono>{job.branch}</Text>}</FieldGroup>}
+        {(delivered.data || branchDelivered) && <FieldGroup label="Delivery">{delivered.data ? <PullRequestLink url={delivered.data} linked={connected} /> : <Text mono>{job.branch}</Text>}</FieldGroup>}
         <ErrorText error={delivered.error} />
     </Section>
   );
@@ -153,6 +159,8 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
   const baseChanged: boolean = (firstBase.current !== null && job.base !== null && job.base !== firstBase.current) || job.target !== firstTarget.current ||
     (job.parentJobId === null && job.target !== job.baseBranch);
   const recipe = useRecipe(job);
+  const icons = useDefinitionIcons();
+  const agents = useNodeAgents();
   const delivery = useDelivery(artifacts);
   const branchDelivered: boolean = deliveredBranch(nodeRuns, recipe.data);
   const canCheck: boolean = job.mergedAt === null && Boolean(delivery.data || branchDelivered);
@@ -173,7 +181,8 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
   const graph = (
     <Stack>
       {recipe.data
-        ? <JobGraph recipe={recipe.data.recipe} definitions={recipe.data.definitions} runs={nodeRuns} selected={selection} onSelect={setSelection} />
+        ? <JobGraph recipe={recipe.data.recipe} definitions={recipe.data.definitions} runs={nodeRuns} selected={selection} onSelect={setSelection}
+          connected={connected} icons={icons.data} agents={agents} />
         : !recipe.error && <Spinner />}
       <ErrorText error={recipe.error} />
     </Stack>

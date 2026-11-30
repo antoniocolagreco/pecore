@@ -5,7 +5,7 @@ import { useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { ArtifactChanged, ArtifactLoading, ArtifactStack, ArtifactView } from "../ds/artifacts";
 import type { ReviewLine } from "../ds/artifacts";
-import { ErrorText } from "./ui";
+import { ErrorText } from "../ds/feedback";
 
 export { diffFiles } from "../ds/diff";
 export type { ReviewLine } from "../ds/artifacts";
@@ -24,11 +24,6 @@ function json(content: string): unknown {
   } catch {
     return undefined;
   }
-}
-
-export function PullRequestLink({ url }: { url: string }) {
-  const connected: boolean = useConnected();
-  return connected && url.startsWith("https://") ? <a href={url} target="_blank" rel="noreferrer">{url}</a> : <span>{url}</span>;
 }
 
 export function useDelivery(artifacts: Artifact[]) {

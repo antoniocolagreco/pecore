@@ -22,7 +22,7 @@ import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { html, xml } from "@codemirror/legacy-modes/mode/xml";
 import { yaml } from "@codemirror/legacy-modes/mode/yaml";
 import { highlightTree, tags } from "@lezer/highlight";
-import "./codeHighlight.css";
+import "./code-highlight.css";
 
 const shellLanguage: Language = StreamLanguage.define(shell);
 const pythonLanguage: Language = StreamLanguage.define(python);

@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import type { LiveMessage, LoginView } from "@pecore/schemas";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Button } from "../ds/button";
-import { HarnessLogin, useHarnessLogin } from "./HarnessLogin";
+import { HarnessLogin } from "../ds/harness-login";
+import { useHarnessLogin } from "./HarnessLogin";
 
 const api = vi.hoisted(() => ({ call: vi.fn(), listeners: new Set<(message: LiveMessage) => void>() }));
 

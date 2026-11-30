@@ -10,7 +10,7 @@ import { SearchField } from "../ds/field";
 import { Select } from "../ds/select";
 import { Sidebar, SidebarBrand, SidebarGroup, SidebarLink } from "../ds/nav";
 import { BulletList, IconText, Text } from "../ds/text";
-import { NodeCard } from "../components/NodeCard";
+import { NodeCard } from "../ds/node-card";
 import { Example, Section } from "./foundations";
 import g from "./gallery.module.css";
 

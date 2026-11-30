@@ -5,12 +5,12 @@ import { Outlet } from "react-router";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { ErrorText } from "../components/ui";
+import { ErrorText } from "../ds/feedback";
 import { Button, IconButton } from "../ds/button";
 import { CodeBlock } from "../ds/data";
 import { Alert } from "../ds/feedback";
 import { BellIcon, BookIcon, BoxIcon, FactoryIcon, FolderIcon, GearIcon, ListIcon, PauseIcon, PlayIcon, SidebarIcon, SparkIcon } from "../ds/icons";
-import { AppAlerts, AppContent, AppToolbar, Sidebar, SidebarBrand, SidebarExtra, SidebarGroup, SidebarLink } from "../ds/nav";
+import { AppAlerts, AppContent, AppMain, AppToolbar, PanelResizer, Sidebar, SidebarBrand, SidebarExtra, SidebarGroup, SidebarLink } from "../ds/nav";
 import { ChatPanel } from "../screens/AssistantChat";
 import { CommandPalette } from "./CommandPalette";
 import { SetupBanner } from "./SetupBanner";
@@ -74,7 +74,7 @@ export function Layout() {
         ))}
         <SidebarExtra ref={setSlot} />
       </Sidebar>
-      <div className={s.main}>
+      <AppMain>
         <AppToolbar>
           <CommandPalette />
           <IconButton
@@ -106,9 +106,8 @@ export function Layout() {
             <Outlet />
           </SidebarSlot.Provider>
         </AppContent>
-      </div>
-      <div
-        className={s.chatResize}
+      </AppMain>
+      <PanelResizer
         role="separator"
         aria-label="Resize Assistant panel"
         aria-orientation="vertical"

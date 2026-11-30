@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { DefinitionIconField, definitionIconName } from "./DefinitionIcon";
+import { DefinitionIconField, definitionIconName } from "./definition-icon";
 
 afterEach(cleanup);
 

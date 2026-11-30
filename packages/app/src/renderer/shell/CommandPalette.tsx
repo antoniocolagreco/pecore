@@ -5,7 +5,7 @@ import type { JobView } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { ErrorText } from "../components/ui";
+import { ErrorText } from "../ds/feedback";
 import { Button } from "../ds/button";
 import { SearchTrigger } from "../ds/field";
 import { Dialog } from "../ds/overlay";

@@ -166,6 +166,10 @@ export function CodeBlock({ label, children, ref }: { label?: string; children?:
   return <div ref={ref} className={s.code} aria-label={label}>{children}</div>;
 }
 
+export function IndentedCell({ depth, children }: { depth: number; children: ReactNode }) {
+  return <td className={s.treeCell} style={{ "--tree-depth": depth } as CSSProperties}>{children}</td>;
+}
+
 export function Avatar({ color, compact, children }: {
   color?: string; compact?: boolean; children: ReactNode;
 }) {

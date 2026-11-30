@@ -1,5 +1,5 @@
 import { NavLink } from "react-router";
-import type { ReactNode, Ref } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 import { Count } from "./feedback";
 import s from "./nav.module.css";
 
@@ -52,4 +52,12 @@ export function AppAlerts({ children }: { children: ReactNode }) {
 
 export function AppContent({ disabled, children }: { disabled?: boolean; children: ReactNode }) {
   return <main className={s.content} aria-disabled={disabled}>{children}</main>;
+}
+
+export function AppMain({ children }: { children: ReactNode }) {
+  return <div className={s.main}>{children}</div>;
+}
+
+export function PanelResizer({ className, ...props }: ComponentProps<"div">) {
+  return <div {...props} className={[s.resizer, className].filter(Boolean).join(" ")} />;
 }

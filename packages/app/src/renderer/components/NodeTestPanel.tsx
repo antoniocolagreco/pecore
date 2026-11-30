@@ -4,14 +4,13 @@ import type { ArtifactType, Node, NodeTestView } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { Alert, Badge, Card } from "../ds/feedback";
+import { Alert, Badge, Card, ErrorText } from "../ds/feedback";
 import { Button } from "../ds/button";
 import { CodeBlock } from "../ds/data";
 import { FieldGroup, TextArea } from "../ds/field";
 import { Inline, Stack } from "../ds/layout";
 import { BulletList, Text } from "../ds/text";
 import { LogView } from "./LogView";
-import { ErrorText } from "./ui";
 import { artifactTypeExamples, artifactTypeLabels } from "./artifactLabels";
 
 const allInputTypes: ArtifactType[] = [...NodeOutputType.options, "diff"];

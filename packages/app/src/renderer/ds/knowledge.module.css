@@ -1,4 +1,5 @@
 .panel {
+  position: relative;
   container: knowledge / inline-size;
   height: 100%;
 }
@@ -55,6 +56,10 @@
 .sheet {
   width: 100%;
   max-width: 860px;
+  height: 100%;
+}
+
+.sheet > * {
   height: 100%;
 }
 

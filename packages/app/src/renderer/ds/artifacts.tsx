@@ -108,6 +108,10 @@ export function ArtifactLoading() {
   return <EmptyState title="Loading artifact…" />;
 }
 
+export function PullRequestLink({ url, linked = true }: { url: string; linked?: boolean }) {
+  return linked && url.startsWith("https://") ? <a href={url} target="_blank" rel="noreferrer">{url}</a> : <Text mono>{url}</Text>;
+}
+
 export function ArtifactChanged() {
   return <Alert tone="warning">This artifact differs from the version recorded for this item.</Alert>;
 }

@@ -5,7 +5,7 @@ import type { RouteInput } from "@pecore/schemas";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import checkCi from "../../../resources/templates/nodes/check-ci.json";
-import { pageWidth, ui } from "../components/ui";
+import { pageWidth, pageStyles as ui } from "../ds/page";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { NodeEditor } from "./NodeEditor";
 

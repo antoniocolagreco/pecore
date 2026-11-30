@@ -6,7 +6,7 @@ import { Accounts, appName, Settings as SettingsSchema } from "@pecore/schemas";
 import type { LiveMessage, LoginView, RouteInput, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { pageWidth, ui } from "../components/ui";
+import { pageWidth, pageStyles as ui } from "../ds/page";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import buttonCss from "../ds/button.module.css";
 import cardCss from "../ds/feedback.module.css";

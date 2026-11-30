@@ -4,8 +4,10 @@ import { useState } from "react";
 import { call } from "../api/client";
 import { useAction } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { ExportFindings, ImportSelectionFields, ProjectSecurityReview, useImportSelection } from "../components/ProjectShare";
-import { ErrorText } from "../components/ui";
+import { useImportSelection } from "../components/ProjectShare";
+import { ExportFindings, ImportSelectionFields, ProjectSecurityReview } from "../ds/project-share";
+import { ErrorText } from "../ds/feedback";
+import { Text } from "../ds/text";
 import { Button } from "../ds/button";
 import { Checkbox } from "../ds/choice";
 import { Alert } from "../ds/feedback";
@@ -59,7 +61,7 @@ export function ProjectImportDialog({ onClose, onImported }: { onClose(): void; 
       <ErrorText error={review.error ?? complete.error} />
       {source && <>
         <strong>Project {source.preview.review.projectId}</strong>
-        <bdi style={{ overflowWrap: "anywhere" }}>{source.path}</bdi>
+        <Text><bdi>{source.path}</bdi></Text>
         <ProjectSecurityReview review={source.preview.review} />
         <ImportSelectionFields preview={source.preview} fields={fields} disabled={disabled} />
       </>}

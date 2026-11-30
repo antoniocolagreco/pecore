@@ -1,11 +1,9 @@
 import type { ReactNode } from "react";
-import { call } from "../api/client";
-import { useData } from "../api/hooks";
-import { IconTile, MaskIcon } from "../ds/data";
-import { BoxIcon, BookIcon, selectableAppIcons } from "../ds/icons";
-import type { IconSize } from "../ds/icons";
-import { IconSelect } from "../ds/select";
-import type { IconOption } from "../ds/select";
+import { IconTile, MaskIcon } from "./data";
+import { BoxIcon, BookIcon, selectableAppIcons } from "./icons";
+import type { IconSize } from "./icons";
+import { IconSelect } from "./select";
+import type { IconOption } from "./select";
 
 export type DefinitionType = "node" | "recipe";
 type IconLibrary = ReadonlyMap<string, string>;
@@ -14,19 +12,6 @@ export const defaultDefinitionIcon: Record<DefinitionType, string> = { node: "no
 export function definitionIconName(icons: IconLibrary | undefined, type: DefinitionType, name: string): string {
   const currentName: string = `${type}-${name}`;
   return icons?.has(currentName) ? currentName : defaultDefinitionIcon[type];
-}
-
-export function useDefinitionIcons() {
-  return useData(async (): Promise<IconLibrary> => {
-    const entries = await call("listDefinitions", { query: { dir: "templates/icons" } });
-    const icons = new Map<string, string>();
-    for (const { path, value, errors } of entries) {
-      if (typeof value !== "string" || errors.length) continue;
-      const name: string = path.slice("templates/icons/".length, -".svg".length);
-      icons.set(name, `url("data:image/svg+xml,${encodeURIComponent(value.trim())}")`);
-    }
-    return icons;
-  }, [], (event) => event.type === "definition.changed" && event.path.startsWith("templates/icons/"));
 }
 
 export function NodeIconTile({ size, children }: { size: IconSize | "lg"; children: ReactNode }) {

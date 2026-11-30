@@ -4,11 +4,11 @@ import { createPortal } from "react-dom";
 import type { XYPosition } from "@xyflow/react";
 import { usePageScroll } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
-import { SearchField } from "../ds/field";
-import { Card, Spinner } from "../ds/feedback";
-import { NodeCard, nodeKindLabels } from "../components/NodeCard";
-import type { NodeAgentBadge, NodeWait, RecipeNodeKind } from "../components/NodeCard";
-import s from "./Editors.module.css";
+import { SearchField } from "./field";
+import { Card, EmptyState, Spinner } from "./feedback";
+import { NodeCard, nodeKindLabels } from "./node-card";
+import type { NodeAgentBadge, NodeWait, RecipeNodeKind } from "./node-card";
+import s from "./recipe-palette.module.css";
 
 export type PaletteNode = { name: string; title: string; tags: string[]; icon: ReactNode; kind: RecipeNodeKind; agent?: NodeAgentBadge; wait?: NodeWait };
 
@@ -92,8 +92,8 @@ export function RecipePalette({ nodes, disabled, loading, onAdd, children }: {
         {filtered.map(({ name, title, icon, kind, agent, wait }) => <li key={name} data-node-template={name}>
           <NodeCard icon={icon} title={title} kind={kind} agent={agent} wait={wait} />
         </li>)}
-        {!filtered.length && <li className={s.paletteEmpty} role="status">
-          {loading ? <Spinner /> : nodes.length ? "No matching nodes" : "No nodes available"}
+        {!filtered.length && <li role="status">
+          <EmptyState size="compact" title={loading ? <Spinner /> : nodes.length ? "No matching nodes" : "No nodes available"} />
         </li>}
       </ul>
       {children}

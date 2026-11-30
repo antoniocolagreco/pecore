@@ -4,7 +4,7 @@ import type { DefinitionEntry } from "@pecore/schemas";
 import type { ReactNode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ui } from "../components/ui";
+import { pageStyles as ui } from "../ds/page";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { TooltipProvider } from "../ds/overlay";
 import { NodeEditor } from "./NodeEditor";
