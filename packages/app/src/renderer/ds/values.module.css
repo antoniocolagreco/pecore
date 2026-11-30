@@ -182,6 +182,7 @@
   color: var(--text-2);
   font-size: var(--text-size);
   font-weight: 500;
+  white-space: nowrap;
   cursor: default;
   outline: 0;
   transition:

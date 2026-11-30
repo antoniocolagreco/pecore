@@ -310,15 +310,14 @@ export function Showcase() {
           <Slider label="Volume" defaultValue={40} format={(v) => `${v}%`} />
           <Slider label="Disabled" defaultValue={70} disabled />
         </Example>
-        <Example caption="Segmented control">
+        <Example caption="Segmented control" double>
           <div className={g.stack}>
             <Segmented options={[{ value: "all", label: "All" }, { value: "running", label: "Running" }, { value: "waiting", label: "Waiting" }, { value: "done", label: "Done" }]} />
             <Segmented options={[{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }]} defaultValue="week" />
             <Segmented wide label="Repository" options={[
               { value: "local", label: <><FolderIcon />Local only</> },
               { value: "remote", label: <><LinkIcon />Existing remote repository</> },
-            ]} />
-          </div>
+            ]} />          </div>
         </Example>
         <Example caption="Colour">
           <ColorPicker label="Colour" description="One of the 18 hues." value={color} onValueChange={setColor} />
