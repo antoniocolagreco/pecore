@@ -327,6 +327,10 @@ it("lists Atlassian tools from the catalog URL and calls tools on the normal URL
   setMcpHome(home);
   await login(mock, home);
   trackerServers.atlassian.listUrl = `${mock.base}/mcp?tools=all`;
+  for (let previous = -1; previous !== mock.control.requests.length;) {
+    previous = mock.control.requests.length;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
   mock.control.requests.length = 0;
   expect((await trackerBridgeTools("atlassian", "atlassian")).map(({ name }) => name))
     .toEqual(["atlassianUserInfo", "getAccessibleAtlassianResources", "forbidden"]);
