@@ -476,6 +476,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                 </Stack>)}
               </> : <>
                 {creation && <TextField label="Name" required disabled={!editable} value={string(draft.name)}
+                  error={highlight("name") ? true : undefined}
                   onValueChange={(name) => update({ name })} description="Lowercase letters, digits and hyphens. Start with a letter." />}
                 <TextArea label="Description" required disabled={!editable} value={string(draft.description)}
                   onValueChange={(description) => update({ description })} />

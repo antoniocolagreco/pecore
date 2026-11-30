@@ -21,7 +21,7 @@ import { Chip, Chips, Switch } from "../ds/choice";
 import { FieldFrame, FieldGroup, FieldLabel, ReadOnlyField, TextArea, TextField } from "../ds/field";
 import { Editor } from "../ds/editor";
 import { Text } from "../ds/text";
-import { NumberField } from "../ds/values";
+import { NumberField, Segmented } from "../ds/values";
 import { Columns, FieldRow, Inline, RowList, Stack } from "../ds/layout";
 import { Dialog, FieldHelp } from "../ds/overlay";
 import { Select } from "../ds/select";
@@ -168,7 +168,11 @@ export function useDefinitionDraft(existingPath: string, sidecar = false, creati
     save.clear();
   });
 
-  const errors = validation?.content === content ? validation.result?.errors : undefined;
+  const typedName: unknown = creation && !path ? parseDraft(content)?.name : undefined;
+  const nameCheck = typeof typedName === "string" && typedName !== "" ? Name.safeParse(typedName) : undefined;
+  const errors: ValidationError[] | undefined = nameCheck && !nameCheck.success
+    ? [{ file: "", path: "name", message: nameCheck.error.issues[0]?.message ?? "Enter a valid name." }]
+    : validation?.content === content ? validation.result?.errors : undefined;
   const warnings = validation?.content === content ? validation.result?.warnings : undefined;
   const canSave: boolean = connected && !!path && !save.busy && !compare.busy && !reload.busy && (sidecar || errors?.length === 0);
   const canCommit: boolean = canSave && dirty && !changed;
@@ -962,9 +966,11 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                         onChange={(value) => update("agentSession", value)} />
                       <FieldGroup label="Tracker">
                         <RowList label="Tracker"><Stack>
-                          <Select label="Mode" value={trackerAccess} error={trackerError} options={[
-                            { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "read-write", label: "Read and write" },
-                          ]} onValueChange={(access) => update("tracker", access === "none" || !access ? undefined : { access, account: tracker.account ?? "project.account" })} />
+                          <FieldFrame label="Access" error={trackerError}>
+                            <Segmented wide label="Tracker access" value={trackerAccess} disabled={!editable} options={[
+                              { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "read-write", label: "Write" },
+                            ]} onValueChange={(access) => update("tracker", access === "none" ? undefined : { access, account: tracker.account ?? "project.account" })} />
+                          </FieldFrame>
                           {trackerAccess !== "none" && <Select label="Tracker account" value={selectedAccount || null} options={options} error={trackerAccountError}
                             onValueChange={(account) => update("tracker", { access: trackerAccess, account: account ?? "" })} />}
                         </Stack></RowList>
