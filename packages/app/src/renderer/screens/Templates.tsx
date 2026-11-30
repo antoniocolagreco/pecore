@@ -64,7 +64,7 @@ function TemplateList({ type, icons }: { type: DefinitionType; icons: ReadonlyMa
           const agent = agents?.find(({ id }) => id === agentId);
           const icon = <DefinitionIcon icons={icons} type={type} name={name} selected={string(definition.icon)} size="lg" />;
           return <Entry key={path} link={connected ? <Link to={definitionUrl(type, path)} /> : null}
-            media={<NodeCard icon={icon} title={title} kind={kind} agent={agent} wait={type === "node" ? nodeWait(definition.wait) : undefined} />}>
+            media={<NodeCard icon={icon} title={title} kind={kind} agent={agent} accentStripe={type === "recipe"} wait={type === "node" ? nodeWait(definition.wait) : undefined} />}>
             {description}
             {errors.length > 0 && <> <Badge tone="danger">Definition errors</Badge></>}
           </Entry>;

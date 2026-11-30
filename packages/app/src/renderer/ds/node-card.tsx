@@ -37,9 +37,9 @@ export function RecipeNodeKindBadge({ kind, agent }: { kind: RecipeNodeKind; age
   return <span className={`${s.kindBadge} ${s[kind]}`} style={style} title={label}><Badge><span className={s.badgeLabel}>{label}</span></Badge></span>;
 }
 
-export function NodeCard({ icon, title, kind, badge, agent, wait }: { icon: ReactNode; title: string; kind?: RecipeNodeKind; badge?: ReactNode; agent?: NodeAgentBadge; wait?: NodeWait }) {
+export function NodeCard({ icon, title, kind, badge, agent, accentStripe, wait }: { icon: ReactNode; title: string; kind?: RecipeNodeKind; badge?: ReactNode; agent?: NodeAgentBadge; accentStripe?: boolean; wait?: NodeWait }) {
   const description: string | undefined = wait && waitDescription(wait);
-  return <Card className={[s.card, kind && s[kind]].filter(Boolean).join(" ")}>
+  return <Card className={[s.card, kind && s[kind], accentStripe && s.accentStripe].filter(Boolean).join(" ")}>
     {description && <Tooltip content={description} side="top">
       <span className={s.wait} aria-label={description} tabIndex={0}><ClockIcon size="md" /></span>
     </Tooltip>}

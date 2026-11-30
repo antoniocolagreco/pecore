@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { NodeCard, RecipeNodeKindBadge } from "./node-card";
+import s from "./node-card.module.css";
 
 afterEach(cleanup);
 
@@ -23,4 +24,9 @@ it("keeps the kind label and colour for Command and Human nodes", () => {
   const { container } = render(<NodeCard icon={<span />} title="Lint" kind="command" agent={{ name: "Reviewer", color: "sky" }} />);
   expect(screen.getByText("Command")).toBeTruthy();
   expect(container.querySelector("[style*='--badge-kind-color']")).toBeNull();
+});
+
+it("marks recipe cards for the accent stripe", () => {
+  render(<NodeCard icon={<span />} title="Bug fix to PR" accentStripe />);
+  expect(document.querySelector("section")?.className).toContain(s.accentStripe);
 });

@@ -185,6 +185,7 @@ const colorGroups: { title: string; kind: "fill" | "text" | "line" | "shadow"; t
     kind: "line",
     tokens: [
       { name: "--separator", use: "dividers, card outlines, table rows" },
+      { name: "--recipe-grid", use: "recipe editor grid, quieter than --separator in dark themes" },
       { name: "--control-border", use: "field and button borders" },
       { name: "--control-border-hover", use: "hovered field borders" },
       { name: "--ring", use: "keyboard focus ring" },
@@ -460,6 +461,7 @@ export function Surfaces() {
             <NodeCard icon={<SparkIcon size="md" />} title="Draft the plan" kind="agent" agent={{ name: "Reviewer", color: "sky" }} />
             <NodeCard icon={<icons.PlayIcon size="md" />} title="Run the tests" kind="command" wait={{ intervalSec: 30, timeoutSec: 1800 }} />
             <NodeCard icon={<icons.CheckCircleIcon size="md" />} title="Review the change" kind="human" />
+            <NodeCard icon={<SparkIcon size="md" />} title="Bug fix to PR" accentStripe />
             <BoundaryCard boundary="end" />
           </div>
         </Example>
