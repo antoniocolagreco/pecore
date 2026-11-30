@@ -110,12 +110,6 @@ export const CommandNode = z
 export const AgentSession = z.enum(["job", "node", "new"]);
 export type AgentSession = z.infer<typeof AgentSession>;
 
-export function legacyAgentSession(value: unknown): AgentSession | undefined {
-  if (value === "shared") return "job";
-  if (value === "isolated") return "new";
-  return undefined;
-}
-
 export const TrackerAccess = z.enum(["read", "read-write"]);
 export const AgentTracker = z.strictObject({
   access: TrackerAccess,
@@ -176,46 +170,6 @@ export function commandAccountFilesConflict(node: Pick<CommandNode, "account" | 
   return protectedMode && node.account !== undefined && node.filesAccess !== "none";
 }
 
-export function argvShellScript(argv: readonly string[]): string {
-  return "exec " + argv.map((arg) => "'" + arg.replaceAll("'", "'\\''").replace(placeholderToken, (whole: string, key: string) =>
-    unknownPlaceholders(whole).length ? whole : "'\"${" + placeholderEnvName(key) + "}\"'",
-  ) + "'").join(" ");
-}
-
-export function upgradeLegacyNode(value: unknown, sidecars: Readonly<Record<string, string>>): unknown {
-  if (!value || typeof value !== "object" || !("kind" in value)) return value;
-  if (value.kind === "repository") {
-    const node: Record<string, unknown> = { ...value };
-    delete node.changesFiles;
-    return { timeoutSec: 120, ...node, kind: "command", filesAccess: "none" };
-  }
-  if (value.kind !== "command") return value;
-  const node: Record<string, unknown> = { ...value };
-  if (node.runsAs !== undefined && node.runsAs !== "project-user" && node.runsAs !== "engine") return value;
-  if (node.runsAs === "engine") {
-    const account: unknown = Array.isArray(node.credentials) ? node.credentials[0] : undefined;
-    node.account = account ?? "project.account";
-    node.filesAccess = "none";
-    node.script = typeof node.script === "string" ? sidecars[node.script]
-      : Array.isArray(node.command) && node.command.length > 0 && node.command.every((arg) => typeof arg === "string") ? argvShellScript(node.command) : undefined;
-    delete node.command;
-  } else {
-    if (node.account === undefined) {
-      for (const key of ["probe", "probeRules", "mergedCheck", "mergedCheckRules"]) delete node[key];
-    }
-    if (Array.isArray(node.command) && node.command.length > 0 && node.command.every((arg) => typeof arg === "string")) {
-      node.script = argvShellScript(node.command as string[]);
-    } else if (typeof node.script === "string" && /^[A-Za-z0-9._-]+\.sh$/.test(node.script) && Object.hasOwn(sidecars, node.script)) {
-      node.script = sidecars[node.script];
-    }
-    delete node.command;
-    delete node.cleanCheckout;
-  }
-  delete node.runsAs;
-  delete node.credentials;
-  return node;
-}
-
 type Issue = { path: (string | number)[]; message: string };
 
 function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
@@ -265,8 +219,7 @@ function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
       if (type !== "feedback" && !(node.interface === "code-review" && type === "code_review")) issues.push({ path: ["outputs", outcome], message: "Choose feedback or a code review for human input." });
     }
     const outcomes: readonly string[] | null = humanInterfaces[node.interface].outcomes;
-    const legacyReview: boolean = node.outcomes.length === 3 && ["approve", "changes", "reject"].every((outcome) => node.outcomes.includes(outcome));
-    if (outcomes && !legacyReview && (node.outcomes.length !== outcomes.length || !outcomes.every((outcome) => node.outcomes.includes(outcome)))) {
+    if (outcomes && (node.outcomes.length !== outcomes.length || !outcomes.every((outcome) => node.outcomes.includes(outcome)))) {
       issues.push({ path: ["outcomes"], message: `${humanInterfaces[node.interface].label} needs ${outcomes.join(", ")}` });
     }
   }
@@ -279,33 +232,7 @@ const NodeShape = z.discriminatedUnion("kind", [CommandNode, AgentNode, HumanNod
 const NodeDefinition = NodeShape.superRefine((node, ctx) => {
   for (const issue of checkNode(node)) ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
 });
-export const Node = z.preprocess((input: z.input<typeof NodeDefinition> & { resume?: unknown; agentContext?: unknown; cleanCheckout?: unknown; command?: unknown }) => {
-  if (!input || typeof input !== "object") return input;
-  if (input.kind === "command") {
-    const current: Record<string, unknown> = { ...input };
-    let changed: boolean = false;
-    if (Object.hasOwn(current, "cleanCheckout")) {
-      delete current.cleanCheckout;
-      changed = true;
-    }
-    if (Array.isArray(current.command) && current.command.length > 0 && current.command.every((arg) => typeof arg === "string")) {
-      current.script = argvShellScript(current.command as string[]);
-      delete current.command;
-      changed = true;
-    }
-    if (changed) return current;
-  }
-  if (input.kind !== "agent") return input;
-  const session: AgentSession | undefined = legacyAgentSession(input.agentContext);
-  if (!Object.hasOwn(input, "resume") && session === undefined) return input;
-  const current = { ...input };
-  delete current.resume;
-  if (session !== undefined) {
-    current.agentSession ??= session;
-    delete current.agentContext;
-  }
-  return current;
-}, NodeDefinition);
+export const Node = NodeDefinition;
 export type Node = z.infer<typeof Node>;
 export type NodeInput = z.input<typeof NodeDefinition>;
 export type CommandNode = z.infer<typeof CommandNode>;

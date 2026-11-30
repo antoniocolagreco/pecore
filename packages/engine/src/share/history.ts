@@ -5,8 +5,6 @@ import { jobRequestHash, storedJobRequest } from "../jobs/request";
 import type { JobRequestRow } from "../jobs/request";
 import { jobArtifacts } from "../jobs/stacked";
 import { subjectHash } from "../runners/human";
-import type { OutcomeLookup } from "../definitions/outcomes";
-import { migrate } from "../store/migrate";
 import { ProjectDb } from "../store/project-db";
 import type { NewEvent } from "../store/project-db";
 import { activeJobCount, archivePath, InvalidArchive } from "./archive";
@@ -37,7 +35,7 @@ function schema(db: ProjectDb["db"]): unknown[] {
   return db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY name").raw().all();
 }
 
-export function migrateHistory(path: string, includeLogs: boolean, archivedOutcomes?: OutcomeLookup): void {
+export function validateHistory(path: string, includeLogs: boolean): void {
   const db: ProjectDb["db"] = new Database(path, { fileMustExist: true });
   try {
     db.pragma("trusted_schema = OFF");
@@ -46,10 +44,9 @@ export function migrateHistory(path: string, includeLogs: boolean, archivedOutco
     if (tables.some(({ type }) => type !== "table") || db.prepare("SELECT 1 FROM sqlite_schema WHERE type NOT IN ('table', 'index')").get()) {
       throw new InvalidArchive("pecore.db has an unexpected SQLite schema");
     }
-    const version: number = migrate(db, "", { archivedOutcomes });
     const expected: ProjectDb = new ProjectDb(":memory:");
     try {
-      if (version !== expected.version() || JSON.stringify(schema(db)) !== JSON.stringify(schema(expected.db))) {
+      if (JSON.stringify(schema(db)) !== JSON.stringify(schema(expected.db))) {
         throw new InvalidArchive("pecore.db has an unexpected SQLite schema");
       }
     } finally {
@@ -96,7 +93,6 @@ function remapHistory(db: ProjectDb["db"]): void {
       if (table === "jobs" && name === "recipe") return 'recipe = recipe';
       if (table === "attempt_logs" && name === "payload") return 'payload = payload';
       if (table === "events" && name === "payload") return `payload = CASE
-        WHEN type = 'job.definitions_saved' THEN payload
         WHEN type = 'job.created' AND json_type(payload, '$.definitions') IS NOT NULL
           THEN json_set(import_text(payload), '$.recipe', payload -> '$.recipe', '$.definitions', payload -> '$.definitions')
         WHEN type = 'job.created' THEN json_set(import_text(payload), '$.recipe', payload -> '$.recipe')

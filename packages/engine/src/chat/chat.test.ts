@@ -15,7 +15,7 @@ import { definitionOperations } from "../api/routes/definitions";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
 import * as trackerBridge from "../accounts/atlassian";
-import { jobRequestHash } from "../jobs/request";
+import { jobRequest, jobRequestHash } from "../jobs/request";
 import { Engine } from "../main";
 import { workdirOf } from "../workdir/worktrees";
 import { callNodeTool } from "./node-tools";
@@ -52,14 +52,19 @@ const reviewed = {
   name: "reviewed",
   description: "write, human review, commit",
   start: "write",
-  successOutcomes: ["commit:success"],
   nodes: { write: { use: "write-hello" }, human: { use: "human-code-review" }, commit: { use: "git-commit" } },
   edges: [
     { from: "write", on: "done", to: "human" },
     { from: "human", on: "approved", to: "commit" },
   ],
+  ends: [
+    { from: "human", on: "changes_requested", result: "not_delivered" },
+    { from: "human", on: "rejected", result: "not_delivered" },
+    { from: "commit", on: "success", result: "succeeded" },
+    { from: "commit", on: "failure", result: "failed" },
+  ],
 };
-const big = { name: "big", description: "one noisy command", start: "out", successOutcomes: ["out:done"], nodes: { out: { use: "big-out" } }, edges: [] };
+const big = { name: "big", description: "one noisy command", start: "out", nodes: { out: { use: "big-out" } }, edges: [], ends: [{ from: "out", on: "done", result: "succeeded" }] };
 const init = (image = false) => [
   { expect: "initialize" },
   { send: { jsonrpc: "2.0", id: "$id", result: { protocolVersion: 1, agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} }, promptCapabilities: { image } } } } },
@@ -532,7 +537,6 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       await until(() => existsSync(join(t.root, "share-prompt.json")));
       expect((await stat(tokenFile)).mode & 0o777).toBe(0o600);
       expect((await stat(join(t.root, "home", "chats"))).mode & 0o777).toBe(0o700);
-      expect(existsSync(join(process.env.HOME!, ".pecore-chats"))).toBe(false);
       await m.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
       const last = async () => (await t.call("getChat")).actions.at(-1)!;
       const archive: string = join(process.env.HOME!, "Downloads", "demo.tar.zst");
@@ -576,7 +580,8 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       await rm(archive);
       const db = t.engine.project("demo").ctx.db;
       const leakJob: string = "leak-job";
-      db.append([{ jobId: leakJob, type: "job.created", payload: { title: "Leak fixture", recipe: { name: "empty" }, request: "", parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/leak-job" } },
+      const leakRequest = jobRequest({ key: leakJob, title: "Leak fixture", request: "Leak fixture", recipe: "empty" });
+      db.append([{ jobId: leakJob, type: "job.created", payload: { title: "Leak fixture", recipe: { name: "empty" }, request: leakRequest, requestHash: jobRequestHash(leakRequest), parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/leak-job" } },
         { jobId: leakJob, type: "job.state_changed", payload: { state: "stopped", reason: null } }]);
       db.saveArtifact(leakJob, "leak", "out.txt", "log", `token ${"ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"}\n`, null);
       expect(JSON.parse((await m.tool("export_project", { project: "demo", history: true })).result?.content?.[0]?.text ?? "")).toEqual({ state: "awaiting_confirmation", totalFindings: 1 });
@@ -776,6 +781,13 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect((await get()).project).toEqual({ ...original.project, name: "Renamed", services: "ops/compose.yaml" });
       await answerUpdate(await update({ services: null }), "approve");
       expect((await get()).project?.services).toBeNull();
+      const manager: string = await update({ pm: { name: "Viola", color: "violet" } });
+      expect((await t.call("getChat")).actions.at(-1)?.target).toMatchObject({ rows: expect.arrayContaining([
+        { label: "Project Manager", value: "Amber (orange) → Viola (violet)" },
+      ]) });
+      await answerUpdate(manager, "approve");
+      expect((await get()).project?.pm).toMatchObject({ name: "Viola", color: "violet", agentId: original.project?.pm?.agentId });
+      expect(t.engine.project("managed").ctx.db.definition.read()?.pm).toEqual({ name: "Viola", color: "violet", agentId: original.project?.pm?.agentId });
 
       const proposeDeletion = async (name: string): Promise<string> => {
         expect((await m.tool("delete_project", { project: "managed" })).result?.content?.[0]?.text).toBe('{"state":"awaiting_confirmation"}');
@@ -1121,6 +1133,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const file = await t.call("getChatAgentSettings", { query });
       if (file.value.kind !== "pm") throw new Error("Missing Project Manager.");
       await t.call("putChatAgentSettings", { query: { project: "demo" }, body: { value: { id: file.value.id, kind: "pm", color: file.value.color, name: "Evelyn" }, baseSha256: file.sha256 } });
+      expect(t.engine.project("demo").ctx.db.definition.read()?.pm).toEqual({ name: "Evelyn", color: file.value.color, agentId: file.value.id });
       const params = { id: file.value.id };
       const context = await t.call("getAgentContext", { params });
       await t.call("putAgentContext", { params, body: { content: "# Keep a decision log", baseSha256: context.sha256 } });

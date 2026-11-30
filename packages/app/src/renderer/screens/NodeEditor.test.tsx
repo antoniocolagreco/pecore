@@ -92,12 +92,10 @@ it("sets Tracker access and account on an Agent", async () => {
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: ["/edit/node/" + path] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
-  const permission: HTMLElement = await screen.findByRole("combobox", { name: "Mode" });
-  expect(permission.textContent).toContain("None");
+  expect((await screen.findByRole("button", { name: "None" })).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "Write" })).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: "Tracker account" })).toBeNull();
-  await user.click(permission);
-  expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["None", "Read", "Read and write"]);
-  await user.click(screen.getByRole("option", { name: "Read" }));
+  await user.click(screen.getByRole("button", { name: "Read" }));
   await user.click(screen.getByRole("combobox", { name: "Tracker account" }));
   await user.click(await screen.findByRole("option", { name: "Jira · MCP · alice@example.test · acme.atlassian.net" }));
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });

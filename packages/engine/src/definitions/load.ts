@@ -1,9 +1,8 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { z } from "zod";
-import { hasCommandAccount, Node, Project, Recipe, unknownPlaceholders, upgradeLegacyNode } from "@pecore/schemas";
+import { hasCommandAccount, Node, Project, Recipe, unknownPlaceholders } from "@pecore/schemas";
 import type { Accounts, AgentDefinitions, Profiles, Settings, Tiers } from "@pecore/schemas";
-import { chooseCheckCi, legacyCiSetting, migrateCiRecipe } from "./check-ci";
 import { checkRecipe } from "./recipe-check";
 import type { Catalog } from "../store/catalog";
 
@@ -38,10 +37,10 @@ export function zodErrors(file: string, error: z.ZodError): DefinitionError[] {
   return error.issues.map((i) => ({ file, path: i.path.join("."), message: i.message }));
 }
 
-async function parseFile<S extends z.ZodType>(file: string, schema: S, prepare?: (value: unknown) => unknown): Promise<Loaded<z.infer<S>>> {
+async function parseFile<S extends z.ZodType>(file: string, schema: S): Promise<Loaded<z.infer<S>>> {
   const { value, error } = await readJson(file);
   if (error) return { value: null, errors: [error] };
-  const r = schema.safeParse(prepare ? prepare(value) : value);
+  const r = schema.safeParse(value);
   return r.success ? { value: r.data, errors: [] } : { value: null, errors: zodErrors(file, r.error) };
 }
 
@@ -58,13 +57,7 @@ export function nodeSidecars(node: Node): [string, string][] {
 export async function loadNodeFile(file: string): Promise<Loaded<Node>> {
   const { value, error } = await readJson(file);
   if (error) return { value: null, errors: [error] };
-  const sidecars: Record<string, string> = {};
-  if (value && typeof value === "object" && "kind" in value && value.kind === "command" &&
-      "script" in value && typeof value.script === "string" && /^[A-Za-z0-9._-]+\.sh$/.test(value.script)) {
-    const body: string | undefined = await readFile(join(dirname(file), value.script), "utf8").catch(() => undefined);
-    if (body !== undefined) sidecars[value.script] = body;
-  }
-  const result = Node.safeParse(upgradeLegacyNode(value, sidecars));
+  const result = Node.safeParse(value);
   const loaded: Loaded<Node> = result.success ? { value: result.data, errors: [] } : { value: null, errors: zodErrors(file, result.error) };
   const node = loaded.value;
   if (!node) return loaded;
@@ -130,42 +123,20 @@ function catalogDefinitions(dir: string, catalog: Catalog, opts: { checkRecipes:
   return { nodeDir, nodes, recipes, sidecars, errors };
 }
 
-export async function loadDefinitions(dir: string, opts: { checkRecipes: boolean; remote: boolean; legacyProject?: boolean }): Promise<Definitions> {
+export async function loadDefinitions(dir: string, opts: { checkRecipes: boolean; remote: boolean }): Promise<Definitions> {
   const nodes = new Map<string, Node>();
   const recipes = new Map<string, Recipe>();
   const errors: DefinitionError[] = [];
   for (const file of await jsonFiles(join(dir, "nodes"))) {
-    if (opts.legacyProject) {
-      const { value } = await readJson(file);
-      if (value && typeof value === "object" && "kind" in value && value.kind === "source") continue;
-    }
     const r = await loadNodeFile(file);
     errors.push(...r.errors);
     if (r.value) nodes.set(r.value.name, r.value);
   }
-  const installCi = (ci?: Parameters<typeof chooseCheckCi>[1]): string => {
-    const node = chooseCheckCi((name) => nodes.get(name), ci);
-    nodes.set(node.name, node);
-    return node.name;
-  };
-  if (opts.legacyProject && hasCommandAccount(nodes.get("wait-for-ci"))) {
-    installCi();
-    nodes.delete("wait-for-ci");
-  }
   const recipeFiles = await jsonFiles(join(dir, "recipes"));
   for (const file of recipeFiles) {
-    const r = !opts.legacyProject ? await loadRecipeFile(file) : await parseFile(file, Recipe, (value) => {
-      if (!value || typeof value !== "object") return value;
-      const { ci, ...recipe } = value as { ci?: unknown };
-      const parsed = Recipe.safeParse(recipe);
-      const config = legacyCiSetting.safeParse(ci);
-      if (!parsed.success || (ci !== undefined && !config.success)) return value;
-      return migrateCiRecipe(parsed.data, installCi, config.data).recipe;
-    });
+    const r = await loadRecipeFile(file);
     errors.push(...r.errors);
-    if (r.value && !opts.legacyProject && r.value.name !== basename(file, ".json")) {
-      errors.push({ file, path: "name", message: `name must match the file name ${basename(file, ".json")}` });
-    } else if (r.value) recipes.set(r.value.name, r.value);
+    if (r.value) recipes.set(r.value.name, r.value);
   }
   if (opts.checkRecipes) {
     for (const file of recipeFiles) {
@@ -192,7 +163,7 @@ export async function loadProject(projectDir: string, templatesDir?: string, sto
   const options = { checkRecipes: !shared, remote: p.value?.repo !== null };
   const defs: Definitions = catalogs
     ? catalogDefinitions(root, shared ? catalogs.global : catalogs.project, options)
-    : await loadDefinitions(root, { ...options, legacyProject: !shared });
+    : await loadDefinitions(root, options);
   const errors = shared ? [...p.errors] : [...p.errors, ...defs.errors];
   const project = p.value;
   if (project) {

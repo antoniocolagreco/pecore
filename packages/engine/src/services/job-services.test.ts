@@ -66,7 +66,7 @@ describe.skipIf(!ready())("job services (4.9)", () => {
         timeoutSec: 30,
       }),
     );
-    await writeFile(join(lib, "recipes", "svc.json"), JSON.stringify({ name: "svc", description: "reads a port", start: "read", successOutcomes: ["read:done"], nodes: { read: { use: "read-port" } } }));
+    await writeFile(join(lib, "recipes", "svc.json"), JSON.stringify({ name: "svc", description: "reads a port", start: "read", nodes: { read: { use: "read-port" } }, ends: [{ from: "read", on: "done", result: "succeeded" }] }));
     await mkdir(home, { recursive: true });
     await setTestConfiguration(home, "settings", { servicesRuntime: "docker" });
     const engine = await Engine.start({ home, templates: lib });
@@ -93,7 +93,7 @@ describe.skipIf(!ready())("job services (4.9)", () => {
     await writeFile(join(lib, "nodes", "noop.json"), JSON.stringify({
       name: "noop", description: "does nothing", kind: "command", script: "true", outcomes: ["done"], filesAccess: "read", outcomeRules: [{ exitCode: 0, outcome: "done" }], timeoutSec: 30,
     }));
-    await writeFile(join(lib, "recipes", "noop.json"), JSON.stringify({ name: "noop", description: "one node", start: "n", successOutcomes: ["n:done"], nodes: { n: { use: "noop" } } }));
+    await writeFile(join(lib, "recipes", "noop.json"), JSON.stringify({ name: "noop", description: "one node", start: "n", nodes: { n: { use: "noop" } }, ends: [{ from: "n", on: "done", result: "succeeded" }] }));
     await mkdir(home, { recursive: true });
     await setTestConfiguration(home, "settings", { servicesRuntime: "docker" });
     const engine = await Engine.start({ home, templates: lib });

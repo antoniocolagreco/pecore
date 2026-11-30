@@ -17,7 +17,7 @@ import g from "./gallery.module.css";
 export function Layouts() {
   const [open, setOpen] = useState(false);
   return (
-    <Section title="Layout" note="Pages place content only with these components. Spacing comes from --space-panel, --space-field, --space-inline and --gap; no page writes its own gap, padding or grid.">
+    <Section title="Layout" note="Pages place content only with these components. Spacing comes from the role tokens --space-panel, --space-field, --space-card, --space-gap, --space-inline and --space-label; no page writes its own gap, padding or grid.">
       <Example caption="Stack: fields one under another">
         <Card padded>
           <Stack>
@@ -34,13 +34,17 @@ export function Layouts() {
           </Columns>
         </Card>
       </Example>
-      <Example caption="FieldRow: a field with an action">
+      <Example caption="FieldRow: fields with an action, errors included" double>
         <Card padded>
           <FieldRow fields={1} action={<IconButton label="Read the models again" icon={<RefreshIcon />} />}>
             <Select label="Model" value="sonnet" options={[{ value: "sonnet", label: "Sonnet" }]} />
           </FieldRow>
           <FieldRow fields={1} action={<Button>Import template</Button>}>
             <Select label="Recipe template" value={null} placeholder="Choose a template" options={[]} />
+          </FieldRow>
+          <FieldRow fields={2} action={<IconButton label="Remove result" icon={<TrashIcon />} />}>
+            <TextField label="Result" value="Bad Result!" error="Use lowercase letters, digits and underscores, starting with a letter." />
+            <Select label="Output" value="" options={[]} placeholder="Choose…" />
           </FieldRow>
         </Card>
       </Example>

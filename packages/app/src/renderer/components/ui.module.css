@@ -10,7 +10,7 @@
 
 .page {
   height: 100%;
-  padding: 22px 28px 40px;
+  padding: var(--space-6) var(--space-panel) calc(var(--space-8) + var(--space-2));
   overflow: auto;
   animation: page-in var(--medium) var(--ease-out);
 }
@@ -27,7 +27,7 @@
 }
 
 .page[data-fill-height] {
-  padding-bottom: var(--gap);
+  padding-bottom: var(--space-gap);
 }
 
 .page[data-fill-height] > .pageInner {
@@ -45,16 +45,16 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-gap);
   min-height: var(--control-h);
-  margin-bottom: 18px;
+  margin-bottom: var(--space-5);
 }
 
 .heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-gap);
   min-width: 0;
 }
 

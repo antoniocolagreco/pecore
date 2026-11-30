@@ -20,7 +20,7 @@
 
 .numberGroup {
   width: 168px;
-  padding-right: 3px;
+  padding-right: var(--space-1);
 }
 
 .numberGroup.fullWidth {
@@ -32,7 +32,7 @@
 }
 
 .unit {
-  padding-right: 6px;
+  padding-right: var(--space-2);
   color: var(--text-3);
   user-select: none;
 }
@@ -79,7 +79,7 @@
 .slider {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .sliderHead {
@@ -146,7 +146,7 @@
 .ticks {
   display: flex;
   justify-content: space-between;
-  padding: 0 9px;
+  padding: 0 var(--space-2);
   font-size: var(--text-size-sm);
   color: var(--text-3);
   user-select: none;
@@ -172,10 +172,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-2);
   min-width: 72px;
   height: calc(var(--control-h) - 4px);
-  padding: 0 14px;
+  padding: 0 var(--space-4);
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -252,7 +252,7 @@
 .colors {
   display: grid;
   grid-template-columns: repeat(6, 26px);
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .swatch {

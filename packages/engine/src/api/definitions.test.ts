@@ -41,7 +41,7 @@ describe("definition routes", () => {
     const live: LiveMessage[] = [];
     engine.on("live", (m: LiveMessage) => live.push(m));
     engine.catalog.saveNode(Node.parse({
-      kind: "command", filesAccess: "none", timeoutSec: 120, name: "create-repo", description: "Legacy setup template", account: "project.account",
+      kind: "command", filesAccess: "none", timeoutSec: 120, name: "create-repo", description: "Project setup template", account: "project.account",
       outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     }), true);
     const nodes = await call("listDefinitions", { query: { dir: "templates/nodes" } });
@@ -268,8 +268,13 @@ describe("definition routes", () => {
     const result = await definitionOperations(engine).instantiate({ kind: "recipe", name: "feature-to-pr", project: "demo" });
     expect(result.errors.map(({ message }) => message)).toContain(refusal);
     expect(await call("listQueue", { query: { state: "open" } })).toEqual([]);
-    const content = JSON.stringify({ name: "push", description: "commit and push", start: "commit", successOutcomes: ["push:success"],
-      nodes: { commit: { use: "git-commit" }, push: { use: "git-push" } }, edges: [{ from: "commit", on: "success", to: "push" }] });
+    const content = JSON.stringify({ name: "push", description: "commit and push", start: "commit",
+      nodes: { commit: { use: "git-commit" }, push: { use: "git-push" } }, edges: [{ from: "commit", on: "success", to: "push" }],
+      ends: [
+        { from: "commit", on: "failure", result: "failed" },
+        { from: "push", on: "success", result: "succeeded" },
+        { from: "push", on: "failure", result: "failed" },
+      ] });
     await call("saveDefinition", { params: { path: "templates/recipes/push.json" }, body: { content, baseSha256: null } });
     await expect(call("instantiate", { body: { kind: "recipe", name: "push", project: "demo" } })).rejects.toThrow(refusal);
     expect(existsSync(join(engine.projectDir("demo"), "recipes", "push.json"))).toBe(false);

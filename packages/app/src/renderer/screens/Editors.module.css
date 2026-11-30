@@ -3,9 +3,9 @@
   grid-template-columns: minmax(0, 1fr) minmax(16rem, min(29%, 420px));
   grid-template-rows: minmax(0, 1fr);
   flex: 1;
-  gap: var(--gap);
+  gap: var(--space-gap);
   min-height: 0;
-  margin-top: var(--gap);
+  margin-top: var(--space-gap);
 }
 
 .inspector {
@@ -42,14 +42,14 @@
 
 .paletteBody {
   min-width: 0;
-  padding: 8px 16px;
+  padding: var(--space-2) var(--space-4);
 }
 
 .paletteRail {
   display: flex;
-  gap: 8px;
+  gap: var(--space-inline);
   margin: 0;
-  padding: 4px 4px 9px;
+  padding: var(--space-1) var(--space-1) var(--space-2);
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
@@ -195,7 +195,7 @@
 .graphControls {
   display: flex;
   gap: 2px;
-  padding: 3px;
+  padding: var(--space-1);
   background: var(--surface);
   border: 1px solid var(--separator);
   border-radius: var(--radius);

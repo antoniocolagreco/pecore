@@ -18,7 +18,6 @@ export const WaitingReason = z.enum([
   "concurrency",
   "quota",
   "rate_limit",
-  "budget",
   "human",
   "services",
   "round_limit",
@@ -43,5 +42,3 @@ export type FailureReason = z.infer<typeof FailureReason>;
 
 export const AuthKind = z.enum(["harness", "tool"]);
 export type AuthKind = z.infer<typeof AuthKind>;
-
-export const builtinOutcomes = ["stale", "skipped"] as const;

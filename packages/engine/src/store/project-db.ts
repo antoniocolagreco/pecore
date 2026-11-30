@@ -5,7 +5,7 @@ import type { z } from "zod";
 import { EventBody } from "@pecore/schemas";
 import type { Artifact, StoredEvent } from "@pecore/schemas";
 import { AttemptLogs } from "../observability/logs";
-import { migrate } from "./migrate";
+import { createSchema } from "./schema";
 import { ProjectDefinition } from "./project-definition";
 import { Catalog } from "./catalog";
 
@@ -22,12 +22,12 @@ export class ProjectDb {
   readonly catalog: Catalog;
   onAppend: (events: StoredEvent[]) => void = () => undefined;
 
-  constructor(path: string, inherited?: Database.Database) {
+  constructor(path: string) {
     this.db = new Database(path);
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("foreign_keys = ON");
     this.db.pragma("busy_timeout = 5000");
-    migrate(this.db, "", { inherited });
+    createSchema(this.db, "pecore");
     this.logs = new AttemptLogs(this.db);
     this.definition = new ProjectDefinition(this.db);
     this.catalog = new Catalog(this.db);
@@ -35,10 +35,6 @@ export class ProjectDb {
 
   close(): void {
     this.db.close();
-  }
-
-  version(): number {
-    return (this.db.prepare("SELECT version FROM schema_version").get() as { version: number }).version;
   }
 
   saveArtifact(jobId: string, run: string, name: string, type: Artifact["type"], content: string | Buffer, filesHash: string | null): Artifact {
@@ -99,12 +95,12 @@ export class ProjectDb {
     switch (e.type) {
       case "job.created": {
         const p = e.payload;
-        const request: string = typeof p.request === "string" ? p.request : p.request.request;
-        const jobRequest: string | null = typeof p.request === "string" ? null : JSON.stringify(p.request);
+        const request: string = p.request.request;
+        const jobRequest: string = JSON.stringify(p.request);
         run(
           `INSERT INTO jobs (id, title, request, job_request, request_hash, ticket_id, recipe, state, parent_job_id, base_branch, base, old_base, target, branch, created_at, updated_at, order_id, order_key)
            VALUES (@id, @title, @request, @jobRequest, @requestHash, @ticketId, @recipe, 'queued', @parent, @baseBranch, @base, @base, @target, @branch, @at, @at, @orderId, @orderKey)`,
-          { id: e.jobId, title: p.title, request, jobRequest, requestHash: p.requestHash ?? null, ticketId: p.ticketId ?? null, recipe: JSON.stringify(p.recipe), parent: p.parentJobId, baseBranch: p.baseBranch, base: p.base, target: p.target, branch: p.branch, at, orderId: p.orderId ?? null, orderKey: p.orderKey ?? null },
+          { id: e.jobId, title: p.title, request, jobRequest, requestHash: p.requestHash, ticketId: p.ticketId ?? null, recipe: JSON.stringify(p.recipe), parent: p.parentJobId, baseBranch: p.baseBranch, base: p.base, target: p.target, branch: p.branch, at, orderId: p.orderId ?? null, orderKey: p.orderKey ?? null },
         );
         return;
       }

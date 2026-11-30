@@ -1,64 +1,60 @@
 import { describe, expect, it } from "vitest";
 import { Recipe, RecipeNode } from "./recipe";
 
-it("accepts legacy recipe anchors without retaining them on Start, End or internal connections", () => {
-  const recipe: unknown = {
-    name: "test", description: "Test recipe", start: "a", startPorts: { sourcePort: "top" },
-    nodes: { a: { use: "build" }, b: { use: "test" } },
-    edges: [{ from: "a", on: "success", to: "b", sourcePort: "bottom", targetPort: "top", maxRounds: 2 }],
-    ends: [{ from: "b", on: "failure", result: "failed", targetPort: "top" }],
-  };
-  const parsed: Recipe = Recipe.parse(recipe);
-  expect(parsed).not.toHaveProperty("startPorts");
-  expect(parsed.edges).toEqual([{ from: "a", on: "success", to: "b", maxRounds: 2 }]);
-  expect(parsed.ends).toEqual([{ from: "b", on: "failure", result: "failed" }]);
-});
-
 const feature = {
-  name: "feature",
+  name: "feature-to-pr",
   description: "New feature on existing code: spec, tests, code, checks, review, commit, PR",
   start: "spec",
   onBaseChanged: "rebase",
-  successOutcomes: ["pr:opened"],
+  ends: [
+    { from: "spec", on: "rejected", result: "not_delivered" },
+    { from: "human", on: "rejected", result: "not_delivered" },
+    { from: "commit", on: "failure", result: "failed" },
+    { from: "push", on: "failure", result: "failed" },
+    { from: "pr", on: "success", result: "succeeded" },
+    { from: "pr", on: "failure", result: "failed" },
+  ],
   nodes: {
     spec: { use: "spec-reviewer" },
-    tests: { use: "tests-writer" },
+    tests: { use: "tests-writer", reads: ["spec", "tests-check", "code"] },
     "tests-check": { use: "typecheck" },
-    code: { use: "builder" },
+    code: { use: "builder", reads: ["spec", "lint", "types", "test", "review", "human"] },
     lint: { use: "eslint" },
     types: { use: "typecheck" },
     test: { use: "vitest", params: { suite: "unit" } },
-    review: { use: "code-reviewer", agent: { providerNot: ["code"] } },
-    approve: { use: "approver" },
-    human: { use: "human-code-review" },
+    review: { use: "code-reviewer", reads: ["spec", "lint", "types", "test"], agent: { providerNot: ["code"] } },
+    approve: { use: "approver", reads: ["spec", "review"] },
+    human: { use: "human-code-review", reads: ["approve"] },
     commit: { use: "git-commit", requires: ["lint", "types", "test", "human"] },
     rebase: { use: "git-rebase" },
     push: { use: "git-push" },
-    pr: { use: "github-pr" },
+    "write-pr": { use: "write-pr", reads: ["spec", "lint", "types", "test"] },
+    pr: { use: "open-pr", reads: ["write-pr"] },
   },
   edges: [
-    { from: "spec", on: "accepted", to: "tests" },
-    { from: "tests", on: "done", to: "tests-check" },
-    { from: "tests-check", on: "failed", to: "tests", maxRounds: 3 },
-    { from: "tests-check", on: "passed", to: "code" },
-    { from: "code", on: "done", to: "lint" },
+    { from: "spec", on: "success", to: "tests" },
+    { from: "tests", on: "success", to: "tests-check" },
+    { from: "tests-check", on: "failure", to: "tests", maxRounds: 3 },
+    { from: "tests-check", on: "success", to: "code" },
+    { from: "code", on: "success", to: "lint" },
     { from: "code", on: "tests_disputed", to: "tests", maxRounds: 2 },
-    { from: "lint", on: "passed", to: "types" },
-    { from: "types", on: "passed", to: "test" },
-    { from: "lint", on: "failed", to: "code", maxRounds: 3 },
-    { from: "types", on: "failed", to: "code", maxRounds: 3 },
-    { from: "test", on: "failed", to: "code", maxRounds: 3 },
-    { from: "test", on: "passed", to: "review" },
-    { from: "review", on: "changes", to: "code", maxRounds: 3 },
-    { from: "review", on: "approve", to: "approve" },
-    { from: "approve", on: "done", to: "human" },
-    { from: "human", on: "approve", to: "commit" },
-    { from: "human", on: "changes", to: "code" },
-    { from: "commit", on: "done", to: "push" },
+    { from: "lint", on: "success", to: "types" },
+    { from: "types", on: "success", to: "test" },
+    { from: "lint", on: "failure", to: "code", maxRounds: 3 },
+    { from: "types", on: "failure", to: "code", maxRounds: 3 },
+    { from: "test", on: "failure", to: "code", maxRounds: 3 },
+    { from: "test", on: "success", to: "review" },
+    { from: "review", on: "changes_requested", to: "code", maxRounds: 3 },
+    { from: "review", on: "approved", to: "approve" },
+    { from: "approve", on: "success", to: "human" },
+    { from: "human", on: "approved", to: "commit" },
+    { from: "human", on: "changes_requested", to: "code" },
+    { from: "commit", on: "success", to: "push" },
     { from: "commit", on: "stale", to: "lint" },
-    { from: "push", on: "pushed", to: "pr" },
-    { from: "rebase", on: "clean", to: "lint" },
-    { from: "rebase", on: "conflict", to: "code" },
+    { from: "push", on: "success", to: "write-pr" },
+    { from: "write-pr", on: "success", to: "pr" },
+    { from: "rebase", on: "success", to: "lint" },
+    { from: "rebase", on: "rebase_conflict", to: "code" },
   ],
 };
 
@@ -68,13 +64,10 @@ const issues = (value: unknown) => {
 };
 
 describe("recipe schema", () => {
-  it("validates agent step overrides and ignores old session groups", () => {
-    const step: RecipeNode = RecipeNode.parse({ use: "builder", agentId: "reviewer", agentContext: "isolated", session: "previous" });
+  it("validates agent step overrides", () => {
+    const step: RecipeNode = RecipeNode.parse({ use: "builder", agentId: "reviewer", agentSession: "new" });
     expect(step).toMatchObject({ agentId: "reviewer", agentSession: "new" });
-    expect(step).not.toHaveProperty("session");
-    expect(step).not.toHaveProperty("agentContext");
     expect(RecipeNode.parse({ use: "builder" })).not.toHaveProperty("agentSession");
-    expect(RecipeNode.parse({ use: "builder", agentContext: "shared" })).toMatchObject({ agentSession: "job" });
     for (const agentSession of ["job", "node", "new"]) {
       expect(RecipeNode.parse({ use: "builder", agentSession })).toMatchObject({ agentSession });
     }
@@ -96,12 +89,12 @@ describe("recipe schema", () => {
   });
 
   it("rejects two edges with the same from and on", () => {
-    expect(issues({ ...feature, edges: [...feature.edges, { from: "spec", on: "accepted", to: "code" }] })).toContain("edges.22: Spec Reviewer has two connections for Accepted. Keep only one.");
+    expect(issues({ ...feature, edges: [...feature.edges, { from: "spec", on: "success", to: "code" }] })).toContain("edges.23: Spec Reviewer has two connections for Success. Keep only one.");
   });
 
   it("rejects edges, start and requires that name missing nodes", () => {
     expect(issues({ ...feature, start: "nope" })).toContain("start: Start points to Nope, which is missing. Connect Start to an existing step.");
-    expect(issues({ ...feature, edges: [{ from: "spec", on: "accepted", to: "nope" }] })).toContain("edges.0.to: Spec Reviewer connects to Nope, which is missing. Choose another destination.");
+    expect(issues({ ...feature, edges: [{ from: "spec", on: "success", to: "nope" }] })).toContain("edges.0.to: Spec Reviewer connects to Nope, which is missing. Choose another destination.");
     expect(issues({ ...feature, nodes: { ...feature.nodes, commit: { use: "git-commit", requires: ["nope"] } } })).toContain("nodes.commit.requires.0: Git Commit requires Nope, which is missing. Choose an existing step in Requires.");
   });
 
@@ -111,9 +104,10 @@ describe("recipe schema", () => {
     expect(issues({ ...feature, nodes: { ...feature.nodes, code: { use: "builder", reads: ["spec", "spec"] } } })).toContain("nodes.code.reads: Builder reads the same step twice. Select it once in Reads from.");
   });
 
-  it("requires a success outcome with no edge", () => {
-    expect(issues({ ...feature, successOutcomes: [] })).toContain("successOutcomes: Choose at least one outcome that ends the job successfully.");
-    expect(issues({ ...feature, successOutcomes: ["commit:done"] })).toContain("successOutcomes.0: Done on Git Commit already goes to another step. Choose one destination.");
+  it("requires connections to End in a recipe with steps", () => {
+    expect(issues({ ...feature, ends: undefined })).toContain("ends: Connect at least one outcome to End.");
+    expect(issues({ ...feature, ends: [] })).toContain("ends: Connect at least one outcome to End.");
+    expect(issues({ ...feature, successOutcomes: ["pr:success"] }).some((issue) => issue.includes("Unrecognized key: \"successOutcomes\""))).toBe(true);
   });
 
   it("rejects providerNot targets that are not recipe nodes", () => {

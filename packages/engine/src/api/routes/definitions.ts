@@ -219,7 +219,6 @@ export function definitionOperations(engine: Engine) {
     const inspected = inspect(path, kind, id, content);
     if (kind !== "recipe" || id || inspected.errors.length) return inspected;
     const recipe: Recipe = Recipe.parse(inspected.value);
-    if (recipe.ends === undefined) return inspected;
     const { nodes } = await loadTemplates(home.templates, engine.catalog);
     return { value: inspected.value, errors: checkRecipe(recipe, nodes, true).map((issue) => ({ file: path, ...issue })) };
   }

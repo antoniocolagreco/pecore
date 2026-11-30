@@ -13,9 +13,9 @@
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1);
   height: var(--tag-h);
-  padding: 0 9px;
+  padding: 0 var(--space-2);
   border-radius: 11px;
   font-size: var(--text-size-sm);
   font-weight: 550;
@@ -88,7 +88,7 @@
   place-items: center;
   min-width: var(--tag-h);
   height: var(--tag-h);
-  padding: 0 6px;
+  padding: 0 var(--space-2);
   border-radius: 10px;
   font-size: var(--text-size-sm);
   font-weight: 650;
@@ -106,12 +106,12 @@
 }
 
 .alert {
-  --alert-gap: 10px;
+  --alert-gap: var(--space-3);
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--alert-gap);
-  padding: 12px 14px;
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--tone) 10%, var(--surface));
   box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--tone) 35%, transparent);
@@ -127,7 +127,7 @@
 
 .alert[data-dismissible] {
   position: relative;
-  padding-inline-end: calc(14px + var(--icon-button-size-sm));
+  padding-inline-end: calc(var(--space-4) + var(--icon-button-size-sm));
 }
 
 .alert > .alertClose {
@@ -157,7 +157,7 @@
 .alertActions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
   align-self: center;
   margin-left: auto;
 }
@@ -174,8 +174,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 48px 24px;
+  gap: var(--space-2);
+  padding: calc(var(--space-8) + var(--space-4)) var(--space-6);
   text-align: center;
 }
 
@@ -184,7 +184,7 @@
   place-items: center;
   width: 48px;
   height: 48px;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-2);
   border-radius: 12px;
   background: var(--fill);
   color: var(--text-2);
@@ -201,7 +201,7 @@
 }
 
 .emptyAction {
-  margin-top: 10px;
+  margin-top: var(--space-3);
 }
 
 .card {
@@ -221,12 +221,12 @@
 }
 
 .cardPadded {
-  padding: 18px 20px;
+  padding: var(--space-5) var(--space-5);
 }
 
 .cardItem {
   gap: var(--space-label);
-  padding: 12px 14px;
+  padding: var(--space-3) var(--space-4);
   color: var(--text);
   text-decoration: none;
   animation: card-in var(--medium) var(--ease-out);
@@ -275,9 +275,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: calc(var(--control-h) + 12px);
-  padding: 10px 20px;
+  padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--separator);
 }
 
@@ -291,7 +291,7 @@
 .cardTitleRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -307,27 +307,27 @@
 }
 
 .cardBody {
-  padding: 16px 20px 18px;
+  padding: var(--space-4) var(--space-5) var(--space-5);
 }
 
 .cardFooter {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 20px;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--separator);
 }
 
 .section {
-  scroll-margin-top: 12px;
+  scroll-margin-top: var(--space-3);
 }
 
 .sectionHeader {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 .sectionHeading {
@@ -337,8 +337,8 @@
 .sectionTitleRow {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
 }
 
 .sectionTitle {
@@ -348,15 +348,22 @@
 }
 
 .sectionDescription {
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-3);
   color: var(--text-2);
+}
+
+.sectionBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
 }
 
 .sectionActions {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .sectionDanger .sectionTitle {
@@ -401,8 +408,8 @@
   z-index: 5;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 16px;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-lg);
   background: var(--material);
   backdrop-filter: var(--blur);
@@ -440,7 +447,7 @@
   display: inline-flex;
   align-items: center;
   height: var(--tag-h);
-  padding: 0 6px;
+  padding: 0 var(--space-2);
   border-radius: 4px;
   font-family: var(--font);
   font-size: var(--text-size-sm);

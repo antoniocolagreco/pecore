@@ -690,7 +690,7 @@ it("tints left-aligned bubbles with the speaker colour and keeps their text read
   })();
   expect(tinted.get("background")).toBe("color-mix(in srgb, var(--bubble-tint) 14%, transparent)");
   expect(tinted.get("color")).toBe("var(--text)");
-  expect(tinted.get("padding")).toBe("9px 13px");
+  expect(tinted.get("padding")).toBe("var(--space-2) var(--space-3)");
   expect(chatStyles).toMatch(/\.tinted \{[^}]*align-items: flex-start;/s);
   expect(chatStyles).toMatch(/\.tinted \.body \{[^}]*align-items: flex-start;[^}]*max-width: 85%;/s);
   expect(chatStyles).toMatch(/\.speaker \{[^}]*font-weight: 600;[^}]*color: var\(--text\);/s);

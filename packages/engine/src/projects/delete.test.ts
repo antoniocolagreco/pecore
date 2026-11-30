@@ -1,14 +1,17 @@
-import { mkdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiProject } from "../../test/api-project";
 import { forgeHome, until } from "../../test/forge-project";
 import { createProjectWithRecipes } from "../../test/project";
 import { tempDir } from "../../test/tmp";
+import { protectedUser } from "../accounts/agents";
 import { definitionOperations } from "../api/routes/definitions";
 import { Engine } from "../main";
-import { checkProjectFolder } from "./delete";
+import { appUser } from "../runners/process";
+import * as projectDelete from "./delete";
+import { checkProjectFolder, removeProjectWorkdirs } from "./delete";
 
 let savedHome: string | undefined;
 
@@ -34,6 +37,46 @@ async function saveProject(engine: Engine, id: string, folder: string | null): P
 }
 
 describe("project deletion", () => {
+  it("removes each job workdir as the project user and leaves the work folder to the app user", async () => {
+    const project: string = await tempDir();
+    const work: string = join(project, "work");
+    await mkdir(join(work, "one", "nested"), { recursive: true });
+    await writeFile(join(work, "one", "nested", "file.txt"), "one\n");
+    await mkdir(join(work, "two"));
+    await writeFile(join(work, "two", "file.txt"), "two\n");
+    await chmod(project, 0o555);
+    try {
+      await removeProjectWorkdirs(appUser, project);
+      expect(await readdir(work)).toEqual([]);
+    } finally {
+      await chmod(project, 0o755);
+    }
+  });
+
+  it("removes protected job workdirs through the project user before deleting the project", async () => {
+    const { home, templates } = await forgeHome();
+    const engine: Engine = await Engine.start({ home, templates });
+    const folder: string = join(await tempDir(), "local");
+    try {
+      await engine.createProject({ id: "local", name: "Local", repo: null, folder });
+      const dir: string = engine.projectDir("local");
+      await mkdir(join(dir, "work", "job"), { recursive: true });
+      await writeFile(join(dir, "work", "job", "file.txt"), "job\n");
+      engine.project("local").ctx.user = protectedUser;
+      const remove = vi.spyOn(projectDelete, "removeProjectWorkdirs").mockResolvedValue();
+      try {
+        await engine.deleteProject("local", "Local");
+        expect(remove).toHaveBeenCalledWith(protectedUser, dir);
+      } finally {
+        remove.mockRestore();
+      }
+      expect(await exists(dir)).toBe(false);
+      expect(await exists(folder)).toBe(false);
+    } finally {
+      await engine.shutdown();
+    }
+  });
+
   it("removes the project folder and PE/CORE's data and leaves the remote repository and pull requests untouched", async () => {
     const { forge, home, templates } = await forgeHome();
     await forge.createRepo("acme/shop");
@@ -229,8 +272,9 @@ describe("project deletion", () => {
       outcomes: ["success"], filesAccess: "read", outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 120,
     }));
     await writeFile(join(templates, "recipes", "slow.json"), JSON.stringify({
-      name: "slow", description: "a job that stays running", start: "slow", successOutcomes: ["slow:success"],
+      name: "slow", description: "a job that stays running", start: "slow",
       nodes: { slow: { use: "slow" } }, edges: [],
+      ends: [{ from: "slow", on: "success", result: "succeeded" }],
     }));
     const folder: string = join(await tempDir(), "slow");
     const engine: Engine = await Engine.start({ home, templates });

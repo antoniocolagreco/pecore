@@ -5,17 +5,28 @@
   min-width: 0;
 }
 
+.subgrid {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: 1 / span 4;
+  gap: 0;
+}
+
+.subgrid > * + * {
+  margin-top: var(--space-label);
+}
+
 .controlRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .labelRow {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .label {
@@ -29,7 +40,7 @@
 .value {
   flex: 1;
   min-width: 0;
-  padding: 6px 12px;
+  padding: var(--space-2) var(--space-3);
   color: var(--text);
   font-size: var(--text-size);
   line-height: var(--line-height);
@@ -50,7 +61,7 @@
 .error {
   display: flex;
   align-items: flex-start;
-  gap: 5px;
+  gap: var(--space-1);
   font-size: var(--text-size-sm);
   color: var(--danger);
   overflow: hidden;
@@ -63,7 +74,7 @@
 
 .error svg {
   flex: none;
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 .error[data-starting-style],
@@ -77,6 +88,7 @@
   position: relative;
   display: flex;
   align-items: center;
+  min-width: 0;
   min-height: var(--control-h);
   background: var(--control-bg);
   border: 1px solid var(--control-border);
@@ -131,7 +143,7 @@
   flex: 1;
   min-width: 0;
   height: calc(var(--control-h) - 2px);
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   border: 0;
   outline: 0;
   background: transparent;
@@ -141,7 +153,7 @@
 
 .sm .input {
   height: calc(var(--control-h-sm) - 2px);
-  padding: 0 8px;
+  padding: 0 var(--space-2);
 }
 
 .input::placeholder {
@@ -157,7 +169,7 @@
   height: auto;
   min-height: calc(3lh + 14px);
   max-height: 240px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   line-height: 1.5;
   resize: none;
   field-sizing: content;
@@ -178,8 +190,8 @@
 .leading {
   display: flex;
   flex: none;
-  margin-left: 9px;
-  margin-right: -3px;
+  margin-left: var(--space-2);
+  margin-right: calc(-1 * var(--space-1));
   color: var(--text-3);
   transition: color var(--fast) ease;
 }
@@ -193,7 +205,7 @@
   align-self: stretch;
   display: flex;
   align-items: center;
-  padding: 0 9px;
+  padding: 0 var(--space-2);
   color: var(--text-2);
   background: var(--fill);
   user-select: none;
@@ -214,7 +226,7 @@
   flex: none;
   align-items: center;
   gap: 2px;
-  padding-right: 5px;
+  padding-right: var(--space-1);
 }
 
 .iconButton {
@@ -299,7 +311,7 @@
   display: inline-flex;
   align-items: center;
   height: var(--tag-h);
-  padding: 0 6px;
+  padding: 0 var(--space-2);
   margin-right: 2px;
   border-radius: 4px;
   font-size: var(--text-size-sm);
@@ -359,7 +371,7 @@
 .hint {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1);
   font-size: var(--text-size-sm);
   color: var(--warning);
   transition: opacity var(--fast) ease;
@@ -379,5 +391,5 @@
 
 .footer {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }

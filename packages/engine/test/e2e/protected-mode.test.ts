@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { Accounts, Node, Recipe, Settings } from "@pecore/schemas";
 import { AgentServices, protectedUser } from "../../src/accounts/agents";
 import { homePaths } from "../../src/home/layout";
-import { closeHome, moveLegacyFolders } from "../../src/home/legacy";
+import { closeHome } from "../../src/home/close";
 import { Engine } from "../../src/main";
 import { appUser } from "../../src/runners/process";
 import { gitApp } from "../../src/workdir/git-as";
@@ -33,9 +33,12 @@ const recipe = {
   name: "whoami-commit",
   description: "write who.txt and commit it",
   start: "write",
-  successOutcomes: ["commit:success"],
   nodes: { write: { use: "whoami" }, commit: { use: "git-commit" } },
   edges: [{ from: "write", on: "done", to: "commit" }],
+  ends: [
+    { from: "commit", on: "success", result: "succeeded" },
+    { from: "commit", on: "failure", result: "failed" },
+  ],
 };
 
 const slow = {
@@ -53,9 +56,9 @@ const slowRecipe = {
   name: "slow",
   description: "a job that stays running",
   start: "slow",
-  successOutcomes: ["slow:success"],
   nodes: { slow: { use: "slow" } },
   edges: [],
+  ends: [{ from: "slow", on: "success", result: "succeeded" }],
 };
 
 async function as(user: string, script: string, ...args: string[]): Promise<{ ok: boolean; out: string }> {
@@ -293,15 +296,6 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
         expect((await as(protectedUser, 'echo note > "$1"', join(p.chats, chat, "files-test.txt"))).ok).toBe(true);
       }
       expect((await as("nobody", 'ls -- "$1"', p.chats)).ok).toBe(false);
-
-      const agentHome: string = (await as(protectedUser, 'printf %s "$HOME"')).out;
-      expect((await as(protectedUser, 'mkdir -p "$1/.pecore-harness/legacy" "$1/.pecore-chats/x" && echo old-secret > "$1/.pecore-harness/legacy/auth.json" && chmod 600 "$1/.pecore-harness/legacy/auth.json"', agentHome)).ok).toBe(true);
-      expect((await as(protectedUser, 'stat -c "%U %a" -- "$1"', join(agentHome, ".pecore-harness", "legacy", "auth.json"))).out).toBe(`${protectedUser} 600`);
-      await moveLegacyFolders(home, true);
-      expect((await as(protectedUser, 'cat -- "$1"', join(p.harness, protectedUser, "legacy", "auth.json"))).out).toBe("old-secret");
-      expect((await as(protectedUser, 'stat -c "%U %a" -- "$1"', join(p.harness, protectedUser, "legacy", "auth.json"))).out).toBe(`${protectedUser} 600`);
-      expect((await as(protectedUser, 'test -e "$1/.pecore-harness" || test -e "$1/.pecore-chats"', agentHome)).ok).toBe(false);
-      expect((await as("nobody", 'cat -- "$1"', join(p.harness, protectedUser, "legacy", "auth.json"))).ok).toBe(false);
 
       const accounts = Accounts.parse({ accounts: [{ id: "codex-main", kind: "model", provider: "openai", connector: "codex", login: "subscription" }] });
       const services = new AgentServices({ connectorsDir: join(home, "none"), adaptersDir: join(home, "none"), adapters: {} }, home, () => Settings.parse({ protectedMode: true }), () => accounts);

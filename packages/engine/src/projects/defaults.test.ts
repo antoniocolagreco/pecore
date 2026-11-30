@@ -10,17 +10,17 @@ import { repositorySetupDefinition } from "../runners/repository";
 import { loadForgeDefaults } from "./defaults";
 
 const cases = [
-  { forge: "github", host: "github.com", tool: "gh", executable: "gh pr list", pullRequest: true, create: "gh repo view" },
-  { forge: "gitlab", host: "gitlab.example.com", tool: "glab", executable: "glab mr list", pullRequest: true, create: "glab repo view" },
-  { forge: "git", host: "git.example.com", tool: "git", executable: "PECORE_JOB_BRANCH", pullRequest: false, create: null },
-  { forge: "codecommit", host: "git-codecommit.eu-south-1.amazonaws.com", tool: "aws", executable: "PECORE_JOB_BRANCH", pullRequest: false, create: null },
+  { forge: "github", host: "github.com", tool: "gh", executable: "gh pr list", pullRequest: true, create: "gh repo view", awsProfile: undefined },
+  { forge: "gitlab", host: "gitlab.example.com", tool: "glab", executable: "glab mr list", pullRequest: true, create: "glab repo view", awsProfile: undefined },
+  { forge: "git", host: "git.example.com", tool: "git", executable: "PECORE_JOB_BRANCH", pullRequest: false, create: null, awsProfile: undefined },
+  { forge: "codecommit", host: "git-codecommit.eu-south-1.amazonaws.com", tool: "aws", executable: "PECORE_JOB_BRANCH", pullRequest: false, create: null, awsProfile: "default" },
 ] as const;
 
 describe("forge operations", () => {
-  it.each(cases)("resolves the same recipe for $forge when creating a job", async ({ forge, host, tool, executable, pullRequest, create }) => {
+  it.each(cases)("resolves the same recipe for $forge when creating a job", async ({ forge, host, tool, executable, pullRequest, create, awsProfile }) => {
     const { engine, close } = await apiProject();
     try {
-      const account: ForgeAccount = { id: "remote", kind: "forge", forge, host, tool, user: "dev", author: { name: "Developer", email: "dev@example.com" } };
+      const account: ForgeAccount = { id: "remote", kind: "forge", forge, host, tool, user: "dev", ...(awsProfile ? { awsProfile } : {}), author: { name: "Developer", email: "dev@example.com" } };
       engine.configuration.write({ accounts: Accounts.parse({ accounts: [account] }) });
       await engine.reloadGlobal();
       const { ctx } = engine.project("demo");

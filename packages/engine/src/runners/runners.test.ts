@@ -1,7 +1,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CommandNode, upgradeLegacyNode } from "@pecore/schemas";
+import { CommandNode } from "@pecore/schemas";
 import { tempDir } from "../../test/tmp";
 import { createLocalRepo } from "../workdir/repo";
 import { addWorktree } from "../workdir/worktrees";
@@ -192,24 +192,6 @@ describe("command nodes", () => {
     expect(r).toMatchObject({ kind: "completed", outcome: "passed", outputs: [{ type: "log", content: "Fix it" }] });
     expect(r.log).toContain(JSON.stringify({ spec: { feature: "Test", scenarios: [{ name: "Example", given: ["Input"], when: "Run", then: ["Output"] }] }, log: 'first\n"second"\n', diff: "+change\n", job: { title: "Fix it", request: "Verify the job" } }));
     await expect(stat(join(wd, ".pecore", "inputs"))).rejects.toMatchObject({ code: "ENOENT" });
-  });
-
-  it("runs a converted Command argument array with its parameter as data", async () => {
-    const { ctx, wd } = await setup();
-    await writeFile(join(wd, "x"), "");
-    const legacy = {
-      name: "check", description: "check", kind: "command", filesAccess: "read", timeoutSec: 30,
-      outcomes: ["passed", "failed"], failOutcomes: ["failed"],
-      outputs: { passed: "log" }, outputRules: { passed: { stdoutLastLine: "log" } },
-      outcomeRules: [{ exitCode: 0, outcome: "passed" }, { exitCode: "other", outcome: "failed" }],
-      command: ["printf", "%s", "{params.suite}"],
-    };
-    const n: CommandNode = CommandNode.parse(upgradeLegacyNode(legacy, {}));
-    expect(n.script).toContain("PECORE_PARAMS_SUITE");
-    expect(n.script).not.toContain("{params.suite}");
-    const r = await runCommandNode(ctx(n, { params: { suite: "; rm -rf x" } }));
-    expect(r).toMatchObject({ kind: "completed", outcome: "passed", outputs: [{ type: "log", content: "; rm -rf x" }] });
-    expect(await readFile(join(wd, "x"), "utf8")).toBe("");
   });
 
   it("passes placeholder values as environment data, never as script text", async () => {

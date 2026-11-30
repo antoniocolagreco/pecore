@@ -16,7 +16,7 @@
 }
 
 .item {
-  gap: var(--gap);
+  gap: var(--space-gap);
 }
 
 .inline {
@@ -46,7 +46,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   align-items: start;
-  gap: var(--gap);
+  gap: var(--space-gap);
 }
 
 .splitList {
@@ -75,7 +75,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--gap);
+  gap: var(--space-gap);
 }
 
 .toolbar > * {
@@ -100,7 +100,7 @@
 .disclosureBody {
   display: flex;
   flex-direction: column;
-  gap: var(--gap);
+  gap: var(--space-gap);
 }
 
 .cardGrid {
@@ -119,15 +119,18 @@
 .fieldRow {
   display: grid;
   grid-template-columns: repeat(var(--fields), minmax(0, 1fr)) auto;
+  grid-template-rows: repeat(4, auto);
   align-items: start;
-  gap: var(--space-field);
+  column-gap: var(--space-field);
 }
 
 .fieldRowAction {
   display: flex;
+  grid-column: -2 / -1;
+  grid-row: 2;
   align-items: center;
   height: var(--control-h);
-  margin-top: calc(1lh + var(--space-label));
+  margin-top: var(--space-label);
 }
 
 .rowList {

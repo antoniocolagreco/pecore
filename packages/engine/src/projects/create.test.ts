@@ -241,6 +241,21 @@ describe("project folder (decision 75)", () => {
     }
   });
 
+  it("refuses a folder used by another project", async () => {
+    const { home, templates } = await forgeHome();
+    const folder = join(await tempDir(), "shared");
+    await userRepo(folder);
+    const engine = await Engine.start({ home, templates });
+    try {
+      await engine.createProject({ id: "first", name: "First", repo: null, folder });
+      await expect(engine.createProject({ id: "second", name: "Second", repo: null, folder }))
+        .rejects.toThrow("overlaps another project's folder");
+      expect(engine.projects.has("second")).toBe(false);
+    } finally {
+      await engine.shutdown();
+    }
+  });
+
   it("an existing remote is cloned into an empty folder with the remote as its origin", async () => {
     const { forge, home, templates } = await forgeHome();
     await forge.createRepo("acme/shop");

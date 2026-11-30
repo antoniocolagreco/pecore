@@ -1,13 +1,12 @@
 import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { mkdir, readdir, realpath, rm, stat, lstat } from "node:fs/promises";
+import { lstat, mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { Project, accountEnabled } from "@pecore/schemas";
 import type { Accounts, ForgeAccount, ProjectInput } from "@pecore/schemas";
 import { protectedUser } from "../accounts/agents";
-import { legacyForgeOperations } from "../definitions/forge-operations";
 import { homePaths, projectPaths } from "../home/layout";
 import { checkHome } from "../osuser/home-check";
 import type { HomeFinding } from "../osuser/home-check";
@@ -140,7 +139,6 @@ export async function beginProject(home: string, input: ProjectInput, opts: Crea
   const parsed = Project.safeParse(input);
   if (!parsed.success) throw new ProjectCreateError(1, parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
   const project: Project = { ...parsed.data, recipes: parsed.data.recipes ?? [], folder: await checkFolder(parsed.data.folder, parsed.data, home, otherFolders) };
-  if (project.createRepo !== null && legacyForgeOperations.get(project.createRepo) === "create-repo") project.createRepo = "create-repo";
   const account = forgeAccountOf(project, opts.accounts);
   const dir = join(homePaths(home).projects, project.id);
   try {

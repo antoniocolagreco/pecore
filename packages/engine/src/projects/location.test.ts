@@ -64,6 +64,21 @@ describe("project repository and checkout settings", () => {
     }
   });
 
+  it("refuses a folder used by another project", async () => {
+    const { home, templates } = await forgeHome();
+    const folder = join(dirname(home), "demo-checkout");
+    const other = join(dirname(home), "other-checkout");
+    const engine: Engine = await Engine.start({ home, templates });
+    try {
+      await engine.createProject({ id: "demo", name: "Demo", repo: null, folder });
+      await engine.createProject({ id: "other", name: "Other", repo: null, folder: other });
+      await expect(save(engine, { folder: other })).rejects.toThrow("overlaps another project's folder");
+      expect(engine.project("demo").ctx.project.folder).toBe(folder);
+    } finally {
+      await engine.shutdown();
+    }
+  });
+
   it("keeps the original checkout and repository when a save fails", async () => {
     const { forge, home, templates } = await forgeHome();
     await forge.createRepo("acme/first");

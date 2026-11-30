@@ -70,6 +70,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
     items: [
       <>Colours only as <code>var(--token)</code> from the Colours section. No hex, <code>rgb()</code> or named colours in screens: every theme must still work.</>,
       <>Text, control, row, icon and radius sizes only from the size tokens. No text smaller than <code>--text-size-sm</code> (14 px).</>,
+      <>Spacing uses the role tokens; the <code>--space-1</code> to <code>--space-8</code> scale is only for internal details without a role. Page CSS uses a role wherever one fits; a remaining scale step moves into <code>ds/</code> later. No padding, gap or margin writes its own px value.</>,
       <>Font weights: 400 body, 500 controls and emphasis, 600 titles and labels, 650 page titles.</>,
       <>Colour is never the only signal: a state also has its icon or dot and its label.</>,
     ],
@@ -301,8 +302,61 @@ const sizeGroups: { title: string; tokens: Token[]; shape: "height" | "square" |
   { title: "Rows", shape: "height", tokens: [{ name: "--row-h-lg", use: "table rows" }, { name: "--row-h", use: "menu and list rows" }, { name: "--row-h-sm", use: "table headers, compact rows" }, { name: "--mini-h", use: "buttons inside fields" }, { name: "--tag-h", use: "badges, counters, key hints" }] },
   { title: "Icons", shape: "square", tokens: [{ name: "--icon-button-size", use: "icon buttons" }, { name: "--icon-button-size-sm", use: "small icon buttons" }, { name: "--icon-size", use: "icon size md" }, { name: "--icon-size-sm", use: "icon next to text (default)" }, { name: "--icon-size-xs", use: "arrows and crosses in fields" }] },
   { title: "Radius", shape: "radius", tokens: [{ name: "--radius-lg", use: "cards, panels, dialogs" }, { name: "--radius", use: "fields, buttons, menus" }, { name: "--radius-sm", use: "small items inside controls" }] },
-  { title: "Spacing", shape: "height", tokens: [{ name: "--space-panel", use: "between panels" }, { name: "--space-field", use: "between fields in a panel" }, { name: "--space-card", use: "between cards in a grid" },{ name: "--gap", use: "between items in a row" }] },
 ];
+
+const spacingSteps: Token[] = [
+  { name: "--space-1", use: "step 1" },
+  { name: "--space-2", use: "step 2" },
+  { name: "--space-3", use: "step 3" },
+  { name: "--space-4", use: "step 4" },
+  { name: "--space-5", use: "step 5" },
+  { name: "--space-6", use: "step 6" },
+  { name: "--space-7", use: "step 7" },
+  { name: "--space-8", use: "step 8" },
+];
+
+const spacingRoles: { name: string; step: string; use: string }[] = [
+  { name: "--space-label", step: "--space-2", use: "between a label and its control" },
+  { name: "--space-inline", step: "--space-2", use: "between items in a row" },
+  { name: "--space-gap", step: "--space-3", use: "between toolbar, list or row-group items" },
+  { name: "--space-field", step: "--space-5", use: "between fields in a panel" },
+  { name: "--space-card", step: "--space-5", use: "between cards in a grid" },
+  { name: "--space-panel", step: "--space-7", use: "between panels and sections" },
+];
+
+export function Spacing() {
+  useRootChanges();
+  return (
+    <Section title="Spacing" note="Two levels: the 4 px scale in ds/tokens.css, and the role tokens on top. Components and pages use roles; a ds component uses a scale step directly only for an internal detail with no role, such as the inside of a chip. A 2 px hairline is only for borders and tight chips.">
+      <Example caption="Scale">
+        <div className={g.stack}>
+          {spacingSteps.map((token) => (
+            <div key={token.name} className={g.token}>
+              <span className={g.sizeShape} style={{ width: `var(${token.name})`, height: "var(--space-2)" }} />
+              <span className={g.tokenText}>
+                <code>{token.name}</code>
+                <span className={g.tokenUse}>{tokenValue(token.name)} · {token.use}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+      </Example>
+      <Example caption="Roles">
+        <div className={g.stack}>
+          {spacingRoles.map((role) => (
+            <div key={role.name} className={g.token}>
+              <span className={g.sizeShape} style={{ width: `var(${role.name})`, height: "var(--space-2)" }} />
+              <span className={g.tokenText}>
+                <code>{role.name}</code>
+                <span className={g.tokenUse}>{tokenValue(role.name)} · {role.step} ({tokenValue(role.step)}) · {role.use}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+      </Example>
+    </Section>
+  );
+}
 
 export function Sizes() {
   useRootChanges();

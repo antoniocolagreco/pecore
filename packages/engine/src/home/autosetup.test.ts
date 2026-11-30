@@ -669,16 +669,4 @@ describe("auto-setup", () => {
     await app.close();
   });
 
-  it("ignores old tracking files when setting up accounts", async () => {
-    const s = await setup();
-    await s.harnesses.set("claude-code", claude);
-    await mkdir(s.home, { recursive: true });
-    await writeFile(join(s.home, "auto-setup.json"), "{");
-    const app = await s.start();
-    expect((await s.records()).accounts.accounts).toMatchObject([{ id: "claude-code" }]);
-    expect((await s.records()).profiles.profiles).toHaveLength(4);
-    expect((await s.records()).tracking.profiles).toHaveLength(4);
-    expect(s.notices).toHaveLength(1);
-    await app.close();
-  });
 });

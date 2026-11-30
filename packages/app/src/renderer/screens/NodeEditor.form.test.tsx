@@ -96,8 +96,8 @@ it("groups an Agent's settings and shows switches instead of checkboxes", async 
   expect(within(form).getByRole("switch", { name: "Can edit files" }).getAttribute("aria-checked")).toBe("true");
   expect(within(form).queryByRole("checkbox", { name: "Can edit files" })).toBeNull();
   expect(within(form).getByRole("combobox", { name: "Agent session" })).toBeTruthy();
-  expect(within(form).getByRole("combobox", { name: "Mode" })).toBeTruthy();
-  expect(within(form).queryByRole("combobox", { name: "Account Access" })).toBeNull();
+  expect(within(form).getByRole("group", { name: "Tracker access" })).toBeTruthy();
+  expect(within(form).queryByRole("combobox", { name: "Account" })).toBeNull();
   expect(within(form).getByRole("switch", { name: "Repeat while pending" })).toBeTruthy();
   const results = await rowList("Results");
   expect(within(results).getByRole("group", { name: "Result success" })).toBeTruthy();
@@ -121,7 +121,7 @@ it("shows the Command boxes and the Repeat box", async () => {
   expect(await rowList("Results")).toBeTruthy();
   expect(within(form).queryByRole("group", { name: "Choices" })).toBeNull();
   expect(within(form).queryByRole("combobox", { name: "Agent session" })).toBeNull();
-  expect(within(form).queryByRole("combobox", { name: "Mode" })).toBeNull();
+  expect(within(form).queryByRole("group", { name: "Tracker access" })).toBeNull();
   expect(within(form).getByRole("switch", { name: "Repeat while pending" }).getAttribute("aria-checked")).toBe("true");
   expect(within(form).getByText("At least 30 seconds.")).toBeTruthy();
   expect(within(form).getByText("Counted from the first repeat.")).toBeTruthy();
@@ -412,7 +412,7 @@ const labelLayout: {
 }[] = [
   {
     kind: "Agent", node: builder, content: builderRaw, name: "builder", sidecar: "Build the change",
-    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Agent session", "Mode", "Result", "Output"],
+    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Agent session", "Access", "Result", "Output"],
   },
   {
     kind: "Command", node: checkCi, content: checkCiRaw, name: "check-ci",

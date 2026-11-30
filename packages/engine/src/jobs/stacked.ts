@@ -33,7 +33,6 @@ export function jobArtifacts(events: StoredEvent[]): JobArtifact[] {
       for (const artifact of e.payload.attachments ?? []) out.push({ artifact, node: null });
     }
     if (e.type === "node_run.completed") for (const artifact of e.payload.artifacts) out.push({ artifact, node: nodeOfRun(e.payload.nodeRunId) });
-    if (e.type === "job.ci_check" && e.payload.log) out.push({ artifact: e.payload.log, node: e.payload.step ?? nodeOfRun(e.payload.runId) });
   }
   return out;
 }

@@ -6,7 +6,6 @@ import type { RouteOutput } from "@pecore/schemas";
 import { setTestConfiguration, testConfiguration } from "../../test/configuration";
 import { loadTemplates, validateGlobal } from "./load";
 import { checkRecipe, producedOn, hasCommitNode } from "./recipe-check";
-import { outcomeRenames } from "./outcomes";
 
 const check = (name: string, outcomes: string[], extra: object = {}) =>
   Node.parse({
@@ -57,7 +56,6 @@ const recipe = (r: object) => Recipe.parse({ name: "r", description: "r", ...r }
 
 const local = {
   start: "spec",
-  successOutcomes: ["commit:done"],
   nodes: { spec: { use: "spec-reviewer" }, code: { use: "builder" }, lint: { use: "lint" }, commit: { use: "git-commit", requires: ["lint"] } },
   edges: [
     { from: "spec", on: "accepted", to: "code" },
@@ -66,15 +64,14 @@ const local = {
     { from: "lint", on: "failed", to: "code", maxRounds: 3 },
     { from: "commit", on: "stale", to: "lint" },
   ],
+  ends: [
+    { from: "spec", on: "rejected", result: "not_delivered" },
+    { from: "commit", on: "done", result: "succeeded" },
+    { from: "commit", on: "failed", result: "failed" },
+  ],
 };
 
 describe("recipe check", () => {
-  it("rejects the retired recipe CI setting", () => {
-    expect(Recipe.safeParse({
-      name: "old-ci", description: "Old CI setting",
-      ci: { after: "pr", on: "success", intervalSec: 30, timeoutSec: 120, maxCorrections: 0, checks: ["tests"] },
-    }).success).toBe(false);
-  });
   it("accepts a valid recipe and knows it has a commit node", () => {
     expect(checkRecipe(recipe(local), nodes, false)).toEqual([]);
     expect(hasCommitNode(recipe(local), nodes)).toBe(true);
@@ -118,11 +115,14 @@ describe("recipe check", () => {
     expect(checkRecipe(recipe({ ...local, edges }), nodes, true)).toContainEqual({ path: "edges.5.on", message: "Builder has no Stale outcome. Choose another outcome for this connection." });
   });
 
-  const publishing = (publish: object, edges: object[]) => recipe({
+  const publishing = (publish: object, edges: { from: string; on: string; to: string }[]) => recipe({
     start: "spec",
-    successOutcomes: ["publish:done"],
     nodes: { spec: { use: "spec-reviewer" }, lint: { use: "lint" }, code: { use: "builder" }, publish: { use: "publish", ...publish } },
     edges,
+    ends: [
+      ...(edges.some((edge) => edge.from === "spec" && edge.on === "rejected") ? [] : [{ from: "spec", on: "rejected", result: "not_delivered" }]),
+      { from: "publish", on: "done", result: "succeeded" },
+    ],
   });
   const throughSpec = [
     { from: "spec", on: "accepted", to: "lint" },
@@ -153,9 +153,10 @@ describe("recipe check", () => {
     expect(checkRecipe(r, silent, true)).toContainEqual({ path: "nodes.code.reads", message: "Quiet produces no output for Builder to read. Remove it from Reads from." });
   });
 
-  it("rejects a success outcome that is a fail outcome", () => {
-    const r = recipe({ ...local, successOutcomes: ["commit:failed"] });
-    expect(checkRecipe(r, nodes, true)).toContainEqual({ path: "successOutcomes.0", message: "Git Commit reports Failed as a failure. Choose another outcome to end the job successfully." });
+  it("rejects a successful connection to End from a fail outcome", () => {
+    const ends = local.ends.map((end) => end.from === "commit" && end.on === "failed" ? { ...end, result: "succeeded" as const } : end);
+    const r = recipe({ ...local, ends });
+    expect(checkRecipe(r, nodes, true)).toContainEqual({ path: "ends.2.result", message: "Git Commit reports Failed as a failure. Choose another result for this connection to End." });
   });
 
   it("rejects optional steps in new recipes", () => {
@@ -165,14 +166,16 @@ describe("recipe check", () => {
   it("rejects params overrides on Commands with an account", () => {
     const repository: Node = Node.parse({ name: "push", description: "Push", kind: "command", timeoutSec: 120, filesAccess: "none", script: "true", account: "project.account",
       outcomes: ["pushed", "failed"], outcomeRules: [{ exitCode: 0, outcome: "pushed" }] });
-    const r = recipe({ start: "push", successOutcomes: ["push:pushed"], nodes: { push: { use: "push", params: { x: 1 } } } });
+    const r = recipe({ start: "push", nodes: { push: { use: "push", params: { x: 1 } } },
+      ends: [{ from: "push", on: "pushed", result: "succeeded" }, { from: "push", on: "failed", result: "failed" }] });
     expect(checkRecipe(r, new Map([["push", repository]]), true)).toContainEqual({ path: "nodes.push.params", message: "Recipes cannot change parameters for Commands with an account." });
   });
 
   it("rejects a node that needs the project's remote repository only when the project has none (decision 72)", () => {
     const push: Node = Node.parse({ name: "git-push", description: "Push a branch", kind: "command", timeoutSec: 120, filesAccess: "none", script: "true", account: "project.account",
       outcomes: ["pushed", "failed"], outcomeRules: [{ exitCode: 0, outcome: "pushed" }] });
-    const r = recipe({ start: "push", successOutcomes: ["push:pushed"], nodes: { push: { use: "git-push" } } });
+    const r = recipe({ start: "push", nodes: { push: { use: "git-push" } },
+      ends: [{ from: "push", on: "pushed", result: "succeeded" }, { from: "push", on: "failed", result: "failed" }] });
     const pushNodes = new Map<string, Node>([["git-push", push]]);
     expect(checkRecipe(r, pushNodes, false)).toEqual([{ path: "nodes.push.use", message: "Git Push needs a remote repository. Add one in Project Settings or remove this step." }]);
     expect(checkRecipe(r, pushNodes, true)).toEqual([]);
@@ -259,30 +262,6 @@ describe("phase 1 gate: shipped templates", () => {
     });
   });
 
-  it.each([
-    ["bugfix-to-pr", "34f396cdd33497b288fb86527e37bcf244850bc5405a06dda2effd315e4bf6e9"],
-    ["feature-to-local-commit", "47e9fede7c34d1e54c50cf1aeea8af60f8cb018c411ba829edf1d9626ab93aaf"],
-    ["feature-to-pr", "c189e23977aedc5ce6f63c5b2b1471a8747e9e9e481bcb5ace401599bbe64ad5"],
-  ])("preserves every route of %s when outcomes are identified by their position", async (name, before) => {
-    const { nodes } = await loadTemplates(shippedTemplates);
-    const recipe: Recipe = JSON.parse(await readFile(join(shippedTemplates, "recipes", name + ".json"), "utf8"));
-    const route = ({ from, on, ...edge }: Recipe["edges"][number] | NonNullable<Recipe["ends"]>[number]) => {
-      const index: number = nodes.get(recipe.nodes[from]!.use)!.outcomes.indexOf(on);
-      return { from, on: index >= 0 ? index : on, ...edge };
-    };
-    const spec = { ...recipe.nodes.spec! };
-    const graphNodes: Recipe["nodes"] = { ...recipe.nodes, spec };
-    const graphEdges = recipe.edges.filter((edge) => edge.from !== "write-pr").map((edge) => edge.to === "write-pr" ? { ...edge, to: "pr" } : edge);
-    if (graphNodes["write-pr"]) {
-      delete graphNodes["write-pr"];
-      graphNodes.pr = { ...graphNodes.pr!, use: "github-pr", reads: ["spec"] };
-    }
-    const graph = { ...recipe, nodes: {
-      ...graphNodes, ...(name === "bugfix-to-pr" ? { comment: { ...recipe.nodes.comment, use: "github-issue-comment" } } : {}),
-    }, edges: graphEdges.map(route), ends: recipe.ends!.map(route) };
-    expect(createHash("sha256").update(JSON.stringify(graph)).digest("hex")).toBe(before);
-  });
-
   it("ships only standard results, distinct paths and literal decision answers", async () => {
     const { nodes } = await loadTemplates(shippedTemplates);
     const extras: [string, string[]][] = [...nodes].flatMap(([name, node]) => {
@@ -308,11 +287,6 @@ describe("phase 1 gate: shipped templates", () => {
     });
     expect(recipes.get("bugfix-to-pr")?.nodes.comment).toMatchObject({ use: "post-delivery-to-ticket", reads: ["pr"] });
     for (const name of ["approver", "tests-writer", "write-pr"]) expect(nodes.get(name)?.outcomes).toEqual(["success"]);
-  });
-
-  it("retains separately routed custom outcomes and literal answers during migration", () => {
-    expect([...outcomeRenames("custom-check", ["done", "passed", "failed"])]).toEqual([["failed", "failure"]]);
-    expect([...outcomeRenames("custom-question", ["ok", "no"], "decision")]).toEqual([]);
   });
 
   it("ships Command scripts with their node definitions and reads parameters from the environment", async () => {
@@ -391,6 +365,3 @@ describe("global configuration", () => {
   });
 
 });
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";

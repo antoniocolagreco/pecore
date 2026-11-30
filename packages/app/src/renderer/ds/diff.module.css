@@ -108,8 +108,8 @@
 .hunkRow td {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface));
   color: var(--text-2);
-  padding-top: 3px;
-  padding-bottom: 3px;
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
 }
 
 .ctx td {

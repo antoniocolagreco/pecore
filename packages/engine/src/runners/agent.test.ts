@@ -44,7 +44,12 @@ async function setup(scripts: object[][], node: object = agentNode(), recipeExtr
   await writeFile(join(lib, "nodes", "agent-x.md"), "Do the task {job.title}.\n");
   await writeFile(
     join(lib, "recipes", "one-agent.json"),
-    JSON.stringify({ name: "one-agent", description: "one agent", start: "x", successOutcomes: ["x:done"], nodes: { x: { use: "agent-x" } }, edges: [{ from: "x", on: "again", to: "x", maxRounds: 1 }], ...recipeExtra }),
+    JSON.stringify({
+      name: "one-agent", description: "one agent", start: "x", nodes: { x: { use: "agent-x" } },
+      edges: [{ from: "x", on: "again", to: "x", maxRounds: 1 }],
+      ends: [{ from: "x", on: "done", result: "succeeded" }, ...("wait" in node ? [{ from: "x", on: "timeout", result: "failed" }] : [])],
+      ...recipeExtra,
+    }),
   );
   const files = [];
   for (const [i, s] of scripts.entries()) {
@@ -395,6 +400,11 @@ describe("agent nodes with the fake agent (5.4)", () => {
     ], agentNode({ agentSession: "node" }), {
       nodes: { x: { use: "agent-x" }, y: { use: "agent-x" }, z: { use: "agent-x", agentSession: "job" } },
       edges: [{ from: "x", on: "again", to: "y" }, { from: "y", on: "done", to: "z" }, { from: "z", on: "done", to: "x" }],
+      ends: [
+        { from: "x", on: "done", result: "succeeded" },
+        { from: "y", on: "again", result: "failed" },
+        { from: "z", on: "again", result: "failed" },
+      ],
     });
     try {
       expect(await until(final(p, id))).toMatchObject({ state: "succeeded" });
@@ -438,7 +448,14 @@ describe("agent nodes with the fake agent (5.4)", () => {
         build: { use: "agent-x", agentSession: "job" },
         verify: { use: "agent-x", agentId: "reviewer", agentSession: "job" },
       },
-      successOutcomes: ["verify:done"],
+      ends: [
+        { from: "x", on: "again", result: "not_delivered" },
+        { from: "new-run", on: "again", result: "not_delivered" },
+        { from: "review", on: "again", result: "not_delivered" },
+        { from: "build", on: "again", result: "not_delivered" },
+        { from: "verify", on: "again", result: "not_delivered" },
+        { from: "verify", on: "done", result: "succeeded" },
+      ],
       edges: [
         { from: "x", on: "done", to: "new-run" }, { from: "new-run", on: "done", to: "review" },
         { from: "review", on: "done", to: "build" }, { from: "build", on: "done", to: "verify" },
@@ -477,7 +494,11 @@ describe("agent nodes with the fake agent (5.4)", () => {
       [...init, ...startSession("S2"), prompt, output({ outcome: "done" }, "S2"), usageAnswer],
     ], agentNode({ agentSession: mode }), repeat ? {} : {
       nodes: { x: { use: "agent-x" }, y: { use: "agent-x" } },
-      successOutcomes: ["y:done"],
+      ends: [
+        { from: "x", on: "again", result: "not_delivered" },
+        { from: "y", on: "again", result: "not_delivered" },
+        { from: "y", on: "done", result: "succeeded" },
+      ],
       edges: [{ from: "x", on: "done", to: "y" }],
     });
     try {

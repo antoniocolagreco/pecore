@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { accountEnabled, accountLabel, appName, forgeForHost, forgeHost, projectIdCandidate } from "@pecore/schemas";
-import type { CreationView, CreateProjectBody, ForgeAccount, ProjectManagerIdentity } from "@pecore/schemas";
+import type { CreationView, CreateProjectBody, ForgeAccount } from "@pecore/schemas";
 import { errorText, useAction, useData } from "../api/hooks";
 import { call } from "../api/client";
 import { useConnected } from "../api/live";
@@ -20,7 +20,7 @@ import { Inline, Stack } from "../ds/layout";
 import { Select } from "../ds/select";
 
 type RepoMode = "existing" | "new" | "local";
-type Inputs = { name: string; mode: RepoMode; url: string | null; account: string; folder: string | null; baseBranch: string; pm: ProjectManagerIdentity | null };
+type Inputs = { name: string; mode: RepoMode; url: string | null; account: string; folder: string | null; baseBranch: string; pm: CreateProjectBody["project"]["pm"] };
 
 const initialInputs: Inputs = { name: "", mode: "local", url: null, account: "", folder: null, baseBranch: "main", pm: null };
 const formWidth: number = 680;

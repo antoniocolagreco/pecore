@@ -1,9 +1,9 @@
 .option {
   --choice-box-size: 18px;
-  --choice-text-offset: 1px;
+  --choice-text-offset: 2px;
   display: inline-flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
   font-size: var(--text-size);
   cursor: default;
   user-select: none;
@@ -16,7 +16,7 @@
 .optionText {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   padding-top: var(--choice-text-offset);
 }
 
@@ -28,7 +28,7 @@
 .group {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-3);
 }
 
 .groupLabel {
@@ -180,7 +180,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-4);
   font-size: var(--text-size);
   user-select: none;
 }
@@ -192,12 +192,12 @@
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 .chip {
   height: var(--mini-h);
-  padding: 0 10px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--control-border);
   border-radius: 999px;
   background: var(--control-bg);

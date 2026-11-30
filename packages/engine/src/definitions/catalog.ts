@@ -1,10 +1,9 @@
-import { hasCommandAccount, Recipe } from "@pecore/schemas";
-import type { JobDefinitions, Node } from "@pecore/schemas";
+import { hasCommandAccount } from "@pecore/schemas";
+import type { JobDefinitions, Node, Recipe } from "@pecore/schemas";
 import type { Catalog } from "../store/catalog";
-import type { NewEvent, ProjectDb } from "../store/project-db";
 import { nodeSidecars } from "./load";
 import type { LoadedProject } from "./load";
-import { definitionHash, jobDefinitions, snapshotDefinitions, snapshotNode } from "./snapshot";
+import { definitionHash, snapshotNode } from "./snapshot";
 
 function chooseContent(catalog: Catalog, name: string, alternate: string, content: string): string {
   const initial: string | null = catalog.content(name);
@@ -59,16 +58,4 @@ export async function importCatalog(catalog: Catalog, loaded: LoadedProject): Pr
     }
   })();
   return differences;
-}
-
-export async function saveLegacyJobDefinitions(loaded: LoadedProject, db: ProjectDb): Promise<void> {
-  const rows = db.db.prepare("SELECT id, recipe FROM jobs").all() as { id: string; recipe: string }[];
-  const legacy: NewEvent[] = [];
-  for (const row of rows) {
-    if (jobDefinitions(db, row.id)) continue;
-    const recipe: Recipe = Recipe.parse(JSON.parse(row.recipe));
-    if (Object.values(recipe.nodes).some(({ use }) => !loaded.nodes.has(use))) continue;
-    legacy.push({ jobId: row.id, type: "job.definitions_saved", payload: await snapshotDefinitions(recipe, loaded.nodes, loaded.nodeDir, loaded.sidecars) });
-  }
-  if (legacy.length) db.append(legacy);
 }

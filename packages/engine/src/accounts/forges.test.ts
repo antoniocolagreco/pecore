@@ -82,7 +82,7 @@ it("adds missing accounts on engine startup, preserves matches and uses the conf
   const existing: ForgeAccount[] = [
     { id: "github-existing", kind: "forge", forge: "github", host: "github.com", user: "Ada", tool: "gh", author, enabled: true },
     { id: "gitlab-existing", kind: "forge", forge: "gitlab", host: "gitlab.com", user: "lin", tool: "glab", author, enabled: true },
-    { id: "aws-existing", kind: "forge", forge: "codecommit", host: "git-codecommit.eu-west-1.amazonaws.com", user: "work", tool: "aws", author, enabled: true },
+    { id: "aws-existing", kind: "forge", forge: "codecommit", host: "git-codecommit.eu-west-1.amazonaws.com", user: "work", tool: "aws", awsProfile: "work", author, enabled: true },
   ];
   await setTestConfiguration(home, "accounts", { accounts: existing });
   const options = { home, templates: shippedTemplates, discoverForges: true };

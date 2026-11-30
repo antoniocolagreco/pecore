@@ -1,12 +1,9 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { Node, Recipe } from "@pecore/schemas";
+import { Recipe } from "@pecore/schemas";
 import { canTransition } from "./job-machine";
-import { endOf, nextStep, reenterOnBaseChange } from "./rules";
+import { nextStep, reenterOnBaseChange } from "./rules";
 import type { RunRecord } from "./rules";
-
-const mkNode = (name: string, outcomes: string[], failOutcomes: string[] = []) =>
-  Node.parse({ name, description: name, kind: "command", script: "true", outcomes, failOutcomes, filesAccess: "read", outcomeRules: [{ exitCode: "other", outcome: outcomes[0] }], timeoutSec: 1 });
 
 const outcomeNames = ["a", "b", "c"];
 
@@ -14,30 +11,27 @@ const arbGraph = fc
   .record({
     size: fc.integer({ min: 1, max: 6 }),
     edges: fc.array(fc.record({ from: fc.nat(5), on: fc.constantFrom(...outcomeNames), to: fc.nat(5), maxRounds: fc.integer({ min: 1, max: 4 }) }), { maxLength: 15 }),
-    fails: fc.subarray(outcomeNames),
   })
-  .map(({ size, edges, fails }) => {
+  .map(({ size, edges }) => {
     const ids = Array.from({ length: size }, (_, i) => `n${i}`);
     const seen = new Set<string>();
     const es = edges
       .map((e) => ({ from: ids[e.from % size]!, on: e.on, to: ids[e.to % size]!, maxRounds: e.maxRounds }))
       .filter((e) => (seen.has(`${e.from}:${e.on}`) ? false : (seen.add(`${e.from}:${e.on}`), true)));
-    const recipe = Recipe.parse({
+    return Recipe.parse({
       name: "r",
       description: "r",
       start: "n0",
-      successOutcomes: ["n0:done"],
+      ends: [{ from: "n0", on: "done", result: "succeeded" }],
       nodes: Object.fromEntries(ids.map((id) => [id, { use: id }])),
       edges: es,
     });
-    const byId = new Map(ids.map((id) => [id, mkNode(id, [...outcomeNames, "done"], fails)]));
-    return { recipe, byId };
   });
 
-function simulate(recipe: Recipe, byId: Map<string, Node>, choose: (i: number) => string) {
+function simulate(recipe: Recipe, choose: (i: number) => string) {
   const history: RunRecord[] = [];
   for (let step = 0; step < 1000; step++) {
-    const d = nextStep(recipe, byId, history);
+    const d = nextStep(recipe, history);
     if (d.kind !== "run") return { history, last: d };
     history.push({ nodeId: d.nodeId, outcome: choose(step), viaEdge: d.viaEdge });
   }
@@ -47,8 +41,8 @@ function simulate(recipe: Recipe, byId: Map<string, Node>, choose: (i: number) =
 describe("graph rules (4.2), property tests", () => {
   it("an edge never sends the job back more than maxRounds times", () => {
     fc.assert(
-      fc.property(arbGraph, fc.array(fc.constantFrom(...outcomeNames), { minLength: 1, maxLength: 50 }), ({ recipe, byId }, picks) => {
-        const { history } = simulate(recipe, byId, (i) => picks[i % picks.length]!);
+      fc.property(arbGraph, fc.array(fc.constantFrom(...outcomeNames), { minLength: 1, maxLength: 50 }), (recipe, picks) => {
+        const { history } = simulate(recipe, (i) => picks[i % picks.length]!);
         recipe.edges.forEach((e, i) => {
           if (e.maxRounds !== undefined) expect(history.filter((h) => h.viaEdge === i).length).toBeLessThanOrEqual(e.maxRounds);
         });
@@ -58,10 +52,10 @@ describe("graph rules (4.2), property tests", () => {
 
   it("rounds count earlier runs of the same node", () => {
     fc.assert(
-      fc.property(arbGraph, fc.array(fc.constantFrom(...outcomeNames), { minLength: 1, maxLength: 50 }), ({ recipe, byId }, picks) => {
+      fc.property(arbGraph, fc.array(fc.constantFrom(...outcomeNames), { minLength: 1, maxLength: 50 }), (recipe, picks) => {
         const history: RunRecord[] = [];
         for (let i = 0; i < 40; i++) {
-          const d = nextStep(recipe, byId, history);
+          const d = nextStep(recipe, history);
           if (d.kind !== "run") break;
           expect(d.round).toBe(history.filter((h) => h.nodeId === d.nodeId).length);
           history.push({ nodeId: d.nodeId, outcome: picks[i % picks.length]!, viaEdge: d.viaEdge });
@@ -77,23 +71,23 @@ describe("graph rules (4.2), examples", () => {
     description: "r",
     start: "lint",
     onBaseChanged: "lint",
-    successOutcomes: ["commit:done"],
+    ends: [
+      { from: "commit", on: "done", result: "succeeded" },
+      { from: "lint", on: "broken", result: "failed" },
+      { from: "commit", on: "stale", result: "failed" },
+      { from: "commit", on: "rejected", result: "not_delivered" },
+    ],
     nodes: { lint: { use: "lint" }, commit: { use: "commit" } },
     edges: [
       { from: "lint", on: "passed", to: "commit" },
       { from: "lint", on: "failed", to: "lint", maxRounds: 2 },
     ],
   });
-  const byId = new Map([
-    ["lint", mkNode("lint", ["passed", "failed", "broken"], ["broken"])],
-    ["commit", mkNode("commit", ["done", "rejected"])],
-  ]);
-
-  it("ends succeeded, failed or not_delivered on an outcome with no edge", () => {
-    expect(endOf(recipe, byId, "commit", "done")).toEqual({ kind: "end", state: "succeeded", reason: "commit:done" });
-    expect(endOf(recipe, byId, "lint", "broken")).toEqual({ kind: "end", state: "failed", reason: "lint:broken" });
-    expect(endOf(recipe, byId, "commit", "stale")).toEqual({ kind: "end", state: "failed", reason: "commit:stale" });
-    expect(endOf(recipe, byId, "commit", "rejected")).toEqual({ kind: "end", state: "not_delivered", reason: "commit:rejected" });
+  it("ends succeeded, failed or not_delivered on the connection to End", () => {
+    expect(nextStep(recipe, [{ nodeId: "commit", outcome: "done", viaEdge: null }])).toEqual({ kind: "end", state: "succeeded", reason: "commit:done" });
+    expect(nextStep(recipe, [{ nodeId: "lint", outcome: "broken", viaEdge: null }])).toEqual({ kind: "end", state: "failed", reason: "lint:broken" });
+    expect(nextStep(recipe, [{ nodeId: "commit", outcome: "stale", viaEdge: null }])).toEqual({ kind: "end", state: "failed", reason: "commit:stale" });
+    expect(nextStep(recipe, [{ nodeId: "commit", outcome: "rejected", viaEdge: null }])).toEqual({ kind: "end", state: "not_delivered", reason: "commit:rejected" });
   });
 
   it("uses the result configured on each connection to End", () => {
@@ -105,17 +99,17 @@ describe("graph rules (4.2), examples", () => {
       edges: [{ from: "review", on: "changes", to: "fix" }, { from: "fix", on: "done", to: "review" }],
       ends: [{ from: "review", on: "approve", result: "succeeded" }, { from: "review", on: "reject", result: "failed" }],
     });
-    expect(nextStep(explicit, byId, [])).toEqual({ kind: "run", nodeId: "review", round: 0, viaEdge: null });
-    expect(nextStep(explicit, byId, [{ nodeId: "review", outcome: "approve", viaEdge: null }])).toEqual({
+    expect(nextStep(explicit, [])).toEqual({ kind: "run", nodeId: "review", round: 0, viaEdge: null });
+    expect(nextStep(explicit, [{ nodeId: "review", outcome: "approve", viaEdge: null }])).toEqual({
       kind: "end", state: "succeeded", reason: "review:approve",
     });
-    expect(nextStep(explicit, byId, [{ nodeId: "review", outcome: "reject", viaEdge: null }])).toEqual({
+    expect(nextStep(explicit, [{ nodeId: "review", outcome: "reject", viaEdge: null }])).toEqual({
       kind: "end", state: "failed", reason: "review:reject",
     });
-    expect(nextStep(explicit, byId, [{ nodeId: "review", outcome: "changes", viaEdge: null }])).toEqual({
+    expect(nextStep(explicit, [{ nodeId: "review", outcome: "changes", viaEdge: null }])).toEqual({
       kind: "run", nodeId: "fix", round: 0, viaEdge: 0,
     });
-    expect(nextStep(explicit, byId, [{ nodeId: "review", outcome: "unknown", viaEdge: null }])).toEqual({
+    expect(nextStep(explicit, [{ nodeId: "review", outcome: "unknown", viaEdge: null }])).toEqual({
       kind: "invalid_route", reason: "unrouted_outcome:review:unknown",
     });
   });
@@ -126,8 +120,8 @@ describe("graph rules (4.2), examples", () => {
       { nodeId: "lint", outcome: "failed", viaEdge: 1 },
       { nodeId: "lint", outcome: "failed", viaEdge: 1 },
     ];
-    expect(nextStep(recipe, byId, h)).toEqual({ kind: "round_limit", edge: 1, cap: "maxRounds" });
-    expect(nextStep(recipe, byId, h, { extraRounds: { 1: 1 } })).toEqual({ kind: "run", nodeId: "lint", round: 3, viaEdge: 1 });
+    expect(nextStep(recipe, h)).toEqual({ kind: "round_limit", edge: 1, cap: "maxRounds" });
+    expect(nextStep(recipe, h, { extraRounds: { 1: 1 } })).toEqual({ kind: "run", nodeId: "lint", round: 3, viaEdge: 1 });
   });
 
   it("continues a loop whose edge has no round limit", () => {
@@ -135,17 +129,17 @@ describe("graph rules (4.2), examples", () => {
       name: "repeat",
       description: "Repeat until lint passes",
       start: "lint",
-      successOutcomes: ["lint:passed"],
+      ends: [{ from: "lint", on: "passed", result: "succeeded" }],
       nodes: { lint: { use: "lint" } },
       edges: [{ from: "lint", on: "failed", to: "lint" }],
     });
-    const { history, last } = simulate(unlimited, byId, (step) => step < 120 ? "failed" : "passed");
+    const { history, last } = simulate(unlimited, (step) => step < 120 ? "failed" : "passed");
     expect(history).toHaveLength(121);
     expect(last).toEqual({ kind: "end", state: "succeeded", reason: "lint:passed" });
   });
 
   it("the empty recipe ends succeeded", () => {
-    expect(nextStep(Recipe.parse({ name: "e", description: "e" }), new Map(), [])).toEqual({ kind: "end", state: "succeeded", reason: null });
+    expect(nextStep(Recipe.parse({ name: "e", description: "e" }), [])).toEqual({ kind: "end", state: "succeeded", reason: null });
   });
 
   it("re-enters at onBaseChanged", () => {

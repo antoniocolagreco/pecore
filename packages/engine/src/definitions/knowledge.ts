@@ -1,5 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
-import { join, matchesGlob } from "node:path";
+import { join } from "node:path";
 import { lint } from "markdownlint/sync";
 import type { Configuration, MicromarkToken, Rule } from "markdownlint";
 import { KnowledgeFileName } from "@pecore/schemas";
@@ -146,7 +146,7 @@ export async function knowledgeNames(dir: string): Promise<string[]> {
 export async function knowledgeClosure(dir: string, wanted: readonly string[]): Promise<string[]> {
   if (wanted.length === 0) return [];
   const names = new Set<string>(await knowledgeNames(dir));
-  const queue: string[] = [...names].filter((name) => wanted.some((entry) => entry === name || matchesGlob(name, entry)));
+  const queue: string[] = [...names].filter((name) => wanted.includes(name));
   const seen = new Set<string>(queue);
   for (let index = 0; index < queue.length; index++) {
     const content: string = await readFile(join(dir, queue[index]!), "utf8");

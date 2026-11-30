@@ -16,7 +16,8 @@ import { ArrowUpIcon, BellIcon, BookIcon, BoxIcon, ChatIcon, FolderIcon, InboxIc
 import { Dialog, Menu, Tooltip, useToasts } from "../ds/overlay";
 import { Combobox, IconSelect, MultiCombobox, Select } from "../ds/select";
 import { ColorPicker, NumberField, Segmented, Slider } from "../ds/values";
-import { Colors, Example, Icons, Rules, Section, Sizes, Surfaces, Typography, slug } from "./foundations";
+import { Editor } from "../ds/editor";
+import { Colors, Example, Icons, Rules, Section, Sizes, Spacing, Surfaces, Typography, slug } from "./foundations";
 import { Layouts, Lists } from "./patterns";
 import { Chat } from "./chat";
 import { Artifacts, JobGraphs, Shell } from "./components";
@@ -66,7 +67,7 @@ function ThemePreview() {
 }
 
 const sections: string[] = [
-  "Rules", "Colours", "Typography", "Sizes", "Icons", "Cards and panels", "Layout", "Lists and text", "Chat",
+  "Rules", "Colours", "Typography", "Sizes", "Spacing", "Icons", "Cards and panels", "Layout", "Lists and text", "Chat",
   "Text fields", "Text areas, password, search", "Select and combobox", "Checkbox, radio, switch", "Numbers and ranges",
   "Buttons", "Status and feedback", "Login panel", "Overlays", "Data", "Artifacts and code", "Job graph and controls", "Search, setup and login",
 ];
@@ -157,6 +158,7 @@ export function Showcase() {
       <Colors />
       <Typography />
       <Sizes />
+      <Spacing />
       <Icons />
       <Surfaces />
       <Layouts />
@@ -318,6 +320,11 @@ export function Showcase() {
               { value: "local", label: <><FolderIcon />Local only</> },
               { value: "remote", label: <><LinkIcon />Existing remote repository</> },
             ]} />          </div>
+        </Example>
+        <Example caption="Code editor" double>
+          <FieldFrame label="Script">
+            <Editor content="cargo check --all-targets" disabled={false} change={() => undefined} isMarkdown={false} />
+          </FieldFrame>
         </Example>
         <Example caption="Colour">
           <ColorPicker label="Colour" description="One of the 18 hues." value={color} onValueChange={setColor} />

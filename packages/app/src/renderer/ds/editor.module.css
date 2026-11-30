@@ -21,6 +21,26 @@
   box-shadow: var(--paper-shadow), 0 0 0 3.5px var(--ring);
 }
 
+.code {
+  overflow: hidden;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  transition: border-color var(--fast) ease, box-shadow var(--medium) var(--ease-out);
+}
+
+.code:hover {
+  border-color: var(--control-border-hover);
+}
+
+.code:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3.5px var(--ring);
+}
+
+.code :global(.cm-editor.cm-focused) {
+  outline: none;
+}
+
 .prompt {
   height: clamp(16rem, 50vh, 34rem);
 }
@@ -36,5 +56,5 @@
 }
 
 .markdown :global(.cm-editor .cm-content) {
-  padding: 0 var(--gap);
+  padding: 0 var(--space-gap);
 }
