@@ -13,7 +13,7 @@ const writeSpec = {
   script: 'echo hello > hello.txt && mkdir -p .pecore && printf \'{"title":"Add hello","body":"Add hello.txt"}\' > .pecore/spec.json',
   outcomes: ["done"],
   outputs: { done: "pull_request" },
-  changesFiles: true,
+  filesAccess: "write",
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
   outputRules: { done: { file: ".pecore/spec.json" } },
   timeoutSec: 30,

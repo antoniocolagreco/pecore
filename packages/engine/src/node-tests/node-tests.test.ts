@@ -585,6 +585,41 @@ describe("node tests", () => {
     }
   });
 
+  it("restores a read-only node that changed files and then failed", async () => {
+    const { call, close, home } = await setup();
+    try {
+      const node = command({
+        name: "read-only-failed", filesAccess: "read", script: "printf 'x' > failed.txt; exit 1",
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      const view = await finished(call, id);
+      expect(view.state).toBe("failed");
+      expect(view.error).toContain("marked read-only");
+      await expect(lstat(join(home, "test", "repo", "failed.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await close();
+    }
+  });
+
+  it("restores a read-only node that changed files and was stopped", async () => {
+    const { call, close, home } = await setup();
+    try {
+      const node = command({
+        name: "read-only-stopped", filesAccess: "read", script: "printf 'x' > stopped.txt; sleep 30",
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      const file: string = join(home, "test", "repo", "stopped.txt");
+      await until(() => lstat(file).then(() => true, () => false));
+      await call("stopNodeTest", { params: { id } });
+      const view = await finished(call, id);
+      expect(view.state).toBe("stopped");
+      expect(view.error).toContain("marked read-only");
+      await expect(lstat(file)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await close();
+    }
+  });
+
   it("fails a Command whose output does not match its artifact type", async () => {
     const { call, close } = await setup();
     try {
@@ -788,11 +823,11 @@ describe("node tests", () => {
     }
   });
 
-  it("explains that Commands with an account cannot be tested", async () => {
+  it.each(["none", "read", "write"] as const)("explains that Commands with an account and Files Access %s cannot be tested", async (filesAccess) => {
     const { call, close } = await setup();
     try {
       const node = Node.parse({
-        name: "publish", description: "Publish", kind: "command", filesAccess: "none", timeoutSec: 120, account: "project.account",
+        name: "publish", description: "Publish", kind: "command", filesAccess, timeoutSec: 120, account: "project.account",
         script: "git status", outcomes: ["success"],
         outcomeRules: [{ exitCode: 0, outcome: "success" }],
       });

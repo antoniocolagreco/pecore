@@ -135,6 +135,18 @@ describe("node schema", () => {
     });
   });
 
+  it("does not convert the former changesFiles field on commands", () => {
+    const legacy = {
+      name: "check", description: "Run a check", kind: "command", changesFiles: false,
+      timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
+    };
+    const upgraded = upgradeLegacyNode(legacy, {}) as Record<string, unknown>;
+    expect(upgraded).not.toHaveProperty("filesAccess");
+    expect(Node.safeParse(upgraded).success).toBe(false);
+    const account = { ...legacy, account: "gh-user" };
+    expect(Node.safeParse(upgradeLegacyNode(account, {})).success).toBe(false);
+  });
+
   it("rejects failOutcomes and rule outcomes not in outcomes", () => {
     expect(issues({ ...githubPr, failOutcomes: ["broken"] })).toContain("failOutcomes.0: broken is not in outcomes");
     expect(issues({ ...githubPr, outcomeRules: [{ exitCode: 0, outcome: "merged" }] })).toContain("outcomeRules.0.outcome: merged is not in outcomes");

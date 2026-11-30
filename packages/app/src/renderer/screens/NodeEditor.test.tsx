@@ -132,6 +132,9 @@ it("disables Account Access with the security note when protected mode and Files
   const account = screen.getByRole<HTMLButtonElement>("combobox", { name: "Account Access" });
   expect(account.disabled || account.getAttribute("aria-disabled") === "true").toBe(true);
   expect(screen.getByText(commandFilesAccessNote)).toBeTruthy();
+  await user.type(screen.getByRole("textbox", { name: "Description" }), " in protected mode");
+  const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(within(access).getByRole("button", { name: "None" }));
   await waitFor(() => expect(account.disabled || account.getAttribute("aria-disabled") === "true").toBe(false));
 });
@@ -189,6 +192,7 @@ it("edits a Command's Files Access with no selected account", async () => {
   const user = userEvent.setup();
   const access: HTMLElement = await screen.findByRole("group", { name: "Files Access" });
   expect(within(access).getByRole("button", { name: "Write" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("Runs in the job's files and may change them. Later nodes receive the edits.")).toBeTruthy();
   expect(screen.queryByRole("switch", { name: "Can edit files" })).toBeNull();
   expect(screen.queryByRole("switch", { name: "Use source control credentials" })).toBeNull();
   expect(screen.getByRole("combobox", { name: "Account Access" }).textContent).toBe("None");
@@ -203,6 +207,44 @@ it("edits a Command's Files Access with no selected account", async () => {
   });
 });
 
+
+it("forces Allow writes on for a Command with Files Access Write and an account", async () => {
+  const node: Node = Node.parse({
+    name: "publish", description: "Publish a result", kind: "command", script: "fixture-cli publish",
+    filesAccess: "write", timeoutSec: 60, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
+  });
+  const path: string = "templates/nodes/publish.json";
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
+    if (route === "listDefinitions") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
+    if (route === "validateDefinition") {
+      const parsed = Node.safeParse(JSON.parse(input?.body.content ?? ""));
+      return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
+    }
+    if (route === "saveDefinition") return { sha256: "node-v2" };
+    if (route === "getActiveNodeTest") return null;
+    if (route === "getAccounts") return { value: { accounts: [{ id: "gh-alice", kind: "forge", forge: "github", host: "github.com", user: "alice" }] } };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("combobox", { name: "Account Access" }));
+  await user.click(await screen.findByRole("option", { name: "GitHub · CLI · alice · github.com" }));
+  const allowWrites = screen.getByRole<HTMLButtonElement>("switch", { name: "Allow writes" });
+  expect(allowWrites.getAttribute("aria-checked")).toBe("true");
+  expect(allowWrites.disabled || allowWrites.getAttribute("aria-disabled") === "true").toBe(true);
+  expect(screen.getByText("On: Files Access Write always asks before each chat run.")).toBeTruthy();
+  const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  await user.click(save);
+  const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
+  expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({
+    kind: "command", account: "gh-alice", filesAccess: "write",
+  });
+  expect(JSON.parse(saved.body.content)).not.toHaveProperty("readOnly");
+});
 
 it("creates a Command with an optional Git hosting account", async () => {
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition"> | RouteInput<"saveDefinition">) => {
@@ -250,7 +292,7 @@ it("creates a Command with an optional Git hosting account", async () => {
   }));
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
   expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({
-    kind: "command", account: "gh-alice", script: "echo checked", readOnly: true,
+    kind: "command", account: "gh-alice", script: "echo checked", filesAccess: "read", readOnly: true,
   });
 });
 

@@ -630,6 +630,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const remote: boolean = accountCommand && !builtin;
   const settings = useData(() => call("getSettings"), [], (event) => event.type === "configuration.changed" && event.kind === "settings");
   const filesAccess: FilesAccess = FilesAccess.safeParse(draft?.filesAccess).data ?? "read";
+  const writeFiles: boolean = command && filesAccess === "write";
   const accountLocked: boolean = command && settings.data?.value.protectedMode === true && filesAccess !== "none";
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [approvedHash, setApprovedHash] = useState<string>();
@@ -959,19 +960,22 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                             { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
                           ]} onValueChange={(value) => {
                             const next = FilesAccess.safeParse(value);
-                            if (next.success) update("filesAccess", next.data);
+                            if (next.success) updateFields({ filesAccess: next.data, ...(next.data === "write" ? { readOnly: undefined } : {}) });
                           }} />
                         </FieldFrame>
                         <Select label="Account Access" value={string(draft.account) || "@none"} options={options} error={accountError}
                           disabled={!editable || accountLocked}
                           description={accountLocked ? commandFilesAccessNote : "An account runs this command with its credentials and login."}
                           onValueChange={(value) => {
-                            if (value && value !== "@none") updateFields({ account: value, ...(accountCommand || (draft?.name === "open-pr" && !draft.script) ? {} : { readOnly: true }) });
+                            if (value && value !== "@none") updateFields({
+                              account: value,
+                              ...(accountCommand || (draft?.name === "open-pr" && !draft.script) || writeFiles ? {} : { readOnly: true }),
+                            });
                             else updateFields({ account: undefined, readOnly: undefined, probe: undefined, probeRules: undefined, mergedCheck: undefined, mergedCheckRules: undefined });
                           }} />
                         {remote && <FieldFrame error={readOnlyError}>
-                          <Switch label="Allow writes" checked={draft.readOnly !== true} disabled={!editable || accountLocked}
-                            detail="Off: the node only reads, and chats run it without asking. On: chats ask you before each run."
+                          <Switch label="Allow writes" checked={writeFiles || draft.readOnly !== true} disabled={!editable || accountLocked || writeFiles}
+                            detail={writeFiles ? "On: Files Access Write always asks before each chat run." : "Off: the node only reads, and chats run it without asking. On: chats ask you before each run."}
                             onCheckedChange={(checked) => update("readOnly", checked ? undefined : true)} />
                         </FieldFrame>}
                       </Stack></RowList>

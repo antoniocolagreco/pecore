@@ -192,8 +192,6 @@ export function upgradeLegacyNode(value: unknown, sidecars: Readonly<Record<stri
   if (value.kind !== "command") return value;
   const node: Record<string, unknown> = { ...value };
   if (node.runsAs !== undefined && node.runsAs !== "project-user" && node.runsAs !== "engine") return value;
-  if (node.filesAccess === undefined && typeof node.changesFiles === "boolean") node.filesAccess = node.changesFiles ? "write" : "read";
-  delete node.changesFiles;
   if (node.runsAs === "engine") {
     const account: unknown = Array.isArray(node.credentials) ? node.credentials[0] : undefined;
     node.account = account ?? "project.account";

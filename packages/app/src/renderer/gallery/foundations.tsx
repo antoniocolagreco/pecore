@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { agentColors } from "@pecore/schemas";
+import { agentColors, commandFilesAccessNote } from "@pecore/schemas";
 import type { ModelAccount, NodeAgent, ProjectManagerIdentity } from "@pecore/schemas";
 import { AgentCard } from "../ds/agent-card";
 import { BoundaryCard, NodeCard } from "../components/NodeCard";
@@ -370,6 +370,9 @@ export function Surfaces() {
   const [polling, setPolling] = useState(true);
   const [available, setAvailable] = useState(false);
   const [output, setOutput] = useState("spec");
+  const [filesAccess, setFilesAccess] = useState("read");
+  const [commandAccount, setCommandAccount] = useState("@none");
+  const [allowWrites, setAllowWrites] = useState(false);
   return (
     <Section title="Cards and panels" note="Surfaces are --surface with a --separator outline. Each group of related fields is a Section: title and description above, fields in its own card. Never draw a new frame with its own border and shadow in a screen.">
       <div className={g.wide}>
@@ -410,15 +413,6 @@ export function Surfaces() {
       <Example caption="Form in one card (Card padded, Stack)">
         <Card padded>
           <TextField label="Timeout" defaultValue="5" suffix="min" />
-          <Switch label="Can edit files" detail="The node can change the job's files." defaultChecked />
-          <FieldFrame label="Files Access" labelAction={<FieldHelp title="Files Access">Choose what this command sees of the job's files.</FieldHelp>} description="Runs in the job's files and cannot change them.">
-            <Segmented label="Files Access" defaultValue="read" options={[
-              { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
-            ]} />
-          </FieldFrame>
-          <Select label="Account Access" value="@none" options={[
-            { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
-          ]} />
           <FieldGroup label="Repeat" action={<FieldHelp title="Repeat">Runs the node again while it ends with pending.</FieldHelp>}>
             <RowList label="Repeat"><Stack>
               <Switch label="Repeat while pending" detail="Runs the node again while it ends with pending." checked={polling} onCheckedChange={setPolling} />
@@ -426,6 +420,48 @@ export function Surfaces() {
                 <NumberField label="Every" defaultValue={30} unit="sec" fullWidth />
                 <NumberField label="Stop after" defaultValue={30} unit="min" fullWidth />
               </Columns>}
+            </Stack></RowList>
+          </FieldGroup>
+        </Card>
+      </Example>
+      <Example caption="Command Access (FieldGroup, RowList, Segmented, Select, Switch)">
+        <Card padded>
+          <FieldGroup label="Access">
+            <RowList label="Access"><Stack>
+              <FieldFrame label="Files Access" labelAction={<FieldHelp title="Files Access">Choose what this command sees of the job's files.</FieldHelp>}
+                description={filesAccess === "none" ? "Runs in an empty folder." : filesAccess === "read" ? "Runs in the job's files and cannot change them." : "Runs in the job's files and passes a diff to later nodes."}>
+                <Segmented label="Files Access" value={filesAccess} options={[
+                  { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
+                ]} onValueChange={(value) => { setFilesAccess(value); if (value === "write") setAllowWrites(true); }} />
+              </FieldFrame>
+              <Select label="Account Access" value={commandAccount} options={[
+                { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
+              ]} onValueChange={(value) => setCommandAccount(value ?? "@none")} description="An account runs this command with its credentials and login." />
+              {commandAccount !== "@none" && <FieldFrame>
+                <Switch label="Allow writes" checked={filesAccess === "write" || allowWrites} disabled={filesAccess === "write"}
+                  detail={filesAccess === "write" ? "On: Files Access Write always asks before each chat run." : "Off: the node only reads, and chats run it without asking. On: chats ask you before each run."}
+                  onCheckedChange={setAllowWrites} />
+              </FieldFrame>}
+            </Stack></RowList>
+          </FieldGroup>
+        </Card>
+      </Example>
+      <Example caption="Command Access in protected mode (Account Access disabled)">
+        <Card padded>
+          <FieldGroup label="Access">
+            <RowList label="Access"><Stack>
+              <FieldFrame label="Files Access" labelAction={<FieldHelp title="Files Access">Choose what this command sees of the job's files.</FieldHelp>}
+                description="Runs in the job's files and cannot change them.">
+                <Segmented label="Files Access" value="read" disabled options={[
+                  { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
+                ]} />
+              </FieldFrame>
+              <Select label="Account Access" value="project.account" disabled options={[
+                { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
+              ]} description={commandFilesAccessNote} />
+              <FieldFrame>
+                <Switch label="Allow writes" checked disabled detail="Off: the node only reads, and chats run it without asking. On: chats ask you before each run." />
+              </FieldFrame>
             </Stack></RowList>
           </FieldGroup>
         </Card>

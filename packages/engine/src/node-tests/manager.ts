@@ -429,7 +429,7 @@ export class NodeTestManager {
 
   private async finish(test: TestState, state: "completed" | "failed" | "stopped"): Promise<void> {
     let finalState = state;
-    if (state === "completed" && test.node.kind !== "human") {
+    if (test.node.kind !== "human") {
       try {
         await deleteScratch(test.user, test.folder, test.node.scratchPaths, test.beforeTree);
         if (!nodeChangesFiles(test.node)) {
@@ -437,11 +437,16 @@ export class NodeTestManager {
           if (after !== test.beforeTree) {
             await gitWorkResult(test.user, test.folder, ["reset", "--hard", test.head]);
             await restoreState(test.user, test.folder, test.beforeTree);
-            test.failureReason = "READ_ONLY_VIOLATION";
-            test.error = "The node changed files but is marked read-only.";
-            test.outcome = null;
-            test.outputs = [];
-            finalState = "failed";
+            if (state === "completed") {
+              test.failureReason = "READ_ONLY_VIOLATION";
+              test.error = "The node changed files but is marked read-only.";
+              test.outcome = null;
+              test.outputs = [];
+              finalState = "failed";
+            } else {
+              const notice: string = "The node changed files but is marked read-only; its changes were restored.";
+              test.error = test.error ? `${test.error} ${notice}` : notice;
+            }
           }
         }
       } catch (error) {

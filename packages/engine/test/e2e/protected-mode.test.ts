@@ -146,9 +146,15 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
         outcomeRules: [{ exitCode: 0, outcome: "success" }],
         script: 'test "$GH_TOKEN" = gho_fake && test -z "$(ls -A)" && test "$PWD" = "$PECORE_WORKDIR"',
       }));
+      engine.catalog.saveNode(Node.parse({
+        name: "verify-none", description: "Verify an isolated process without an account", kind: "command",
+        filesAccess: "none", timeoutSec: 20, outcomes: ["success"],
+        outcomeRules: [{ exitCode: 0, outcome: "success" }],
+        script: 'test -z "$(ls -A)" && test "$PWD" = "$PECORE_WORKDIR"',
+      }));
       engine.catalog.saveRecipe(Recipe.parse({
-        ...delivery, start: "verify", nodes: { ...delivery.nodes, verify: { use: "verify-account" } },
-        edges: [{ from: "verify", on: "success", to: "write" }, ...delivery.edges],
+        ...delivery, start: "verify-none", nodes: { ...delivery.nodes, "verify-none": { use: "verify-none" }, verify: { use: "verify-account" } },
+        edges: [{ from: "verify-none", on: "success", to: "verify" }, { from: "verify", on: "success", to: "write" }, ...delivery.edges],
       }));
       expect(await engine.reloadProject("shop")).toEqual([]);
       await engine.setProtectedMode(true);
@@ -160,7 +166,7 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
       expect(fixture.forge.remoteHead("acme/shop", branch)).toBeTruthy();
       expect((await fixture.forge.state()).prs).toMatchObject([{ head: branch }]);
       expect(ctx.db.db.prepare("SELECT node, os_user FROM node_runs WHERE job_id = ? ORDER BY rowid").all(job)).toEqual([
-        { node: "verify", os_user: appUser }, { node: "write", os_user: protectedUser }, { node: "commit", os_user: protectedUser },
+        { node: "verify-none", os_user: protectedUser }, { node: "verify", os_user: appUser }, { node: "write", os_user: protectedUser }, { node: "commit", os_user: protectedUser },
         { node: "push", os_user: appUser }, { node: "pr", os_user: appUser },
       ]);
     } finally {
@@ -221,6 +227,14 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
       const testId: string = await engine.nodeTests.run({ node: testNode, inputs: {}, sidecars: {} });
       await until(() => engine.nodeTests.get(testId).state === "completed");
       expect(await readFile(join(testFolder, "who.txt"), "utf8")).toBe(`${protectedUser}\n`);
+      const isolated = Node.parse({
+        name: "isolated-test", description: "runs without an account in an empty folder", kind: "command",
+        script: 'test -z "$(ls -A)"', outcomes: ["success"], filesAccess: "none",
+        outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 60,
+      });
+      const isolatedId: string = await engine.nodeTests.run({ node: isolated, inputs: {}, sidecars: {} });
+      await until(() => engine.nodeTests.get(isolatedId).state !== "running");
+      expect(engine.nodeTests.get(isolatedId)).toMatchObject({ state: "completed", outcome: "success" });
       expect((await execFileP("stat", ["-c", "%U", join(testFolder, ".git", "config")])).stdout.trim()).toBe(protectedUser);
       const shipped = async (name: string): Promise<Node> => Node.parse(JSON.parse(await readFile(join(templates, "nodes", `${name}.json`), "utf8")));
       const commitId: string = await engine.nodeTests.run({ node: await shipped("git-commit"), inputs: {}, sidecars: {} });

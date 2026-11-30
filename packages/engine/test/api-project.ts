@@ -14,7 +14,7 @@ const writeHello = {
   kind: "command",
   script: "echo hello > hello.txt && echo wrote hello",
   outcomes: ["done"],
-  changesFiles: true,
+  filesAccess: "write",
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
   timeoutSec: 30,
 };

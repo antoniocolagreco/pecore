@@ -1,6 +1,6 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CommandNode, upgradeLegacyNode } from "@pecore/schemas";
 import { tempDir } from "../../test/tmp";
 import { createLocalRepo } from "../workdir/repo";
@@ -10,6 +10,7 @@ import type { CommandRun } from "./command";
 import { placeholderValues, repoOwnerAndName, substituteArgv } from "./placeholders";
 import { readProbe } from "./probe";
 import { appUser, killJobProcesses, run, spawnAs } from "./process";
+import * as proc from "./process";
 
 const u = appUser;
 
@@ -140,6 +141,23 @@ describe("command nodes", () => {
     const n = node({ filesAccess: "none", script: "test ! -e marker" });
     expect(await runCommandNode(ctx(n, { isolated: true }))).toMatchObject({ kind: "completed", outcome: "passed" });
     expect(await stat(join(wd, "marker"))).toBeTruthy();
+  });
+
+  it("creates and removes an isolated folder as the command user", async () => {
+    const { ctx } = await setup();
+    const directory: string = "/tmp/pecore-remote-isolated";
+    const run = vi.spyOn(proc, "run").mockImplementation(async (p) => {
+      if (p.argv[0] === "mktemp") return { stdout: `${directory}\n`, stderr: "", code: 0, signal: null, timedOut: false };
+      return { stdout: "", stderr: "", code: 0, signal: null, timedOut: false };
+    });
+    try {
+      const n = node({ filesAccess: "none", script: "true" });
+      expect(await runCommandNode(ctx(n, { isolated: true, user: "nobody" }))).toMatchObject({ kind: "completed", outcome: "passed" });
+      expect(run.mock.calls[0]?.[0]).toMatchObject({ user: "nobody", argv: ["mktemp", "-d", expect.stringContaining("pecore-remote-")] });
+      expect(run.mock.calls.at(-1)?.[0]).toMatchObject({ user: "nobody", argv: ["rm", "-rf", "--", directory] });
+    } finally {
+      run.mockRestore();
+    }
   });
 
   it("runs an account command with Files Access Read in the workdir with its credentials", async () => {

@@ -101,6 +101,24 @@ export function commandHash(argv: string[]): string {
   return createHash("sha256").update(JSON.stringify(argv)).digest("hex");
 }
 
+async function temporaryDirectory(user: string): Promise<string> {
+  const prefix: string = join(tmpdir(), "pecore-remote-");
+  if (user === appUser) return mkdtemp(prefix);
+  const result: RunResult = await run({ user, argv: ["mktemp", "-d", `${prefix}XXXXXX`], env: await baseEnv(user), cwd: "/" });
+  const directory: string = result.stdout.trim();
+  if (result.code !== 0 || !directory) throw new Error("The temporary folder could not be created.");
+  return directory;
+}
+
+async function removeTemporaryDirectory(user: string, directory: string): Promise<void> {
+  if (user === appUser) {
+    await rm(directory, { recursive: true, force: true });
+    return;
+  }
+  const result: RunResult = await run({ user, argv: ["rm", "-rf", "--", directory], env: await baseEnv(user), cwd: "/" });
+  if (result.code !== 0) throw new Error("The temporary folder could not be removed.");
+}
+
 function repositoryWait(stderr: string): "network" | "auth" | null {
   if (/\bHTTP 401\b|authentication failed|invalid (?:username|token|credentials)|could not read (?:username|password)|permission denied \(publickey\)|expiredtoken/i.test(stderr)) return "auth";
   if (/could not resolve (?:host|hostname|proxy)|failed to connect|error connecting|connection (?:refused|reset|timed out)|network is unreachable|operation timed out|\bHTTP (?:502|503|504)\b/i.test(stderr)) return "network";
@@ -127,7 +145,7 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
   let cwd = c.workdir;
   try {
     if (isolated) {
-      cwd = await mkdtemp(join(tmpdir(), "pecore-remote-"));
+      cwd = await temporaryDirectory(user);
       temp.push(cwd);
     }
     const input: string = commandInput(c.inputs, c.context.job);
@@ -193,7 +211,7 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
     const outputs = [];
     for (const [type, rule] of c.outputs(outcome)) {
       try {
-        outputs.push({ type, content: redact(await readOutput(type, rule, r.stdout, (rel) => (isolated ? readFile(join(cwd, rel), "utf8") : readFileAs(c.user, cwd, rel)))) });
+        outputs.push({ type, content: redact(await readOutput(type, rule, r.stdout, (rel) => readFileAs(user, cwd, rel))) });
       } catch (e) {
         if (e instanceof FsAsError) return { kind: "failed", reason: "HARNESS_ERROR", log: log + `output ${type}: ${e.message}\n` };
         throw e;
@@ -201,6 +219,6 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
     }
     return { kind: "completed", outcome, outputs, log, fromProbe: false };
   } finally {
-    for (const d of temp) await rm(d, { recursive: true, force: true });
+    for (const d of temp) await removeTemporaryDirectory(user, d);
   }
 }
