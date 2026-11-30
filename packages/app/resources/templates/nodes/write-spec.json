@@ -1,0 +1,12 @@
+{
+  "name": "write-spec",
+  "tags": ["specification"],
+  "description": "Writes the spec from the job request, the ticket and the code: acceptance criteria, test cases and interfaces as BDD scenarios",
+  "kind": "agent",
+  "prompt": "write-spec.md",
+  "agent": { "tier": "strong" },
+  "outcomes": ["success"],
+  "outputs": { "success": "spec" },
+  "changesFiles": false,
+  "timeoutSec": 1800
+}

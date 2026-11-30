@@ -2,5 +2,12 @@
 node_modules/
 target/
 coverage/
+dist/
 *.tsbuildinfo
 .eslintcache
+.biome/
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+__pycache__/
+.venv/

@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { Node } from "@pecore/schemas";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
-import builder from "../../../resources/templates/nodes/builder.json";
-import builderRaw from "../../../resources/templates/nodes/builder.json?raw";
+import writeCode from "../../../resources/templates/nodes/write-code.json";
+import writeCodeRaw from "../../../resources/templates/nodes/write-code.json?raw";
 import checkCi from "../../../resources/templates/nodes/check-ci.json";
 import checkCiRaw from "../../../resources/templates/nodes/check-ci.json?raw";
 import humanDecision from "../../../resources/templates/nodes/human-decision.json";
@@ -85,8 +85,8 @@ const poll = Node.parse({
 });
 
 it("groups an Agent's settings and shows switches instead of checkboxes", async () => {
-  stubNode(builder, { sidecar: "Build the change" });
-  renderNode("builder");
+  stubNode(writeCode, { sidecar: "Build the change" });
+  renderNode("write-code");
   const form = await screen.findByRole("tabpanel", { name: "Edit" });
   expect(within(form).getByText("Kind")).toBeTruthy();
   expect(within(form).getByText("Agent")).toBeTruthy();
@@ -146,8 +146,8 @@ it("turns polling on and off from the Repeat box", async () => {
 });
 
 it("shows the Agent Repeat hints without a pending exit code", async () => {
-  stubNode(builder, { sidecar: "Build the change" });
-  const user = renderNode("builder");
+  stubNode(writeCode, { sidecar: "Build the change" });
+  const user = renderNode("write-code");
   const form = await screen.findByRole("tabpanel", { name: "Edit" });
   await user.click(within(form).getByRole("switch", { name: "Repeat while pending" }));
   expect(within(form).getByText("At least 600 seconds. Each run of an agent costs tokens.")).toBeTruthy();
@@ -256,7 +256,7 @@ it("keeps a wait-enabled Command's rules and outcomes when results change", asyn
 });
 
 const namedResults: { kind: string; node: unknown; name: string; label: string; from: string; typed: string; expected: string; sidecar?: string }[] = [
-  { kind: "Agent", node: builder, name: "builder", label: "Result", from: "success", typed: "Bad Name", expected: "bad_name", sidecar: "Build the change" },
+  { kind: "Agent", node: writeCode, name: "write-code", label: "Result", from: "success", typed: "Bad Name", expected: "bad_name", sidecar: "Build the change" },
   { kind: "Command", node: poll, name: "poll", label: "Result", from: "success", typed: "Bad Name", expected: "bad_name" },
   { kind: "Human decision", node: humanDecision, name: "human-decision", label: "Choice", from: "yes", typed: "Yes", expected: "yes" },
 ];
@@ -372,7 +372,7 @@ it("shows a Results box with feedback for a report review", async () => {
 const unchanged: {
   kind: string; node: unknown; content: string; name: string; scope: string; row?: string; switchName: string; sidecar?: string;
 }[] = [
-  { kind: "Agent", node: builder, content: builderRaw, name: "builder", scope: "Form", switchName: "Can edit files", sidecar: "Build the change" },
+  { kind: "Agent", node: writeCode, content: writeCodeRaw, name: "write-code", scope: "Form", switchName: "Can edit files", sidecar: "Build the change" },
   { kind: "Command", node: checkCi, content: checkCiRaw, name: "check-ci", scope: "Form", switchName: "Allow writes" },
   { kind: "Human decision", node: humanDecision, content: humanDecisionRaw, name: "human-decision", scope: "Choices", row: "Choice yes", switchName: "Allow a note" },
   { kind: "Human review", node: humanReview, content: humanReviewRaw, name: "human-review", scope: "Results", row: "Result approved", switchName: "Allow a note" },
@@ -411,7 +411,7 @@ const labelLayout: {
   kind: string; node: unknown; content: string; name: string; sidecar?: string; labels: string[];
 }[] = [
   {
-    kind: "Agent", node: builder, content: builderRaw, name: "builder", sidecar: "Build the change",
+    kind: "Agent", node: writeCode, content: writeCodeRaw, name: "write-code", sidecar: "Build the change",
     labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Agent session", "Access", "Result", "Output"],
   },
   {

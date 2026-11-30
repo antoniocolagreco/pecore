@@ -1,5 +1,5 @@
 {
-  "name": "tests-fail-check",
+  "name": "vitest-fails",
   "tags": ["test"],
   "description": "Run Vitest to check that the tests fail before the fix.",
   "kind": "command",

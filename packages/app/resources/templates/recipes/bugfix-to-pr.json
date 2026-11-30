@@ -14,16 +14,16 @@
     { "from": "comment", "on": "failure", "result": "failed" }
   ],
   "nodes": {
-    "spec": { "use": "spec-reviewer" },
-    "tests": { "use": "tests-writer", "reads": ["spec", "tests-check", "tests-fail", "code"] },
+    "spec": { "use": "review-spec" },
+    "tests": { "use": "write-tests", "reads": ["spec", "tests-check", "tests-fail", "code"] },
     "tests-check": { "use": "typecheck" },
-    "tests-fail": { "use": "tests-fail-check", "params": { "suite": "unit" } },
-    "code": { "use": "builder", "reads": ["spec", "lint", "types", "test", "review", "human"] },
+    "tests-fail": { "use": "vitest-fails", "params": { "suite": "unit" } },
+    "code": { "use": "write-code", "reads": ["spec", "lint", "types", "test", "review", "human"] },
     "lint": { "use": "eslint" },
     "types": { "use": "typecheck" },
     "test": { "use": "vitest", "params": { "suite": "unit" } },
-    "review": { "use": "code-reviewer", "reads": ["spec", "lint", "types", "test"], "agent": { "providerNot": ["code"] } },
-    "approve": { "use": "approver", "reads": ["spec", "review"] },
+    "review": { "use": "review-code", "reads": ["spec", "lint", "types", "test"], "agent": { "providerNot": ["code"] } },
+    "approve": { "use": "brief-review", "reads": ["spec", "review"] },
     "human": { "use": "human-code-review", "reads": ["approve"] },
     "commit": { "use": "git-commit", "requires": ["lint", "types", "test", "human"] },
     "rebase": { "use": "git-rebase" },
@@ -31,7 +31,7 @@
     "push": { "use": "git-push" },
     "write-pr": { "use": "write-pr", "reads": ["spec", "lint", "types", "test"] },
     "pr": { "use": "open-pr", "reads": ["write-pr"] },
-    "comment": { "use": "post-delivery-to-ticket", "reads": ["pr"] }
+    "comment": { "use": "link-pr-on-ticket", "reads": ["pr"] }
   },
   "edges": [
     { "from": "spec", "on": "success", "to": "tests" },

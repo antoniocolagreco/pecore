@@ -1,9 +1,9 @@
 import { Node, Recipe } from "@pecore/schemas";
 import type { JobView } from "@pecore/schemas";
 import { useState } from "react";
-import builder from "../../../resources/templates/nodes/builder.json";
-import codeReviewer from "../../../resources/templates/nodes/code-reviewer.json";
-import specReviewer from "../../../resources/templates/nodes/spec-reviewer.json";
+import writeCode from "../../../resources/templates/nodes/write-code.json";
+import reviewCode from "../../../resources/templates/nodes/review-code.json";
+import reviewSpec from "../../../resources/templates/nodes/review-spec.json";
 import vitest from "../../../resources/templates/nodes/vitest.json";
 import { ArtifactView } from "../ds/artifacts";
 import { CommandEmpty, CommandInput, CommandResults, CommandRow, CommandSurface } from "../ds/command";
@@ -59,10 +59,10 @@ const recipe = Recipe.parse({
   description: "Write, test and review a change",
   start: "spec",
   nodes: {
-    spec: { use: "spec-reviewer" },
-    code: { use: "builder", reads: ["spec"] },
+    spec: { use: "review-spec" },
+    code: { use: "write-code", reads: ["spec"] },
     test: { use: "vitest" },
-    review: { use: "code-reviewer", reads: ["spec", "test"] },
+    review: { use: "review-code", reads: ["spec", "test"] },
   },
   edges: [
     { from: "spec", on: "success", to: "code" },
@@ -77,10 +77,10 @@ const recipe = Recipe.parse({
 });
 
 const definitions = new Map([
-  ["spec-reviewer", Node.parse(specReviewer)],
-  ["builder", Node.parse(builder)],
+  ["review-spec", Node.parse(reviewSpec)],
+  ["write-code", Node.parse(writeCode)],
   ["vitest", Node.parse(vitest)],
-  ["code-reviewer", Node.parse(codeReviewer)],
+  ["review-code", Node.parse(reviewCode)],
 ]);
 
 const job: JobView = {

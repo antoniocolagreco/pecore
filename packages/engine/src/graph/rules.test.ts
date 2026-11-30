@@ -95,7 +95,7 @@ describe("graph rules (4.2), examples", () => {
       name: "review",
       description: "Review before delivery",
       start: "review",
-      nodes: { review: { use: "human-code-review" }, fix: { use: "builder" } },
+      nodes: { review: { use: "human-code-review" }, fix: { use: "write-code" } },
       edges: [{ from: "review", on: "changes", to: "fix" }, { from: "fix", on: "done", to: "review" }],
       ends: [{ from: "review", on: "approve", result: "succeeded" }, { from: "review", on: "reject", result: "failed" }],
     });

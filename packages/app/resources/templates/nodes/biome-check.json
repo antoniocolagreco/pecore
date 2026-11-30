@@ -1,0 +1,16 @@
+{
+  "name": "biome-check",
+  "tags": ["lint"],
+  "description": "Run Biome on the whole project",
+  "kind": "command",
+  "script": "npx --no-install biome check .",
+  "outcomes": ["success", "failure"],
+  "failOutcomes": ["failure"],
+  "filesAccess": "read",
+  "scratchPaths": [".biome/**"],
+  "outcomeRules": [
+    { "exitCode": 0, "outcome": "success" },
+    { "exitCode": "other", "outcome": "failure" }
+  ],
+  "timeoutSec": 600
+}

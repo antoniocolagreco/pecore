@@ -3,6 +3,6 @@
   "tool": "gh",
   "credentialHelper": "!gh auth git-credential",
   "delivery": "github-pr",
-  "comment": "post-delivery-to-ticket",
+  "comment": "link-pr-on-ticket",
   "createRepo": "github-create-repo"
 }

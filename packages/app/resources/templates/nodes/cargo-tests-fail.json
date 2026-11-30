@@ -1,0 +1,14 @@
+{
+  "name": "cargo-tests-fail",
+  "tags": ["test"],
+  "description": "Run the Rust tests to check that they fail before the fix.",
+  "kind": "command",
+  "script": "set -e\ncargo test --no-run\nif cargo test; then\n  exit 1\nfi\n",
+  "outcomes": ["success", "failure"],
+  "filesAccess": "read",
+  "outcomeRules": [
+    { "exitCode": 0, "outcome": "success" },
+    { "exitCode": "other", "outcome": "failure" }
+  ],
+  "timeoutSec": 3600
+}

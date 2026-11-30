@@ -19,9 +19,9 @@ describe("Project Manager names and colours per project", () => {
       const catalog = await handlers.getAgents();
       const reviewer: NodeAgent = { id: "reviewer", kind: "agent", name: "Reviewer", color: "gray",
         model: { account: "codex", model: "review-model", effort: "high" }, compaction: { auto: 65_536, max: 131_072 } };
-      const builder: NodeAgent = { id: "builder", kind: "agent", name: "Builder", color: "blue",
+      const writer: NodeAgent = { id: "write-code", kind: "agent", name: "Write Code", color: "blue",
         model: { account: "codex", model: "build-model", effort: "low" }, compaction: { auto: 262_144, max: 524_288 } };
-      const value = { agents: [...catalog.value.agents, reviewer, builder] };
+      const value = { agents: [...catalog.value.agents, reviewer, writer] };
       await handlers.putAgents({ params: undefined, query: undefined, body: { value, baseSha256: catalog.sha256 } });
       await engine.createProject({ id: "one", name: "One", repo: null });
       await engine.createProject({ id: "two", name: "Two", repo: null });
@@ -38,18 +38,18 @@ describe("Project Manager names and colours per project", () => {
       await expect(assign("one", "assistant")).rejects.toThrow("Choose an agent card");
       await expect(assign("one", "missing")).rejects.toThrow("Choose an agent card");
       await assign("one", reviewer.id);
-      await assign("two", builder.id);
+      await assign("two", writer.id);
       await engine.shutdown();
       engine = await Engine.start({ home, templates });
       expect(engine.chatAgent("one")).toMatchObject({ name: "Chris", color: "red", cardId: reviewer.id, model: reviewer.model, compaction: reviewer.compaction });
-      expect(engine.chatAgent("two")).toMatchObject({ name: "Amber", cardId: builder.id, model: builder.model, compaction: builder.compaction });
+      expect(engine.chatAgent("two")).toMatchObject({ name: "Amber", cardId: writer.id, model: writer.model, compaction: writer.compaction });
       const reopened = globalFileHandlers(engine);
       const saved = await reopened.getAgents();
       await reopened.putAgents({ params: undefined, query: undefined, body: {
         value: { agents: saved.value.agents.filter(({ id }) => id !== reviewer.id) }, baseSha256: saved.sha256,
       } });
       expect(engine.chatAgent("one")).toMatchObject({ name: "Chris", cardId: "agent-default" });
-      expect(engine.chatAgent("two")).toMatchObject({ name: "Amber", cardId: builder.id });
+      expect(engine.chatAgent("two")).toMatchObject({ name: "Amber", cardId: writer.id });
     } finally {
       await engine.shutdown();
     }

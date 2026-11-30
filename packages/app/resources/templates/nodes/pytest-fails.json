@@ -1,0 +1,15 @@
+{
+  "name": "pytest-fails",
+  "tags": ["test"],
+  "description": "Run pytest to check that the tests fail before the fix.",
+  "kind": "command",
+  "script": "set -e\npytest --version >/dev/null\nif pytest; then\n  exit 1\nelse\n  [ \"$?\" -eq 1 ]\nfi\n",
+  "outcomes": ["success", "failure"],
+  "filesAccess": "read",
+  "scratchPaths": [".pytest_cache/**", "**/__pycache__/**"],
+  "outcomeRules": [
+    { "exitCode": 0, "outcome": "success" },
+    { "exitCode": "other", "outcome": "failure" }
+  ],
+  "timeoutSec": 1800
+}

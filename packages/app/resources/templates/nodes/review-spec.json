@@ -1,9 +1,9 @@
 {
-  "name": "spec-reviewer",
+  "name": "review-spec",
   "tags": ["specification"],
   "description": "Checks the job's spec against the code: completes acceptance criteria, test cases and interfaces, asks when something is unclear, or rejects it with the reason.",
   "kind": "agent",
-  "prompt": "spec-reviewer.md",
+  "prompt": "review-spec.md",
   "agent": { "tier": "strong" },
   "outcomes": ["success", "rejected"],
   "outputs": { "success": "spec", "rejected": "feedback" },

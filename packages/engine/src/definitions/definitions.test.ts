@@ -22,10 +22,10 @@ const check = (name: string, outcomes: string[], extra: object = {}) =>
   });
 
 const writer = Node.parse({
-  name: "spec-reviewer",
+  name: "review-spec",
   description: "checks the spec",
   kind: "agent",
-  prompt: "spec-reviewer.md",
+  prompt: "review-spec.md",
   agent: { tier: "strong" },
   outcomes: ["accepted", "rejected"],
   outputs: { accepted: "spec", rejected: "feedback" },
@@ -33,11 +33,11 @@ const writer = Node.parse({
   timeoutSec: 600,
 });
 
-const builder = Node.parse({
-  name: "builder",
+const writeCode = Node.parse({
+  name: "write-code",
   description: "writes code",
   kind: "agent",
-  prompt: "builder.md",
+  prompt: "write-code.md",
   agent: { tier: "strong" },
   outcomes: ["done"],
   changesFiles: true,
@@ -45,8 +45,8 @@ const builder = Node.parse({
 });
 
 const nodes = new Map<string, Node>([
-  ["spec-reviewer", writer],
-  ["builder", builder],
+  ["review-spec", writer],
+  ["write-code", writeCode],
   ["lint", check("lint", ["passed", "failed"])],
   ["git-commit", check("git-commit", ["done", "failed"], { outputs: { done: "sha" }, outputRules: { done: { stdoutLastLine: "sha" } } })],
   ["publish", check("publish", ["done"], { inputs: ["spec"], optionalInputs: ["feedback", "log"] })],
@@ -56,7 +56,7 @@ const recipe = (r: object) => Recipe.parse({ name: "r", description: "r", ...r }
 
 const local = {
   start: "spec",
-  nodes: { spec: { use: "spec-reviewer" }, code: { use: "builder" }, lint: { use: "lint" }, commit: { use: "git-commit", requires: ["lint"] } },
+  nodes: { spec: { use: "review-spec" }, code: { use: "write-code" }, lint: { use: "lint" }, commit: { use: "git-commit", requires: ["lint"] } },
   edges: [
     { from: "spec", on: "accepted", to: "code" },
     { from: "code", on: "done", to: "lint" },
@@ -101,7 +101,7 @@ describe("recipe check", () => {
   });
 
   it("accepts card and session overrides only on agent steps", () => {
-    const valid: Recipe = recipe({ ...local, nodes: { ...local.nodes, code: { use: "builder", agentId: "reviewer", agentSession: "new" } } });
+    const valid: Recipe = recipe({ ...local, nodes: { ...local.nodes, code: { use: "write-code", agentId: "reviewer", agentSession: "new" } } });
     expect(checkRecipe(valid, nodes, false)).toEqual([]);
     const invalid: Recipe = recipe({ ...local, nodes: { ...local.nodes, lint: { use: "lint", agentId: "reviewer", agentSession: "new" } } });
     expect(checkRecipe(invalid, nodes, false)).toEqual([
@@ -112,12 +112,12 @@ describe("recipe check", () => {
 
   it("rejects an edge on an outcome the node does not produce, and allows stale only with requires", () => {
     const edges = [...local.edges, { from: "code", on: "stale", to: "lint" }];
-    expect(checkRecipe(recipe({ ...local, edges }), nodes, true)).toContainEqual({ path: "edges.5.on", message: "Builder has no Stale outcome. Choose another outcome for this connection." });
+    expect(checkRecipe(recipe({ ...local, edges }), nodes, true)).toContainEqual({ path: "edges.5.on", message: "Write Code has no Stale outcome. Choose another outcome for this connection." });
   });
 
   const publishing = (publish: object, edges: { from: string; on: string; to: string }[]) => recipe({
     start: "spec",
-    nodes: { spec: { use: "spec-reviewer" }, lint: { use: "lint" }, code: { use: "builder" }, publish: { use: "publish", ...publish } },
+    nodes: { spec: { use: "review-spec" }, lint: { use: "lint" }, code: { use: "write-code" }, publish: { use: "publish", ...publish } },
     edges,
     ends: [
       ...(edges.some((edge) => edge.from === "spec" && edge.on === "rejected") ? [] : [{ from: "spec", on: "rejected", result: "not_delivered" }]),
@@ -134,7 +134,7 @@ describe("recipe check", () => {
   const onlyAccepted = throughSpec.filter((edge) => edge.on !== "rejected");
 
   it("gives a command its required input from the node it reads, on every path", () => {
-    expect(checkRecipe(publishing({ reads: ["spec"] }, throughSpec), nodes, true)).toContainEqual({ path: "nodes.publish.reads", message: "Publish needs the spec from Spec Reviewer. A path reaches Publish without that output. Route it through an outcome of Spec Reviewer that produces the spec." });
+    expect(checkRecipe(publishing({ reads: ["spec"] }, throughSpec), nodes, true)).toContainEqual({ path: "nodes.publish.reads", message: "Publish needs the spec from Review Spec. A path reaches Publish without that output. Route it through an outcome of Review Spec that produces the spec." });
     expect(checkRecipe(publishing({ reads: ["spec"] }, onlyAccepted), nodes, true)).toEqual([]);
   });
 
@@ -144,13 +144,13 @@ describe("recipe check", () => {
 
   it("rejects two read nodes that produce the same input of a command", () => {
     const candidates: Map<string, Node> = new Map([...nodes, ["lint", check("lint", ["passed", "failed"], { outputs: { passed: "feedback" }, outputRules: { passed: { file: "feedback.txt" } } })]]);
-    expect(checkRecipe(publishing({ reads: ["spec", "lint"] }, onlyAccepted), candidates, true)).toContainEqual({ path: "nodes.publish.reads", message: "Spec Reviewer and Lint produce the same input for Publish (feedback). Select one source in Reads from." });
+    expect(checkRecipe(publishing({ reads: ["spec", "lint"] }, onlyAccepted), candidates, true)).toContainEqual({ path: "nodes.publish.reads", message: "Review Spec and Lint produce the same input for Publish (feedback). Select one source in Reads from." });
   });
 
   it("rejects reading a node that produces nothing", () => {
     const silent = new Map<string, Node>([...nodes, ["lint", check("lint", ["passed", "failed"], { script: "true" })], ["quiet", Node.parse({ ...writer, name: "quiet", outputs: {} })]]);
-    const r = recipe({ ...local, nodes: { ...local.nodes, code: { use: "builder", reads: ["spec"] }, spec: { use: "quiet" } } });
-    expect(checkRecipe(r, silent, true)).toContainEqual({ path: "nodes.code.reads", message: "Quiet produces no output for Builder to read. Remove it from Reads from." });
+    const r = recipe({ ...local, nodes: { ...local.nodes, code: { use: "write-code", reads: ["spec"] }, spec: { use: "quiet" } } });
+    expect(checkRecipe(r, silent, true)).toContainEqual({ path: "nodes.code.reads", message: "Quiet produces no output for Write Code to read. Remove it from Reads from." });
   });
 
   it("rejects a successful connection to End from a fail outcome", () => {
@@ -190,12 +190,12 @@ describe("phase 1 gate: shipped templates", () => {
     expect(lib.recipes.has("feature-to-pr")).toBe(true);
     for (const recipe of lib.recipes.values()) {
       expect(recipe.start).toBe("spec");
-      expect(recipe.nodes.spec).toMatchObject({ use: "spec-reviewer", reads: [] });
+      expect(recipe.nodes.spec).toMatchObject({ use: "review-spec", reads: [] });
     }
-    expect(lib.nodes.get("spec-reviewer")).toMatchObject({
-      name: "spec-reviewer",
+    expect(lib.nodes.get("review-spec")).toMatchObject({
+      name: "review-spec",
       description: "Checks the job's spec against the code: completes acceptance criteria, test cases and interfaces, asks when something is unclear, or rejects it with the reason.",
-      prompt: "spec-reviewer.md",
+      prompt: "review-spec.md",
       outcomes: ["success", "rejected"],
       outputs: { success: "spec", rejected: "feedback" },
       changesFiles: false,
@@ -203,7 +203,7 @@ describe("phase 1 gate: shipped templates", () => {
     for (const name of ["check-ci", "open-pr", "git-push"]) {
       expect(lib.nodes.get(name)).toMatchObject({ kind: "command", account: "project.account", filesAccess: "none" });
     }
-    expect(lib.nodes.get("post-delivery-to-ticket")).toMatchObject({ kind: "agent", changesFiles: false });
+    expect(lib.nodes.get("link-pr-on-ticket")).toMatchObject({ kind: "agent", changesFiles: false });
     expect(lib.nodes.get("git-commit")).toMatchObject({ kind: "command", filesAccess: "write" });
     expect(lib.nodes.get("git-rebase")).toMatchObject({ kind: "command", filesAccess: "write" });
     expect(lib.nodes.get("typecheck")).toMatchObject({ kind: "command", filesAccess: "read" });
@@ -269,24 +269,24 @@ describe("phase 1 gate: shipped templates", () => {
       return named.length ? [[name, named]] : [];
     });
     expect(extras).toEqual([
-      ["builder", ["tests_disputed"]],
-      ["code-reviewer", ["approved", "changes_requested"]],
       ["git-rebase", ["rebase_conflict"]],
       ["human-code-review", ["approved", "changes_requested", "rejected"]],
       ["human-decision", ["yes", "no"]],
       ["human-report-review", ["approved", "changes_requested", "rejected"]],
-      ["spec-reviewer", ["rejected"]],
+      ["review-code", ["approved", "changes_requested"]],
+      ["review-spec", ["rejected"]],
+      ["write-code", ["tests_disputed"]],
     ]);
   });
 
   it("ships a final Agent for the ticket update and leaves other Agent outcomes alone", async () => {
     const { nodes, recipes } = await loadTemplates(shippedTemplates);
     expect([...nodes.keys()].filter((name) => /^(?:github|gitlab|jira(?:-mcp)?)-(?:issue-comment|ticket-read|ticket-search)$/.test(name))).toEqual([]);
-    expect(nodes.get("post-delivery-to-ticket")).toMatchObject({
+    expect(nodes.get("link-pr-on-ticket")).toMatchObject({
       kind: "agent", tracker: { access: "read-write", account: "project.account" }, outcomes: ["success", "failure"], failOutcomes: ["failure"],
     });
-    expect(recipes.get("bugfix-to-pr")?.nodes.comment).toMatchObject({ use: "post-delivery-to-ticket", reads: ["pr"] });
-    for (const name of ["approver", "tests-writer", "write-pr"]) expect(nodes.get(name)?.outcomes).toEqual(["success"]);
+    expect(recipes.get("bugfix-to-pr")?.nodes.comment).toMatchObject({ use: "link-pr-on-ticket", reads: ["pr"] });
+    for (const name of ["brief-review", "write-tests", "write-pr"]) expect(nodes.get(name)?.outcomes).toEqual(["success"]);
   });
 
   it("ships Command scripts with their node definitions and reads parameters from the environment", async () => {
@@ -298,13 +298,60 @@ describe("phase 1 gate: shipped templates", () => {
     expect(nodes.get("vitest")).not.toHaveProperty("command");
   });
 
+  it("accepts a recipe that writes the spec before reviewing it", async () => {
+    const { nodes } = await loadTemplates(shippedTemplates);
+    const recipe: Recipe = Recipe.parse({
+      name: "ticket-to-code",
+      description: "Write the spec from the ticket, review it, then write the tests and the code",
+      start: "write-spec",
+      nodes: {
+        "write-spec": { use: "write-spec" },
+        spec: { use: "review-spec", reads: ["write-spec"] },
+        tests: { use: "write-tests", reads: ["spec", "code"] },
+        code: { use: "write-code", reads: ["spec", "tests"] },
+      },
+      edges: [
+        { from: "write-spec", on: "success", to: "spec" },
+        { from: "spec", on: "success", to: "tests" },
+        { from: "tests", on: "success", to: "code" },
+        { from: "code", on: "tests_disputed", to: "tests", maxRounds: 2 },
+      ],
+      ends: [
+        { from: "spec", on: "rejected", result: "not_delivered" },
+        { from: "code", on: "success", result: "succeeded" },
+      ],
+    });
+    expect(checkRecipe(recipe, nodes, true)).toEqual([]);
+  });
+
+  it("ships Write Spec and the language command nodes", async () => {
+    const { nodes } = await loadTemplates(shippedTemplates);
+    expect(nodes.get("write-spec")).toMatchObject({
+      kind: "agent",
+      prompt: "write-spec.md",
+      outcomes: ["success"],
+      outputs: { success: "spec" },
+      changesFiles: false,
+    });
+    expect(nodes.get("biome-check")).toMatchObject({ kind: "command", script: "npx --no-install biome check .", filesAccess: "read" });
+    expect(nodes.get("prettier-check")).toMatchObject({ kind: "command", script: "npx --no-install prettier --check .", filesAccess: "read" });
+    expect(nodes.get("ruff-check")).toMatchObject({ kind: "command", script: "ruff check .", filesAccess: "read" });
+    expect(nodes.get("ruff-format-check")).toMatchObject({ kind: "command", script: "ruff format --check .", filesAccess: "read" });
+    expect(nodes.get("mypy")).toMatchObject({ kind: "command", script: "mypy .", filesAccess: "read" });
+    expect(nodes.get("pytest")).toMatchObject({ kind: "command", script: "pytest", filesAccess: "read" });
+    expect(nodes.get("cargo-fmt-check")).toMatchObject({ kind: "command", script: "cargo fmt --all -- --check", filesAccess: "read" });
+    expect(nodes.get("vitest-fails")).toMatchObject({ kind: "command", script: expect.stringContaining("vitest"), filesAccess: "read" });
+    expect(nodes.get("pytest-fails")).toMatchObject({ kind: "command", script: expect.stringContaining("pytest"), filesAccess: "read" });
+    expect(nodes.get("cargo-tests-fail")).toMatchObject({ kind: "command", script: expect.stringContaining("cargo test"), filesAccess: "read" });
+  });
+
   it("ships independent sessions for reviewers and shared sessions for the other agents", async () => {
     const { nodes } = await loadTemplates(shippedTemplates);
     const sessions: [string, string][] = [...nodes.values()].flatMap((node): [string, string][] =>
       node.kind === "agent" ? [[node.name, node.agentSession]] : []);
     expect(sessions.sort(([a], [b]) => a.localeCompare(b))).toEqual([
-      ["approver", "new"], ["builder", "job"], ["code-reviewer", "new"], ["post-delivery-to-ticket", "job"],
-      ["resolve-conflicts", "job"], ["spec-reviewer", "job"], ["tests-writer", "job"], ["write-pr", "job"],
+      ["brief-review", "new"], ["link-pr-on-ticket", "job"], ["resolve-conflicts", "job"], ["review-code", "new"],
+      ["review-spec", "job"], ["write-code", "job"], ["write-pr", "job"], ["write-spec", "job"], ["write-tests", "job"],
     ]);
   });
 });

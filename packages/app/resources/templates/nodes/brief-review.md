@@ -1,4 +1,4 @@
-Act as the approver.
+Act as the brief reviewer.
 
 Classify every hunk in the job's changes for human review.
 

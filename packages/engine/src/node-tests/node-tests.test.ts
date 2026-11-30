@@ -127,6 +127,13 @@ async function fakeNpm(root: string, body: string): Promise<void> {
   vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
 }
 
+async function fakeTool(root: string, name: string, body: string): Promise<void> {
+  const bin: string = join(root, "bin");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+}
+
 const command = (extra: object = {}) => Node.parse({
   name: "write", description: "Write a file", kind: "command",
   script: "printf 'changed\n' > hello.txt",
@@ -254,6 +261,47 @@ describe("node tests", () => {
       await close();
     }
   });
+
+  it("runs the shipped TypeScript and Python command nodes on the sample", async () => {
+    const { root, call, close } = await setup();
+    try {
+      await fakeTool(root, "npx", 'case "$*" in *vitest*--version*) exit 0 ;; *vitest*) exit 1 ;; *) exit 0 ;; esac');
+      for (const name of ["biome-check", "prettier-check", "vitest-fails"]) {
+        const { id } = await call("runNodeTest", { body: { node: await shippedNode(name), inputs: {}, sidecars: {} } });
+        expect(await finished(call, id)).toMatchObject({ state: "completed", outcome: "success" });
+      }
+      await fakeTool(root, "ruff", "exit 0");
+      await fakeTool(root, "mypy", "exit 0");
+      for (const name of ["ruff-check", "ruff-format-check", "mypy"]) {
+        const { id } = await call("runNodeTest", { body: { node: await shippedNode(name), inputs: {}, sidecars: {} } });
+        expect(await finished(call, id)).toMatchObject({ state: "completed", outcome: "success" });
+      }
+      await fakeTool(root, "pytest", "exit 0");
+      const pass = await call("runNodeTest", { body: { node: await shippedNode("pytest"), inputs: {}, sidecars: {} } });
+      expect(await finished(call, pass.id)).toMatchObject({ state: "completed", outcome: "success" });
+      await fakeTool(root, "pytest", '[ "$1" = "--version" ] && exit 0\nexit 1');
+      const fails = await call("runNodeTest", { body: { node: await shippedNode("pytest-fails"), inputs: {}, sidecars: {} } });
+      expect(await finished(call, fails.id)).toMatchObject({ state: "completed", outcome: "success" });
+    } finally {
+      vi.unstubAllEnvs();
+      await close();
+    }
+  }, 30_000);
+
+  it("runs the shipped Rust command nodes on the sample", async () => {
+    const { root, call, close } = await setup();
+    try {
+      await fakeTool(root, "cargo", "exit 0");
+      const fmt = await call("runNodeTest", { body: { node: await shippedNode("cargo-fmt-check"), inputs: {}, sidecars: {} } });
+      expect(await finished(call, fmt.id)).toMatchObject({ state: "completed", outcome: "success" });
+      await fakeTool(root, "cargo", '[ "$1" = "test" ] && [ "$2" = "--no-run" ] && exit 0\n[ "$1" = "test" ] && exit 1\nexit 0');
+      const fails = await call("runNodeTest", { body: { node: await shippedNode("cargo-tests-fail"), inputs: {}, sidecars: {} } });
+      expect(await finished(call, fails.id)).toMatchObject({ state: "completed", outcome: "success" });
+    } finally {
+      vi.unstubAllEnvs();
+      await close();
+    }
+  }, 30_000);
 
   it("resets after a commit and a deleted file", async () => {
     const { call, close } = await setup();

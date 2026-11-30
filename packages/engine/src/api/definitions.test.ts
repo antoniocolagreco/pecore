@@ -149,22 +149,29 @@ describe("definition routes", () => {
     }
   });
 
-  it("lists Spec Reviewer in the palette and the shipped recipes that use it", async () => {
+  it("lists Review Spec and Write Spec in the palette and the shipped recipes that use them", async () => {
     const { call, close } = await apiProject();
     try {
       const nodes: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/nodes" } });
-      const reviewer: DefinitionEntry | undefined = nodes.find(({ path }) => path === "templates/nodes/spec-reviewer.json");
+      const reviewer: DefinitionEntry | undefined = nodes.find(({ path }) => path === "templates/nodes/review-spec.json");
       expect(Node.parse(reviewer?.value)).toMatchObject({
-        name: "spec-reviewer",
+        name: "review-spec",
         description: "Checks the job's spec against the code: completes acceptance criteria, test cases and interfaces, asks when something is unclear, or rejects it with the reason.",
         outcomes: ["success", "rejected"],
         outputs: { success: "spec", rejected: "feedback" },
+      });
+      const writer: DefinitionEntry | undefined = nodes.find(({ path }) => path === "templates/nodes/write-spec.json");
+      expect(Node.parse(writer?.value)).toMatchObject({
+        name: "write-spec",
+        outcomes: ["success"],
+        outputs: { success: "spec" },
+        changesFiles: false,
       });
       expect(nodes.some(({ path }) => path === "templates/nodes/spec-writer.json")).toBe(false);
       const recipes: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/recipes" } });
       for (const name of ["feature-to-pr", "feature-to-local-commit", "bugfix-to-pr"]) {
         const recipe: DefinitionEntry | undefined = recipes.find(({ path }) => path === `templates/recipes/${name}.json`);
-        expect(Recipe.parse(recipe?.value).nodes.spec).toMatchObject({ use: "spec-reviewer" });
+        expect(Recipe.parse(recipe?.value).nodes.spec).toMatchObject({ use: "review-spec" });
       }
     } finally {
       await close();
@@ -227,7 +234,7 @@ describe("definition routes", () => {
     const { call, close } = await apiProject();
     try {
       const bundled: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/icons" } });
-      expect(bundled.map(({ path }) => path)).toContain("templates/icons/node-spec-reviewer.svg");
+      expect(bundled.map(({ path }) => path)).toContain("templates/icons/node-review-spec.svg");
       expect(bundled.map(({ path }) => path)).toContain("templates/icons/node-human-code-review.svg");
       expect(bundled.map(({ path }) => path)).toContain("templates/icons/node-human-report-review.svg");
       expect(bundled.flatMap(({ errors }) => errors)).toEqual([]);

@@ -1,4 +1,4 @@
-Act as the builder.
+Act as the code writer.
 
 Fill the interface stubs and implement the behavior in the accepted spec.
 

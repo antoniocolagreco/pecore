@@ -15,15 +15,15 @@ const feature = {
     { from: "pr", on: "failure", result: "failed" },
   ],
   nodes: {
-    spec: { use: "spec-reviewer" },
-    tests: { use: "tests-writer", reads: ["spec", "tests-check", "code"] },
+    spec: { use: "review-spec" },
+    tests: { use: "write-tests", reads: ["spec", "tests-check", "code"] },
     "tests-check": { use: "typecheck" },
-    code: { use: "builder", reads: ["spec", "lint", "types", "test", "review", "human"] },
+    code: { use: "write-code", reads: ["spec", "lint", "types", "test", "review", "human"] },
     lint: { use: "eslint" },
     types: { use: "typecheck" },
     test: { use: "vitest", params: { suite: "unit" } },
-    review: { use: "code-reviewer", reads: ["spec", "lint", "types", "test"], agent: { providerNot: ["code"] } },
-    approve: { use: "approver", reads: ["spec", "review"] },
+    review: { use: "review-code", reads: ["spec", "lint", "types", "test"], agent: { providerNot: ["code"] } },
+    approve: { use: "brief-review", reads: ["spec", "review"] },
     human: { use: "human-code-review", reads: ["approve"] },
     commit: { use: "git-commit", requires: ["lint", "types", "test", "human"] },
     rebase: { use: "git-rebase" },
@@ -65,14 +65,14 @@ const issues = (value: unknown) => {
 
 describe("recipe schema", () => {
   it("validates agent step overrides", () => {
-    const step: RecipeNode = RecipeNode.parse({ use: "builder", agentId: "reviewer", agentSession: "new" });
+    const step: RecipeNode = RecipeNode.parse({ use: "write-code", agentId: "reviewer", agentSession: "new" });
     expect(step).toMatchObject({ agentId: "reviewer", agentSession: "new" });
-    expect(RecipeNode.parse({ use: "builder" })).not.toHaveProperty("agentSession");
+    expect(RecipeNode.parse({ use: "write-code" })).not.toHaveProperty("agentSession");
     for (const agentSession of ["job", "node", "new"]) {
-      expect(RecipeNode.parse({ use: "builder", agentSession })).toMatchObject({ agentSession });
+      expect(RecipeNode.parse({ use: "write-code", agentSession })).toMatchObject({ agentSession });
     }
-    expect(RecipeNode.safeParse({ use: "builder", agentSession: "isolated" }).success).toBe(false);
-    expect(RecipeNode.safeParse({ use: "builder", agentId: "assistant" }).success).toBe(false);
+    expect(RecipeNode.safeParse({ use: "write-code", agentSession: "isolated" }).success).toBe(false);
+    expect(RecipeNode.safeParse({ use: "write-code", agentId: "assistant" }).success).toBe(false);
   });
 
   it("accepts the feature recipe of design 3.2", () => {
@@ -89,19 +89,19 @@ describe("recipe schema", () => {
   });
 
   it("rejects two edges with the same from and on", () => {
-    expect(issues({ ...feature, edges: [...feature.edges, { from: "spec", on: "success", to: "code" }] })).toContain("edges.23: Spec Reviewer has two connections for Success. Keep only one.");
+    expect(issues({ ...feature, edges: [...feature.edges, { from: "spec", on: "success", to: "code" }] })).toContain("edges.23: Review Spec has two connections for Success. Keep only one.");
   });
 
   it("rejects edges, start and requires that name missing nodes", () => {
     expect(issues({ ...feature, start: "nope" })).toContain("start: Start points to Nope, which is missing. Connect Start to an existing step.");
-    expect(issues({ ...feature, edges: [{ from: "spec", on: "success", to: "nope" }] })).toContain("edges.0.to: Spec Reviewer connects to Nope, which is missing. Choose another destination.");
+    expect(issues({ ...feature, edges: [{ from: "spec", on: "success", to: "nope" }] })).toContain("edges.0.to: Review Spec connects to Nope, which is missing. Choose another destination.");
     expect(issues({ ...feature, nodes: { ...feature.nodes, commit: { use: "git-commit", requires: ["nope"] } } })).toContain("nodes.commit.requires.0: Git Commit requires Nope, which is missing. Choose an existing step in Requires.");
   });
 
   it("reads only recipe nodes, each once", () => {
-    expect(issues({ ...feature, nodes: { ...feature.nodes, code: { use: "builder", reads: ["spec", "review"] } } })).toEqual([]);
-    expect(issues({ ...feature, nodes: { ...feature.nodes, code: { use: "builder", reads: ["nope"] } } })).toContain("nodes.code.reads.0: Builder reads from Nope, which is missing. Choose an existing step in Reads from.");
-    expect(issues({ ...feature, nodes: { ...feature.nodes, code: { use: "builder", reads: ["spec", "spec"] } } })).toContain("nodes.code.reads: Builder reads the same step twice. Select it once in Reads from.");
+    expect(issues({ ...feature, nodes: { ...feature.nodes, code: { use: "write-code", reads: ["spec", "review"] } } })).toEqual([]);
+    expect(issues({ ...feature, nodes: { ...feature.nodes, code: { use: "write-code", reads: ["nope"] } } })).toContain("nodes.code.reads.0: Write Code reads from Nope, which is missing. Choose an existing step in Reads from.");
+    expect(issues({ ...feature, nodes: { ...feature.nodes, code: { use: "write-code", reads: ["spec", "spec"] } } })).toContain("nodes.code.reads: Write Code reads the same step twice. Select it once in Reads from.");
   });
 
   it("requires connections to End in a recipe with steps", () => {
@@ -111,6 +111,6 @@ describe("recipe schema", () => {
   });
 
   it("rejects providerNot targets that are not recipe nodes", () => {
-    expect(issues({ ...feature, nodes: { ...feature.nodes, review: { use: "code-reviewer", agent: { providerNot: ["coder"] } } } })).toContain("nodes.review.agent.providerNot.0: The provider restriction on Code Reviewer refers to Coder, which is missing. Choose an existing Agent step.");
+    expect(issues({ ...feature, nodes: { ...feature.nodes, review: { use: "review-code", agent: { providerNot: ["coder"] } } } })).toContain("nodes.review.agent.providerNot.0: The provider restriction on Review Code refers to Coder, which is missing. Choose an existing Agent step.");
   });
 });

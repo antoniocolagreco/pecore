@@ -9,15 +9,15 @@
     { "from": "commit", "on": "failure", "result": "failed" }
   ],
   "nodes": {
-    "spec": { "use": "spec-reviewer" },
-    "tests": { "use": "tests-writer", "reads": ["spec", "tests-check", "code"] },
+    "spec": { "use": "review-spec" },
+    "tests": { "use": "write-tests", "reads": ["spec", "tests-check", "code"] },
     "tests-check": { "use": "typecheck" },
-    "code": { "use": "builder", "reads": ["spec", "lint", "types", "test", "review", "human"] },
+    "code": { "use": "write-code", "reads": ["spec", "lint", "types", "test", "review", "human"] },
     "lint": { "use": "eslint" },
     "types": { "use": "typecheck" },
     "test": { "use": "vitest" },
-    "review": { "use": "code-reviewer", "reads": ["spec", "lint", "types", "test"] },
-    "approve": { "use": "approver", "reads": ["spec", "review"] },
+    "review": { "use": "review-code", "reads": ["spec", "lint", "types", "test"] },
+    "approve": { "use": "brief-review", "reads": ["spec", "review"] },
     "human": { "use": "human-code-review", "reads": ["approve"] },
     "commit": { "use": "git-commit", "requires": ["lint", "types", "test", "human"] }
   },

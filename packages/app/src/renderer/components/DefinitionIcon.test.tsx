@@ -6,10 +6,10 @@ import { DefinitionIconField, definitionIconName } from "./DefinitionIcon";
 afterEach(cleanup);
 
 it("uses an icon named after the node, or its default", () => {
-  const icons = new Map([["node-spec-reviewer", 'url("spec-reviewer")'], ["node-human-code-review", 'url("human-code-review")']]);
-  expect(definitionIconName(icons, "node", "spec-reviewer")).toBe("node-spec-reviewer");
+  const icons = new Map([["node-review-spec", 'url("review-spec")'], ["node-human-code-review", 'url("human-code-review")']]);
+  expect(definitionIconName(icons, "node", "review-spec")).toBe("node-review-spec");
   expect(definitionIconName(icons, "node", "human-code-review")).toBe("node-human-code-review");
-  expect(definitionIconName(icons, "node", "builder")).toBe("node-default");
+  expect(definitionIconName(icons, "node", "write-code")).toBe("node-default");
 });
 
 it.each(["node", "recipe"] as const)("offers the menu icons and lock for a %s", async (type) => {

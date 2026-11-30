@@ -808,7 +808,7 @@ it("searches projects and jobs with @ without listing shared templates", async (
   jobs = [job];
   definitions = {
     "templates/recipes": [definition("templates/recipes/feature.json", "feature")],
-    "templates/nodes": [definition("templates/nodes/builder.json", "builder")],
+    "templates/nodes": [definition("templates/nodes/write-code.json", "write-code")],
   };
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);
@@ -817,32 +817,32 @@ it("searches projects and jobs with @ without listing shared templates", async (
   expect(await screen.findByText("Shop")).toBeTruthy();
   expect(await screen.findByText("Fix login timeout")).toBeTruthy();
   expect(screen.queryByText("feature")).toBeNull();
-  expect(screen.queryByText("builder")).toBeNull();
+  expect(screen.queryByText("write-code")).toBeNull();
   expect(screen.queryByText("Template recipe")).toBeNull();
   expect(screen.queryByText("Template node")).toBeNull();
   expect(api.call).not.toHaveBeenCalledWith("listDefinitions", expect.anything());
 });
 
-it("does not list the Approver node template with @", async () => {
-  definitions = { "templates/nodes": [definition("templates/nodes/approver.json", "approver")] };
+it("does not list the Brief Review node template with @", async () => {
+  definitions = { "templates/nodes": [definition("templates/nodes/brief-review.json", "brief-review")] };
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);
   const editor: HTMLTextAreaElement = await messageBox();
-  await user.type(editor, "@appr");
+  await user.type(editor, "@brie");
   expect(await screen.findByText("No matches")).toBeTruthy();
-  expect(screen.queryByText("approver")).toBeNull();
+  expect(screen.queryByText("brief-review")).toBeNull();
   expect(screen.queryByText("Template node")).toBeNull();
 });
 
 it("does not list a project's node template with @", async () => {
   projects = [{ id: "demo", project: { name: "Shop", recipes: [] }, creating: null, errors: [] } as unknown as ProjectView];
-  definitions = { "projects/demo/nodes": [definition("projects/demo/nodes/approver.json", "approver")] };
+  definitions = { "projects/demo/nodes": [definition("projects/demo/nodes/brief-review.json", "brief-review")] };
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
   render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
   const editor: HTMLTextAreaElement = await messageBox();
-  await user.type(editor, "@appr");
+  await user.type(editor, "@brie");
   expect(await screen.findByText("No matches")).toBeTruthy();
-  expect(screen.queryByText("approver")).toBeNull();
+  expect(screen.queryByText("brief-review")).toBeNull();
   expect(screen.queryByText("Node")).toBeNull();
   expect(api.call).not.toHaveBeenCalledWith("listDefinitions", { query: { dir: "projects/demo/nodes" } });
 });

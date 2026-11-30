@@ -1,5 +1,5 @@
 {
-  "name": "post-delivery-to-ticket",
+  "name": "link-pr-on-ticket",
   "description": "Link the delivered pull request on the job's ticket.",
   "kind": "agent",
   "agent": { "tier": "standard" },
@@ -7,7 +7,7 @@
   "changesFiles": false,
   "timeoutSec": 300,
   "retry": 0,
-  "prompt": "post-delivery-to-ticket.md",
+  "prompt": "link-pr-on-ticket.md",
   "outcomes": ["success", "failure"],
   "failOutcomes": ["failure"]
 }

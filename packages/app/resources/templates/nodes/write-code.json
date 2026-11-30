@@ -1,9 +1,9 @@
 {
-  "name": "builder",
+  "name": "write-code",
   "tags": ["implementation"],
   "description": "Implements the spec by filling the stubs until the tests pass; never edits tests; reports a test it believes is wrong instead of changing it",
   "kind": "agent",
-  "prompt": "builder.md",
+  "prompt": "write-code.md",
   "agent": { "tier": "strong" },
   "outcomes": ["success", "tests_disputed"],
   "outputs": { "tests_disputed": "feedback" },

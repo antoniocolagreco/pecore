@@ -579,7 +579,7 @@ it("restores the selected tab on Back and Forward", async () => {
 
 it("edits the template's agent session and keeps the changesFiles field", async () => {
   const node: Node = Node.parse({
-    name: "builder", description: "Build the change", kind: "agent", prompt: "builder.md", outcomes: ["done"],
+    name: "write-code", description: "Write the change", kind: "agent", prompt: "write-code.md", outcomes: ["done"],
     changesFiles: false, timeoutSec: 60, agent: { tier: "standard" },
   });
   api.call.mockImplementation(async (route: string, input?: RouteInput<"getDefinition">) => {
@@ -592,7 +592,7 @@ it("edits the template's agent session and keeps the changesFiles field", async 
     if (route === "getAccounts") return { value: { accounts: [] } };
     throw new Error(`Unexpected route ${route}`);
   });
-  const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: ["/edit/node/templates/nodes/builder.json"] });
+  const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: ["/edit/node/templates/nodes/write-code.json"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   const session: HTMLElement = await screen.findByRole("combobox", { name: "Agent session" });

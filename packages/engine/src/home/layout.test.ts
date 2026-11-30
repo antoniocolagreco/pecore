@@ -26,7 +26,7 @@ describe("PECORE_HOME layout", () => {
       expect(catalog.node("git-commit")).toMatchObject({ kind: "command", script: expect.stringContaining("git commit") });
       expect(catalog.content("git-commit.sh")).toBeNull();
       expect(catalog.recipe("feature-to-pr")).toMatchObject({ name: "feature-to-pr", start: "spec", nodes: { spec: { reads: [] } } });
-      const node: Node = Node.parse({ name: "builder", kind: "human", interface: "decision", description: "Mine", outcomes: ["accept"] });
+      const node: Node = Node.parse({ name: "write-code", kind: "human", interface: "decision", description: "Mine", outcomes: ["accept"] });
       catalog.saveNode(node);
       catalog.saveContent("custom.md", "My context");
       catalog.saveRecipe(Recipe.parse({ name: "old-shipped", description: "Retired" }), true);
@@ -37,11 +37,11 @@ describe("PECORE_HOME layout", () => {
       db.db.prepare("UPDATE catalog_version SET format = ?").run("old");
       await seedTemplates(catalog, shippedTemplates);
 
-      expect(catalog.node("builder")).toMatchObject(node);
+      expect(catalog.node("write-code")).toMatchObject(node);
       expect(catalog.content("custom.md")).toBe("My context");
       expect(catalog.recipe("old-shipped")).toBeNull();
       expect(catalog.recipe("my-recipe")).toMatchObject({ description: "Kept" });
-      expect(catalog.content("spec-reviewer.md")).toContain("Open relevant attachments");
+      expect(catalog.content("review-spec.md")).toContain("Open relevant attachments");
       expect(db.db.prepare("SELECT format FROM catalog_version").pluck().get()).toBe(templatesFormat);
     } finally {
       db.close();
