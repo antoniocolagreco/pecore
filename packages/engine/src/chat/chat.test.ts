@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiClient, Node, Recipe } from "@pecore/schemas";
+import { apiClient, atlassianAccount, Node, Recipe } from "@pecore/schemas";
 import type { ChatDetail, LiveMessage } from "@pecore/schemas";
 import { FakeForge, forgeAccount } from "../../test/fake-forge";
 import { createProjectWithRecipes } from "../../test/project";
@@ -14,10 +14,12 @@ import { shippedTemplates, tempDir } from "../../test/tmp";
 import { definitionOperations } from "../api/routes/definitions";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
+import * as trackerBridge from "../accounts/atlassian";
 import { jobRequestHash } from "../jobs/request";
 import { Engine } from "../main";
 import { workdirOf } from "../workdir/worktrees";
 import { callNodeTool } from "./node-tools";
+import { clearTrackerToolCache } from "./tracker-tools";
 import * as webPage from "./web-page";
 
 const fakeAgent = fileURLToPath(new URL("../../../agents/test/fake-agent/agent.mjs", import.meta.url));
@@ -1529,6 +1531,38 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
     } finally {
       await writeFile(join(t.root, "done"), "");
       await t.close();
+    }
+  }, 30000);
+
+  it("keeps the chat tool list when a tracker login fails", async () => {
+    const t = await setup((root) => [[
+      ...init(),
+      ...newSession,
+      { expect: "session/prompt" },
+      { waitFile: join(root, "done") },
+      ...replyWith("Listed."),
+    ]]);
+    try {
+      const current = t.engine.global().accounts.accounts;
+      await setTestConfiguration(engineHome, "accounts", { accounts: [...current, atlassianAccount] });
+      await t.engine.reloadGlobal();
+      clearTrackerToolCache();
+      vi.spyOn(trackerBridge, "trackerBridgeTools").mockRejectedValue(new trackerBridge.TrackerMcpAuthError(atlassianAccount.id, "atlassian"));
+      await t.call("sendChatMessage", { body: { text: "List the tools" } });
+      await until(() => existsSync(tokenFileOf("assistant")));
+      const m = mcp(tokenFileOf("assistant"));
+      try {
+        const names: string[] = (await m.rpc("tools/list", {})).result!.tools!.map(({ name }) => name);
+        expect(names).toEqual(expect.arrayContaining(["read_forge", "read_ticket", "search_tickets", "write_knowledge", "write_template", "delegate_to_pm"]));
+        expect(names.some((name) => name.startsWith("atlassian_"))).toBe(false);
+      } finally {
+        m.close();
+      }
+    } finally {
+      await writeFile(join(t.root, "done"), "");
+      await t.close();
+      clearTrackerToolCache();
+      vi.restoreAllMocks();
     }
   }, 30000);
 

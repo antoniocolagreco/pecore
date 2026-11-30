@@ -2,6 +2,7 @@ import { atlassianAccount, linearAccount } from "@pecore/schemas";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { apiProject } from "../../test/api-project";
 import { callProjectTracker, callTrackerRead, NodeProposal, runApprovedNode } from "./node-tools";
+import { clearTrackerToolCache } from "./tracker-tools";
 import type { Engine } from "../main";
 import type * as Atlassian from "../accounts/atlassian";
 import * as jira from "../accounts/jira";
@@ -21,6 +22,10 @@ vi.mock("../accounts/atlassian", async (importOriginal) => {
       if (name === "getAccessibleAtlassianResources") return { resources: [{ cloudId: "cloud-team", url: "https://team.atlassian.net", products: [{ id: "jira" }] }] };
       return { site: args.cloudId ?? null, key: args.issueIdOrKey ?? null };
     },
+    trackerBridgeTools: async (_account: string, server: string) => server === "atlassian" ? [
+      { name: "getJiraIssue", description: "Read an issue", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+      { name: "searchJiraIssuesUsingJql", description: "Search issues", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+    ] : [],
   };
 });
 
@@ -31,6 +36,7 @@ beforeEach(() => {
 afterEach(() => {
   state.calls.length = 0;
   state.expired = true;
+  clearTrackerToolCache();
   vi.restoreAllMocks();
 });
 

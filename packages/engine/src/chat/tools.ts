@@ -379,7 +379,7 @@ export function chatTools(engine: Engine): {
   const allowed = (access: ChatAccess, name: string): boolean => Object.hasOwn(tools, name) && names[access](name);
   return {
     list: async (access, project) => {
-      const trackerReads = access === "question" ? [] : await listTrackerRead(engine, project);
+      const trackerReads = access === "question" ? [] : await listTrackerRead(engine, project).catch(() => []);
       return [
         ...Object.entries(tools).filter(([name]) => allowed(access, name)).map(([name, { description, inputSchema }]) => ({ name, description, inputSchema })),
         ...trackerReads.map(({ name, description, inputSchema }) => ({ name, description, inputSchema: inputSchema as ToolInputSchema })),

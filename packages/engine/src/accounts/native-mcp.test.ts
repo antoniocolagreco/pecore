@@ -23,6 +23,7 @@ afterEach(async () => {
   setBrowserOpener(() => undefined);
   vi.restoreAllMocks();
   trackerServers.atlassian.url = original.url;
+  trackerServers.atlassian.listUrl = original.listUrl;
   trackerServers.atlassian.authHost = original.authHost;
   trackerServers.linear.url = originalLinear.url;
   trackerServers.linear.authHost = originalLinear.authHost;
@@ -59,14 +60,16 @@ type MockControl = {
   workspace: string;
   echoRefreshToken: boolean;
   userInfo: Record<string, unknown> | undefined;
+  requests: string[];
 };
 
 async function mockMcp(): Promise<{ base: string; control: MockControl }> {
-  const control: MockControl = { tokenMode: "ok", stateMode: "ok", hang: false, tokenRequests: 0, unauthorized: false, workspace: "workspace-one", echoRefreshToken: false, userInfo: undefined };
+  const control: MockControl = { tokenMode: "ok", stateMode: "ok", hang: false, tokenRequests: 0, unauthorized: false, workspace: "workspace-one", echoRefreshToken: false, userInfo: undefined, requests: [] };
   const http = createServer((request, response) => {
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     const url = new URL(request.url ?? "/", base);
     if (url.pathname === "/mcp") {
+      control.requests.push(`${url.pathname}${url.search}`);
       if (control.hang) return;
       const auth = request.headers.authorization;
       if (control.unauthorized || (auth !== "Bearer test-access" && auth !== "Bearer refreshed-access")) {
@@ -212,6 +215,7 @@ it("reports authentication without opening a browser or registering a client whe
 
 async function login(mock: { base: string }, home: string): Promise<void> {
   trackerServers.atlassian.url = `${mock.base}/mcp`;
+  trackerServers.atlassian.listUrl = `${mock.base}/mcp`;
   trackerServers.atlassian.authHost = new URL(mock.base).hostname;
   setMcpHome(home);
   await checkTrackerBridge("atlassian", "atlassian", {
@@ -311,8 +315,30 @@ it("opens the browser for a Linear sign-in and combines user and workspace in th
   expect(opened).not.toHaveBeenCalled();
 });
 
-it("uses the flat Atlassian v2 catalog and the Linear read-only endpoint for read calls", async () => {
-  expect(trackerServers.atlassian.url).toBe("https://mcp.atlassian.com/v2/mcp?tools=all");
+it("lists Atlassian tools from the catalog URL and calls tools on the normal URL", async () => {
+  expect(trackerServers.atlassian.url).toBe("https://mcp.atlassian.com/v2/mcp");
+  expect(trackerServers.atlassian.listUrl).toBe("https://mcp.atlassian.com/v2/mcp?tools=all");
+  setBrowserOpener(() => undefined);
+  const mock = await mockMcp();
+  trackerServers.atlassian.url = `${mock.base}/mcp`;
+  trackerServers.atlassian.listUrl = `${mock.base}/mcp?tools=all`;
+  trackerServers.atlassian.authHost = new URL(mock.base).hostname;
+  const home = await tempDir();
+  setMcpHome(home);
+  await login(mock, home);
+  trackerServers.atlassian.listUrl = `${mock.base}/mcp?tools=all`;
+  mock.control.requests.length = 0;
+  expect((await trackerBridgeTools("atlassian", "atlassian")).map(({ name }) => name))
+    .toEqual(["atlassianUserInfo", "getAccessibleAtlassianResources", "forbidden"]);
+  expect(mock.control.requests).toContain("/mcp?tools=all");
+  expect(mock.control.requests).not.toContain("/mcp");
+  mock.control.requests.length = 0;
+  await trackerBridgeTool("atlassian", "atlassian", "atlassianUserInfo", {});
+  expect(mock.control.requests.length).toBeGreaterThan(0);
+  expect([...new Set(mock.control.requests)]).toEqual(["/mcp"]);
+});
+
+it("uses the Linear read-only endpoint for read calls", async () => {
   expect(trackerServers.linear.readUrl).toBe("https://mcp.linear.app/mcp/readonly");
   setBrowserOpener(() => undefined);
   const mock = await mockMcp();

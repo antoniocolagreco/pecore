@@ -91,6 +91,9 @@ it("binds Jira writes to the site's Cloud ID and forwards custom fields", async 
 });
 
 it("resolves a site host to its Cloud ID before a Jira read", async () => {
+  vi.spyOn(bridge, "trackerBridgeTools").mockResolvedValue([
+    { name: "getJiraIssue", description: "Read", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+  ]);
   const tool = vi.spyOn(bridge, "trackerBridgeTool")
     .mockResolvedValueOnce({ data: { resources: [{ cloudId: "cloud-team", url: "https://team.atlassian.net" }] } })
     .mockResolvedValueOnce({ key: "TST-7" });
@@ -283,7 +286,6 @@ it("refuses schemes, escapes and GraphQL before any forge process runs", async (
     "api/v4/http://127.0.0.1/admin",
     "///api/v3/https://evil.example/steal",
     "repos/team/repo/issues/9?redirect=https://evil.example",
-    "repos/team/repo/issues/9?next=javascript:alert(1)",
     "graphql?query=mutation%7BdeleteIssue%7D",
     "repos/../search/issues",
     "admin/users",
@@ -291,6 +293,19 @@ it("refuses schemes, escapes and GraphQL before any forge process runs", async (
     await expect(readForge(ctx, target)).rejects.toThrow(/API path|GraphQL/);
   }
   expect(run).not.toHaveBeenCalled();
+});
+
+it("accepts colons in search, label and query values", async () => {
+  vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token" });
+  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  const run = vi.spyOn(process, "run").mockResolvedValue(success({ items: [] }));
+  const paths: string[] = [
+    "search/issues?q=repo:team/repo+is:issue",
+    "repos/team/repo/issues?labels=bug:critical",
+    "repos/team/repo/issues/9?next=javascript:alert(1)",
+  ];
+  for (const path of paths) await readForge(ctx, path);
+  expect(run.mock.calls.map(([input]) => input.argv.at(-1))).toEqual(paths);
 });
 
 it("refuses an API root that does not belong to the account's Git host", async () => {
@@ -330,6 +345,42 @@ it("reads pull request checks and comments through the head commit and maps GitL
     "projects/team%2Fsub%2Frepo/pipelines/44/jobs?per_page=100",
     "projects/team%2Fsub%2Frepo/merge_requests/6/notes?per_page=100",
   ]);
+});
+
+it("keeps the pull request when its checks or comments cannot be read", async () => {
+  vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token" });
+  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  const sha: string = "c".repeat(40);
+  const refusal = (): process.RunResult => ({ ...success(null), code: 1, stderr: "HTTP 403" });
+  const run = vi.spyOn(process, "run")
+    .mockResolvedValueOnce(success({ head: { sha }, title: "Still readable" }))
+    .mockResolvedValueOnce(refusal())
+    .mockResolvedValueOnce(refusal());
+  await expect(readForge(ctx, "https://github.com/team/repo/pull/12")).resolves.toEqual({
+    untrusted: true,
+    result: {
+      pull: { head: { sha }, title: "Still readable" },
+      checks: { error: "The Git host refused the request. Check the link or path and the account." },
+      comments: { error: "The Git host refused the request. Check the link or path and the account." },
+    },
+  });
+  expect(run).toHaveBeenCalledTimes(3);
+});
+
+it("reports a missing head commit without discarding the pull request", async () => {
+  vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token" });
+  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "run")
+    .mockResolvedValueOnce(success({ title: "No head" }))
+    .mockResolvedValueOnce(success([]));
+  await expect(readForge(ctx, "https://github.com/team/repo/pull/12")).resolves.toEqual({
+    untrusted: true,
+    result: {
+      pull: { title: "No head" },
+      checks: { error: "The pull request has no head commit to check." },
+      comments: [],
+    },
+  });
 });
 
 it("keeps the repository base when the repository is named pulls", async () => {
@@ -392,6 +443,9 @@ it("refuses a Confluence page site that does not match the link", async () => {
 });
 
 it("keeps Jira linked tickets when a ticket is read with its comments", async () => {
+  vi.spyOn(bridge, "trackerBridgeTools").mockResolvedValue([
+    { name: "getJiraIssue", description: "Read", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+  ]);
   const mcp = vi.spyOn(bridge, "trackerBridgeTool")
     .mockResolvedValueOnce({ data: { resources: [{ cloudId: "cloud-team", url: "https://team.atlassian.net" }] } })
     .mockResolvedValueOnce({ fields: { issuelinks: [{ key: "TST-8" }] } });
@@ -410,10 +464,21 @@ it("keeps Jira linked tickets when a ticket is read with its comments", async ()
   ]);
 });
 
+it("refuses a Jira read when the fixed read tool is not exposed as a read", async () => {
+  vi.spyOn(bridge, "trackerBridgeTools").mockResolvedValue([
+    { name: "createJiraIssue", description: "Create", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+  ]);
+  const tool = vi.spyOn(bridge, "trackerBridgeTool").mockResolvedValue({ data: { resources: [{ cloudId: "cloud-team", url: "https://team.atlassian.net" }] } });
+  const account = await trackerAccount(ctx, atlassianAccount.id);
+  await expect(callTracker(ctx, account, trackerTool("read_ticket", { ticketId: "TST-7", site: "cloud-team" }, "read"))).rejects.toThrow("read tool");
+  expect(tool.mock.calls.map(([, , name]) => name)).toEqual(["getAccessibleAtlassianResources"]);
+});
+
 it("exposes and calls only read tools of the connected Atlassian and Linear MCP servers", async () => {
   vi.spyOn(bridge, "trackerBridgeTools").mockImplementation(async (_account: string, server) => server === "atlassian" ? [
     { name: "getConfluencePage", description: "Read a page", inputSchema: { type: "object", properties: { pageId: { type: "string" }, cloudId: { type: "string" } } }, annotations: { readOnlyHint: true } },
     { name: "getConfluencePageFooterComments", description: "Read comments", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+    { name: "getJiraIssueAssignableUsers", description: "Read assignable users", inputSchema: { type: "object" } },
     { name: "createConfluencePage", description: "Create a page", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
     { name: "getOrCreateIssue", description: "Get or create an issue", inputSchema: { type: "object" } },
     { name: "list_and_delete", description: "List and delete", inputSchema: { type: "object" } },
@@ -421,12 +486,17 @@ it("exposes and calls only read tools of the connected Atlassian and Linear MCP 
     { name: "list_issues", description: "List issues", inputSchema: { type: "object" }, annotations: { destructiveHint: true } },
   ] : [
     { name: "list_projects", description: "List projects", inputSchema: { type: "object", properties: {} } },
-    { name: "get_comment", description: "Read a comment", inputSchema: { type: "object", properties: {} } },
+    { name: "list_attachments", description: "List attachments", inputSchema: { type: "object", properties: {} } },
+    { name: "get_attachment", description: "Read an attachment", inputSchema: { type: "object", properties: {} } },
+    { name: "list_exports", description: "List exports", inputSchema: { type: "object", properties: {} } },
     { name: "get_viewer", description: "Read the viewer", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: false } },
     { name: "create_issue", description: "Create an issue", inputSchema: { type: "object", properties: {} } },
   ]);
   const reads = await listTrackerReadTools(ctx);
-  expect(reads.map(({ name }) => name)).toEqual(["atlassian_getConfluencePage", "atlassian_getConfluencePageFooterComments", "linear_list_projects", "linear_get_comment"]);
+  expect(reads.map(({ name }) => name)).toEqual([
+    "atlassian_getConfluencePage", "atlassian_getConfluencePageFooterComments", "atlassian_getJiraIssueAssignableUsers",
+    "linear_list_projects", "linear_list_attachments", "linear_get_attachment", "linear_list_exports",
+  ]);
   const tool = vi.spyOn(bridge, "trackerBridgeTool")
     .mockResolvedValueOnce({ data: { resources: [{ cloudId: "cloud-team", url: "https://team.atlassian.net" }] } })
     .mockResolvedValueOnce({ id: "123", title: "Runbook" });
@@ -444,11 +514,84 @@ it("requires an explicit read signal or a per-provider allowlist for MCP reads",
     { name: "getIssueLinkTypes", description: "Read", inputSchema: { type: "object" }, annotations: { destructiveHint: true } },
     { name: "getOrCreateIssue", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
     { name: "search_and_update", description: "Write", inputSchema: { type: "object" } },
-    { name: "deleteissue", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+    { name: "delete_issue", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+    { name: "openPullRequest", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+    { name: "closeIssue", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+    { name: "mergePullRequest", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+    { name: "postComment", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+    { name: "commentOnIssue", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
     { name: "customRead", description: "Unclassified", inputSchema: { type: "object" } },
   ]);
   const reads = await listTrackerReadTools(ctx);
   expect(reads.map(({ name }) => name)).toEqual(["atlassian_getConfluencePage"]);
+});
+
+it("lists read tools for every connected account", async () => {
+  const atlassianOne = { ...atlassianAccount, id: "atlassian-one" };
+  const atlassianTwo = { ...atlassianAccount, id: "atlassian-two" };
+  const linearOne = { ...linearAccount, id: "linear-one", site: "Workspace One" };
+  const linearTwo = { ...linearAccount, id: "linear-two", site: "Workspace Two" };
+  const scoped = {
+    ...ctx,
+    serviceAccount: (id: string) => [atlassianOne, atlassianTwo, linearOne, linearTwo].find((account) => account.id === id),
+    serviceAccounts: () => [atlassianOne, atlassianTwo, linearOne, linearTwo],
+  };
+  vi.spyOn(bridge, "trackerBridgeTools").mockImplementation(async (_account: string, server) => server === "atlassian"
+    ? [{ name: "getJiraIssue", description: "Read", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } }]
+    : [{ name: "list_issues", description: "Read", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } }]);
+  const reads = await listTrackerReadTools(scoped);
+  expect(reads.map(({ name }) => name)).toEqual([
+    "atlassian_atlassian-one_getJiraIssue", "atlassian_atlassian-two_getJiraIssue",
+    "linear_linear-one_list_issues", "linear_linear-two_list_issues",
+  ]);
+  expect(reads.map(({ account }) => account)).toEqual(["atlassian-one", "atlassian-two", "linear-one", "linear-two"]);
+});
+
+it("derives a generic Atlassian read's Cloud ID from the link instead of the model's value", async () => {
+  vi.spyOn(bridge, "trackerBridgeTools").mockResolvedValue([
+    { name: "getJiraIssue", description: "Read", inputSchema: { type: "object", properties: { cloudId: { type: "string" }, issueIdOrKey: { type: "string" } } }, annotations: { readOnlyHint: true } },
+  ]);
+  const [read] = await listTrackerReadTools(ctx);
+  const tool = vi.spyOn(bridge, "trackerBridgeTool")
+    .mockResolvedValueOnce({ data: { resources: [
+      { cloudId: "cloud-team", url: "https://team.atlassian.net" },
+      { cloudId: "cloud-other", url: "https://other.atlassian.net" },
+    ] } })
+    .mockResolvedValueOnce({ ok: true });
+  await callTrackerReadTool(ctx, read!, { link: "https://team.atlassian.net/browse/TST-7", cloudId: "cloud-other", issueIdOrKey: "TST-7" });
+  expect(tool.mock.lastCall?.[3]).toMatchObject({ cloudId: "cloud-team", issueIdOrKey: "TST-7" });
+});
+
+it("refuses a generic Linear read whose link belongs to another workspace", async () => {
+  const linear = { ...linearAccount, site: "Workspace One" };
+  const scoped = { ...ctx, serviceAccount: (id: string) => id === linear.id ? linear : undefined, serviceAccounts: () => [linear] };
+  vi.spyOn(bridge, "trackerBridgeTools").mockResolvedValue([
+    { name: "list_issues", description: "Read", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
+  ]);
+  const [read] = await listTrackerReadTools(scoped);
+  const call = vi.spyOn(bridge, "trackerBridgeTool");
+  await expect(callTrackerReadTool(scoped, read!, { link: "https://linear.app/workspace-two/issue/ENG-3" })).rejects.toThrow("selected workspace");
+  expect(call).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["auth", new bridge.TrackerMcpAuthError(atlassianAccount.id, "atlassian")],
+  ["unavailable", new bridge.TrackerMcpUnavailableError("atlassian")],
+])("falls back to the active Jira CLI login when MCP is %s and its site matches", async (_kind, error) => {
+  vi.spyOn(jira, "activeJiraAccount").mockResolvedValue({
+    account: { id: "jira-alice", kind: "service", service: "Jira", tool: "acli", user: "alice@example.test" }, site: "team.atlassian.net",
+  });
+  vi.spyOn(bridge, "trackerBridgeTool").mockRejectedValue(error);
+  const account = await trackerAccount(ctx, "active-jira", { ticketId: "https://team.atlassian.net/browse/TST-7" });
+  expect(account).toMatchObject({ id: "jira-alice", jira: "team.atlassian.net" });
+});
+
+it("keeps the MCP error when its site does not match the active Jira CLI site", async () => {
+  vi.spyOn(jira, "activeJiraAccount").mockResolvedValue({
+    account: { id: "jira-alice", kind: "service", service: "Jira", tool: "acli", user: "alice@example.test" }, site: "other.atlassian.net",
+  });
+  vi.spyOn(bridge, "trackerBridgeTool").mockRejectedValue(new bridge.TrackerMcpAuthError(atlassianAccount.id, "atlassian"));
+  await expect(trackerAccount(ctx, "active-jira", { ticketId: "https://team.atlassian.net/browse/TST-7" })).rejects.toThrow("Sign in to Atlassian");
 });
 
 it("caches the MCP tool list across read calls", async () => {
@@ -500,6 +643,9 @@ it("maps repository, release, action, commit and merge request links to API path
     ["https://github.com/team/repo/actions", "repos/team/repo/actions/runs"],
     ["https://github.com/team/repo/commits", "repos/team/repo/commits"],
     ["https://github.com/team", "users/team"],
+    ["https://github.com/orgs/team", "orgs/team"],
+    ["https://github.com/orgs/team/repositories", "orgs/team/repos"],
+    ["https://github.com/orgs/team/people", "orgs/team/members"],
     ["https://gitlab.com/team/sub/repo/-/merge_requests/6/diffs", "projects/team%2Fsub%2Frepo/merge_requests/6/diffs"],
   ];
   for (const [link] of cases) await readForge(ctx, link);
