@@ -3,11 +3,12 @@ import type { CSSProperties, ReactNode } from "react";
 import { agentColors, commandFilesAccessNote } from "@pecore/schemas";
 import type { ModelAccount, NodeAgent, ProjectManagerIdentity } from "@pecore/schemas";
 import { AgentCard } from "../ds/agent-card";
-import { BoundaryCard, NodeCard } from "../components/NodeCard";
-import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
+import { BoundaryCard, NodeCard } from "../ds/node-card";
+import { AssistantAvatar, ProjectManagerAvatar } from "../ds/project-manager";
 import { AiLogo } from "../ds/ai-logo";
-import { DefinitionIcon } from "../components/DefinitionIcon";
+import { DefinitionIcon, DefinitionIconField } from "../ds/definition-icon";
 import { Button, IconButton } from "../ds/button";
+import { Page, PageContent } from "../ds/page";
 import { FieldHelp } from "../ds/overlay";
 import { Switch } from "../ds/choice";
 import { Alert, Badge, Card, Section as FormSection } from "../ds/feedback";
@@ -59,8 +60,8 @@ const rules: { title: string; items: ReactNode[] }[] = [
   {
     title: "Components",
     items: [
-      <>Build screens only from <code>ds/</code> (this page) and the page shell <code>Page</code>, <code>PageContent</code>, <code>PageActions</code> and <code>ErrorText</code> from <code>components/</code>. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, fields one under another are <code>Stack</code>, fields side by side are <code>Columns</code>, a row of fields with a remove action is <code>FieldRow</code>, buttons in a row are <code>Inline</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
-      <>No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: one of the 18 hues.</>,
+      <>Build screens only from <code>ds/</code> (this page). The <code>Page</code> visual shell, <code>PageContent</code> and <code>pageWidth</code> live in <code>ds/page.tsx</code>; the app container <code>components/Page.tsx</code> adds scroll restoration. Every other visual component, domain ones included, lives in <code>ds/</code>. Screens only compose them. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, fields one under another are <code>Stack</code>, fields side by side are <code>Columns</code>, a row of fields with a remove action is <code>FieldRow</code>, buttons in a row are <code>Inline</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
+      <>No screen CSS sets a colour, font, spacing or border. It only places elements. No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: one of the 18 hues.</>,
       <>Before writing a new component, look here. If one is close, extend it in <code>ds/</code> instead of copying it into a screen.</>,
       <>A new or changed component is added to this page in the same commit.</>,
     ],
@@ -70,7 +71,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
     items: [
       <>Colours only as <code>var(--token)</code> from the Colours section. No hex, <code>rgb()</code> or named colours in screens: every theme must still work.</>,
       <>Text, control, row, icon and radius sizes only from the size tokens. No text smaller than <code>--text-size-sm</code> (14 px).</>,
-      <>Spacing uses the role tokens; the <code>--space-1</code> to <code>--space-8</code> scale is only for internal details without a role. Page CSS uses a role wherever one fits; a remaining scale step moves into <code>ds/</code> later. No padding, gap or margin writes its own px value.</>,
+      <>Spacing uses the role tokens; the <code>--space-1</code> to <code>--space-8</code> scale is only for internal details without a role. Screen CSS places elements and writes no spacing, colour, font or border; anything visual moves into <code>ds/</code>. No padding, gap or margin writes its own px value.</>,
       <>Font weights: 400 body, 500 controls and emphasis, 600 titles and labels, 650 page titles.</>,
       <>Colour is never the only signal: a state also has its icon or dot and its label.</>,
     ],
@@ -88,7 +89,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
   {
     title: "Pages",
     items: [
-      <>Every page uses <code>Page</code>: the title at the top left, the actions at the top right. Fixed-width content inside a full-width page uses <code>PageContent</code>.</>,
+      <>Every page uses <code>Page</code>: the title at the top left, the actions at the top right. The visual shell is in <code>ds/page.tsx</code>; the app container adds scroll restoration. Fixed-width content inside a full-width page uses <code>PageContent</code>.</>,
       <>One main action, primary style with an icon (“New job”). Every other action is secondary or ghost.</>,
       <>Work definitions (nodes, recipes, knowledge, project settings) have Save at the top right, disabled until something changes. App preferences save by themselves.</>,
       <>Full-width pages use the whole content column. Forms, wizards and fixed-width tab content are narrow and centred, with their buttons at the bottom; a full-width page keeps its title, actions and tabs full width. Only editors with a work area fill the window height.</>,
@@ -424,6 +425,7 @@ export function Surfaces() {
   const [polling, setPolling] = useState(true);
   const [available, setAvailable] = useState(false);
   const [output, setOutput] = useState("spec");
+  const [icon, setIcon] = useState("node-default");
   const [filesAccess, setFilesAccess] = useState("read");
   const [commandAccount, setCommandAccount] = useState("@none");
   const [allowWrites, setAllowWrites] = useState(false);
@@ -431,12 +433,10 @@ export function Surfaces() {
     <Section title="Cards and panels" note="Surfaces are --surface with a --separator outline. Each group of related fields is a Section: title and description above, fields in its own card. Never draw a new frame with its own border and shadow in a screen.">
       <div className={g.wide}>
         <Example caption="Page header (Page)">
-          <div className={g.pageHeader}>
-            <span className={g.pageTitle}>Jobs</span>
-            <div className={g.row}>
-              <Button>Import</Button>
-              <Button variant="primary" icon={<PlusIcon />}>New job</Button>
-            </div>
+          <div className={g.pageDemo}>
+            <Page title="Jobs" actions={<><Button>Import</Button><Button variant="primary" icon={<PlusIcon />}>New job</Button></>}>
+              <PageContent><span className={g.muted}>PageContent keeps this block at the shared width inside a full-width page.</span></PageContent>
+            </Page>
           </div>
         </Example>
       </div>
@@ -565,14 +565,17 @@ export function Surfaces() {
         </Example>
         <Example caption="Definition icons and AI tool logos">
           <div className={g.row}>
-            {["node-default", "app-folder", "app-spark", "app-lock"].map((icon) => (
-              <DefinitionIcon key={icon} icons={undefined} type="node" name="example" selected={icon} size="lg" />
+            {["node-default", "app-folder", "app-spark", "app-lock"].map((name) => (
+              <DefinitionIcon key={name} icons={undefined} type="node" name="example" selected={name} size="lg" />
             ))}
             <AiLogo logo="claude" size="md" />
             <AiLogo logo="github" size="md" />
             <AiLogo logo="openai" size="md" />
             <AiLogo logo="jira" size="md" />
           </div>
+        </Example>
+        <Example caption="Definition icon field">
+          <DefinitionIconField icons={undefined} type="node" name="builder" value={icon} disabled={false} onChange={setIcon} />
         </Example>
       </div>
       <Example caption="Agent card">

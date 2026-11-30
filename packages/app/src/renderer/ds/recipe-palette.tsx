@@ -1,14 +1,12 @@
 import { useRef, useState } from "react";
-import type { PointerEvent, ReactNode } from "react";
+import type { PointerEvent, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { XYPosition } from "@xyflow/react";
-import { usePageScroll } from "../components/usePageScroll";
-import { useViewState } from "../components/useViewState";
-import { SearchField } from "../ds/field";
-import { Card, Spinner } from "../ds/feedback";
-import { NodeCard, nodeKindLabels } from "../components/NodeCard";
-import type { NodeAgentBadge, NodeWait, RecipeNodeKind } from "../components/NodeCard";
-import s from "./Editors.module.css";
+import { SearchField } from "./field";
+import { Card, EmptyState, Spinner } from "./feedback";
+import { NodeCard, nodeKindLabels } from "./node-card";
+import type { NodeAgentBadge, NodeWait, RecipeNodeKind } from "./node-card";
+import s from "./recipe-palette.module.css";
 
 export type PaletteNode = { name: string; title: string; tags: string[]; icon: ReactNode; kind: RecipeNodeKind; agent?: NodeAgentBadge; wait?: NodeWait };
 
@@ -20,16 +18,17 @@ type Gesture = {
   mode?: "scroll" | "node";
 };
 
-export function RecipePalette({ nodes, disabled, loading, onAdd, children }: {
+export function RecipePalette({ nodes, disabled, loading, onAdd, query, onQueryChange, railRef, children }: {
   nodes: PaletteNode[];
   disabled: boolean;
   loading: boolean;
   onAdd(name: string, point: XYPosition): void;
+  query: string;
+  onQueryChange(value: string): void;
+  railRef: RefObject<HTMLUListElement | null>;
   children?: ReactNode;
 }) {
-  const [query, setQuery] = useViewState("recipe.palette.search", "");
   const [preview, setPreview] = useState<{ name: string; point: XYPosition }>();
-  const { page: rail } = usePageScroll<HTMLUListElement>("recipe.palette");
   const gesture = useRef<Gesture | undefined>(undefined);
   const terms: string[] = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const filtered: PaletteNode[] = nodes.filter(({ name, title, tags, kind }) => {
@@ -80,20 +79,17 @@ export function RecipePalette({ nodes, disabled, loading, onAdd, children }: {
 
   return <Card title="Node palette" className={s.palettePanel} padded={false} actions={
     <SearchField className={s.paletteFilter} ariaLabel="Filter nodes" placeholder="Name, kind or tag" size="sm" value={query}
-      onValueChange={(next) => {
-        setQuery(next);
-        if (rail.current) rail.current.scrollLeft = 0;
-      }} />
+      onValueChange={onQueryChange} />
   }>
     <div className={s.paletteBody}>
-      <ul ref={rail} className={s.paletteRail} aria-label="Node palette" aria-disabled={disabled || undefined} onPointerDown={start} onPointerMove={move}
+      <ul ref={railRef} className={s.paletteRail} aria-label="Node palette" aria-disabled={disabled || undefined} onPointerDown={start} onPointerMove={move}
         onPointerUp={(event) => finish(event, true)} onPointerCancel={(event) => finish(event, false)}
         onLostPointerCapture={(event) => finish(event, false)} onDragStart={(event) => event.preventDefault()}>
         {filtered.map(({ name, title, icon, kind, agent, wait }) => <li key={name} data-node-template={name}>
           <NodeCard icon={icon} title={title} kind={kind} agent={agent} wait={wait} />
         </li>)}
-        {!filtered.length && <li className={s.paletteEmpty} role="status">
-          {loading ? <Spinner /> : nodes.length ? "No matching nodes" : "No nodes available"}
+        {!filtered.length && <li role="status">
+          <EmptyState size="compact" title={loading ? <Spinner /> : nodes.length ? "No matching nodes" : "No nodes available"} />
         </li>}
       </ul>
       {children}

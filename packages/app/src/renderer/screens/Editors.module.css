@@ -1,100 +1,3 @@
-.workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(16rem, min(29%, 420px));
-  grid-template-rows: minmax(0, 1fr);
-  flex: 1;
-  gap: var(--space-gap);
-  min-height: 0;
-  margin-top: var(--space-gap);
-}
-
-.inspector {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-.inspector > div {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.recipePanel {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-.palettePanel {
-  min-width: 0;
-}
-
-.paletteFilter {
-  flex: 0 1 14rem;
-  min-width: 0;
-}
-
-.paletteBody {
-  min-width: 0;
-  padding: var(--space-2) var(--space-4);
-}
-
-.paletteRail {
-  display: flex;
-  gap: var(--space-inline);
-  margin: 0;
-  padding: var(--space-1) var(--space-1) var(--space-2);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--fill-strong) transparent;
-  list-style: none;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-
-.paletteRail > li {
-  flex: none;
-}
-
-@media (hover: hover) {
-  .paletteRail > [data-node-template] > section {
-    transition: background-color var(--fast) ease;
-  }
-
-  .paletteRail:not([data-gesture], [aria-disabled="true"]) > [data-node-template]:hover > section {
-    background-color: color-mix(in srgb, var(--surface), var(--fill-strong));
-  }
-}
-
-.paletteRail[data-gesture] {
-  cursor: grabbing;
-}
-
-.paletteEmpty {
-  display: flex;
-  min-height: 120px;
-  align-items: center;
-  color: var(--text-2);
-  font-size: var(--text-size-sm);
-}
-
-.nodePreview {
-  position: fixed;
-  z-index: 1000;
-  transform: translate(12px, 12px);
-  pointer-events: none;
-  border-radius: var(--radius-lg);
-  box-shadow: 0 0 0 2px var(--accent), var(--popover-shadow);
-}
-
 .graph {
   /* The brighter 600/400 Tailwind steps keep the arrows legible in every theme. */
   --recipe-edge-forward: var(--hue-green);
@@ -133,8 +36,8 @@
 .stepCaption {
   position: absolute;
   top: calc(100% + var(--space-label));
-  right: -24px;
-  left: -24px;
+  right: calc(var(--space-6) * -1);
+  left: calc(var(--space-6) * -1);
   overflow: hidden;
   color: var(--text-2);
   font-size: var(--text-size-sm);
@@ -199,11 +102,4 @@
   background: var(--surface);
   border: 1px solid var(--separator);
   border-radius: var(--radius);
-}
-
-@container (max-width: 650px) {
-  .workspace {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(25rem, 1fr) auto;
-  }
 }

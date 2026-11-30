@@ -1,0 +1,55 @@
+.palettePanel {
+  min-width: 0;
+}
+
+.paletteFilter {
+  flex: 0 1 14rem;
+  min-width: 0;
+}
+
+.paletteBody {
+  min-width: 0;
+  padding: var(--space-2) var(--space-4);
+}
+
+.paletteRail {
+  display: flex;
+  gap: var(--space-inline);
+  margin: 0;
+  padding: var(--space-1) var(--space-1) var(--space-2);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fill-strong) transparent;
+  list-style: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.paletteRail > li {
+  flex: none;
+}
+
+@media (hover: hover) {
+  .paletteRail > [data-node-template] > section {
+    transition: background-color var(--fast) ease;
+  }
+
+  .paletteRail:not([data-gesture], [aria-disabled="true"]) > [data-node-template]:hover > section {
+    background-color: color-mix(in srgb, var(--surface), var(--fill-strong));
+  }
+}
+
+.paletteRail[data-gesture] {
+  cursor: grabbing;
+}
+
+.nodePreview {
+  position: fixed;
+  z-index: 1000;
+  transform: translate(12px, 12px);
+  pointer-events: none;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 2px var(--accent), var(--popover-shadow);
+}

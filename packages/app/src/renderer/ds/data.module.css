@@ -354,6 +354,10 @@
   border-bottom: 0;
 }
 
+.table .treeCell {
+  padding-inline-start: calc(var(--space-2) + var(--tree-depth, 0) * var(--space-4));
+}
+
 .details {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

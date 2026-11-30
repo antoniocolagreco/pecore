@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Connection, XYPosition } from "@xyflow/react";
 import { AgentSession, automaticOutputs, Node, assistantAgentId, builtInAgentNames, defaultAgentId, HumanInterface, humanInterfaces, KnowledgeFileName, Name, Outcome, ProjectId, RecipeEnd, RecipeEndResult, recipeNodeOutcomes } from "@pecore/schemas";
 import type { DefinitionEntry, NodeAgent } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
-import { defaultDefinitionIcon, definitionIconName, DefinitionIcon, DefinitionIconField, useDefinitionIcons } from "../components/DefinitionIcon";
-import { AgentSessionField } from "../components/AgentFields";
-import { usePageScroll } from "../components/usePageScroll";
+import { useDefinitionIcons } from "../components/useDefinitionIcons";
+import { defaultDefinitionIcon, definitionIconName, DefinitionIcon, DefinitionIconField } from "../ds/definition-icon";
+import { AgentSessionField } from "../ds/agent-fields";
 import { useViewState } from "../components/useViewState";
-import { ErrorText, Page } from "../components/ui";
+import { usePageScroll } from "../components/usePageScroll";
+import { ErrorText } from "../ds/feedback";
+import { Page } from "../components/Page";
 import { Button, IconButton } from "../ds/button";
 import { Switch } from "../ds/choice";
 import { Card } from "../ds/feedback";
@@ -22,13 +23,15 @@ import { Dialog, FieldHelp } from "../ds/overlay";
 import { MultiCombobox, Select } from "../ds/select";
 import type { Option } from "../ds/select";
 import { NumberField } from "../ds/values";
+import { EditorCanvasPanel, EditorInspector, EditorWorkspace } from "../ds/editor";
 import { DefinitionErrors, DeleteTemplateButton, definitionUrl, object, parseDraft, string, useDefinitionDraft, useUnsaved } from "./NodeEditor";
 import type { NewDefinition } from "./NodeEditor";
 import { RecipeGraph } from "./RecipeGraph";
 import type { RecipeCanvas, RecipeGraphLink, RecipeGraphNode } from "./RecipeGraph";
-import { BoundaryCard, NodeCard, RecipeNodeKindBadge, nodeWait, recipeNodeKind, useNodeAgents } from "../components/NodeCard";
-import { RecipePalette } from "./RecipePalette";
-import type { PaletteNode } from "./RecipePalette";
+import { BoundaryCard, NodeCard, RecipeNodeKindBadge, nodeWait, recipeNodeKind } from "../ds/node-card";
+import { useNodeAgents } from "../components/useNodeAgents";
+import { RecipePalette } from "../components/RecipePalette";
+import type { PaletteNode } from "../ds/recipe-palette";
 import { arrangeRecipe, freeRecipeSlot, recipeEnd, recipeLayout, recipeStart, snapRecipePosition, withRecipeBoundaries } from "./recipeLayout";
 import type { RecipeLayout, RecipeLink } from "./recipeLayout";
 import { templateTitle } from "../components/templateTitle";
@@ -52,14 +55,10 @@ function graphTitle(id: string): string {
   return templateTitle(id);
 }
 
-function RecipeInspector({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
-  const { page } = usePageScroll("recipe.inspector");
-  return <Card title={title} actions={actions} className={s.inspector} bodyRef={page}>{children}</Card>;
-}
-
 function RecipeFile({ path, project, projectContext, newTemplate }: { path: string; project?: string; projectContext?: string; newTemplate: boolean }) {
   const navigate = useNavigate();
   const { state } = useLocation();
+  const { page: inspectorPage } = usePageScroll("recipe.inspector");
   const recipesSearch = (state as { recipesSearch?: string } | null)?.recipesSearch ?? "?tab=recipes";
   const scope: string = newTemplate ? "templates" : project ? `projects/${project}` : path.slice(0, path.lastIndexOf("/recipes/"));
   const creation = useMemo<NewDefinition | undefined>(() => newTemplate || project ? {
@@ -377,7 +376,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     {project && <Card padded><FieldRow fields={1} action={<Button loading={importRecipe.busy} disabled={!editable || !recipeTemplate} onClick={() => void importRecipe.run()}>Import template</Button>}>
       <Select label="Recipe template" value={recipeTemplate} onValueChange={setRecipeTemplate} options={recipeOptions} disabled={!editable || !recipeOptions.length} placeholder="Choose a template" />
     </FieldRow><ErrorText error={recipeTemplates.error ?? importRecipe.error} /></Card>}
-    {file.ready && <div className={s.recipePanel}>
+    {file.ready && <EditorCanvasPanel>
       {draft ? <>
         {!knowledgeMode && <RecipePalette nodes={paletteNodes} disabled={!editable} loading={definitions.loading} onAdd={add}>
           <ErrorText error={definitions.error} />
@@ -389,12 +388,12 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
             <ErrorText error={nodeTemplates.error ?? importNode.error} />
           </Stack>}
         </RecipePalette>}
-        <div className={s.workspace}>
+        <EditorWorkspace>
           <RecipeGraph ref={canvas} steps={[...graphNodes, ...boundaryNodes]} links={[...graphEdges, ...boundaryLinks]}
             layout={graphLayout} automatic={withRecipeBoundaries(automatic, start)}
             start={recipeStart} editable={editable} inspectable={knowledgeMode} selected={selected} onSelect={setSelected}
             onConnect={connect} onReconnect={reconnect} onDelete={deleteConnections} onLayout={(next) => update({ layout: next })} />
-           <RecipeInspector title={selected ? templateTitle(string(selectedNode.use) || selected) : knowledgeMode ? "Knowledge" : "Recipe settings"}
+           <EditorInspector bodyRef={inspectorPage} title={selected ? templateTitle(string(selectedNode.use) || selected) : knowledgeMode ? "Knowledge" : "Recipe settings"}
             actions={selected && !knowledgeMode ? <IconButton label="Remove node" icon={<TrashIcon />} disabled={!editable} onClick={removeSelected} /> : undefined}
            >
             {knowledgeMode ? <Stack>
@@ -480,11 +479,11 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                   onValueChange={(step) => update({ onBaseChanged: step || undefined })} />}
               </>}
             </Stack>}
-           </RecipeInspector>
-        </div>
+           </EditorInspector>
+        </EditorWorkspace>
       </> : <ErrorText error="Unable to read the recipe definition." />}
       <DefinitionErrors errors={file.errors} showPath={false} />
-    </div>}
+    </EditorCanvasPanel>}
     <Dialog open={!!connection} onOpenChange={(open) => { if (!open) setConnection(undefined); }} title={connection?.reconnect ? "Reconnect nodes" : "Connect nodes"}
       description={connection && `${graphTitle(connection.from)} → ${graphTitle(connection.to)}`}
       footer={<>

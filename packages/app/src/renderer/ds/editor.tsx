@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { basicSetup, EditorView, minimalSetup } from "codemirror";
 import { Compartment, EditorState } from "@codemirror/state";
 import { lineNumbers } from "@codemirror/view";
@@ -8,7 +8,8 @@ import type { Diagnostic } from "@codemirror/lint";
 import { markdown } from "@codemirror/lang-markdown";
 import { StreamLanguage } from "@codemirror/language";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
-import { highlight } from "../components/codeHighlight";
+import { highlight } from "./code-highlight";
+import { Card } from "./feedback";
 import s from "./editor.module.css";
 
 export type EditorIssue = { line?: number; column?: number; length?: number; message: string };
@@ -41,6 +42,18 @@ const paperTheme = EditorView.theme({
 
 export function EditorSurface({ className, hidden, children }: { className?: string; hidden?: boolean; children?: ReactNode }) {
   return <div aria-hidden={hidden || undefined} className={[s.editorSurface, className].filter(Boolean).join(" ")}>{children}</div>;
+}
+
+export function EditorWorkspace({ children }: { children: ReactNode }) {
+  return <div className={s.workspace}>{children}</div>;
+}
+
+export function EditorCanvasPanel({ children }: { children: ReactNode }) {
+  return <div className={s.canvasPanel}>{children}</div>;
+}
+
+export function EditorInspector({ title, actions, bodyRef, children }: { title: string; actions?: ReactNode; bodyRef?: Ref<HTMLDivElement>; children: ReactNode }) {
+  return <Card title={title} actions={actions} className={s.inspector} bodyRef={bodyRef}>{children}</Card>;
 }
 
 export function Editor({ content, disabled, change, isMarkdown, errors = noIssues, warnings = noIssues, paper = false, size = "default", className }: {

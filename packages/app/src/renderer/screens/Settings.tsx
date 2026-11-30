@@ -7,13 +7,15 @@ import type { Account, HarnessInfo, LiveMessage, LoginView, RouteResult, Setting
 import { call } from "../api/client";
 import { useAction, useAutoSave, useData } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
-import { ErrorText, Page, pageWidth } from "../components/ui";
+import { ErrorText } from "../ds/feedback";
+import { pageWidth } from "../ds/page";
+import { Page } from "../components/Page";
 import { scrollToSection } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
 import { AiLogo } from "../ds/ai-logo";
-import { harnessName } from "../components/AgentFields";
+import { harnessName } from "../ds/agent-fields";
 import { AccountLoginOutput, HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
-import type { AccountLoginProgress } from "../components/HarnessLogin";
+import type { AccountLoginProgress } from "../ds/harness-login";
 import { Button, IconButton } from "../ds/button";
 import { Switch } from "../ds/choice";
 import { Alert, Badge, Card, Section, StatusDot, StatusIcon, StickyBar } from "../ds/feedback";

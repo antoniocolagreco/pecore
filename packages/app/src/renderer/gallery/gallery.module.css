@@ -192,20 +192,36 @@
   text-overflow: ellipsis;
 }
 
-.pageHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-4);
+.pageDemo {
+  height: 240px;
+  overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--bg);
   box-shadow: inset 0 0 0 0.5px var(--separator);
 }
 
-.pageTitle {
-  font-size: var(--text-size-xl);
-  font-weight: 650;
+.knowledgeDemo {
+  height: 360px;
+}
+
+.workbenchDemo {
+  height: 360px;
+}
+
+.resizerPreview {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 72px;
+  gap: var(--space-gap);
+  padding: 0 var(--space-gap);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 0.5px var(--separator);
+}
+
+.resizerPreview > :last-child {
+  justify-self: end;
 }
 
 .sidebarFrame {

@@ -5,12 +5,18 @@ import { useNavigate, useParams } from "react-router";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { artifactKey, ArtifactLoader, diffFiles, latestAnalysis, readArtifact, PullRequestLink, useDelivery } from "../components/ArtifactView";
+import { artifactKey, ArtifactLoader, diffFiles, latestAnalysis, readArtifact, useDelivery } from "../components/ArtifactView";
+import { PullRequestLink } from "../ds/artifacts";
 import { isFinal, JobControls } from "../components/JobControls";
-import { JobGraph, latestRuns, useRecipe } from "../components/JobGraph";
+import { useRecipe } from "../components/useRecipe";
+import { useDefinitionIcons } from "../components/useDefinitionIcons";
+import { useNodeAgents } from "../components/useNodeAgents";
+import { JobGraph, latestRuns } from "../ds/job-graph";
 import { NodeRunDetail } from "../components/NodeRunDetail";
-import { jobState, StateLabel } from "../components/states";
-import { duration, ErrorText, Page, time } from "../components/ui";
+import { jobState, StateLabel } from "../ds/states";
+import { duration, time } from "../components/ui";
+import { ErrorText } from "../ds/feedback";
+import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";
 import { Button } from "../ds/button";
 import { Item, ItemList, Tabs, TextTable } from "../ds/data";
@@ -89,7 +95,7 @@ function Result({ detail, definitions }: { detail: JobDetail; definitions: Retur
           <ItemList label="Checks">{checks.map((run) => <Item key={run.node} title={run.node} detail={run.outcome ?? run.failureReason ?? run.state} />)}</ItemList>
         </FieldGroup>}
         {review && <FieldGroup label="Latest code review"><ArtifactLoader scope="result" artifact={review} /></FieldGroup>}
-        {(delivered.data || branchDelivered) && <FieldGroup label="Delivery">{delivered.data ? <PullRequestLink url={delivered.data} /> : <Text mono>{job.branch}</Text>}</FieldGroup>}
+        {(delivered.data || branchDelivered) && <FieldGroup label="Delivery">{delivered.data ? <PullRequestLink url={delivered.data} linked={connected} /> : <Text mono>{job.branch}</Text>}</FieldGroup>}
         <ErrorText error={delivered.error} />
     </Section>
   );
@@ -138,6 +144,36 @@ function History({ detail, selected, onSelect }: { detail: JobDetail; selected: 
   );
 }
 
+function GraphContent({ snapshot, runs, selection, onSelect }: {
+  snapshot: NonNullable<ReturnType<typeof useRecipe>["data"]>;
+  runs: NodeRunView[];
+  selection: string | null;
+  onSelect(id: string): void;
+}) {
+  const connected: boolean = useConnected();
+  const icons = useDefinitionIcons();
+  const agents = useNodeAgents();
+  return <JobGraph recipe={snapshot.recipe} definitions={snapshot.definitions} runs={runs} selected={selection} onSelect={onSelect}
+    connected={connected} icons={icons.data} agents={agents} />;
+}
+
+function Graph({ snapshot, error, runs, selection, onSelect }: {
+  snapshot: ReturnType<typeof useRecipe>["data"];
+  error: Error | null;
+  runs: NodeRunView[];
+  selection: string | null;
+  onSelect(id: string): void;
+}) {
+  return (
+    <Stack>
+      {snapshot
+        ? <GraphContent snapshot={snapshot} runs={runs} selection={selection} onSelect={onSelect} />
+        : !error && <Spinner />}
+      <ErrorText error={error} />
+    </Stack>
+  );
+}
+
 function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetail; error: Error | null; reasons: WhyReason[]; whyError: Error | null; reload(): void }) {
   const connected: boolean = useConnected();
   const { job, nodeRuns, artifacts } = detail;
@@ -170,14 +206,7 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
   const selected: NodeRunView | undefined = selection ? nodeRuns.find((run) => run.id === selection) : undefined;
   const selectedNodeName: string | undefined = selected ? recipe.data?.recipe.nodes[selected.node]?.use : undefined;
   const info = jobState(job);
-  const graph = (
-    <Stack>
-      {recipe.data
-        ? <JobGraph recipe={recipe.data.recipe} definitions={recipe.data.definitions} runs={nodeRuns} selected={selection} onSelect={setSelection} />
-        : !recipe.error && <Spinner />}
-      <ErrorText error={recipe.error} />
-    </Stack>
-  );
+  const graph = <Graph snapshot={recipe.data} error={recipe.error} runs={nodeRuns} selection={selection} onSelect={setSelection} />;
   return (
     <Page
       title={job.title}

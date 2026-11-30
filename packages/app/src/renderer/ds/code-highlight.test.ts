@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeLanguage, codeLanguageName, codeTokens } from "./codeHighlight";
+import { codeLanguage, codeLanguageName, codeTokens } from "./code-highlight";
 
 function classes(code: string, language: string): string[] {
   return codeTokens(code, language).flatMap((token) => token.classes === null ? [] : token.classes.split(" "));

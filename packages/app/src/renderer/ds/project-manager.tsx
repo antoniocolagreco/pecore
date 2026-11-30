@@ -1,7 +1,7 @@
 import { hueVar } from "@pecore/schemas";
 import type { ProjectManagerIdentity } from "@pecore/schemas";
-import { Avatar } from "../ds/data";
-import { SparkIcon } from "../ds/icons";
+import { Avatar } from "./data";
+import { SparkIcon } from "./icons";
 
 export function ProjectManagerAvatar({ pm, compact = false }: { pm: ProjectManagerIdentity; compact?: boolean }) {
   return <Avatar color={hueVar(pm.color)} compact={compact}>{pm.name.slice(0, 1).toUpperCase()}</Avatar>;

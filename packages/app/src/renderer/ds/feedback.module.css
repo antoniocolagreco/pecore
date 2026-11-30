@@ -179,6 +179,19 @@
   text-align: center;
 }
 
+.empty[data-size="compact"] {
+  min-height: 120px;
+  gap: var(--space-1);
+  padding: 0;
+  color: var(--text-2);
+  font-size: var(--text-size-sm);
+}
+
+.empty[data-size="compact"] .emptyTitle {
+  font-size: var(--text-size-sm);
+  font-weight: 400;
+}
+
 .emptyIcon {
   display: grid;
   place-items: center;

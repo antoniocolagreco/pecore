@@ -5,11 +5,13 @@ import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { isFinal, JobControls } from "../components/JobControls";
-import { jobState, needsYou, reasonLabel, StateLabel } from "../components/states";
-import { dateTime, duration, ErrorText, Page } from "../components/ui";
+import { jobState, needsYou, reasonLabel, StateLabel } from "../ds/states";
+import { dateTime, duration } from "../components/ui";
+import { ErrorText } from "../ds/feedback";
+import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";
 import { Button, IconButton } from "../ds/button";
-import { TextTable } from "../ds/data";
+import { IndentedCell, TextTable } from "../ds/data";
 import { Card, EmptyState, Skeleton } from "../ds/feedback";
 import { SearchField } from "../ds/field";
 import { ChevronDownIcon } from "../ds/icons";
@@ -83,13 +85,13 @@ function Row({ row, factory, project, collapsed, toggle, now }: { row: JobRow; f
   const openRow = () => { if (connected && !open.busy) void open.run(); };
   return (
     <tr onClick={openRow}>
-      <td style={{ paddingInlineStart: 8 + depth * 16 }}>
+      <IndentedCell depth={depth}>
         {!factory && hasChildren && (
           <IconButton size="sm" label={collapsed ? "Expand stacked jobs" : "Collapse stacked jobs"} aria-expanded={!collapsed} disabled={!connected} icon={<ChevronDownIcon style={collapsed ? { rotate: "-90deg" } : undefined} />} onClick={(event) => { event.stopPropagation(); toggle(); }} />
         )}
         <Button variant="link" disabled={!connected || open.busy} onClick={(event) => { event.stopPropagation(); openRow(); }}>{job.title}</Button>
         <ErrorText error={open.error ?? detail.error} />
-      </td>
+      </IndentedCell>
       {project && <td>{job.projectId}</td>}
       <td><StateLabel info={{ ...info, detail: job.state === "paused" ? info.detail : null }} /></td>
       <td>{isFinal(job) ? job.failureReason ?? (job.state === "stopped" ? null : last?.outcome) ?? "—" : current?.node ?? (detail.loading ? "…" : "—")}</td>

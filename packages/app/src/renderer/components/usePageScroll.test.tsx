@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useSyncExternalStore } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
-import { Page, ui } from "./ui";
+import { Page } from "./Page";
+import { pageStyles as ui } from "../ds/page";
 import { ViewHistoryProvider } from "./ViewHistoryProvider";
 
 afterEach(() => {

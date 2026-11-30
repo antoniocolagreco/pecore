@@ -449,12 +449,13 @@ Every page follows these rules; an exception is written in that page's section.
 *   Every message for the user is an `Alert` with its tone: `accent` for information, `success` for success, `warning` for warnings, `danger` for errors, `neutral` for neutral statuses, in every screen and component.
 *   A healthy, lasting state is a row, an icon or a badge, never an `Alert`. An `Alert` marks a problem or the result of an action the user just took.
 *   A save confirmation ("Saved") disappears three seconds after the save.
-*   `ErrorText` (`components/ui.tsx`) renders the danger `Alert`. An error shows its message, never a raw JSON object or an `Error` object; a JSON-RPC error shows its `message` field.
+*   `ErrorText` (`ds/feedback.tsx`) renders the danger `Alert`. An error shows its message, never a raw JSON object or an `Error` object; a JSON-RPC error shows its `message` field.
 *   Inline validation under an input stays as the field's error hint. Descriptions, help text and empty states are not messages.
 
 ### Controls
 
 *   Every control comes from the design system in `packages/app/src/renderer/ds/`. The Showcase page (menu item Showcase; also `pnpm showcase` in a browser, without the engine) is the design system's reference for people and coding agents: its rules, every colour, text, size and spacing token with its use, the icons, cards and panels, and every component, with a theme preview (App, Light, Dark and each built-in theme) that is restored on leaving the page. Its source is `src/renderer/gallery/`. Read it before any UI change. The Showcase reflects everything in the app: no page may contain a component, variant or pattern that is not in the Showcase. A UI change starts in the design system and the Showcase, then reaches the pages through the same components, in the same commit. One reference stops screens from drifting into their own colours, sizes and controls.
+*   Every visual component lives in `ds/`, domain components included; a screen only composes them. A screen's CSS only places elements (grid, columns, alignment, size). It never sets a colour, font, spacing or border of its own; `pnpm lint` fails when one does. The recipe graph canvas is the one page-specific drawing surface and keeps its canvas styling in `screens/Editors.module.css`.
 *   One component per kind: `Button` (with `variant="link"` for a link in text or a table), `List` and `ListItem` for a list to pick from, `Chip` for an on/off tag, `Card`, `Section` for a titled group of related fields (title and description above, fields in its own card), `ReadOnlyField` for a value without an input, `Dialog`, `EmptyState`, `Alert`, `Table` or `TextTable`, `Details`, `PasswordField` for secrets. Screens have no native buttons or inputs. Two components for the same thing drift apart in look and behaviour.
 *   A label sits 8 px above its control, through the design system field layout. A screen never makes its own heading above a control.
 *   A select and a combobox look the same: same arrow, no clear button. A focused field shows one focus ring.
@@ -464,7 +465,7 @@ Every page follows these rules; an exception is written in that page's section.
 
 Spacing has two levels in `ds/tokens.css`.
 
-*   **Scale:** `--space-1` to `--space-8` are 4, 8, 12, 16, 20, 24, 28 and 32 px. A `ds/` component uses a scale step directly only for an internal detail with no role, such as the inside of a chip. Page and shell CSS use role tokens wherever one fits; a remaining scale step has no role yet and moves into `ds/` later.
+*   **Scale:** `--space-1` to `--space-8` are 4, 8, 12, 16, 20, 24, 28 and 32 px. A `ds/` component uses a scale step directly only for an internal detail with no role, such as the inside of a chip. Screen CSS places elements and writes no spacing; anything visual moves into `ds/`.
 *   **Roles:** components and pages use the role tokens, and each role points to a scale step.
     *   `--space-label` (`--space-2`, 8 px): between a label and its control, and between tightly stacked lines of text.
     *   `--space-inline` (`--space-2`, 8 px): between items in a row, such as an icon and its text.

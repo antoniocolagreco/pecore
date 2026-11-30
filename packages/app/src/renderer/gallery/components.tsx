@@ -7,15 +7,16 @@ import reviewSpec from "../../../resources/templates/nodes/review-spec.json";
 import vitest from "../../../resources/templates/nodes/vitest.json";
 import { ArtifactView } from "../ds/artifacts";
 import { CommandEmpty, CommandInput, CommandResults, CommandRow, CommandSurface } from "../ds/command";
-import { CodeSnapshot } from "../components/CodeSnapshot";
+import { CodeSnapshot } from "../ds/code-snapshot";
 import { TextTable } from "../ds/data";
 import { DiffView } from "../ds/diff";
 import { SearchTrigger } from "../ds/field";
 import { Dialog } from "../ds/overlay";
+import { ProviderPicker } from "../ds/provider-picker";
 import { HarnessLogin } from "../components/HarnessLogin";
-import type { HarnessLoginFlow } from "../components/HarnessLogin";
+import type { HarnessLoginFlow } from "../ds/harness-login";
 import { JobControls } from "../components/JobControls";
-import { JobGraph } from "../components/JobGraph";
+import { JobGraph } from "../ds/job-graph";
 import { SetupBanner } from "../shell/SetupBanner";
 import { Example, Section } from "./foundations";
 import g from "./gallery.module.css";
@@ -142,7 +143,7 @@ export function JobGraphs() {
     <Section title="Job graph and controls" note="The recipe graph with node run states, and the controls that act on a job.">
       <div className={g.wide}>
         <Example caption="Job graph">
-          <JobGraph recipe={recipe} definitions={definitions} runs={[]} selected={null} onSelect={() => undefined} />
+          <JobGraph recipe={recipe} definitions={definitions} runs={[]} selected={null} onSelect={() => undefined} connected icons={undefined} agents={undefined} />
         </Example>
       </div>
       <Example caption="Job controls">
@@ -180,6 +181,9 @@ export function Shell() {
       </Example>
       <Example caption="Setup banner">
         <SetupBanner preview={setupPreview} />
+      </Example>
+      <Example caption="Pi provider picker">
+        <ProviderPicker name="Pi" providers={["anthropic", "openai-codex", "github-copilot"]} disabled={false} onPick={() => undefined} onCancel={() => undefined} />
       </Example>
       <Example caption="Harness login">
         <HarnessLogin flow={flow} state="logged_out" name="Claude Code" />

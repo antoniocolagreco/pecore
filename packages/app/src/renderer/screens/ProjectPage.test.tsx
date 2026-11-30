@@ -4,7 +4,7 @@ import { Project } from "@pecore/schemas";
 import type { Accounts, JobView } from "@pecore/schemas";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
-import { pageWidth, ui } from "../components/ui";
+import { pageWidth, pageStyles as ui } from "../ds/page";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { ProjectPage } from "./ProjectPage";
 

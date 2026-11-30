@@ -8,9 +8,9 @@ import { BellIcon, BranchIcon, FactoryIcon, FolderIcon, LinkIcon, ListIcon, Plus
 import { CardGrid, Columns, Disclosure, FieldRow, Inline, Split, Stack, Toolbar } from "../ds/layout";
 import { SearchField } from "../ds/field";
 import { Select } from "../ds/select";
-import { Sidebar, SidebarBrand, SidebarGroup, SidebarLink } from "../ds/nav";
+import { Sidebar, SidebarBrand, SidebarGroup, SidebarLink, PanelResizer } from "../ds/nav";
 import { BulletList, IconText, Text } from "../ds/text";
-import { NodeCard } from "../components/NodeCard";
+import { NodeCard } from "../ds/node-card";
 import { Example, Section } from "./foundations";
 import g from "./gallery.module.css";
 
@@ -63,6 +63,13 @@ export function Layouts() {
             <Select ariaLabel="State" value="all" options={[{ value: "all", label: "All states" }]} />
           </Toolbar>
         </Stack>
+      </Example>
+      <Example caption="Panel resizer">
+        <div className={g.resizerPreview}>
+          <span>Page</span>
+          <PanelResizer style={{ gridArea: "auto", height: "100%" }} aria-label="Resize preview" />
+          <span>Assistant</span>
+        </div>
       </Example>
       <Example caption="Sidebar, expanded and collapsed">
         <div className={g.row}>

@@ -58,3 +58,43 @@
 .markdown :global(.cm-editor .cm-content) {
   padding: 0 var(--space-gap);
 }
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, min(29%, 420px));
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  gap: var(--space-gap);
+  min-height: 0;
+  margin-top: var(--space-gap);
+}
+
+.canvasPanel {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.inspector {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.inspector > div {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@container (max-width: 650px) {
+  .workspace {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(25rem, 1fr) auto;
+  }
+}

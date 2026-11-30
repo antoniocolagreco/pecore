@@ -2,15 +2,15 @@ import { useEffect, useState } from "react";
 import type { Hue } from "@pecore/schemas";
 import { LoginPanel } from "../ds/login";
 import { scrollToSection } from "../components/usePageScroll";
-import { Page } from "../components/ui";
+import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";
 import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { applyTheme, builtInThemes, defaultTheme } from "../theme/themes";
 import type { Mode } from "../theme/themes";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, Chip, Chips, RadioGroup, Switch } from "../ds/choice";
-import { Details, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
-import { Alert, Badge, Card, Count, EmptyState, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
+import { Details, IndentedCell, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
+import { Alert, Badge, Card, Count, EmptyState, ErrorText, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
 import { FieldFrame, FieldLabel, PasswordField, ReadOnlyField, SearchField, TextArea, TextField } from "../ds/field";
 import { ArrowUpIcon, BellIcon, BookIcon, BoxIcon, ChatIcon, FolderIcon, InboxIcon, LinkIcon, MonitorIcon, MoonIcon, MoreIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, SparkIcon, StopIcon, SunIcon, TrashIcon } from "../ds/icons";
 import { Dialog, Menu, Tooltip, useToasts } from "../ds/overlay";
@@ -21,6 +21,7 @@ import { Colors, Example, Icons, Rules, Section, Sizes, Spacing, Surfaces, Typog
 import { Layouts, Lists } from "./patterns";
 import { Chat } from "./chat";
 import { Artifacts, JobGraphs, Shell } from "./components";
+import { Domain } from "./domain";
 import g from "./gallery.module.css";
 
 type PreviewMode = "app" | Mode;
@@ -69,7 +70,7 @@ function ThemePreview() {
 const sections: string[] = [
   "Rules", "Colours", "Typography", "Sizes", "Spacing", "Icons", "Cards and panels", "Layout", "Lists and text", "Chat",
   "Text fields", "Text areas, password, search", "Select and combobox", "Checkbox, radio, switch", "Numbers and ranges",
-  "Buttons", "Status and feedback", "Login panel", "Overlays", "Data", "Artifacts and code", "Job graph and controls", "Search, setup and login",
+  "Buttons", "Status and feedback", "Login panel", "Overlays", "Data", "Artifacts and code", "Job graph and controls", "Knowledge, logs and editors", "Search, setup and login",
 ];
 
 const recipes = [
@@ -334,6 +335,7 @@ export function Showcase() {
       <MoreComponents />
       <Artifacts />
       <JobGraphs />
+      <Domain />
       <Shell />
     </Page>
   );
@@ -437,6 +439,7 @@ function MoreComponents() {
             <Alert tone="warning" title="Log in to github.com" actions={<Button size="sm" variant="primary">Log in</Button>}>The project's Git host has no login yet. Logging in adds the account.</Alert>
             <Alert tone="danger" title="Codex is logged out">Jobs that use it wait until you log in again.</Alert>
             <Alert tone="success">PE/CORE set up Claude Code and Codex: 8 profiles added.</Alert>
+            <ErrorText error="The job could not start." />
           </div>
         </Example>
       </Section>
@@ -552,6 +555,16 @@ function MoreComponents() {
             </tbody>
           </TextTable>
         </div>
+        <div className={g.wide}>
+          <TextTable hover>
+            <thead><tr><th>Title</th><th>State</th></tr></thead>
+            <tbody>
+              <tr><IndentedCell depth={0}>Parent job</IndentedCell><td><Badge tone="success">Done</Badge></td></tr>
+              <tr><IndentedCell depth={1}>Child job</IndentedCell><td><Badge tone="accent">Running</Badge></td></tr>
+              <tr><IndentedCell depth={2}>Grandchild job</IndentedCell><td><Badge>Queued</Badge></td></tr>
+            </tbody>
+          </TextTable>
+        </div>
         <Example caption="Details (label and value)">
           <Details>
             <dt>Model</dt><dd>opus</dd>
@@ -587,6 +600,9 @@ function MoreComponents() {
             </EmptyState>
           </Card>
         </div>
+        <Example caption="Empty state, compact">
+          <EmptyState size="compact" title="No matching nodes" />
+        </Example>
       </Section>
 
       <Dialog

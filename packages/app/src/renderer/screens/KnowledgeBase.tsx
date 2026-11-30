@@ -7,19 +7,19 @@ import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { PageActions } from "../components/PageActions";
-import { ErrorText } from "../components/ui";
+import { ErrorText } from "../ds/feedback";
 import { usePageScroll } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
 import { Button } from "../ds/button";
 import { List, ListItem } from "../ds/data";
-import { Alert, Card, DropOverlay, EmptyState, Spinner } from "../ds/feedback";
+import { Alert, DropOverlay, EmptyState, Spinner } from "../ds/feedback";
 import { BulletList, Text } from "../ds/text";
 import { FileInput, TextField } from "../ds/field";
 import { Dialog } from "../ds/overlay";
 import { DefinitionErrors, object, useDefinitionDraft } from "./NodeEditor";
 import type { NewDefinition } from "./NodeEditor";
 import { Editor, EditorSurface } from "../ds/editor";
-import s from "./KnowledgeBase.module.css";
+import { KnowledgeContent, KnowledgeEditor, KnowledgeLayout, KnowledgeList, KnowledgePanel } from "../ds/knowledge";
 
 type Selection = { name: string; creating: boolean };
 type KnowledgeEditor = { save(): Promise<boolean> };
@@ -47,25 +47,18 @@ function KnowledgeFile({ path, name, creating, names, busy, onCreated, onDirty, 
   useLayoutEffect(() => { onDirty(file.dirty); return () => onDirty(false); }, [file.dirty, onDirty]);
   useEffect(() => { onCanSave(file.canCommit); return () => onCanSave(false); }, [file.canCommit, onCanSave]);
   useEffect(() => { if (file.savedPath) onCreated(); }, [file.savedPath, onCreated]);
-  return <div className={s.editor}>
-    <header className={s.editorHeader}>
-      <Text mono size="md" weight="strong">{name}</Text>
-    </header>
-    <PageActions>{file.saveButton(busy)}</PageActions>
-    {file.feedback}
-    <div className={s.desk}>
-      {file.ready ? <Editor paper className={s.sheet} content={file.content} change={file.update} disabled={busy || !file.editable} isMarkdown
-        errors={file.errors} warnings={file.warnings} /> : <EditorSurface hidden className={s.sheet} />}
-    </div>
-    {(!!file.errors?.length || !!file.warnings?.length) && <div className={s.issues}>
+  return <KnowledgeEditor title={name} actions={<PageActions>{file.saveButton(busy)}</PageActions>} feedback={file.feedback}
+    issues={(!!file.errors?.length || !!file.warnings?.length) && <>
       <DefinitionErrors errors={file.errors} />
       {!!file.warnings?.length && <Alert tone="warning" title="Formatting warnings">
         <BulletList label="Formatting warnings">
           {file.warnings.map((warning, index) => <li key={index}>{warning.message}</li>)}
         </BulletList>
       </Alert>}
-    </div>}
-  </div>;
+    </>}>
+    {file.ready ? <Editor paper content={file.content} change={file.update} disabled={busy || !file.editable} isMarkdown
+      errors={file.errors} warnings={file.warnings} /> : <EditorSurface hidden />}
+  </KnowledgeEditor>;
 }
 
 export function KnowledgeBase({ id }: { id: string }) {
@@ -156,7 +149,7 @@ export function KnowledgeBase({ id }: { id: string }) {
 
   const carriesFiles =(event: DragEvent): boolean => [...event.dataTransfer.types].includes("Files");
 
-  return <div className={s.panel}><div className={s.layout}
+  return <KnowledgePanel
     onDragOverCapture={(event) => {
       if (!carriesFiles(event)) return;
       event.preventDefault();
@@ -173,44 +166,44 @@ export function KnowledgeBase({ id }: { id: string }) {
       receiveFiles([...event.dataTransfer.files]);
     }}>
     {dropping && <DropOverlay>Drop Markdown files to add them to the knowledge</DropOverlay>}
-    <Card ref={list} className={s.list} padded={false}>
-      <PageActions>
-        <Button disabled={!connected || busy} onClick={() => open("new")}>New file</Button>
-        <Button disabled={!canUpload} onClick={() => input.current?.click()}>{upload.busy ? "Uploading…" : "Upload"}</Button>
-        {selected && !selected.creating && <>
-          <Button disabled={!connected || busy} onClick={() => open("rename")}>Rename</Button>
-          <Button variant="danger" disabled={!connected || busy || remove.busy} onClick={() => open("delete")}>Delete file</Button>
-        </>}
-      </PageActions>
-      <FileInput ref={input} accept=".md,text/markdown" multiple hidden onChange={(event) => {
-        const chosen: File[] = [...(event.target.files ?? [])];
-        event.target.value = "";
-        receiveFiles(chosen);
-      }} />
-      <ErrorText error={entries.error} />
-      {!pendingUpload && upload.error && <Alert tone="danger" title="Upload failed" onClose={upload.clear}>{errorMessage(upload.error)}</Alert>}
-      {entries.loading && !entries.data && <Spinner />}
-      {entries.data && !files.length && !selected?.creating && <Text tone="muted">No knowledge files yet.</Text>}
-      <List label="Knowledge files">
-        {files.map(({ name }) => <ListItem key={name} mono tooltip={name} active={selected?.name === name} disabled={!connected || busy} onClick={() => choose({ name, creating: false })}>{name}</ListItem>)}
-        {selected?.creating && <ListItem mono active>{selected.name}</ListItem>}
-      </List>
-    </Card>
-    <Card className={s.content} padded>
-      {selected
-        ? <KnowledgeFile key={`${selected.name}:${selected.creating}`} ref={editor} path={`${dir}/${selected.name}`} name={selected.name} creating={selected.creating}
-          names={names.join("\n")} busy={busy} onCreated={created} onDirty={setDirty} onCanSave={setCanSave} />
-        : <div className={s.editor}>
-          <div className={s.editorHeader} aria-hidden />
-          <div className={s.desk}>
-            <EditorSurface className={s.sheet}>
+    <KnowledgeLayout list={
+      <KnowledgeList ref={list}>
+        <PageActions>
+          <Button disabled={!connected || busy} onClick={() => open("new")}>New file</Button>
+          <Button disabled={!canUpload} onClick={() => input.current?.click()}>{upload.busy ? "Uploading…" : "Upload"}</Button>
+          {selected && !selected.creating && <>
+            <Button disabled={!connected || busy} onClick={() => open("rename")}>Rename</Button>
+            <Button variant="danger" disabled={!connected || busy || remove.busy} onClick={() => open("delete")}>Delete file</Button>
+          </>}
+        </PageActions>
+        <FileInput ref={input} accept=".md,text/markdown" multiple hidden onChange={(event) => {
+          const chosen: File[] = [...(event.target.files ?? [])];
+          event.target.value = "";
+          receiveFiles(chosen);
+        }} />
+        <ErrorText error={entries.error} />
+        {!pendingUpload && upload.error && <Alert tone="danger" title="Upload failed" onClose={upload.clear}>{errorMessage(upload.error)}</Alert>}
+        {entries.loading && !entries.data && <Spinner />}
+        {entries.data && !files.length && !selected?.creating && <Text tone="muted">No knowledge files yet.</Text>}
+        <List label="Knowledge files">
+          {files.map(({ name }) => <ListItem key={name} mono tooltip={name} active={selected?.name === name} disabled={!connected || busy} onClick={() => choose({ name, creating: false })}>{name}</ListItem>)}
+          {selected?.creating && <ListItem mono active>{selected.name}</ListItem>}
+        </List>
+      </KnowledgeList>
+    }>
+      <KnowledgeContent>
+        {selected
+          ? <KnowledgeFile key={`${selected.name}:${selected.creating}`} ref={editor} path={`${dir}/${selected.name}`} name={selected.name} creating={selected.creating}
+            names={names.join("\n")} busy={busy} onCreated={created} onDirty={setDirty} onCanSave={setCanSave} />
+          : <KnowledgeEditor>
+            <EditorSurface>
               <EmptyState title="Select a file, create one, or upload or drop Markdown files here.">
                 A node gives its agent the files assigned to it and the files they link to. Link another file by its name, for example [naming](naming.md).
               </EmptyState>
             </EditorSurface>
-          </div>
-        </div>}
-    </Card>
+          </KnowledgeEditor>}
+      </KnowledgeContent>
+    </KnowledgeLayout>
     <Dialog open={!!pendingUpload} onOpenChange={(value) => { if (!value && !busy) setPendingUpload(undefined); }}
       title={`Save changes to ${selected?.name ?? "the current file"}?`}
       footer={<>
@@ -255,5 +248,5 @@ export function KnowledgeBase({ id }: { id: string }) {
       {linking.length > 0 && <Alert tone="warning">These files link to it, and their links will break: {linking.join(", ")}.</Alert>}
       <ErrorText error={remove.error} />
     </Dialog>
-  </div></div>;
+  </KnowledgePanel>;
 }
