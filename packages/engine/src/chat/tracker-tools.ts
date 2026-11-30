@@ -68,9 +68,12 @@ function jiraSiteMatches(site: { id: string; url: string }, target: string): boo
 
 function atlassianAccounts(ctx: TrackerContext): ServiceAccount[] {
   const accounts: ServiceAccount[] = (ctx.serviceAccounts?.() ?? []).filter((account) => account.tool === "atlassian");
-  if (accounts.length) return accounts;
-  const account: ServiceAccount | undefined = ctx.serviceAccount?.("atlassian");
-  return account?.tool === "atlassian" ? [account] : [];
+  const list: ServiceAccount[] = accounts.length ? accounts : (() => {
+    const account: ServiceAccount | undefined = ctx.serviceAccount?.("atlassian");
+    return account?.tool === "atlassian" ? [account] : [];
+  })();
+  const preferred: string | undefined = ctx.project?.tracker?.provider === "jira" ? ctx.project.tracker.account : undefined;
+  return preferred ? [...list].sort((a, b) => a.id === preferred ? -1 : b.id === preferred ? 1 : 0) : list;
 }
 
 async function automaticJira(ctx: TrackerContext, args: ToolArgs): Promise<Account> {
@@ -560,19 +563,19 @@ const readToolNames: Record<TrackerBridge, Set<string>> = {
     "getJiraIssueWorklogs", "getJiraIssueAssignableUsers", "getConfluencePage", "searchConfluenceUsingCql",
     "getConfluenceSpaces", "getConfluencePageDescendants", "getConfluencePageFooterComments",
     "getConfluencePageInlineComments", "getConfluenceCommentChildren", "getPagesInConfluenceSpace",
-    "getConfluencePageAncestors", "getConfluencePageVersions", "addressBook", "settings", "openapi",
+    "getConfluencePageAncestors", "getConfluencePageVersions",
   ]),
   linear: new Set([
     "list_issues", "get_issue", "list_projects", "get_project", "list_teams", "get_team", "list_users", "get_user",
     "list_comments", "get_comment", "list_issue_statuses", "get_issue_status", "list_issue_labels", "get_issue_label",
     "list_cycles", "get_cycle", "list_documents", "get_document", "list_my_issues", "get_viewer", "list_attachments",
     "get_attachment", "list_milestones", "get_milestone", "list_views", "get_view", "list_initiatives", "get_initiative",
-    "list_roadmaps", "get_roadmap", "list_releases", "get_release", "list_exports", "addressBook", "settings", "openapi",
+    "list_roadmaps", "get_roadmap", "list_releases", "get_release", "list_exports",
   ]),
 };
 
-function trackerMcpReadTool(tool: TrackerMcpTool, bridge: TrackerBridge): boolean {
-  if (readToolNames[bridge].has(tool.name)) return true;
+export function trackerMcpReadTool(tool: TrackerMcpTool, bridge: TrackerBridge, allowlist: ReadonlySet<string> = readToolNames[bridge]): boolean {
+  if (allowlist.has(tool.name)) return true;
   if (tool.annotations?.readOnlyHint !== true) return false;
   if (tool.annotations?.destructiveHint === true) return false;
   const name: string = tool.name.toLowerCase();

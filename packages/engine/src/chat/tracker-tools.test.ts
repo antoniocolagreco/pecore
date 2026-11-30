@@ -5,7 +5,7 @@ import * as bridge from "../accounts/atlassian";
 import * as jira from "../accounts/jira";
 import * as forgeEnv from "../runners/forge-env";
 import * as process from "../runners/process";
-import { bindTrackerSite, callTracker, callTrackerReadTool, clearTrackerToolCache, listTrackerReadTools, readConfluence, readForge, readTrackerAccount, searchConfluence, trackerAccount, trackerTool } from "./tracker-tools";
+import { bindTrackerSite, callTracker, callTrackerReadTool, clearTrackerToolCache, listTrackerReadTools, readConfluence, readForge, readTrackerAccount, searchConfluence, trackerAccount, trackerMcpReadTool, trackerTool } from "./tracker-tools";
 
 const github: ForgeAccount = {
   id: "gh-account", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "alice",
@@ -506,9 +506,6 @@ it("exposes and calls only read tools of the connected Atlassian and Linear MCP 
     { name: "get_attachment", description: "Read an attachment", inputSchema: { type: "object", properties: {} } },
     { name: "get_comment", description: "Read a comment", inputSchema: { type: "object", properties: {} } },
     { name: "list_exports", description: "List exports", inputSchema: { type: "object", properties: {} } },
-    { name: "addressBook", description: "Read contacts", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
-    { name: "settings", description: "Read settings", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
-    { name: "openapi", description: "Read the API description", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
     { name: "get_viewer", description: "Read the viewer", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: false } },
     { name: "create_issue", description: "Create an issue", inputSchema: { type: "object", properties: {} } },
   ]);
@@ -516,7 +513,7 @@ it("exposes and calls only read tools of the connected Atlassian and Linear MCP 
   expect(reads.map(({ name }) => name)).toEqual([
     "atlassian_getConfluencePage", "atlassian_getConfluencePageFooterComments", "atlassian_getJiraIssueAssignableUsers",
     "linear_list_projects", "linear_list_attachments", "linear_get_attachment", "linear_get_comment", "linear_list_exports",
-    "linear_addressBook", "linear_settings", "linear_openapi", "linear_get_viewer",
+    "linear_get_viewer",
   ]);
   const tool = vi.spyOn(bridge, "trackerBridgeTool")
     .mockResolvedValueOnce({ data: { resources: [{ cloudId: "cloud-team", url: "https://team.atlassian.net" }] } })
@@ -546,10 +543,23 @@ it("requires an explicit read signal or a per-provider allowlist for MCP reads",
     { name: "mergePullRequest", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
     { name: "postComment", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
     { name: "commentOnIssue", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+    { name: "addressBook", description: "Unknown", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+    { name: "settings", description: "Unknown", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+    { name: "openapi", description: "Unknown", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
     { name: "customRead", description: "Unclassified", inputSchema: { type: "object" } },
   ]);
   const reads = await listTrackerReadTools(ctx);
   expect(reads.map(({ name }) => name)).toEqual(["atlassian_getConfluencePage"]);
+});
+
+it("checks a test-only allowlist before annotations and write substrings", () => {
+  const tool = (name: string, annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }) => ({ name, description: "", inputSchema: { type: "object" }, ...(annotations ? { annotations } : {}) });
+  expect(trackerMcpReadTool(tool("addressBook", { readOnlyHint: false }), "linear", new Set(["addressBook"]))).toBe(true);
+  expect(trackerMcpReadTool(tool("settings", { destructiveHint: true }), "atlassian", new Set(["settings"]))).toBe(true);
+  expect(trackerMcpReadTool(tool("addressBook", { readOnlyHint: true }), "linear", new Set())).toBe(false);
+  expect(trackerMcpReadTool(tool("settings", { readOnlyHint: true }), "linear", new Set())).toBe(false);
+  expect(trackerMcpReadTool(tool("openapi", { readOnlyHint: true }), "linear", new Set())).toBe(false);
+  expect(trackerMcpReadTool(tool("readThing", { readOnlyHint: true }), "linear", new Set())).toBe(true);
 });
 
 it("lists read tools for every connected account", async () => {
@@ -654,6 +664,52 @@ it("searches Confluence through the Atlassian account that can reach the site", 
     untrusted: true, result: { results: [{ id: "123", account: "atlassian-two" }] },
   });
   expect(tool.mock.lastCall?.slice(0, 4)).toEqual(["atlassian-two", "atlassian", "searchConfluenceUsingCql", { cloudId: "cloud-two", cql: 'space = "ENG"', limit: 30 }]);
+});
+
+it("prefers the project's tracker account for Confluence search without a site", async () => {
+  const one = { ...atlassianAccount, id: "atlassian-one", site: "one.atlassian.net" };
+  const two = { ...atlassianAccount, id: "atlassian-two", site: "two.atlassian.net" };
+  const scoped = {
+    ...ctx,
+    project: { ...ctx.project!, tracker: { provider: "jira" as const, account: "atlassian-two" } },
+    serviceAccount: (id: string) => [one, two].find((account) => account.id === id),
+    serviceAccounts: () => [one, two],
+  };
+  vi.spyOn(bridge, "trackerBridgeTools").mockResolvedValue([
+    { name: "searchConfluenceUsingCql", description: "Search", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+  ]);
+  const tool = vi.spyOn(bridge, "trackerBridgeTool").mockImplementation(async (account: string, _server: string, name: string) => {
+    if (name === "getAccessibleAtlassianResources") return account === "atlassian-one"
+      ? { data: { resources: [{ cloudId: "cloud-one", url: "https://one.atlassian.net" }] } }
+      : { data: { resources: [{ cloudId: "cloud-two", url: "https://two.atlassian.net" }] } };
+    return { results: [{ id: "123", account }] };
+  });
+  await expect(searchConfluence(scoped, 'space = "ENG"')).resolves.toEqual({
+    untrusted: true, result: { results: [{ id: "123", account: "atlassian-two" }] },
+  });
+  expect(tool.mock.lastCall?.slice(0, 4)).toEqual(["atlassian-two", "atlassian", "searchConfluenceUsingCql", { cloudId: "cloud-two", cql: 'space = "ENG"', limit: 30 }]);
+});
+
+it("prefers the project's tracker account for a Confluence page read without a site", async () => {
+  const one = { ...atlassianAccount, id: "atlassian-one", site: "one.atlassian.net" };
+  const two = { ...atlassianAccount, id: "atlassian-two", site: "two.atlassian.net" };
+  const scoped = {
+    ...ctx,
+    project: { ...ctx.project!, tracker: { provider: "jira" as const, account: "atlassian-two" } },
+    serviceAccount: (id: string) => [one, two].find((account) => account.id === id),
+    serviceAccounts: () => [one, two],
+  };
+  vi.spyOn(bridge, "trackerBridgeTools").mockResolvedValue([
+    { name: "getConfluencePage", description: "Read", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+  ]);
+  const tool = vi.spyOn(bridge, "trackerBridgeTool").mockImplementation(async (account: string, _server: string, name: string) => {
+    if (name === "getAccessibleAtlassianResources") return account === "atlassian-one"
+      ? { data: { resources: [{ cloudId: "cloud-one", url: "https://one.atlassian.net" }] } }
+      : { data: { resources: [{ cloudId: "cloud-two", url: "https://two.atlassian.net" }] } };
+    return { id: "123", title: account };
+  });
+  await expect(readConfluence(scoped, "123")).resolves.toEqual({ untrusted: true, page: { id: "123", title: "atlassian-two" } });
+  expect(tool.mock.lastCall?.slice(0, 4)).toEqual(["atlassian-two", "atlassian", "getConfluencePage", { cloudId: "cloud-two", pageId: "123" }]);
 });
 
 it("uses an Atlassian account's saved site for an unlinked Jira call", async () => {
