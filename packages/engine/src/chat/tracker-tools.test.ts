@@ -323,24 +323,31 @@ it("reads pull request checks and comments through the head commit and maps GitL
   const run = vi.spyOn(process, "run")
     .mockResolvedValueOnce(success({ head: { sha } }))
     .mockResolvedValueOnce(success({ check_runs: [] }))
+    .mockResolvedValueOnce(success([{ state: "success" }]))
     .mockResolvedValueOnce(success([{ body: "First" }]))
+    .mockResolvedValueOnce(success([{ body: "Inline" }]))
     .mockResolvedValueOnce(success({ iid: 6, head_pipeline: { id: 44 } }))
     .mockResolvedValueOnce(success([{ id: 1, status: "success" }]))
     .mockResolvedValueOnce(success([{ body: "Note" }]));
   await expect(readForge(ctx, "https://github.com/team/repo/pull/12")).resolves.toEqual({
     untrusted: true,
-    result: { pull: { head: { sha } }, checks: { check_runs: [] }, comments: [{ body: "First" }] },
+    result: {
+      pull: { head: { sha } }, checks: { check_runs: [] }, statuses: [{ state: "success" }],
+      comments: [{ body: "First" }], reviewComments: [{ body: "Inline" }],
+    },
   });
-  expect(run.mock.calls.slice(0, 3).map(([input]) => input.argv.at(-1))).toEqual([
+  expect(run.mock.calls.slice(0, 5).map(([input]) => input.argv.at(-1))).toEqual([
     "repos/team/repo/pulls/12",
     `repos/team/repo/commits/${sha}/check-runs`,
+    `repos/team/repo/commits/${sha}/statuses?per_page=100`,
     "repos/team/repo/issues/12/comments?per_page=100",
+    "repos/team/repo/pulls/12/comments?per_page=100",
   ]);
   await expect(readForge(ctx, "https://gitlab.com/team/sub/repo/-/merge_requests/6")).resolves.toEqual({
     untrusted: true,
     result: { pull: { iid: 6, head_pipeline: { id: 44 } }, checks: [{ id: 1, status: "success" }], comments: [{ body: "Note" }] },
   });
-  expect(run.mock.calls.slice(3).map(([input]) => input.argv.at(-1))).toEqual([
+  expect(run.mock.calls.slice(5).map(([input]) => input.argv.at(-1))).toEqual([
     "projects/team%2Fsub%2Frepo/merge_requests/6",
     "projects/team%2Fsub%2Frepo/pipelines/44/jobs?per_page=100",
     "projects/team%2Fsub%2Frepo/merge_requests/6/notes?per_page=100",
@@ -355,16 +362,20 @@ it("keeps the pull request when its checks or comments cannot be read", async ()
   const run = vi.spyOn(process, "run")
     .mockResolvedValueOnce(success({ head: { sha }, title: "Still readable" }))
     .mockResolvedValueOnce(refusal())
+    .mockResolvedValueOnce(refusal())
+    .mockResolvedValueOnce(refusal())
     .mockResolvedValueOnce(refusal());
   await expect(readForge(ctx, "https://github.com/team/repo/pull/12")).resolves.toEqual({
     untrusted: true,
     result: {
       pull: { head: { sha }, title: "Still readable" },
       checks: { error: "The Git host refused the request. Check the link or path and the account." },
+      statuses: { error: "The Git host refused the request. Check the link or path and the account." },
       comments: { error: "The Git host refused the request. Check the link or path and the account." },
+      reviewComments: { error: "The Git host refused the request. Check the link or path and the account." },
     },
   });
-  expect(run).toHaveBeenCalledTimes(3);
+  expect(run).toHaveBeenCalledTimes(5);
 });
 
 it("reports a missing head commit without discarding the pull request", async () => {
@@ -372,13 +383,16 @@ it("reports a missing head commit without discarding the pull request", async ()
   vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
   vi.spyOn(process, "run")
     .mockResolvedValueOnce(success({ title: "No head" }))
+    .mockResolvedValueOnce(success([]))
     .mockResolvedValueOnce(success([]));
   await expect(readForge(ctx, "https://github.com/team/repo/pull/12")).resolves.toEqual({
     untrusted: true,
     result: {
       pull: { title: "No head" },
       checks: { error: "The pull request has no head commit to check." },
+      statuses: { error: "The pull request has no head commit to check." },
       comments: [],
+      reviewComments: [],
     },
   });
 });
@@ -389,11 +403,13 @@ it("keeps the repository base when the repository is named pulls", async () => {
   const sha: string = "b".repeat(40);
   const run = vi.spyOn(process, "run")
     .mockResolvedValueOnce(success({ head: { sha } }))
-    .mockResolvedValueOnce(success({ check_runs: [] }));
+    .mockResolvedValueOnce(success({ check_runs: [] }))
+    .mockResolvedValueOnce(success([]));
   await readForge(ctx, "https://github.com/team/pulls/pull/12/checks");
   expect(run.mock.calls.map(([input]) => input.argv.at(-1))).toEqual([
     "repos/team/pulls/pulls/12",
     `repos/team/pulls/commits/${sha}/check-runs`,
+    `repos/team/pulls/commits/${sha}/statuses?per_page=100`,
   ]);
 });
 
@@ -488,6 +504,7 @@ it("exposes and calls only read tools of the connected Atlassian and Linear MCP 
     { name: "list_projects", description: "List projects", inputSchema: { type: "object", properties: {} } },
     { name: "list_attachments", description: "List attachments", inputSchema: { type: "object", properties: {} } },
     { name: "get_attachment", description: "Read an attachment", inputSchema: { type: "object", properties: {} } },
+    { name: "get_comment", description: "Read a comment", inputSchema: { type: "object", properties: {} } },
     { name: "list_exports", description: "List exports", inputSchema: { type: "object", properties: {} } },
     { name: "get_viewer", description: "Read the viewer", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: false } },
     { name: "create_issue", description: "Create an issue", inputSchema: { type: "object", properties: {} } },
@@ -495,7 +512,7 @@ it("exposes and calls only read tools of the connected Atlassian and Linear MCP 
   const reads = await listTrackerReadTools(ctx);
   expect(reads.map(({ name }) => name)).toEqual([
     "atlassian_getConfluencePage", "atlassian_getConfluencePageFooterComments", "atlassian_getJiraIssueAssignableUsers",
-    "linear_list_projects", "linear_list_attachments", "linear_get_attachment", "linear_list_exports",
+    "linear_list_projects", "linear_list_attachments", "linear_get_attachment", "linear_get_comment", "linear_list_exports",
   ]);
   const tool = vi.spyOn(bridge, "trackerBridgeTool")
     .mockResolvedValueOnce({ data: { resources: [{ cloudId: "cloud-team", url: "https://team.atlassian.net" }] } })
@@ -514,6 +531,7 @@ it("requires an explicit read signal or a per-provider allowlist for MCP reads",
     { name: "getIssueLinkTypes", description: "Read", inputSchema: { type: "object" }, annotations: { destructiveHint: true } },
     { name: "getOrCreateIssue", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
     { name: "search_and_update", description: "Write", inputSchema: { type: "object" } },
+    { name: "deleteissue", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
     { name: "delete_issue", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
     { name: "openPullRequest", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
     { name: "closeIssue", description: "Write", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
@@ -547,6 +565,62 @@ it("lists read tools for every connected account", async () => {
   expect(reads.map(({ account }) => account)).toEqual(["atlassian-one", "atlassian-two", "linear-one", "linear-two"]);
 });
 
+it("selects the Atlassian account that can reach a Jira link", async () => {
+  const one = { ...atlassianAccount, id: "atlassian-one", site: "one.atlassian.net" };
+  const two = { ...atlassianAccount, id: "atlassian-two", site: "two.atlassian.net" };
+  const scoped = {
+    ...ctx,
+    serviceAccount: (id: string) => [one, two].find((account) => account.id === id),
+    serviceAccounts: () => [one, two],
+  };
+  vi.spyOn(jira, "activeJiraAccount").mockResolvedValue(null);
+  const tool = vi.spyOn(bridge, "trackerBridgeTool").mockImplementation(async (account: string) => account === "atlassian-one"
+    ? { data: { resources: [{ cloudId: "cloud-one", url: "https://one.atlassian.net" }] } }
+    : { data: { resources: [{ cloudId: "cloud-two", url: "https://two.atlassian.net" }] } });
+  const account = await trackerAccount(scoped, "active-jira", { ticketId: "https://two.atlassian.net/browse/TST-7" });
+  expect(account).toMatchObject({ id: "atlassian-two", bridge: "atlassian", site: "cloud-two" });
+  expect(tool.mock.calls.map(([id]) => id)).toEqual(["atlassian-one", "atlassian-two"]);
+});
+
+it("reads a Confluence page through the Atlassian account that can reach its link", async () => {
+  const one = { ...atlassianAccount, id: "atlassian-one", site: "one.atlassian.net" };
+  const two = { ...atlassianAccount, id: "atlassian-two", site: "two.atlassian.net" };
+  const scoped = {
+    ...ctx,
+    serviceAccount: (id: string) => [one, two].find((account) => account.id === id),
+    serviceAccounts: () => [one, two],
+  };
+  vi.spyOn(bridge, "trackerBridgeTools").mockResolvedValue([
+    { name: "getConfluencePage", description: "Read", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+  ]);
+  const tool = vi.spyOn(bridge, "trackerBridgeTool").mockImplementation(async (account: string, _server: string, name: string) => {
+    if (name === "getAccessibleAtlassianResources") return account === "atlassian-one"
+      ? { data: { resources: [{ cloudId: "cloud-one", url: "https://one.atlassian.net" }] } }
+      : { data: { resources: [{ cloudId: "cloud-two", url: "https://two.atlassian.net" }] } };
+    return { id: "123", title: account };
+  });
+  await expect(readConfluence(scoped, "https://two.atlassian.net/wiki/spaces/ENG/pages/123/Runbook")).resolves.toEqual({
+    untrusted: true, page: { id: "123", title: "atlassian-two" },
+  });
+  expect(tool.mock.lastCall?.slice(0, 4)).toEqual(["atlassian-two", "atlassian", "getConfluencePage", { cloudId: "cloud-two", pageId: "123" }]);
+});
+
+it("lists the healthy account's read tools when another account fails", async () => {
+  const good = { ...linearAccount, id: "linear-good", site: "Workspace Good" };
+  const bad = { ...linearAccount, id: "linear-bad", site: "Workspace Bad" };
+  const scoped = {
+    ...ctx,
+    serviceAccount: (id: string) => [good, bad].find((account) => account.id === id),
+    serviceAccounts: () => [good, bad],
+  };
+  vi.spyOn(bridge, "trackerBridgeTools").mockImplementation(async (account: string) => {
+    if (account === "linear-bad") throw new bridge.TrackerMcpAuthError("linear-bad", "linear");
+    return [{ name: "list_issues", description: "Read", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } }];
+  });
+  const reads = await listTrackerReadTools(scoped);
+  expect(reads.map(({ name, account }) => [name, account])).toEqual([["linear_linear-good_list_issues", "linear-good"]]);
+});
+
 it("derives a generic Atlassian read's Cloud ID from the link instead of the model's value", async () => {
   vi.spyOn(bridge, "trackerBridgeTools").mockResolvedValue([
     { name: "getJiraIssue", description: "Read", inputSchema: { type: "object", properties: { cloudId: { type: "string" }, issueIdOrKey: { type: "string" } } }, annotations: { readOnlyHint: true } },
@@ -571,6 +645,17 @@ it("refuses a generic Linear read whose link belongs to another workspace", asyn
   const [read] = await listTrackerReadTools(scoped);
   const call = vi.spyOn(bridge, "trackerBridgeTool");
   await expect(callTrackerReadTool(scoped, read!, { link: "https://linear.app/workspace-two/issue/ENG-3" })).rejects.toThrow("selected workspace");
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("refuses a generic Linear read whose link has a workspace the account does not record", async () => {
+  const scoped = { ...ctx, serviceAccount: (id: string) => id === linearAccount.id ? linearAccount : undefined, serviceAccounts: () => [linearAccount] };
+  vi.spyOn(bridge, "trackerBridgeTools").mockResolvedValue([
+    { name: "list_issues", description: "Read", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
+  ]);
+  const [read] = await listTrackerReadTools(scoped);
+  const call = vi.spyOn(bridge, "trackerBridgeTool");
+  await expect(callTrackerReadTool(scoped, read!, { link: "https://linear.app/workspace-two/issue/ENG-3" })).rejects.toThrow("Connect the Linear workspace");
   expect(call).not.toHaveBeenCalled();
 });
 
@@ -603,9 +688,9 @@ it("caches the MCP tool list across read calls", async () => {
   expect(list).toHaveBeenCalledTimes(2);
 });
 
-it("propagates tracker authentication and unavailable errors instead of hiding the read tools", async () => {
+it("skips a tracker account that cannot list tools instead of failing the whole list", async () => {
   vi.spyOn(bridge, "trackerBridgeTools").mockRejectedValue(new bridge.TrackerMcpAuthError(atlassianAccount.id, "atlassian"));
-  await expect(listTrackerReadTools(ctx)).rejects.toThrow("Sign in to Atlassian");
+  await expect(listTrackerReadTools(ctx)).resolves.toEqual([]);
 });
 
 it("reports an Atlassian login failure when a Confluence read cannot list its tools", async () => {

@@ -66,36 +66,44 @@ function jiraSiteMatches(site: { id: string; url: string }, target: string): boo
   return site.id === target || siteHost(site.url) === siteHost(target);
 }
 
+function atlassianAccounts(ctx: TrackerContext): ServiceAccount[] {
+  const accounts: ServiceAccount[] = (ctx.serviceAccounts?.() ?? []).filter((account) => account.tool === "atlassian");
+  if (accounts.length) return accounts;
+  const account: ServiceAccount | undefined = ctx.serviceAccount?.("atlassian");
+  return account?.tool === "atlassian" ? [account] : [];
+}
+
 async function automaticJira(ctx: TrackerContext, args: ToolArgs): Promise<Account> {
   const active = await activeJiraAccount();
   const target: string | null = jiraTarget(args) ?? active?.site ?? null;
-  const mcp = ctx.serviceAccounts?.().find((account) => account.tool === "atlassian") ?? ctx.serviceAccount?.("atlassian");
-  if (!mcp) {
+  const accounts: ServiceAccount[] = atlassianAccounts(ctx);
+  if (!accounts.length) {
     if (!active) throw new Error("Choose an available tracker account in Settings → Accounts.");
     if (target && siteHost(active.site) !== siteHost(target)) throw new Error("The active Jira CLI login cannot reach this Jira site. Choose another tracker account in Settings → Accounts.");
     return { id: active.account.id, jira: active.site, user: active.account.user };
   }
-  let sites: { id: string; url: string }[];
-  try {
-    sites = await accessibleJiraSites(mcp.id);
-  } catch (error) {
-    if (!(error instanceof TrackerMcpAuthError || error instanceof TrackerMcpUnavailableError)) throw error;
-    if (active && (!target || siteHost(active.site) === siteHost(target))) {
-      return { id: active.account.id, jira: active.site, user: active.account.user };
+  let failure: unknown;
+  for (const mcp of accounts) {
+    let sites: { id: string; url: string }[];
+    try {
+      sites = await accessibleJiraSites(mcp.id);
+    } catch (error) {
+      if (!(error instanceof TrackerMcpAuthError || error instanceof TrackerMcpUnavailableError)) throw error;
+      failure = error;
+      continue;
     }
-    throw error;
-  }
-  if (sites.length) {
-    const match = target ? sites.find((site) => jiraSiteMatches(site, target)) : sites.length === 1 ? sites[0] : undefined;
-    if (match) return { id: mcp.id, bridge: "atlassian", user: mcp.user, site: match.id };
-    if (target && !match && active && siteHost(active.site) === siteHost(target)) {
-      return { id: active.account.id, jira: active.site, user: active.account.user };
+    if (sites.length) {
+      const match = target ? sites.find((site) => jiraSiteMatches(site, target)) : sites.length === 1 ? sites[0] : undefined;
+      if (match) return { id: mcp.id, bridge: "atlassian", user: mcp.user, site: match.id };
     }
-    if (target && !match) throw new Error("The Atlassian MCP account cannot reach this Jira site. Choose another tracker account in Settings → Accounts.");
+    if (!target && accounts.length === 1) return { id: mcp.id, bridge: "atlassian", user: mcp.user, ...(sites.length === 1 ? { site: sites[0]!.id } : {}) };
   }
   if (active && (!target || siteHost(active.site) === siteHost(target))) {
     return { id: active.account.id, jira: active.site, user: active.account.user };
   }
+  if (failure) throw failure;
+  if (target) throw new Error("The Atlassian MCP account cannot reach this Jira site. Choose another tracker account in Settings → Accounts.");
+  const mcp: ServiceAccount = accounts[0]!;
   return { id: mcp.id, bridge: "atlassian", user: mcp.user };
 }
 
@@ -413,6 +421,9 @@ export async function readForge(ctx: TrackerContext, target: string, accountId?:
       result.checks = typeof sha === "string" && /^[0-9a-f]{40}$/i.test(sha)
         ? await part(() => cli(`${parsed.pull!.base}/commits/${sha}/check-runs`))
         : { error: "The pull request has no head commit to check." };
+      result.statuses = typeof sha === "string" && /^[0-9a-f]{40}$/i.test(sha)
+        ? await part(() => cli(`${parsed.pull!.base}/commits/${sha}/statuses?per_page=100`))
+        : { error: "The pull request has no head commit to check." };
     } else {
       const pipeline: unknown = pull && typeof pull === "object" && "head_pipeline" in pull && (pull as { head_pipeline?: unknown }).head_pipeline
         ? (pull as { head_pipeline: { id?: unknown } }).head_pipeline.id : undefined;
@@ -421,10 +432,12 @@ export async function readForge(ctx: TrackerContext, target: string, accountId?:
     }
   }
   if (parsed.pull.comments) {
-    const path: string = account.forge === "github"
-      ? `${parsed.pull.base}/issues/${parsed.pull.number}/comments?per_page=100`
-      : `${parsed.pull.base}/merge_requests/${parsed.pull.number}/notes?per_page=100`;
-    result.comments = await part(() => cli(path));
+    if (account.forge === "github") {
+      result.comments = await part(() => cli(`${parsed.pull!.base}/issues/${parsed.pull!.number}/comments?per_page=100`));
+      result.reviewComments = await part(() => cli(`${parsed.pull!.base}/pulls/${parsed.pull!.number}/comments?per_page=100`));
+    } else {
+      result.comments = await part(() => cli(`${parsed.pull!.base}/merge_requests/${parsed.pull!.number}/notes?per_page=100`));
+    }
   }
   return untrusted(result);
 }
@@ -437,9 +450,34 @@ async function atlassianAccountFor(ctx: TrackerContext, accountId?: string): Pro
     if (!service) throw new Error("Choose an Atlassian MCP account.");
     return service;
   }
-  const account: ServiceAccount | undefined = ctx.serviceAccounts?.().find((entry) => entry.tool === "atlassian");
+  const account: ServiceAccount | undefined = atlassianAccounts(ctx)[0];
   if (!account) throw new Error("Connect Atlassian MCP in Settings → Accounts.");
   return account;
+}
+
+async function atlassianReadTarget(ctx: TrackerContext, target: string, site?: string, accountId?: string): Promise<{ account: ServiceAccount; cloudId: string }> {
+  if (accountId) {
+    const account: ServiceAccount = await atlassianAccountFor(ctx, accountId);
+    return { account, cloudId: (await atlassianSiteFor(account, target, site)).id };
+  }
+  const accounts: ServiceAccount[] = atlassianAccounts(ctx);
+  if (!accounts.length) throw new Error("Connect Atlassian MCP in Settings → Accounts.");
+  if (accounts.length === 1) {
+    const account: ServiceAccount = accounts[0]!;
+    return { account, cloudId: (await atlassianSiteFor(account, target, site)).id };
+  }
+  let failure: unknown;
+  let authFailure: TrackerMcpAuthError | TrackerMcpUnavailableError | undefined;
+  for (const account of accounts) {
+    try {
+      return { account, cloudId: (await atlassianSiteFor(account, target, site)).id };
+    } catch (error) {
+      failure ??= error;
+      if (error instanceof TrackerMcpAuthError || error instanceof TrackerMcpUnavailableError) authFailure ??= error;
+    }
+  }
+  if (authFailure) throw authFailure;
+  throw failure instanceof Error ? failure : new Error("No Atlassian MCP account can reach this page.");
 }
 
 async function atlassianSiteFor(account: ServiceAccount, target?: string, site?: string): Promise<{ id: string; url: string }> {
@@ -470,11 +508,17 @@ function confluencePageId(target: string): string | undefined {
 }
 
 export async function readConfluence(ctx: TrackerContext, target: string, site?: string, accountId?: string): Promise<unknown> {
-  const account: ServiceAccount = await atlassianAccountFor(ctx, accountId);
   const pageId: string | undefined = confluencePageId(target);
   if (!pageId) throw new Error("Use a Confluence page link or page ID.");
+  const accounts: ServiceAccount[] = accountId ? [] : atlassianAccounts(ctx);
+  if (!accountId && accounts.length === 1) {
+    const account: ServiceAccount = accounts[0]!;
+    await requireBridgeReadTool(account.id, "atlassian", "getConfluencePage");
+    const cloudId: string = (await atlassianSiteFor(account, target, site)).id;
+    return untrusted(await trackerBridgeTool(account.id, "atlassian", "getConfluencePage", { cloudId, pageId }, { timeoutMs: trackerTimeoutMs, readOnly: true }), "page");
+  }
+  const { account, cloudId } = await atlassianReadTarget(ctx, target, site, accountId);
   await requireBridgeReadTool(account.id, "atlassian", "getConfluencePage");
-  const cloudId: string = (await atlassianSiteFor(account, target, site)).id;
   return untrusted(await trackerBridgeTool(account.id, "atlassian", "getConfluencePage", { cloudId, pageId }, { timeoutMs: trackerTimeoutMs, readOnly: true }), "page");
 }
 
@@ -492,6 +536,8 @@ const writeToolWords = new Set([
   "approve", "reject", "unarchive", "trash", "restore", "reset", "rename", "duplicate", "submit", "send", "share",
   "transfer", "destroy", "attach", "detach", "import", "export",
 ].map((word) => word.toLowerCase()));
+
+const writeToolPrefix = /^(?:create|update|edit|delete|remove|add|transition|save|set|post|comment|archive|move|copy|merge|close|open|assign|write|insert|patch|replace|drop|clear|revoke|grant|invite|upload|publish|unpublish|schedule|start|stop|cancel|execute|apply|approve|reject|unarchive|trash|restore|reset|rename|duplicate|submit|send|share|transfer|destroy|attach|detach|import|export)/i;
 
 function toolWords(name: string): string[] {
   return name.split(/[^A-Za-z0-9]+/).flatMap((part) => part.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/)).filter(Boolean);
@@ -518,10 +564,10 @@ const readToolNames: Record<TrackerBridge, Set<string>> = {
 
 function trackerMcpReadTool(tool: TrackerMcpTool, bridge: TrackerBridge): boolean {
   if (tool.annotations?.destructiveHint === true) return false;
-  if (toolWords(tool.name).some((word) => writeToolWords.has(word.toLowerCase()))) return false;
-  if (tool.annotations?.readOnlyHint === true) return true;
   if (tool.annotations?.readOnlyHint === false) return false;
-  return readToolNames[bridge].has(tool.name);
+  if (readToolNames[bridge].has(tool.name)) return true;
+  if (writeToolPrefix.test(tool.name) || toolWords(tool.name).some((word) => writeToolWords.has(word.toLowerCase()))) return false;
+  return tool.annotations?.readOnlyHint === true;
 }
 
 type CachedBridgeTools = { at: number; tools: TrackerMcpTool[] };
@@ -579,7 +625,13 @@ export async function listTrackerReadTools(ctx: TrackerContext): Promise<Tracker
     const bridgeAccounts: ServiceAccount[] = accounts.filter((entry) => entry.tool === bridge);
     const multiple: boolean = bridgeAccounts.length > 1;
     for (const account of bridgeAccounts) {
-      const tools: TrackerMcpTool[] = await bridgeTools(account.id, bridge);
+      let tools: TrackerMcpTool[];
+      try {
+        tools = await bridgeTools(account.id, bridge);
+      } catch (error) {
+        if (error instanceof TrackerMcpAuthError || error instanceof TrackerMcpUnavailableError) continue;
+        throw error;
+      }
       for (const tool of tools.filter((entry) => trackerMcpReadTool(entry, bridge))) {
         const { inputSchema, addedLink, addedSite } = readToolInput(tool, bridge);
         result.push({
@@ -609,6 +661,7 @@ async function bindReadInput(account: ServiceAccount, tool: TrackerReadTool, inp
     const url: URL | null = URL.parse(link);
     const slug: string | undefined = url ? linearLinkSlug(url) : undefined;
     const workspace: string | undefined = linearWorkspace(account);
+    if (slug && !workspace) throw new Error("Connect the Linear workspace for this link in Settings → Accounts.");
     if (slug && workspace && linearSlug(workspace) !== slug) throw new Error("Use a Linear link from the selected workspace.");
   }
   if (tool.bridge === "atlassian" && Object.hasOwn(properties, "cloudId")) {
