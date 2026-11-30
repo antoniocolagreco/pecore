@@ -577,7 +577,7 @@ Every size lives in `ds/tokens.css`; components use only these variables, never 
 | UI15b | Quit asks for confirmation and shows how many jobs it interrupts. |
 | UI15c | After a restart, Factory shows "Play interrupted jobs" for jobs paused with reason `quit`. |
 | UI15d | Every job control has a tooltip that says what it does (Job controls table). |
-| UI16 | Status colors keep fixed meanings in every theme: green success, red failure, yellow warning, grey inactive, light blue running. A theme may change their shades. All other colors, the accent included, are free for the theme. |
+| UI16 | Status colors keep fixed meanings in every theme: green success, red failure, yellow warning, grey inactive, light blue running. Success, failure and warning use the same Tailwind shades in every theme: 700 in light themes and 400 in dark themes. Recipe arrows use the brighter 600 shades in light themes so they stand out. All other colors, the accent included, are free for the theme. |
 | UI18 | A decision on an item to decide approves the snapshot the user saw, identified by its hash; a changed item cannot be approved. |
 | UI19 | Delete of a job or project is local only and asks for confirmation; Stop needs none. |
 

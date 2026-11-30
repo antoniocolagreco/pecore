@@ -95,9 +95,10 @@
 }
 
 .graph {
-  --recipe-edge-forward: color-mix(in srgb, var(--success) 84%, transparent);
-  --recipe-edge-return: color-mix(in srgb, var(--warning) 84%, transparent);
-  --recipe-edge-failed: color-mix(in srgb, var(--danger) 84%, transparent);
+  /* The brighter 600/400 Tailwind steps keep the arrows legible in every theme. */
+  --recipe-edge-forward: var(--hue-green);
+  --recipe-edge-return: var(--hue-amber);
+  --recipe-edge-failed: var(--hue-red);
   min-height: 25rem;
   background: var(--bg);
   border: 1px solid var(--separator);
