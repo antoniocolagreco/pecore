@@ -1,8 +1,9 @@
 import { builtInAgentNames, defaultAgentColor, defaultAgentId, hueVar } from "@pecore/schemas";
 import type { Node, NodeAgent } from "@pecore/schemas";
 import type { CSSProperties, ReactNode } from "react";
+import { IconTile } from "./data";
 import { Badge, Card } from "./feedback";
-import { ClockIcon } from "./icons";
+import { ClockIcon, FinishIcon, StartIcon } from "./icons";
 import { Tooltip } from "./overlay";
 import { duration } from "../components/ui";
 import s from "./node-card.module.css";
@@ -50,7 +51,6 @@ export function NodeCard({ icon, title, kind, badge, agent, accentStripe, wait }
 }
 
 export function BoundaryCard({ boundary }: { boundary: "start" | "end" }) {
-  return <Card className={`${s.boundary} ${s[boundary]}`}>
-    <strong>{boundary === "start" ? "Start" : "End"}</strong>
-  </Card>;
+  const icon: ReactNode = boundary === "start" ? <StartIcon size="md" /> : <FinishIcon size="md" />;
+  return <NodeCard icon={<IconTile size="md">{icon}</IconTile>} title={boundary === "start" ? "Start" : "End"} accentStripe />;
 }

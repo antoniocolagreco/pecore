@@ -18,8 +18,7 @@
   text-align: center;
 }
 
-.card::before,
-.boundary::before {
+.card::before {
   position: absolute;
   inset: 0 auto 0 0;
   width: 3px;
@@ -92,29 +91,8 @@
   --recipe-node-kind: var(--hue-amber);
 }
 
-.start {
-  --recipe-node-kind: var(--success);
-}
-
-.end {
-  --recipe-node-kind: var(--danger);
-}
-
 .accentStripe {
   --recipe-node-stripe: var(--accent);
-}
-
-.boundary {
-  position: relative;
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: 120px;
-  height: 120px;
-  overflow: hidden;
-  border: 1px solid var(--recipe-node-kind);
-  background: color-mix(in srgb, var(--recipe-node-kind) 24%, var(--bg));
-  color: var(--text);
 }
 
 .kindBadge {
