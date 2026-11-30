@@ -143,16 +143,31 @@ export async function spawnAs(p: SpawnParams): Promise<Proc> {
   return { stdin: child.stdin, stdout: child.stdout, stderr, pgid: pid, user: p.user, exited, stop: makeStop(p.user, pid, exited) };
 }
 
-export type RunResult = Exit & { stdout: string; stderr: string; timedOut: boolean };
+export type RunResult = Exit & { stdout: string; stderr: string; timedOut: boolean; truncated?: boolean };
 
-export type RunParams = SpawnParams & { input?: string | Buffer; timeoutMs?: number; onStart?: (pgid: number) => void };
+export type RunParams = SpawnParams & { input?: string | Buffer; timeoutMs?: number; maxOutputBytes?: number; onStart?: (pgid: number) => void };
 
 export async function run(p: RunParams): Promise<RunResult> {
   const proc = await spawnAs(p);
   p.onStart?.(proc.pgid);
   const out: Buffer[] = [];
   const err: Buffer[] = [];
-  proc.stdout.on("data", (d: Buffer) => out.push(d));
+  let size = 0;
+  let truncated = false;
+  proc.stdout.on("data", (d: Buffer) => {
+    if (truncated) return;
+    const limit = p.maxOutputBytes;
+    if (limit !== undefined && size + d.length > limit) {
+      const remaining = Math.max(0, limit - size);
+      if (remaining) out.push(d.subarray(0, remaining));
+      size = limit;
+      truncated = true;
+      void proc.stop();
+      return;
+    }
+    out.push(d);
+    size += d.length;
+  });
   proc.stderr.on("data", (d: Buffer) => err.push(typeof d === "string" ? Buffer.from(d) : d));
   proc.stdin.on("error", () => undefined);
   proc.stdin.end(p.input ?? "");
@@ -160,7 +175,7 @@ export async function run(p: RunParams): Promise<RunResult> {
   const timer = p.timeoutMs === undefined ? null : setTimeout(() => ((timedOut = true), void proc.stop()), p.timeoutMs);
   const exit = await proc.exited;
   if (timer) clearTimeout(timer);
-  return { ...exit, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8"), timedOut };
+  return { ...exit, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8"), timedOut, ...(truncated ? { truncated: true } : {}) };
 }
 
 const homes = new Map<string, string>();

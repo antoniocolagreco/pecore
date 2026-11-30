@@ -298,7 +298,11 @@ async function withNative<T>(account: string, server: TrackerBridge, options: Br
   const timeoutMs: number = options.timeoutMs ?? (interactive ? 195_000 : 20_000);
 
   const connect = async (): Promise<void> => {
-    transport = new StreamableHTTPClientTransport(new URL(trackerServers[server].url), { authProvider: provider, fetch: trackedFetch(fetchState) });
+    const serverConfig = trackerServers[server];
+    const endpoint: string = options.listOnly && serverConfig.listUrl
+      ? serverConfig.listUrl
+      : options.readOnly && serverConfig.readUrl ? serverConfig.readUrl : serverConfig.url;
+    transport = new StreamableHTTPClientTransport(new URL(endpoint), { authProvider: provider, fetch: trackedFetch(fetchState) });
     await timeout(client.connect(transport), timeoutMs, `The ${name} MCP server did not respond.`);
   };
 
@@ -390,7 +394,7 @@ export async function atlassianSite(account: string, options: BridgeOptions = {}
 }
 
 export async function trackerBridgeTools(account: string, server: TrackerBridge, options: BridgeOptions = {}): Promise<TrackerMcpTool[]> {
-  return serialize(server, () => withNative(account, server, options, async (client) => {
+  return serialize(server, () => withNative(account, server, { ...options, listOnly: true }, async (client) => {
     const tools: TrackerMcpTool[] = [];
     let cursor: string | undefined;
     do {

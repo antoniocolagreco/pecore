@@ -46,9 +46,9 @@ export async function callProjectTracker(engine: Engine, project: string, name: 
   return withProjectLocation(engine.project(project).ctx, async () => {
     const { ctx } = engine.project(project);
     const parsed = trackerTool(name, input, "read-write");
+    if (!parsed.write) throw new Error("Use the tracker read path for read tools.");
     const account = await trackerAccount(ctx, "project.account", parsed.args);
     const call = await bindTrackerSite(account, parsed);
-    if (!call.write) return { value: await callTracker(ctx, account, call), target: { project, state: "completed" } };
     const form: Form = ChatForm.parse({
       title: call.name === "comment_ticket" ? "Post a ticket comment" : call.name === "change_ticket_status" ? "Change ticket status" : "Update ticket fields",
       questions: [{ id: "decision", kind: "single", prompt: "Allow this change to the ticket?", options: [{ label: "Approve" }, { label: "Reject" }] }],
@@ -61,28 +61,17 @@ export async function callProjectTracker(engine: Engine, project: string, name: 
   });
 }
 
-export function trackerReadScope(engine: Engine, project?: string | null): TrackerContext {
+function trackerReadScope(engine: Engine, project?: string | null): TrackerContext {
   const accounts = engine.global().accounts.accounts.filter(accountEnabled);
   const loaded = project ? engine.project(project).ctx : undefined;
   const globalForge = (): ForgeAccount[] => accounts.filter((account): account is ForgeAccount => account.kind === "forge");
   const globalService = (): ServiceAccount[] => accounts.filter((account): account is ServiceAccount => account.kind === "service");
-  const forgeAccounts = (): ForgeAccount[] => {
-    const local = [loaded?.project.repo?.account, loaded?.project.tracker?.account].flatMap((id) => {
-      const account: ForgeAccount | undefined = id ? loaded?.forgeAccount(id) : undefined;
-      return account ? [account] : [];
-    });
-    return [...new Map([...local, ...globalForge()].map((account) => [account.id, account])).values()];
-  };
-  const serviceAccounts = (): ServiceAccount[] => {
-    const local = loaded?.serviceAccounts?.() ?? [];
-    return [...new Map([...globalService(), ...local].map((account) => [account.id, account])).values()];
-  };
   return {
     ...(loaded ? { project: loaded.project } : {}),
-    forgeAccount: (id: string): ForgeAccount | undefined => loaded?.forgeAccount(id) ?? accounts.find((account): account is ForgeAccount => account.kind === "forge" && account.id === id),
-    forgeAccounts,
-    serviceAccount: (id: string): ServiceAccount | undefined => loaded?.serviceAccount?.(id) ?? accounts.find((account): account is ServiceAccount => account.kind === "service" && account.id === id),
-    serviceAccounts,
+    forgeAccount: (id: string): ForgeAccount | undefined => loaded?.forgeAccount(id) ?? globalForge().find((account) => account.id === id),
+    forgeAccounts: globalForge,
+    serviceAccount: (id: string): ServiceAccount | undefined => loaded?.serviceAccount?.(id) ?? globalService().find((account) => account.id === id),
+    serviceAccounts: (): ServiceAccount[] => loaded?.serviceAccounts?.() ?? globalService(),
   };
 }
 

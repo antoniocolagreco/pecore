@@ -392,7 +392,7 @@ export function chatTools(engine: Engine): {
         const access: ChatAccess = chats.access(message.chatId);
         const project: string | null = chats.project(message.chatId);
         if (access !== "question" && (name.startsWith("atlassian_") || name.startsWith("linear_"))) {
-          const selected = (await listTrackerRead(engine, project).catch(() => [])).find((tool) => tool.name === name);
+          const selected = (await listTrackerRead(engine, project)).find((tool) => tool.name === name);
           if (!selected) throw new Error(`unknown tool ${name}`);
           const output = await callTrackerReadTool(engine, project, selected, input ?? {});
           chats.finishAction(message, actionId, output.target);
@@ -404,6 +404,10 @@ export function chatTools(engine: Engine): {
           return textResult(output.value);
         }
         if (!allowed(access, name)) throw new Error(`unknown tool ${name}`);
+        if (access === "question" && name === "read_ticket") {
+          const fields = input !== null && typeof input === "object" ? input as Record<string, unknown> : {};
+          input = { ...fields, account: "project.account", site: undefined };
+        }
         if (name === "write_knowledge") input = withKnowledgePath(input, project);
         if ((access === "project" || access === "question") && project) inProject(engine, project, name, input);
         const fields = input !== null && typeof input === "object" ? input as Record<string, unknown> : {};
