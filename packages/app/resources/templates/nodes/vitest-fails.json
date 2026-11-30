@@ -7,8 +7,9 @@
     "type": "object",
     "properties": { "suite": { "type": "string", "default": "" } }
   },
-  "script": "set -e\nnpx --no-install vitest --version >/dev/null\n\nset -- run\nif [ -n \"$PECORE_PARAMS_SUITE\" ]; then\n  set -- \"$@\" --project \"$PECORE_PARAMS_SUITE\"\nfi\nif npx --no-install vitest \"$@\"; then\n  exit 1\nelse\n  [ \"$?\" -eq 1 ]\nfi\n",
+  "script": "set -e\nnpx --no-install vitest --version >/dev/null\nreport=$(mktemp \"${TMPDIR:-/tmp}/pecore-vitest-fails.XXXXXX\")\ntrap 'rm -f \"$report\"' EXIT\nset -- run --reporter=json --outputFile=\"$report\"\nif [ -n \"$PECORE_PARAMS_SUITE\" ]; then\n  set -- \"$@\" --project \"$PECORE_PARAMS_SUITE\"\nfi\nif npx --no-install vitest \"$@\"; then\n  exit 1\nfi\njq -e '.numTotalTests > 0 and .numFailedTests > 0 and (any(.testResults[]; .status == \"failed\" and (.assertionResults | length == 0)) | not)' \"$report\" >/dev/null\n",
   "outcomes": ["success", "failure"],
+  "failOutcomes": ["failure"],
   "filesAccess": "read",
   "scratchPaths": ["coverage/**"],
   "outcomeRules": [

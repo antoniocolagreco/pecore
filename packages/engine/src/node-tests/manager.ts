@@ -595,7 +595,7 @@ export class NodeTestManager {
     if (!await asyncExists(join(folder, "package-lock.json"))) return;
     const stamp: string = createHash("sha256").update(await readFileAs(user, folder, "package-lock.json")).digest("hex");
     if (await readFileAs(user, folder, installStamp).catch(() => null) === stamp) return;
-    const problem = (detail: string): string => `The sample's TypeScript tools could not be installed, so Typecheck, ESLint, Biome Check, Prettier Check and Vitest cannot run. Reset the test folder to try again. ${detail}`.trim();
+    const problem = (detail: string): string => `The sample's TypeScript tools could not be installed, so Typecheck, ESLint, Biome Check, Prettier Check, Vitest and Vitest Fails cannot run. Reset the test folder to try again. ${detail}`.trim();
     try {
       const result = await run({
         user,

@@ -5,6 +5,7 @@ const nameWords: ReadonlyMap<string, string> = new Map<string, string>([
   ["github", "GitHub"],
   ["gitlab", "GitLab"],
   ["mr", "MR"],
+  ["on", "on"],
   ["pr", "PR"],
   ["to", "to"],
   ["typecheck", "Type Check"],

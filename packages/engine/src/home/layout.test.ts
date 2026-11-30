@@ -42,6 +42,8 @@ describe("PECORE_HOME layout", () => {
       expect(catalog.recipe("old-shipped")).toBeNull();
       expect(catalog.recipe("my-recipe")).toMatchObject({ description: "Kept" });
       expect(catalog.content("review-spec.md")).toContain("Open relevant attachments");
+      expect(catalog.content("write-spec.md")).toContain("ticket content arrives in the job request");
+      expect(catalog.content("write-spec.md")).toContain("the spec has no other fields");
       expect(db.db.prepare("SELECT format FROM catalog_version").pluck().get()).toBe(templatesFormat);
     } finally {
       db.close();

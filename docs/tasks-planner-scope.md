@@ -210,14 +210,14 @@ These are the current consensus. Do not reopen them while working on the issues 
 
 1.  Add a built-in wait node after delivery. It waits in `waiting` with reason `merge`, polls at the merge-check interval, and `play` or `check now` forces a check.
 2.  Outcomes: `merged`, `changes_requested`, `closed`, `timeout`.
-3.  `changes_requested` produces the review feedback and routes to the builder. `merged` goes to success. `closed` goes to `rejected`. `timeout` is routed by the recipe.
+3.  `changes_requested` produces the review feedback and routes to Write Code. `merged` goes to success. `closed` goes to `rejected`. `timeout` is routed by the recipe.
 4.  Add an optional `waitTimeoutSec` to waiting nodes, with a `timeout` outcome. No default timeout. The UI shows units.
 5.  PR recipes do not reach `succeeded` before the merge.
 
 **Done when.**
 
 *   A forge test or fake covers merge, request changes, close and timeout.
-*   Request changes routes back to the builder in the same Job.
+*   Request changes routes back to Write Code in the same Job.
 *   `play`/`check now` forces a check.
 *   Timeout is optional and routed by the recipe.
 *   Docs describe the node and its outcomes.

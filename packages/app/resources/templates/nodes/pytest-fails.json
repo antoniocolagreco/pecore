@@ -3,8 +3,9 @@
   "tags": ["test"],
   "description": "Run pytest to check that the tests fail before the fix.",
   "kind": "command",
-  "script": "set -e\npytest --version >/dev/null\nif pytest; then\n  exit 1\nelse\n  [ \"$?\" -eq 1 ]\nfi\n",
+  "script": "set -e\npytest --version >/dev/null\nreport=$(mktemp \"${TMPDIR:-/tmp}/pecore-pytest-fails.XXXXXX\")\ntrap 'rm -f \"$report\"' EXIT\nif pytest --junitxml=\"$report\"; then\n  exit 1\nfi\ngrep -q '<failure' \"$report\"\n",
   "outcomes": ["success", "failure"],
+  "failOutcomes": ["failure"],
   "filesAccess": "read",
   "scratchPaths": [".pytest_cache/**", "**/__pycache__/**"],
   "outcomeRules": [

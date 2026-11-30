@@ -3,7 +3,7 @@
   "tags": ["check"],
   "description": "Type-check a Python project with mypy",
   "kind": "command",
-  "script": "mypy .",
+  "script": "mypy",
   "outcomes": ["success", "failure"],
   "failOutcomes": ["failure"],
   "filesAccess": "read",

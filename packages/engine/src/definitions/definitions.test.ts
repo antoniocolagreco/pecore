@@ -337,12 +337,33 @@ describe("phase 1 gate: shipped templates", () => {
     expect(nodes.get("prettier-check")).toMatchObject({ kind: "command", script: "npx --no-install prettier --check .", filesAccess: "read" });
     expect(nodes.get("ruff-check")).toMatchObject({ kind: "command", script: "ruff check .", filesAccess: "read" });
     expect(nodes.get("ruff-format-check")).toMatchObject({ kind: "command", script: "ruff format --check .", filesAccess: "read" });
-    expect(nodes.get("mypy")).toMatchObject({ kind: "command", script: "mypy .", filesAccess: "read" });
+    expect(nodes.get("mypy")).toMatchObject({ kind: "command", script: "mypy", filesAccess: "read" });
     expect(nodes.get("pytest")).toMatchObject({ kind: "command", script: "pytest", filesAccess: "read" });
     expect(nodes.get("cargo-fmt-check")).toMatchObject({ kind: "command", script: "cargo fmt --all -- --check", filesAccess: "read" });
     expect(nodes.get("vitest-fails")).toMatchObject({ kind: "command", script: expect.stringContaining("vitest"), filesAccess: "read" });
     expect(nodes.get("pytest-fails")).toMatchObject({ kind: "command", script: expect.stringContaining("pytest"), filesAccess: "read" });
     expect(nodes.get("cargo-tests-fail")).toMatchObject({ kind: "command", script: expect.stringContaining("cargo test"), filesAccess: "read" });
+  });
+
+  it("declares the fail-first failure as a fail outcome", async () => {
+    const { nodes } = await loadTemplates(shippedTemplates);
+    for (const [name, title] of [["vitest-fails", "Vitest Fails"], ["pytest-fails", "Pytest Fails"], ["cargo-tests-fail", "Cargo Tests Fail"]] as const) {
+      expect(nodes.get(name)).toMatchObject({ outcomes: ["success", "failure"], failOutcomes: ["failure"] });
+      const recipe: Recipe = Recipe.parse({
+        name: "fail-first",
+        description: "Check that the tests fail",
+        start: "test",
+        nodes: { test: { use: name } },
+        ends: [
+          { from: "test", on: "success", result: "succeeded" },
+          { from: "test", on: "failure", result: "succeeded" },
+        ],
+      });
+      expect(checkRecipe(recipe, nodes, true)).toContainEqual({
+        path: "ends.1.result",
+        message: `${title} reports Failure as a failure. Choose another result for this connection to End.`,
+      });
+    }
   });
 
   it("ships independent sessions for reviewers and shared sessions for the other agents", async () => {
