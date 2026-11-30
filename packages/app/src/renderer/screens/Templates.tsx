@@ -8,7 +8,7 @@ import { useDefinitionIcons } from "../components/useDefinitionIcons";
 import { DefinitionIcon } from "../ds/definition-icon";
 import type { DefinitionType } from "../ds/definition-icon";
 import { ErrorText } from "../ds/feedback";
-import { Page } from "../ds/page";
+import { Page } from "../components/Page";
 import { Button } from "../ds/button";
 import { Entry, Tabs } from "../ds/data";
 import { SearchField } from "../ds/field";

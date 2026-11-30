@@ -7,7 +7,7 @@ import { useConnected } from "../api/live";
 import { isFinal } from "../components/JobControls";
 import { jobState } from "../ds/states";
 import { ErrorText } from "../ds/feedback";
-import { Page } from "../ds/page";
+import { Page } from "../components/Page";
 import { Button } from "../ds/button";
 import { Stat, Stats } from "../ds/data";
 import { Alert } from "../ds/feedback";

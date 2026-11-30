@@ -9,7 +9,7 @@
   "kind": "command",
   "account": "project.account",
   "readOnly": true,
-  "changesFiles": false,
+  "filesAccess": "none",
   "inputs": [
     "pull_request"
   ],

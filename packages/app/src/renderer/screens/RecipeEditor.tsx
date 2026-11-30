@@ -11,7 +11,7 @@ import { AgentSessionField } from "../ds/agent-fields";
 import { useViewState } from "../components/useViewState";
 import { usePageScroll } from "../components/usePageScroll";
 import { ErrorText } from "../ds/feedback";
-import { Page } from "../ds/page";
+import { Page } from "../components/Page";
 import { Button, IconButton } from "../ds/button";
 import { Switch } from "../ds/choice";
 import { Card } from "../ds/feedback";

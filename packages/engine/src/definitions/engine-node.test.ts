@@ -27,7 +27,7 @@ async function setup() {
       probe: ["/bin/sh", "-c", "exit 0"],
       outcomes: ["done", "failed"],
       failOutcomes: ["failed"],
-      changesFiles: false,
+      filesAccess: "none",
       outcomeRules: [
         { exitCode: 0, outcome: "done" },
         { exitCode: "other", outcome: "failed" },

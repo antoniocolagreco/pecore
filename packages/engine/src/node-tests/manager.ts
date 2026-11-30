@@ -3,7 +3,7 @@ import { cp, lstat, readdir, readFile, rm, stat, unlink } from "node:fs/promises
 import { join } from "node:path";
 import { errorMessage as harnessErrorMessage } from "@pecore/agents";
 import { monotonicFactory } from "ulid";
-import { accountEnabled, artifactContentProblem, defaultAgentId } from "@pecore/schemas";
+import { accountEnabled, artifactContentProblem, defaultAgentId, nodeChangesFiles } from "@pecore/schemas";
 import type { AccountOptions, AgentNode, ArtifactType, CommandNode, FailureReason, LiveMessage, Node, NodeAgent, NodeTestAnswerBody, NodeTestFile, NodeTestOutput, NodeTestRunBody, NodeTestView } from "@pecore/schemas";
 import type { AgentQuestion } from "../runners/agent";
 import type { AgentServices } from "../accounts/agents";
@@ -19,7 +19,8 @@ import type { CommandInput } from "../runners/command";
 import { humanItem, humanResult } from "../runners/human";
 import { paramsWithDefaults } from "../runners/placeholders";
 import { appUser, baseEnv, killJobProcesses, run, stopGroup } from "../runners/process";
-import { deleteScratch, restoreState } from "../workdir/files-hash";
+import { deleteScratch, restoreWorkdir, workdirState, workdirStateChanged } from "../workdir/files-hash";
+import type { WorkdirState } from "../workdir/files-hash";
 import { mkdirAs, readFileAs, writeFileAs } from "../workdir/fs-as";
 import { gitWork, gitWorkResult } from "../workdir/git-as";
 
@@ -63,6 +64,7 @@ type TestState = {
   base: string;
   oldBase: string;
   beforeTree: string;
+  beforeState?: WorkdirState;
   state: NodeTestView["state"];
   outcome: string | null;
   failureReason: FailureReason | null;
@@ -126,12 +128,14 @@ export class NodeTestManager {
       let base: string;
       let oldBase: string;
       let beforeTree: string;
+      let beforeState: WorkdirState | undefined;
       try {
         folder = await this.ensureFolder();
         head = (await gitWork(user, folder, ["rev-parse", "HEAD"])).trim();
         base = await this.commitOf(folder, user, "refs/heads/upstream") ?? head;
         oldBase = await this.commitOf(folder, user, sampleRef) ?? head;
         beforeTree = await this.treeOf(folder, user);
+        if (!nodeChangesFiles(node)) beforeState = await workdirState(user, folder);
       } catch (error) {
         this.active = null;
         throw error;
@@ -148,6 +152,7 @@ export class NodeTestManager {
         base,
         oldBase,
         beforeTree,
+        ...(beforeState ? { beforeState } : {}),
         state: "running",
         outcome: null,
         failureReason: null,
@@ -326,6 +331,7 @@ export class NodeTestManager {
       params: test.params,
       user: test.user,
       workdir: test.folder,
+      isolated: node.filesAccess === "none",
       context: this.context(test),
       inputs: test.inputs,
       extraEnv: { PECORE_JOB_ID: test.id },
@@ -428,19 +434,29 @@ export class NodeTestManager {
 
   private async finish(test: TestState, state: "completed" | "failed" | "stopped"): Promise<void> {
     let finalState = state;
-    if (state === "completed" && test.node.kind !== "human") {
+    if (test.node.kind !== "human") {
       try {
         await deleteScratch(test.user, test.folder, test.node.scratchPaths, test.beforeTree);
-        if (!test.node.changesFiles) {
-          const after: string = await this.treeOf(test.folder, test.user);
-          if (after !== test.beforeTree) {
-            await gitWorkResult(test.user, test.folder, ["reset", "--hard", test.head]);
-            await restoreState(test.user, test.folder, test.beforeTree);
-            test.failureReason = "READ_ONLY_VIOLATION";
-            test.error = "The node changed files but is marked read-only.";
-            test.outcome = null;
-            test.outputs = [];
-            finalState = "failed";
+        if (!nodeChangesFiles(test.node) && test.beforeState) {
+          let afterState: WorkdirState;
+          try {
+            afterState = await workdirState(test.user, test.folder);
+          } catch (error) {
+            await restoreWorkdir(test.user, test.folder, test.beforeState).catch(() => undefined);
+            throw error;
+          }
+          if (workdirStateChanged(test.beforeState, afterState)) {
+            await restoreWorkdir(test.user, test.folder, test.beforeState);
+            if (state === "completed") {
+              test.failureReason = "READ_ONLY_VIOLATION";
+              test.error = "The node changed files but is marked read-only.";
+              test.outcome = null;
+              test.outputs = [];
+              finalState = "failed";
+            } else {
+              const notice: string = "The node changed files but is marked read-only; its changes were restored.";
+              test.error = test.error ? `${test.error} ${notice}` : notice;
+            }
           }
         }
       } catch (error) {

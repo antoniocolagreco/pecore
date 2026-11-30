@@ -6,7 +6,7 @@
   "script": "npx --no-install eslint .",
   "outcomes": ["success", "failure"],
   "failOutcomes": ["failure"],
-  "changesFiles": false,
+  "filesAccess": "read",
   "scratchPaths": [".eslintcache"],
   "outcomeRules": [
     { "exitCode": 0, "outcome": "success" },

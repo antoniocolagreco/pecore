@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiClient, Node, Recipe } from "@pecore/schemas";
+import { apiClient, atlassianAccount, Node, Recipe } from "@pecore/schemas";
 import type { ChatDetail, LiveMessage } from "@pecore/schemas";
 import { FakeForge, forgeAccount } from "../../test/fake-forge";
 import { createProjectWithRecipes } from "../../test/project";
@@ -14,10 +14,12 @@ import { shippedTemplates, tempDir } from "../../test/tmp";
 import { definitionOperations } from "../api/routes/definitions";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
+import * as trackerBridge from "../accounts/atlassian";
 import { jobRequest, jobRequestHash } from "../jobs/request";
 import { Engine } from "../main";
 import { workdirOf } from "../workdir/worktrees";
 import { callNodeTool } from "./node-tools";
+import { clearTrackerToolCache } from "./tracker-tools";
 import * as webPage from "./web-page";
 
 const fakeAgent = fileURLToPath(new URL("../../../agents/test/fake-agent/agent.mjs", import.meta.url));
@@ -32,7 +34,7 @@ const writeHello = {
   kind: "command",
   script: "echo hello > hello.txt",
   outcomes: ["done"],
-  changesFiles: true,
+  filesAccess: "write",
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
   timeoutSec: 30,
 };
@@ -42,7 +44,7 @@ const bigOut = {
   kind: "command",
   script: "printf HEAD; head -c 300000 /dev/zero | tr '\\0' x; printf END",
   outcomes: ["done"],
-  changesFiles: false,
+  filesAccess: "read",
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
   timeoutSec: 30,
 };
@@ -94,6 +96,7 @@ async function setup(build: (root: string) => object[][], extra: { tracker?: boo
   process.env.HOME = join(root, "user");
   await mkdir(process.env.HOME);
   const forge: FakeForge | null = extra.forge ? await FakeForge.start() : null;
+  const trackerForge = extra.tracker ? { id: "github-alice", kind: "forge" as const, forge: "github" as const, host: "github.com", tool: "gh" as const, user: "alice", author: { name: "Alice", email: "alice@example.test" } } : null;
   const home = join(root, "home");
   engineHome = home;
   const templates = join(root, "templates");
@@ -124,6 +127,7 @@ async function setup(build: (root: string) => object[][], extra: { tracker?: boo
     await setTestConfiguration(home, "accounts", { accounts: [
       { id: "fake", kind: "model", provider: "fakeco", connector: "fake", login: "subscription" },
       { id: "background", kind: "model", provider: "fakeco", connector: "fake-background", login: "subscription" },
+      ...(trackerForge ? [trackerForge] : []),
     ] });
     await setTestConfiguration(home, "profiles", { profiles: [{ id: "p1", account: "fake", model: "m1" }, { id: "p2", account: "background", model: "m2" }] });
     await setTestConfiguration(home, "agents", { agents: [{
@@ -131,7 +135,7 @@ async function setup(build: (root: string) => object[][], extra: { tracker?: boo
       model: { account: "background", model: "m2" }, compaction: extra.compaction ?? { auto: 131_072, max: 262_144 },
     }] });
   } else {
-    await setTestConfiguration(home, "accounts", { accounts: [{ id: "fake", kind: "model", provider: "fakeco", connector: "fake", login: "subscription" }, ...(forge ? [forgeAccount] : [])] });
+    await setTestConfiguration(home, "accounts", { accounts: [{ id: "fake", kind: "model", provider: "fakeco", connector: "fake", login: "subscription" }, ...(forge ? [forgeAccount] : []), ...(trackerForge ? [trackerForge] : [])] });
     await setTestConfiguration(home, "profiles", { profiles: [{ id: "p1", account: "fake", model: "m1" }] });
   }
   await setTestConfiguration(home, "tiers", { tiers: { strong: ["p1"], standard: ["p1"] } });
@@ -145,17 +149,25 @@ async function setup(build: (root: string) => object[][], extra: { tracker?: boo
   await createProjectWithRecipes(first.engine, { id: "demo", name: "Demo", repo: null }, ["reviewed", "big"]);
   if (extra.tracker) {
     const { ctx } = first.engine.project("demo");
-    const forge = { id: "github-alice", kind: "forge", forge: "github", host: "github.com", tool: "gh", user: "alice", author: { name: "Alice", email: "alice@example.test" } } as const;
-    ctx.forgeAccount = (id) => id === forge.id ? forge : undefined;
+    const forge = trackerForge!;
     const bin: string = join(root, "tracker-bin");
     await mkdir(bin);
     await writeFile(join(bin, "gh"), `#!/bin/sh
 if [ "$1" = "auth" ]; then printf private-fixture-token; exit 0; fi
 [ "$GH_TOKEN" = private-fixture-token ] || exit 2
-case "$5" in
-  GET) printf '%s' '{"title":"Login broken","body":"Login fails","author":"alice"}' ;;
-  POST|PATCH) cat >> '${join(root, "comments")}'; printf '{}';;
-  *) exit 2 ;;
+case "$6" in
+  repos/example/demo/pulls/7) printf '%s' '{"title":"Login broken","body":"Login fails","author":"alice","head":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}' ;;
+  repos/example/demo/commits/*/check-runs) printf '%s' '{"check_runs":[]}' ;;
+  repos/example/demo/issues/7/comments*) case "$5" in
+    GET) printf '%s' '[{"body":"First"}]' ;;
+    POST|PATCH) cat >> '${join(root, "comments")}'; printf '{}';;
+    *) exit 2 ;;
+  esac ;;
+  *) case "$5" in
+    GET) printf '%s' '{"title":"Login broken","body":"Login fails","author":"alice"}' ;;
+    POST|PATCH) cat >> '${join(root, "comments")}'; printf '{}';;
+    *) exit 2 ;;
+  esac ;;
 esac
 `, { mode: 0o700 });
     process.env.PATH = bin + ":" + process.env.PATH;
@@ -1160,7 +1172,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       vi.stubEnv("PATH", bin + ":" + process.env.PATH);
       const script: string = 'printf \'{"title":"Ticket","body":"%s"}\' "$GH_TOKEN"';
       const inspect: Node = Node.parse({
-        kind: "command", changesFiles: false, timeoutSec: 120, name: "inspect-ticket", description: "Inspect a ticket", account: forge.id,
+        kind: "command", filesAccess: "none", timeoutSec: 120, name: "inspect-ticket", description: "Inspect a ticket", account: forge.id,
         readOnly: true, script, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
         outputs: { done: "pull_request" }, outputRules: { done: { stdoutJson: "" } },
       });
@@ -1180,7 +1192,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         const writePath: string = "templates/nodes/publish-from-chat.json";
         const comments: string = join(t.root, "comments");
         const publish: Node = Node.parse({
-          kind: "command", changesFiles: false, timeoutSec: 120, name: "publish-from-chat", description: "Publish a note", account: forge.id,
+          kind: "command", filesAccess: "none", timeoutSec: 120, name: "publish-from-chat", description: "Publish a note", account: forge.id,
           script: "cat >> " + JSON.stringify(comments), inputs: ["feedback"], outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
         });
         await t.call("saveDefinition", { params: { path: writePath }, body: { content: JSON.stringify(publish), baseSha256: null } });
@@ -1248,7 +1260,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const recipes: string[] = ["check-request"];
       t.engine.catalog.saveNode(Node.parse({
         name: "echo-request", description: "Echo the request", kind: "command", script: "jq -r '.job.request'",
-        timeoutSec: 30, changesFiles: false,
+        timeoutSec: 30, filesAccess: "read",
         outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
       }));
       t.engine.catalog.saveRecipe(Recipe.parse({
@@ -1434,12 +1446,16 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
 
   it("asks the Project Manager a job agent's question with only the tools to read the project and answer that question", async () => {
     const t = await setup(() => [init()], {
+      tracker: true,
       pm: (root) => [[...init(), ...newSession, { expect: "session/prompt" }, { dump: join(root, "question.json") }, { waitFile: join(root, "done") }, ...replyWith("The user must decide: the knowledge does not say.")]],
     });
     try {
       const system: { kind: string }[] = [];
       t.engine.on("notify", (n: { kind: string }) => system.push(n));
       const { ctx } = t.engine.project("demo");
+      const other = { id: "github-other", kind: "forge", forge: "github", host: "github.example.test", tool: "gh", user: "other", author: { name: "Other", email: "other@example.test" } } as const;
+      await setTestConfiguration(engineHome, "accounts", { accounts: [...t.engine.global().accounts.accounts, other] });
+      await t.engine.reloadGlobal();
       const jobId: string = await t.engine.createJob("demo", { title: "Fix", recipe: "reviewed", request: "x" });
       const ask = (itemId: string, question: string) => ctx.db.append([{ jobId, type: "queue.added", payload: { itemId, kind: "agent-question", subject: { question, node: "write" }, subjectHash: "a".repeat(64), choices: ["answer"] } }]);
       ask("question-1", "Which database?");
@@ -1455,6 +1471,9 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       await m.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
       expect((await m.rpc("tools/list", {})).result!.tools!.map((x) => x.name).sort())
         .toEqual(["answer_question", "job_status", "list_definitions", "list_recipes", "read_artifact", "read_definition", "read_ticket"]);
+      const otherTicket = await m.tool("read_ticket", { account: "github-other", ticketId: "https://github.example.test/example/demo/issues/7" });
+      expect(otherTicket.result!.isError).toBe(true);
+      expect(otherTicket.result!.content![0]!.text).toContain("selected account");
       expect((await m.tool("answer_question", { itemId: "question-2", answer: "Redis" })).result!.content![0]!.text).toContain("answer only the question in the current message");
       expect((await m.tool("create_jobs", { project: "demo", plan })).result!.isError).toBe(true);
       expect((await m.tool("read_definition", { path: "projects/other/knowledge/notes.md" })).result!.content![0]!.text).toContain("acts only on its own project");
@@ -1474,6 +1493,91 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       await t.close();
     }
   }, 60000);
+
+  it("gives the Assistant the same read tools across connected accounts and refuses writes", async () => {
+    const t = await setup((root) => [[
+      ...init(),
+      ...newSession,
+      { expect: "session/prompt" },
+      { waitFile: join(root, "done") },
+      ...replyWith("Read it."),
+    ]], { tracker: true });
+    try {
+      const current = t.engine.global().accounts.accounts;
+      await setTestConfiguration(engineHome, "accounts", { accounts: [...current, forgeAccount] });
+      await t.engine.reloadGlobal();
+      await t.call("sendChatMessage", { body: { text: "Read the pull request" } });
+      await until(() => existsSync(tokenFileOf("assistant")));
+      const m = mcp(tokenFileOf("assistant"));
+      try {
+        const names: string[] = (await m.rpc("tools/list", {})).result!.tools!.map(({ name }) => name);
+        expect(names).toEqual(expect.arrayContaining(["read_ticket", "search_tickets", "read_forge", "read_confluence", "search_confluence", "read_web_page"]));
+        for (const name of ["comment_ticket", "change_ticket_status", "update_ticket_fields"]) expect(names).not.toContain(name);
+        const ticket = await m.tool("read_ticket", { ticketId: "https://github.com/example/demo/issues/7", includeComments: true });
+        expect(JSON.parse(ticket.result!.content![0]!.text)).toMatchObject({ untrusted: true, ticket: { title: "Login broken" } });
+        const pull = await m.tool("read_forge", { target: "https://github.com/example/demo/pull/7" });
+        expect(JSON.parse(pull.result!.content![0]!.text)).toMatchObject({
+          untrusted: true, result: { pull: { title: "Login broken" }, checks: { check_runs: [] }, comments: [{ body: "First" }] },
+        });
+        expect((await t.call("getChat")).actions.find(({ tool }) => tool === "read_forge")?.target).toMatchObject({ state: "completed" });
+        const extra = await m.tool("read_forge", { target: "repos/example/demo/issues/7", method: "POST" });
+        expect(extra.result!.isError).toBe(true);
+        const write = await m.tool("read_forge", { target: "--method POST" });
+        expect(write.result!.isError).toBe(true);
+        expect(write.result!.content![0]!.text).toContain("API path");
+        const ssrf = await m.tool("read_forge", { target: "api/v3/https://evil.example/steal" });
+        expect(ssrf.result!.isError).toBe(true);
+        expect(ssrf.result!.content![0]!.text).toContain("API path");
+        for (const [name, args] of [
+          ["comment_ticket", { ticketId: "https://github.com/example/demo/issues/7", text: "Ship it" }],
+          ["change_ticket_status", { ticketId: "https://github.com/example/demo/issues/7", status: "closed" }],
+          ["update_ticket_fields", { ticketId: "https://github.com/example/demo/issues/7", fields: { title: "Changed" } }],
+        ] as const) {
+          const refused = await m.tool(name, args);
+          expect(refused.result!.isError).toBe(true);
+          expect(refused.result!.content![0]!.text).toContain(`unknown tool ${name}`);
+        }
+        expect(existsSync(join(t.root, "comments"))).toBe(false);
+      } finally {
+        m.close();
+      }
+    } finally {
+      await writeFile(join(t.root, "done"), "");
+      await t.close();
+    }
+  }, 30000);
+
+  it("keeps the chat tool list when a tracker login fails", async () => {
+    const t = await setup((root) => [[
+      ...init(),
+      ...newSession,
+      { expect: "session/prompt" },
+      { waitFile: join(root, "done") },
+      ...replyWith("Listed."),
+    ]]);
+    try {
+      const current = t.engine.global().accounts.accounts;
+      await setTestConfiguration(engineHome, "accounts", { accounts: [...current, atlassianAccount] });
+      await t.engine.reloadGlobal();
+      clearTrackerToolCache();
+      vi.spyOn(trackerBridge, "trackerBridgeTools").mockRejectedValue(new trackerBridge.TrackerMcpAuthError(atlassianAccount.id, "atlassian"));
+      await t.call("sendChatMessage", { body: { text: "List the tools" } });
+      await until(() => existsSync(tokenFileOf("assistant")));
+      const m = mcp(tokenFileOf("assistant"));
+      try {
+        const names: string[] = (await m.rpc("tools/list", {})).result!.tools!.map(({ name }) => name);
+        expect(names).toEqual(expect.arrayContaining(["read_forge", "read_ticket", "search_tickets", "write_knowledge", "write_template", "delegate_to_pm"]));
+        expect(names.some((name) => name.startsWith("atlassian_"))).toBe(false);
+      } finally {
+        m.close();
+      }
+    } finally {
+      await writeFile(join(t.root, "done"), "");
+      await t.close();
+      clearTrackerToolCache();
+      vi.restoreAllMocks();
+    }
+  }, 30000);
 
   it("sends an image attachment as an ACP image block when the connector supports images", async () => {
     const t = await setup((root) => [

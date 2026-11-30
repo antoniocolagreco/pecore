@@ -8,7 +8,7 @@ import { useConnected } from "../api/live";
 import { AccountLoginOutput, useForgeLogin } from "../components/HarnessLogin";
 import { reasonLabel } from "../ds/states";
 import { ErrorText } from "../ds/feedback";
-import { Page } from "../ds/page";
+import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";
 import { Button } from "../ds/button";
 import { RadioGroup } from "../ds/choice";

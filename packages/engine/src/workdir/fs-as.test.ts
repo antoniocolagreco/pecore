@@ -39,7 +39,7 @@ describe("fs-as: symlinks at every engine file path", () => {
     await mkdir(join(wd, ".pecore"));
     const link: string = join(wd, ".pecore", "inputs");
     await symlink(secret, link);
-    const node = CommandNode.parse({ name: "c", description: "c", kind: "command", script: "cat", inputs: ["log"], outcomes: ["passed"], changesFiles: false, outcomeRules: [{ exitCode: 0, outcome: "passed" }], timeoutSec: 10 });
+    const node = CommandNode.parse({ name: "c", description: "c", kind: "command", script: "cat", inputs: ["log"], outcomes: ["passed"], filesAccess: "read", outcomeRules: [{ exitCode: 0, outcome: "passed" }], timeoutSec: 10 });
     await expect(
       runCommandNode({
         node,
@@ -59,7 +59,7 @@ describe("fs-as: symlinks at every engine file path", () => {
   it("output read: outputRules.file through a symlink fails the node", async () => {
     const { wd, base, project, secret } = await setup();
     await symlink(secret, join(wd, "result.json"));
-    const node = CommandNode.parse({ name: "c", description: "c", kind: "command", script: "true", outputs: { passed: "code_analysis" }, outputRules: { passed: { file: "result.json" } }, outcomes: ["passed"], changesFiles: false, outcomeRules: [{ exitCode: 0, outcome: "passed" }], timeoutSec: 10 });
+    const node = CommandNode.parse({ name: "c", description: "c", kind: "command", script: "true", outputs: { passed: "code_analysis" }, outputRules: { passed: { file: "result.json" } }, outcomes: ["passed"], filesAccess: "read", outcomeRules: [{ exitCode: 0, outcome: "passed" }], timeoutSec: 10 });
     const r = await runCommandNode({
       node,
       outputs: outcomeOutputs(node),

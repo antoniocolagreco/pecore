@@ -8,7 +8,7 @@ import { useConnected } from "../api/live";
 import { ConfirmItem, queueKindLabel } from "../components/ConfirmItem";
 import { duration } from "../components/ui";
 import { ErrorText } from "../ds/feedback";
-import { Page } from "../ds/page";
+import { Page } from "../components/Page";
 import { IconButton } from "../ds/button";
 import { NavItem, NavList, NavMarker } from "../ds/data";
 import { Card, EmptyState, Skeleton } from "../ds/feedback";

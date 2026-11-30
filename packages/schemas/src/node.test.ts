@@ -12,7 +12,7 @@ const githubPr = {
   outcomes: ["opened", "failed"],
   outputs: { opened: "sha" },
   failOutcomes: ["failed"],
-  changesFiles: false,
+  filesAccess: "none",
   script: 'gh pr create --head "$PECORE_JOB_BRANCH"',
   outcomeRules: [
     { exitCode: 0, outcome: "opened" },
@@ -39,7 +39,7 @@ const review = { name: "review", description: "Review the job", kind: "human", i
 
 const poll = {
   name: "poll", description: "Poll a condition", kind: "command", script: "true",
-  changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+  filesAccess: "read", timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
 };
 
 const issues = (value: unknown) => {
@@ -104,15 +104,16 @@ describe("node schema", () => {
 
   it("accepts an optional account and rejects unknown Command fields", () => {
     const command: NodeInput = { name: "check", description: "Run a check", kind: "command", script: "true",
-      changesFiles: false, timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }] };
+      filesAccess: "read", timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }] };
     expect(issues({ ...command, script: "" })).toContain("script: Enter a command script.");
     expect(issues(command)).toEqual([]);
     expect(issues({ ...command, account: "gh-user" })).toEqual([]);
-    expect(issues({ ...command, account: "gh-user", changesFiles: true })).toContain("changesFiles: Commands with an account run outside the work folder.");
+    expect(issues({ ...command, account: "gh-user", filesAccess: "write" })).toEqual([]);
     for (const unknown of [{ command: ["true"] }, { kind: "repository" }, { credentials: ["gh-user"] }, { runsAs: "engine" }, { probe: ["true"] }]) {
       expect(Node.safeParse({ ...command, ...unknown }).success).toBe(false);
     }
   });
+
 
   it("rejects failOutcomes and rule outcomes not in outcomes", () => {
     expect(issues({ ...githubPr, failOutcomes: ["broken"] })).toContain("failOutcomes.0: broken is not in outcomes");
@@ -148,6 +149,19 @@ describe("node schema", () => {
     expect(automaticOutputs(Node.parse(githubPr))).toEqual([]);
     expect(automaticOutputs(Node.parse(review))).toEqual([]);
   });
+});
+
+it("rejects the former CLI Tracker kind", () => {
+  const input = { kind: "tracker", name: "read-ticket", description: "Read a ticket", provider: "github",
+    account: "project.account", script: "echo checked", outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }] };
+  expect(Node.safeParse(input).success).toBe(false);
+});
+
+it("rejects the former MCP Tracker kind", () => {
+  const node = { kind: "tracker", mode: "mcp", provider: "jira", name: "jira-mcp", description: "Read Jira",
+    server: "atlassian", tool: "getJiraIssue", account: "atlassian", arguments: { cloudId: "{params.cloudId}" },
+    outcomes: ["done"], outputs: { done: "document" }, outcomeRules: [{ exitCode: 0, outcome: "done" }] };
+  expect(Node.safeParse(node).success).toBe(false);
 });
 
 describe("human node", () => {

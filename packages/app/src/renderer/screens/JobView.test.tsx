@@ -23,7 +23,7 @@ it("shows branch delivery for an Open PR step that produces no pull request", as
     ends: [{ from: "pr", on: "success", result: "succeeded" }, { from: "pr", on: "failure", result: "failed" }],
   });
   const openPr = Node.parse({
-    name: "open-pr", description: "Deliver the pushed branch", kind: "command", timeoutSec: 120, changesFiles: false,
+    name: "open-pr", description: "Deliver the pushed branch", kind: "command", timeoutSec: 120, filesAccess: "none",
     account: "project.account", outcomes: ["success", "failure"], failOutcomes: ["failure"],
     outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
   });

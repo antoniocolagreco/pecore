@@ -57,7 +57,7 @@ const writeFileNode = {
   script: 'echo "$PECORE_JOB_ID" > "e2e-$PECORE_JOB_ID.txt" && mkdir -p .pecore && printf \'{"title":"PE/CORE e2e","body":"Delivery fixture"}\' > .pecore/spec.json',
   outcomes: ["done"],
   outputs: { done: "pull_request" },
-  changesFiles: true,
+  filesAccess: "write",
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
   outputRules: { done: { file: ".pecore/spec.json" } },
   timeoutSec: 30,

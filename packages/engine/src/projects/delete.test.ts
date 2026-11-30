@@ -269,7 +269,7 @@ describe("project deletion", () => {
     const { home, templates } = await forgeHome();
     await writeFile(join(templates, "nodes", "slow.json"), JSON.stringify({
       name: "slow", description: "runs until stopped", kind: "command", script: "sleep 30",
-      outcomes: ["success"], changesFiles: false, outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 120,
+      outcomes: ["success"], filesAccess: "read", outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 120,
     }));
     await writeFile(join(templates, "recipes", "slow.json"), JSON.stringify({
       name: "slow", description: "a job that stays running", start: "slow",

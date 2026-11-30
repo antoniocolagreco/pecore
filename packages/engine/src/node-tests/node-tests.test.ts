@@ -130,7 +130,7 @@ async function fakeNpm(root: string, body: string): Promise<void> {
 const command = (extra: object = {}) => Node.parse({
   name: "write", description: "Write a file", kind: "command",
   script: "printf 'changed\n' > hello.txt",
-  outcomes: ["success"], changesFiles: true, timeoutSec: 30,
+  outcomes: ["success"], filesAccess: "write", timeoutSec: 30,
   outcomeRules: [{ exitCode: 0, outcome: "success" }],
   ...extra,
 });
@@ -218,7 +218,7 @@ describe("node tests", () => {
     vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
     try {
       const node = Node.parse({
-        name: "lint", description: "Run ESLint", kind: "command", script: "npx eslint .", changesFiles: true, timeoutSec: 30,
+        name: "lint", description: "Run ESLint", kind: "command", script: "npx eslint .", filesAccess: "write", timeoutSec: 30,
         outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
@@ -259,7 +259,7 @@ describe("node tests", () => {
     const { call, close } = await setup();
     try {
       const node = command({
-        name: "commit", changesFiles: true,
+        name: "commit", filesAccess: "write",
         script: "printf 'changed\n' > hello.txt && git add -A && git commit -q -m change && rm README.md",
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
@@ -571,7 +571,7 @@ describe("node tests", () => {
     const { call, close, home } = await setup();
     try {
       const node = command({
-        name: "read-only", changesFiles: false,
+        name: "read-only", filesAccess: "read",
         script: "printf 'not-a-sha'; printf 'x' > new.txt",
         outputs: { success: "sha" }, outputRules: { success: { stdoutLastLine: "sha" } },
       });
@@ -585,11 +585,46 @@ describe("node tests", () => {
     }
   });
 
+  it("restores a read-only node that changed files and then failed", async () => {
+    const { call, close, home } = await setup();
+    try {
+      const node = command({
+        name: "read-only-failed", filesAccess: "read", script: "printf 'x' > failed.txt; exit 1",
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      const view = await finished(call, id);
+      expect(view.state).toBe("failed");
+      expect(view.error).toContain("marked read-only");
+      await expect(lstat(join(home, "test", "repo", "failed.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await close();
+    }
+  });
+
+  it("restores a read-only node that changed files and was stopped", async () => {
+    const { call, close, home } = await setup();
+    try {
+      const node = command({
+        name: "read-only-stopped", filesAccess: "read", script: "printf 'x' > stopped.txt; sleep 30",
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      const file: string = join(home, "test", "repo", "stopped.txt");
+      await until(() => lstat(file).then(() => true, () => false));
+      await call("stopNodeTest", { params: { id } });
+      const view = await finished(call, id);
+      expect(view.state).toBe("stopped");
+      expect(view.error).toContain("marked read-only");
+      await expect(lstat(file)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await close();
+    }
+  });
+
   it("fails a Command whose output does not match its artifact type", async () => {
     const { call, close } = await setup();
     try {
       const node = command({
-        name: "invalid-output", changesFiles: false, script: "printf 'not-a-sha'",
+        name: "invalid-output", filesAccess: "read", script: "printf 'not-a-sha'",
         outputs: { success: "sha" }, outputRules: { success: { stdoutLastLine: "sha" } },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
@@ -606,7 +641,7 @@ describe("node tests", () => {
     const { call, close } = await setup();
     try {
       const node = command({
-        name: "break-scratch", changesFiles: true, scratchPaths: ["tmp/**"],
+        name: "break-scratch", filesAccess: "write", scratchPaths: ["tmp/**"],
         script: "rm -rf .git; printf 'note'",
         outputs: { success: "feedback" }, outputRules: { success: { stdoutLastLine: "note" } },
       });
@@ -623,7 +658,7 @@ describe("node tests", () => {
     const { call, close } = await setup();
     try {
       const node = command({
-        name: "break-git", changesFiles: false, script: "rm -rf .git; printf 'note'",
+        name: "break-git", filesAccess: "read", script: "rm -rf .git; printf 'note'",
         outputs: { success: "feedback" }, outputRules: { success: { stdoutLastLine: "note" } },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
@@ -635,11 +670,46 @@ describe("node tests", () => {
     }
   });
 
+  it("leaves a deleted Git directory for Reset without creating an empty one", async () => {
+    const { call, close, home } = await setup();
+    try {
+      const node = command({
+        name: "read-git-deleted", filesAccess: "read", script: "rm -rf .git",
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      const view = await finished(call, id);
+      expect(view).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [] });
+      expect(view.error).toContain("could not be checked");
+      await expect(lstat(join(home, "test", "repo", ".git"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await close();
+    }
+  });
+
+  it("leaves a symlinked Git directory and its target for Reset", async () => {
+    const { call, close, home } = await setup();
+    try {
+      const node = command({
+        name: "read-git-symlinked", filesAccess: "read",
+        script: "mkdir -p external-git; printf 'outside\\n' > external-git/keep; rm -rf .git; ln -s external-git .git",
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      const view = await finished(call, id);
+      expect(view).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [] });
+      expect(view.error).toContain("could not be checked");
+      const repo: string = join(home, "test", "repo");
+      expect((await lstat(join(repo, ".git"))).isSymbolicLink()).toBe(true);
+      expect(await readFile(join(repo, "external-git", "keep"), "utf8")).toBe("outside\n");
+    } finally {
+      await close();
+    }
+  });
+
   it("deletes a completed node's scratch files before showing file changes", async () => {
     const { call, close, home } = await setup();
     try {
       const node = command({
-        name: "scratch", changesFiles: false, scratchPaths: ["coverage/**"],
+        name: "scratch", filesAccess: "read", scratchPaths: ["coverage/**"],
         script: "mkdir -p coverage && printf 'x' > coverage/report.txt && printf 'ok'",
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
@@ -726,7 +796,7 @@ describe("node tests", () => {
       const commit = await call("runNodeTest", { body: { node: await shippedNode("git-commit"), inputs: {}, sidecars: {} } });
       const view = await finished(call, commit.id);
       expect(view).toMatchObject({ state: "completed", outcome: "success", outputs: [{ type: "sha", content: expect.stringMatching(/^[0-9a-f]{40}$/) }] });
-      const head = await call("runNodeTest", { body: { node: command({ name: "head", changesFiles: false, script: "git rev-parse HEAD" }), inputs: {}, sidecars: {} } });
+      const head = await call("runNodeTest", { body: { node: command({ name: "head", filesAccess: "read", script: "git rev-parse HEAD" }), inputs: {}, sidecars: {} } });
       await finished(call, head.id);
       const log = await call("getLog", { params: { id: head.id }, query: { view: "events" } });
       expect(log).toMatchObject({ view: "events", events: [{ type: "output", text: expect.stringContaining(view.outputs[0]!.content) }] });
@@ -788,11 +858,11 @@ describe("node tests", () => {
     }
   });
 
-  it("explains that Commands with an account cannot be tested", async () => {
+  it.each(["none", "read", "write"] as const)("explains that Commands with an account and Files Access %s cannot be tested", async (filesAccess) => {
     const { call, close } = await setup();
     try {
       const node = Node.parse({
-        name: "publish", description: "Publish", kind: "command", changesFiles: false, timeoutSec: 120, account: "project.account",
+        name: "publish", description: "Publish", kind: "command", filesAccess, timeoutSec: 120, account: "project.account",
         script: "git status", outcomes: ["success"],
         outcomeRules: [{ exitCode: 0, outcome: "success" }],
       });

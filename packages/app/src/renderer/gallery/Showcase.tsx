@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Hue } from "@pecore/schemas";
 import { LoginPanel } from "../ds/login";
 import { scrollToSection } from "../components/usePageScroll";
-import { Page } from "../ds/page";
+import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";
 import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { applyTheme, builtInThemes, defaultTheme } from "../theme/themes";

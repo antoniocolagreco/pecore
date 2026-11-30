@@ -37,14 +37,14 @@ async function setup(timeoutSec: number, pendingChecks: number) {
       name: "poll-preview", description: "Check whether the preview is ready", kind: "command",
       script: 'count=0; if [ -f attempts.txt ]; then read -r count < attempts.txt; fi; count=$((count + 1)); echo "$count" > attempts.txt; [ "$count" -gt "$PECORE_PARAMS_PENDINGCHECKS" ] || exit 3',
       params: { type: "object", properties: { pendingChecks: { type: "integer" } }, required: ["pendingChecks"] },
-      changesFiles: true, timeoutSec: 5, wait: { intervalSec, timeoutSec }, outcomes: ["success"],
+      filesAccess: "write", timeoutSec: 5, wait: { intervalSec, timeoutSec }, outcomes: ["success"],
       outcomeRules: [{ exitCode: 3, outcome: "pending" }, { exitCode: 0, outcome: "success" }],
     }));
     fixture.engine.catalog.saveNode(Node.parse({
       name: "finish-preview", description: "Continue from the check", kind: "command",
       script: 'echo "$PECORE_PARAMS_MESSAGE"',
       params: { type: "object", properties: { message: { type: "string" } }, required: ["message"] },
-      changesFiles: false, timeoutSec: 5, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+      filesAccess: "read", timeoutSec: 5, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     }));
     fixture.engine.catalog.saveRecipe(Recipe.parse({
       name: "preview", description: "Wait for the preview", start: "check",

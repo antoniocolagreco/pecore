@@ -41,6 +41,7 @@ let saved: string | undefined;
 function stubNode(node: unknown, options: { sidecar?: string; content?: string } = {}) {
   saved = undefined;
   api.call.mockImplementation(async (route: string, input?: ApiInput) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "getDefinition") {
       return (input?.params?.path ?? "").endsWith(".md")
@@ -78,7 +79,7 @@ async function rowList(name: string): Promise<HTMLElement> {
 
 const poll = Node.parse({
   name: "poll", description: "Poll a condition", kind: "command", script: "true",
-  changesFiles: false, timeoutSec: 30, outcomes: ["success", "failure"],
+  filesAccess: "read", timeoutSec: 30, outcomes: ["success", "failure"],
   outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
   outputs: { failure: "log" }, outputRules: { failure: { stdoutLastLine: "log" } }, failOutcomes: ["failure"],
 });
@@ -113,7 +114,7 @@ it("shows the Command boxes and the Repeat box", async () => {
   const form = await screen.findByRole("tabpanel", { name: "Edit" });
   expect(within(form).getByText("Chosen when the node was created.")).toBeTruthy();
   expect(within(form).getByRole("textbox", { name: "Timeout" })).toBeTruthy();
-  expect(within(form).getByRole("combobox", { name: "Account" })).toBeTruthy();
+  expect(within(form).getByRole("combobox", { name: "Account Access" })).toBeTruthy();
   expect(within(form).getByRole("textbox", { name: "Checks" })).toBeTruthy();
   expect(within(form).getByRole("group", { name: "Required inputs" })).toBeTruthy();
   expect(within(form).getByRole("group", { name: "Optional inputs" })).toBeTruthy();
@@ -415,7 +416,7 @@ const labelLayout: {
   },
   {
     kind: "Command", node: checkCi, content: checkCiRaw, name: "check-ci",
-    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Account", "Checks", "Every", "Stop after",
+    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Files Access", "Account Access", "Checks", "Every", "Stop after",
       "Pending exit code", "Required inputs", "Optional inputs", "Script", "Result", "Output", "Read it from"],
   },
   {

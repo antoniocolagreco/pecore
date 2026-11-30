@@ -5,7 +5,7 @@
   "kind": "command",
   "script": "set -e\nhead=$(git rev-parse HEAD)\nchanges=$(git status --porcelain)\nif [ -n \"$changes\" ]; then\n  git add -A\n  if ! git commit --no-verify -m \"pecore checkpoint\"; then\n    git reset --mixed \"$head\"\n    exit 1\n  fi\nfi\n\nif git rebase --onto \"$PECORE_JOB_BASE\" \"$PECORE_JOB_OLDBASE\"; then\n  if [ -n \"$changes\" ] && [ \"$(git log -1 --format=%s)\" = \"pecore checkpoint\" ]; then\n    git reset --mixed HEAD~1\n  fi\nelse\n  git rebase --abort || :\n  git reset --mixed \"$head\"\n  exit 1\nfi\n",
   "outcomes": ["success", "rebase_conflict"],
-  "changesFiles": true,
+  "filesAccess": "write",
   "outcomeRules": [
     { "exitCode": 0, "outcome": "success" },
     { "exitCode": "other", "outcome": "rebase_conflict" }

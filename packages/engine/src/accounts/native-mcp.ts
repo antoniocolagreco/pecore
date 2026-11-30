@@ -15,6 +15,18 @@ import { authRequired, TrackerMcpAuthError, TrackerMcpUnavailableError, trackerS
 import type { BridgeOptions, TrackerBridge } from "./tracker-mcp";
 
 const Result = z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional() })).default([]), structuredContent: z.unknown().optional(), isError: z.boolean().optional() });
+const ListedTool = z.object({
+  name: z.string().min(1),
+  description: z.string().optional(),
+  inputSchema: z.record(z.string(), z.unknown()),
+  annotations: z.object({
+    readOnlyHint: z.boolean().optional(),
+    destructiveHint: z.boolean().optional(),
+    idempotentHint: z.boolean().optional(),
+    openWorldHint: z.boolean().optional(),
+  }).passthrough().optional(),
+}).passthrough();
+export type TrackerMcpTool = z.infer<typeof ListedTool>;
 const Resources = z.object({
   resources: z.array(z.object({
     url: z.string().min(1),
@@ -286,7 +298,11 @@ async function withNative<T>(account: string, server: TrackerBridge, options: Br
   const timeoutMs: number = options.timeoutMs ?? (interactive ? 195_000 : 20_000);
 
   const connect = async (): Promise<void> => {
-    transport = new StreamableHTTPClientTransport(new URL(trackerServers[server].url), { authProvider: provider, fetch: trackedFetch(fetchState) });
+    const serverConfig = trackerServers[server];
+    const endpoint: string = options.listOnly && serverConfig.listUrl
+      ? serverConfig.listUrl
+      : options.readOnly && serverConfig.readUrl ? serverConfig.readUrl : serverConfig.url;
+    transport = new StreamableHTTPClientTransport(new URL(endpoint), { authProvider: provider, fetch: trackedFetch(fetchState) });
     await timeout(client.connect(transport), timeoutMs, `The ${name} MCP server did not respond.`);
   };
 
@@ -375,6 +391,25 @@ export async function atlassianSite(account: string, options: BridgeOptions = {}
     if (host) return host;
   }
   return null;
+}
+
+export async function trackerBridgeTools(account: string, server: TrackerBridge, options: BridgeOptions = {}): Promise<TrackerMcpTool[]> {
+  return serialize(server, () => withNative(account, server, { ...options, listOnly: true }, async (client) => {
+    const tools: TrackerMcpTool[] = [];
+    let cursor: string | undefined;
+    do {
+      let result: Awaited<ReturnType<Client["listTools"]>>;
+      try {
+        result = await client.listTools(cursor ? { cursor } : undefined);
+      } catch (error) {
+        if (isAuthError(error)) throw new TrackerMcpAuthError(account, server);
+        throw error;
+      }
+      tools.push(...ListedTool.array().parse(result.tools));
+      cursor = result.nextCursor;
+    } while (cursor);
+    return tools;
+  }));
 }
 
 export async function trackerBridgeTool(account: string, server: TrackerBridge, name: string, args: Record<string, unknown>, options: BridgeOptions = {}): Promise<unknown> {

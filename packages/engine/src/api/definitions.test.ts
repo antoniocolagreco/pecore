@@ -10,13 +10,13 @@ import { definitionOperations } from "./routes/definitions";
 
 describe("definition routes", () => {
   it.each([
-    { label: "Command", kind: "command", minimum: 30, fields: { script: "true", outcomeRules: [{ exitCode: 0, outcome: "success" }] } },
-    { label: "Agent", kind: "agent", minimum: 600, fields: { prompt: "wait-check.md", agent: { tier: "standard" } } },
+    { label: "Command", kind: "command", minimum: 30, fields: { script: "true", filesAccess: "read", outcomeRules: [{ exitCode: 0, outcome: "success" }] } },
+    { label: "Agent", kind: "agent", minimum: 600, fields: { prompt: "wait-check.md", agent: { tier: "standard" }, changesFiles: false } },
   ])("refuses the $label wait interval below $minimum seconds on save", async ({ kind, minimum, fields }) => {
     const { call, close, engine } = await apiProject();
     try {
       const path: string = "templates/nodes/wait-check.json";
-      const node = { ...fields, name: "wait-check", kind, description: "Check for readiness", outcomes: ["success"], changesFiles: false, timeoutSec: 60 };
+      const node = { ...fields, name: "wait-check", kind, description: "Check for readiness", outcomes: ["success"], timeoutSec: 60 };
       const message: string = `The minimum check interval is ${minimum} seconds.`;
       const below: string = JSON.stringify({ ...node, wait: { intervalSec: minimum - 1, timeoutSec: 1800 } });
       expect((await call("validateDefinition", { body: { path, content: below } })).errors).toMatchObject([{ path: "wait.intervalSec", message }]);
@@ -41,7 +41,7 @@ describe("definition routes", () => {
     const live: LiveMessage[] = [];
     engine.on("live", (m: LiveMessage) => live.push(m));
     engine.catalog.saveNode(Node.parse({
-      kind: "command", changesFiles: false, timeoutSec: 120, name: "create-repo", description: "Project setup template", account: "project.account",
+      kind: "command", filesAccess: "none", timeoutSec: 120, name: "create-repo", description: "Project setup template", account: "project.account",
       outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     }), true);
     const nodes = await call("listDefinitions", { query: { dir: "templates/nodes" } });

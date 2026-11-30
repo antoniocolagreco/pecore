@@ -1,6 +1,6 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CommandNode } from "@pecore/schemas";
 import { tempDir } from "../../test/tmp";
 import { createLocalRepo } from "../workdir/repo";
@@ -9,7 +9,8 @@ import { outcomeOutputs, pickOutcome, runCommandNode } from "./command";
 import type { CommandRun } from "./command";
 import { placeholderValues, repoOwnerAndName, substituteArgv } from "./placeholders";
 import { readProbe } from "./probe";
-import { appUser, killJobProcesses, run, spawnAs } from "./process";
+import { appUser, baseEnv, killJobProcesses, run, spawnAs } from "./process";
+import * as proc from "./process";
 
 const u = appUser;
 
@@ -20,7 +21,7 @@ const node = (extra: object) =>
     kind: "command",
     outcomes: ["passed", "failed"],
     failOutcomes: ["failed"],
-    changesFiles: false,
+    filesAccess: "read",
     outcomeRules: [
       { exitCode: 0, outcome: "passed" },
       { exitCode: "other", outcome: "failed" },
@@ -69,6 +70,12 @@ describe("process", () => {
   it("times out", async () => {
     const r = await run({ user: u, argv: ["sleep", "10"], env: { PATH: "/usr/bin:/bin" }, cwd: "/", timeoutMs: 100 });
     expect(r.timedOut).toBe(true);
+  });
+
+  it("caps output bytes and stops the process group", async () => {
+    const r = await run({ user: u, argv: ["/bin/sh", "-c", "head -c 500000 /dev/zero | tr '\\0' x"], env: { PATH: "/usr/bin:/bin" }, cwd: "/", maxOutputBytes: 1_000 });
+    expect(r.truncated).toBe(true);
+    expect(r.stdout).toHaveLength(1_000);
   });
 
   it("kills the processes that carry the job id, detached ones included, and leaves the user's own processes in the workdir (decision 16)", async () => {
@@ -132,6 +139,41 @@ describe("command nodes", () => {
     await writeFile(join(wd, "ok"), "");
     expect(await runCommandNode(ctx(node({ script: "test -f ok" })))).toMatchObject({ kind: "completed", outcome: "passed" });
     expect(await runCommandNode(ctx(node({ script: "test -f nope" })))).toMatchObject({ kind: "completed", outcome: "failed" });
+  });
+
+  it("runs Files Access None in an empty folder without an account", async () => {
+    const { ctx, wd } = await setup();
+    await writeFile(join(wd, "marker"), "");
+    const n = node({ filesAccess: "none", script: "test ! -e marker" });
+    expect(await runCommandNode(ctx(n, { isolated: true }))).toMatchObject({ kind: "completed", outcome: "passed" });
+    expect(await stat(join(wd, "marker"))).toBeTruthy();
+  });
+
+  it("creates and removes an isolated folder as the command user", async () => {
+    const { ctx } = await setup();
+    const directory: string = "/tmp/pecore-remote-isolated";
+    const run = vi.spyOn(proc, "run").mockImplementation(async (p) => {
+      if (p.argv[0] === "mktemp") return { stdout: `${directory}\n`, stderr: "", code: 0, signal: null, timedOut: false };
+      return { stdout: "", stderr: "", code: 0, signal: null, timedOut: false };
+    });
+    try {
+      const n = node({ filesAccess: "none", script: "true" });
+      expect(await runCommandNode(ctx(n, { isolated: true, user: "nobody" }))).toMatchObject({ kind: "completed", outcome: "passed" });
+      const home: string = (await baseEnv("nobody")).HOME!;
+      expect(run.mock.calls[0]?.[0]).toMatchObject({ user: "nobody", argv: ["mktemp", "-d", expect.stringContaining(join(home, "pecore-remote-"))] });
+      expect(run.mock.calls.at(-1)?.[0]).toMatchObject({ user: "nobody", argv: ["rm", "-rf", "--", directory] });
+    } finally {
+      run.mockRestore();
+    }
+  });
+
+  it("runs an account command with Files Access Read in the workdir with its credentials", async () => {
+    const { ctx, wd } = await setup();
+    await writeFile(join(wd, "marker"), "");
+    const n = node({ filesAccess: "read", script: 'test -f marker && test "$GH_TOKEN" = fixture-token' });
+    expect(await runCommandNode(ctx(n, { remote: true, isolated: false, extraEnv: { GH_TOKEN: "fixture-token" } })))
+      .toMatchObject({ kind: "completed", outcome: "passed" });
+    expect(await readFile(join(wd, "marker"), "utf8")).toBe("");
   });
 
   it("feeds declared inputs as JSON to the probe and command without creating input files", async () => {

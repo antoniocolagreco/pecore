@@ -7,7 +7,7 @@ import { useConnected } from "../api/live";
 import { ProjectManagerAvatar } from "../ds/project-manager";
 import { needsYou } from "../ds/states";
 import { ErrorText } from "../ds/feedback";
-import { Page } from "../ds/page";
+import { Page } from "../components/Page";
 import { Button } from "../ds/button";
 import { Badge, Card, EmptyState, LinkCard, Skeleton } from "../ds/feedback";
 import { BranchIcon, FolderIcon, LinkIcon, PlusIcon } from "../ds/icons";

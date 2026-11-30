@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { agentColors } from "@pecore/schemas";
+import { agentColors, commandFilesAccessNote } from "@pecore/schemas";
 import type { ModelAccount, NodeAgent, ProjectManagerIdentity } from "@pecore/schemas";
 import { AgentCard } from "../ds/agent-card";
 import { BoundaryCard, NodeCard } from "../ds/node-card";
@@ -12,11 +12,11 @@ import { Page, PageContent } from "../ds/page";
 import { FieldHelp } from "../ds/overlay";
 import { Switch } from "../ds/choice";
 import { Alert, Badge, Card, Section as FormSection } from "../ds/feedback";
-import { FieldGroup, FieldLabel, TextField } from "../ds/field";
+import { FieldFrame, FieldGroup, FieldLabel, TextField } from "../ds/field";
 import { Columns, FieldRow, RowList, Stack } from "../ds/layout";
 import * as icons from "../ds/icons";
 import { EyeIcon, EyeOffIcon, PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";import { Select } from "../ds/select";
-import { NumberField } from "../ds/values";
+import { NumberField, Segmented } from "../ds/values";
 import g from "./gallery.module.css";
 
 export function slug(title: string): string {
@@ -60,7 +60,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
   {
     title: "Components",
     items: [
-      <>Build screens only from <code>ds/</code> (this page). <code>Page</code>, <code>PageContent</code> and <code>pageWidth</code> live in <code>ds/page.tsx</code>; every other visual component, domain ones included, lives in <code>ds/</code>. Screens only compose them. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, fields one under another are <code>Stack</code>, fields side by side are <code>Columns</code>, a row of fields with a remove action is <code>FieldRow</code>, buttons in a row are <code>Inline</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
+      <>Build screens only from <code>ds/</code> (this page). The <code>Page</code> visual shell, <code>PageContent</code> and <code>pageWidth</code> live in <code>ds/page.tsx</code>; the app container <code>components/Page.tsx</code> adds scroll restoration. Every other visual component, domain ones included, lives in <code>ds/</code>. Screens only compose them. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, fields one under another are <code>Stack</code>, fields side by side are <code>Columns</code>, a row of fields with a remove action is <code>FieldRow</code>, buttons in a row are <code>Inline</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
       <>No screen CSS sets a colour, font, spacing or border. It only places elements. No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: one of the 18 hues.</>,
       <>Before writing a new component, look here. If one is close, extend it in <code>ds/</code> instead of copying it into a screen.</>,
       <>A new or changed component is added to this page in the same commit.</>,
@@ -89,7 +89,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
   {
     title: "Pages",
     items: [
-      <>Every page uses <code>Page</code> from <code>ds/page.tsx</code>: the title at the top left, the actions at the top right. Fixed-width content inside a full-width page uses <code>PageContent</code>.</>,
+      <>Every page uses <code>Page</code>: the title at the top left, the actions at the top right. The visual shell is in <code>ds/page.tsx</code>; the app container adds scroll restoration. Fixed-width content inside a full-width page uses <code>PageContent</code>.</>,
       <>One main action, primary style with an icon (“New job”). Every other action is secondary or ghost.</>,
       <>Work definitions (nodes, recipes, knowledge, project settings) have Save at the top right, disabled until something changes. App preferences save by themselves.</>,
       <>Full-width pages use the whole content column. Forms, wizards and fixed-width tab content are narrow and centred, with their buttons at the bottom; a full-width page keeps its title, actions and tabs full width. Only editors with a work area fill the window height.</>,
@@ -426,6 +426,9 @@ export function Surfaces() {
   const [available, setAvailable] = useState(false);
   const [output, setOutput] = useState("spec");
   const [icon, setIcon] = useState("node-default");
+  const [filesAccess, setFilesAccess] = useState("read");
+  const [commandAccount, setCommandAccount] = useState("@none");
+  const [allowWrites, setAllowWrites] = useState(false);
   return (
     <Section title="Cards and panels" note="Surfaces are --surface with a --separator outline. Each group of related fields is a Section: title and description above, fields in its own card. Never draw a new frame with its own border and shadow in a screen.">
       <div className={g.wide}>
@@ -464,7 +467,6 @@ export function Surfaces() {
       <Example caption="Form in one card (Card padded, Stack)">
         <Card padded>
           <TextField label="Timeout" defaultValue="5" suffix="min" />
-          <Switch label="Can edit files" detail="The node can change the job's files." defaultChecked />
           <FieldGroup label="Repeat" action={<FieldHelp title="Repeat">Runs the node again while it ends with pending.</FieldHelp>}>
             <RowList label="Repeat"><Stack>
               <Switch label="Repeat while pending" detail="Runs the node again while it ends with pending." checked={polling} onCheckedChange={setPolling} />
@@ -472,6 +474,48 @@ export function Surfaces() {
                 <NumberField label="Every" defaultValue={30} unit="sec" fullWidth />
                 <NumberField label="Stop after" defaultValue={30} unit="min" fullWidth />
               </Columns>}
+            </Stack></RowList>
+          </FieldGroup>
+        </Card>
+      </Example>
+      <Example caption="Command Access (FieldGroup, RowList, Segmented, Select, Switch)">
+        <Card padded>
+          <FieldGroup label="Access">
+            <RowList label="Access"><Stack>
+              <FieldFrame label="Files Access" labelAction={<FieldHelp title="Files Access">Choose what this command sees of the job's files.</FieldHelp>}
+                description={filesAccess === "none" ? "Runs in an empty folder." : filesAccess === "read" ? "Runs in the job's files and cannot change them." : "Runs in the job's files and passes a diff to later nodes."}>
+                <Segmented label="Files Access" value={filesAccess} options={[
+                  { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
+                ]} onValueChange={(value) => setFilesAccess(value)} />
+              </FieldFrame>
+              <Select label="Account Access" value={commandAccount} options={[
+                { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
+              ]} onValueChange={(value) => setCommandAccount(value ?? "@none")} description="An account runs this command with its credentials and login." />
+              {commandAccount !== "@none" && <FieldFrame>
+                <Switch label="Allow writes" checked={filesAccess === "write" || allowWrites} disabled={filesAccess === "write"}
+                  detail={filesAccess === "write" ? "On: Files Access Write always asks before each chat run." : "Off: the node only reads, and chats run it without asking. On: chats ask you before each run."}
+                  onCheckedChange={setAllowWrites} />
+              </FieldFrame>}
+            </Stack></RowList>
+          </FieldGroup>
+        </Card>
+      </Example>
+      <Example caption="Command Access in protected mode (Account Access disabled)">
+        <Card padded>
+          <FieldGroup label="Access">
+            <RowList label="Access"><Stack>
+              <FieldFrame label="Files Access" labelAction={<FieldHelp title="Files Access">Choose what this command sees of the job's files.</FieldHelp>}
+                description="Runs in the job's files and cannot change them.">
+                <Segmented label="Files Access" value="read" disabled options={[
+                  { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
+                ]} />
+              </FieldFrame>
+              <Select label="Account Access" value="project.account" disabled options={[
+                { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
+              ]} description={commandFilesAccessNote} />
+              <FieldFrame>
+                <Switch label="Allow writes" checked={false} disabled detail="Off: the node only reads, and chats run it without asking. On: chats ask you before each run." />
+              </FieldFrame>
             </Stack></RowList>
           </FieldGroup>
         </Card>

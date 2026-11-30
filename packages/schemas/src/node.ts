@@ -81,12 +81,16 @@ function waitSetting(kind: keyof typeof minimumWaitIntervalSec) {
   }).optional();
 }
 
+export const FilesAccess = z.enum(["none", "read", "write"]);
+export type FilesAccess = z.infer<typeof FilesAccess>;
+export const commandFilesAccessNote = "For security, a node cannot use an account while it reads or changes files, because those files can contain malicious code.";
+
 export const CommandNode = z
   .object({
     ...Base,
     ...Runnable,
     timeoutSec: Timeout,
-    changesFiles: z.boolean(),
+    filesAccess: FilesAccess,
     kind: z.literal("command"),
     wait: waitSetting("command"),
     inputs: z.array(ArtifactType).default([]),
@@ -162,6 +166,10 @@ export function hasCommandAccount(node: Node | null | undefined): node is Accoun
   return node?.kind === "command" && node.account !== undefined;
 }
 
+export function commandAccountFilesConflict(node: Pick<CommandNode, "account" | "filesAccess">, protectedMode: boolean): boolean {
+  return protectedMode && node.account !== undefined && node.filesAccess !== "none";
+}
+
 type Issue = { path: (string | number)[]; message: string };
 
 function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
@@ -171,7 +179,6 @@ function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
     if (!node.script && !(node.account && isForgeOperation(node.name))) {
       issues.push({ path: ["script"], message: "Enter a command script." });
     }
-    if (node.account && node.changesFiles) issues.push({ path: ["changesFiles"], message: "Commands with an account run outside the work folder." });
     if (!node.account) {
       for (const key of ["readOnly", "probe", "probeRules", "mergedCheck", "mergedCheckRules"] as const) {
         if (node[key] !== undefined) issues.push({ path: [key], message: "Choose a Git hosting account to use this setting." });
@@ -240,7 +247,11 @@ export function isHumanNode(node: Node): node is HumanNode {
   return node.kind === "human";
 }
 
+export function nodeChangesFiles(node: Node): boolean {
+  return node.kind === "command" ? node.filesAccess === "write" : node.kind === "agent" ? node.changesFiles : false;
+}
+
 export function automaticOutputs(node: Node): ArtifactType[] {
   if (node.kind === "human") return [];
-  return [...(node.changesFiles ? ["diff" as const] : []), ...(node.kind === "command" && !node.account ? ["log" as const] : [])];
+  return [...(nodeChangesFiles(node) ? ["diff" as const] : []), ...(node.kind === "command" && !node.account ? ["log" as const] : [])];
 }

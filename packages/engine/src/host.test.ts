@@ -66,7 +66,7 @@ describe("engine host over parentPort", () => {
     const engine = started!.engine;
     engine.catalog.saveNode(Node.parse({
       name: "wait-check", description: "Check readiness", kind: "command",
-      script: "exit 3", changesFiles: false, timeoutSec: 5,
+      script: "exit 3", filesAccess: "read", timeoutSec: 5,
       outcomes: ["success"], wait: { intervalSec: 30, timeoutSec: 300 },
       outcomeRules: [{ exitCode: 3, outcome: "pending" }, { exitCode: 0, outcome: "success" }],
     }));

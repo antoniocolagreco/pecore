@@ -8,7 +8,7 @@ import { isFinal, JobControls } from "../components/JobControls";
 import { jobState, needsYou, reasonLabel, StateLabel } from "../ds/states";
 import { dateTime, duration } from "../components/ui";
 import { ErrorText } from "../ds/feedback";
-import { Page } from "../ds/page";
+import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";
 import { Button, IconButton } from "../ds/button";
 import { IndentedCell, TextTable } from "../ds/data";

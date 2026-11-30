@@ -16,7 +16,7 @@ import { NodeRunDetail } from "../components/NodeRunDetail";
 import { jobState, StateLabel } from "../ds/states";
 import { duration, time } from "../components/ui";
 import { ErrorText } from "../ds/feedback";
-import { Page } from "../ds/page";
+import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";
 import { Button } from "../ds/button";
 import { Item, ItemList, Tabs, TextTable } from "../ds/data";

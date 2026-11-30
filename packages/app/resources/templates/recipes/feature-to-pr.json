@@ -25,7 +25,7 @@
     "human": { "use": "human-code-review", "reads": ["approve"] },
     "commit": { "use": "git-commit", "requires": ["lint", "types", "test", "human"] },
     "rebase": { "use": "git-rebase" },
-    "resolve-conflicts": { "use": "resolve-rebase-conflicts", "reads": ["spec", "rebase"] },
+    "resolve-conflicts": { "use": "resolve-conflicts", "reads": ["spec", "rebase"] },
     "push": { "use": "git-push" },
     "write-pr": { "use": "write-pr", "reads": ["spec", "lint", "types", "test"] },
     "pr": { "use": "open-pr", "reads": ["write-pr"] }
