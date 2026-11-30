@@ -1,7 +1,7 @@
 import { commandFilesAccessNote, Node } from "@pecore/schemas";
 import type { ForgeAccount } from "@pecore/schemas";
 import { existsSync } from "node:fs";
-import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readlink, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi, afterEach } from "vitest";
 import { apiProject } from "../../test/api-project";
@@ -328,6 +328,70 @@ it("restores a symlinked hooks directory", async () => {
     await expect(callNodeTool(t.engine, "demo", "chat-read-hooks-link", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await lstat(hooks)).isSymbolicLink()).toBe(false);
     expect(await readFile(join(external, "pre-commit"), "utf8")).toBe("#!/bin/sh\n");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores a symlinked .git entry without writing through it", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const gitEntry: string = join(workdir, ".git");
+    const before: string = await readFile(gitEntry, "utf8");
+    const external: string = join(t.home, "external-git");
+    await mkdir(external);
+    await writeFile(join(external, "keep"), "outside\n");
+    saveAccountCommand(t, "chat-read-git-link", "read", `rm -f .git; ln -s ${JSON.stringify(external)} .git`);
+    await expect(callNodeTool(t.engine, "demo", "chat-read-git-link", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect((await lstat(gitEntry)).isSymbolicLink()).toBe(false);
+    expect(await readFile(gitEntry, "utf8")).toBe(before);
+    expect(await readFile(join(external, "keep"), "utf8")).toBe("outside\n");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it.each(["file", "link", "missing"] as const)("refuses to restore through a symlinked parent for a %s hook target", async (target) => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    await writeFile(join(workdir, ".gitignore"), "sub/\n");
+    await mkdir(join(workdir, "sub", ".githooks"), { recursive: true });
+    if (target === "file") await writeFile(join(workdir, "sub", ".githooks", "pre-commit"), "#!/bin/sh\n");
+    if (target === "link") await symlink("target ", join(workdir, "sub", ".githooks", "pre-commit"));
+    await gitWork(appUser, workdir, ["config", "--local", "core.hooksPath", "sub/.githooks"]);
+    const external: string = join(t.home, `external-parent-${target}`);
+    await mkdir(external);
+    if (target !== "missing") await mkdir(join(external, ".githooks"));
+    if (target === "file") await writeFile(join(external, ".githooks", "pre-commit"), "changed\n");
+    if (target === "link") await symlink("other", join(external, ".githooks", "pre-commit"));
+    saveAccountCommand(t, "chat-read-parent-link", "read", `rm -rf sub; ln -s ${JSON.stringify(external)} sub`);
+    await expect(callNodeTool(t.engine, "demo", "chat-read-parent-link", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    if (target === "file") expect(await readFile(join(external, ".githooks", "pre-commit"), "utf8")).toBe("changed\n");
+    if (target === "link") expect(await readlink(join(external, ".githooks", "pre-commit"))).toBe("other");
+    if (target === "missing") expect(existsSync(join(external, ".githooks"))).toBe(false);
+    expect((await lstat(join(workdir, "sub"))).isSymbolicLink()).toBe(true);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("keeps whitespace in a symlink target when restoring", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    await writeFile(join(workdir, ".gitignore"), ".githooks/\n");
+    await mkdir(join(workdir, ".githooks"));
+    await gitWork(appUser, workdir, ["config", "--local", "core.hooksPath", ".githooks"]);
+    const hook: string = join(workdir, ".githooks", "pre-commit");
+    await symlink("target ", hook);
+    saveAccountCommand(t, "chat-read-link-space", "read", "ln -sfn target .githooks/pre-commit");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-link-space", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect(await readlink(hook)).toBe("target ");
   } finally {
     await t.close();
   }

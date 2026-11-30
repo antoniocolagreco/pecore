@@ -63,6 +63,9 @@ export type WorkdirState = {
   head: string | null;
   branch: string | null;
   status: string;
+  gitPath: string;
+  git: PathSnapshot;
+  roots: string[];
   configPath: string;
   config: PathSnapshot;
   index: string;
@@ -92,7 +95,7 @@ async function readUserFile(user: string, path: string): Promise<string> {
 async function readUserLink(user: string, path: string): Promise<string> {
   const result = await userRun(user, ["readlink", path]);
   if (result.code !== 0) throw new Error(`Could not read the link ${path}.`);
-  return result.stdout.trim();
+  return result.stdout.endsWith("\n") ? result.stdout.slice(0, -1) : result.stdout;
 }
 
 async function writeUserFile(user: string, path: string, content: string): Promise<void> {
@@ -100,7 +103,8 @@ async function writeUserFile(user: string, path: string, content: string): Promi
   if (result.code !== 0) throw new Error(`Could not restore ${path}.`);
 }
 
-async function removeUserPath(user: string, path: string): Promise<void> {
+async function removeUserPath(user: string, roots: string[], path: string): Promise<void> {
+  await assertNoSymlinkParents(user, roots, path);
   const result = await userRun(user, ["rm", "-rf", "--", path]);
   if (result.code !== 0) throw new Error(`Could not remove ${path}.`);
 }
@@ -122,7 +126,8 @@ async function snapshotEntry(user: string, path: string): Promise<SnapshotEntry 
   return undefined;
 }
 
-async function snapshotPath(user: string, path: string): Promise<PathSnapshot> {
+async function snapshotPath(user: string, roots: string[], path: string): Promise<PathSnapshot> {
+  await assertNoSymlinkParents(user, roots, path);
   const kind = await pathKind(user, path);
   if (kind === "missing") return { kind };
   if (kind === "link") return { kind, target: await readUserLink(user, path) };
@@ -140,18 +145,35 @@ function inside(root: string, path: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-async function assertNoSymlinkParents(user: string, root: string, path: string): Promise<void> {
-  let parent = resolve(path, "..");
+function containingRoot(roots: string[], path: string): string {
+  const candidates: string[] = roots.filter((root) => inside(root, path));
+  if (candidates.length === 0) throw new Error(`Refusing to access ${path} outside the repository.`);
+  const sorted: string[] = candidates.sort((a, b) => relative(a, path).length - relative(b, path).length);
+  return sorted[sorted.length - 1]!;
+}
+
+async function assertNoSymlinkParents(user: string, roots: string[], path: string): Promise<void> {
+  const root: string = containingRoot(roots, path);
+  let parent: string = resolve(path, "..");
   while (inside(root, parent)) {
-    if (await pathKind(user, parent) === "link") throw new Error(`Refusing to write through the link ${parent}.`);
-    if (resolve(parent) === resolve(root)) break;
+    if (await pathKind(user, parent) === "link") throw new Error(`Refusing to follow the link ${parent}.`);
+    if (resolve(parent) === resolve(root)) return;
     parent = resolve(parent, "..");
   }
 }
 
-async function restoreEntry(user: string, root: string, entry: SnapshotEntry): Promise<void> {
-  await removeUserPath(user, entry.path);
-  await assertNoSymlinkParents(user, root, entry.path);
+async function snapshotGitEntry(user: string, roots: string[], path: string): Promise<PathSnapshot> {
+  await assertNoSymlinkParents(user, roots, path);
+  const kind = await pathKind(user, path);
+  if (kind === "missing") return { kind };
+  if (kind === "link") return { kind, target: await readUserLink(user, path) };
+  if (kind === "file") return { kind, content: await readUserFile(user, path) };
+  return { kind, entries: [] };
+}
+
+async function restoreEntry(user: string, roots: string[], entry: SnapshotEntry): Promise<void> {
+  await assertNoSymlinkParents(user, roots, entry.path);
+  await removeUserPath(user, roots, entry.path);
   await makeUserDirectory(user, resolve(entry.path, ".."));
   if (entry.kind === "link") {
     const result = await userRun(user, ["ln", "-s", entry.target, entry.path]);
@@ -161,36 +183,47 @@ async function restoreEntry(user: string, root: string, entry: SnapshotEntry): P
   await writeUserFile(user, entry.path, entry.content);
 }
 
-async function restorePath(user: string, path: string, snapshot: PathSnapshot): Promise<void> {
+async function restorePath(user: string, roots: string[], path: string, snapshot: PathSnapshot): Promise<void> {
+  await assertNoSymlinkParents(user, roots, path);
   if (snapshot.kind === "missing") {
-    await removeUserPath(user, path);
+    await removeUserPath(user, roots, path);
     return;
   }
   if (snapshot.kind === "link") {
-    await removeUserPath(user, path);
+    await removeUserPath(user, roots, path);
     await makeUserDirectory(user, resolve(path, ".."));
     const result = await userRun(user, ["ln", "-s", snapshot.target, path]);
     if (result.code !== 0) throw new Error(`Could not restore the link ${path}.`);
     return;
   }
   if (snapshot.kind === "file") {
-    await removeUserPath(user, path);
-    await assertNoSymlinkParents(user, resolve(path, ".."), path);
+    await removeUserPath(user, roots, path);
     await makeUserDirectory(user, resolve(path, ".."));
     await writeUserFile(user, path, snapshot.content);
     return;
   }
   const current = await pathKind(user, path);
-  if (current === "link" || current === "file") await removeUserPath(user, path);
+  if (current === "link" || current === "file") await removeUserPath(user, roots, path);
   await makeUserDirectory(user, path);
   const known = new Set(snapshot.entries.map((entry) => entry.path));
-  for (const entry of await entriesUnder(user, path)) if (!known.has(entry)) await removeUserPath(user, entry);
-  for (const entry of snapshot.entries) await restoreEntry(user, path, entry);
+  for (const entry of await entriesUnder(user, path)) if (!known.has(entry)) await removeUserPath(user, roots, entry);
+  for (const entry of snapshot.entries) await restoreEntry(user, roots, entry);
 }
 
-async function rootSnapshots(user: string, roots: string[]): Promise<RootSnapshot[]> {
+async function restoreGitEntry(user: string, roots: string[], path: string, snapshot: PathSnapshot): Promise<void> {
+  if (snapshot.kind !== "dir") {
+    await restorePath(user, roots, path, snapshot);
+    return;
+  }
+  await assertNoSymlinkParents(user, roots, path);
+  const current = await pathKind(user, path);
+  if (current === "link" || current === "file") await removeUserPath(user, roots, path);
+  await makeUserDirectory(user, path);
+}
+
+async function rootSnapshots(user: string, roots: string[], paths: string[]): Promise<RootSnapshot[]> {
   const snapshots: RootSnapshot[] = [];
-  for (const root of new Set(roots)) snapshots.push({ root, snapshot: await snapshotPath(user, root) });
+  for (const root of new Set(paths)) snapshots.push({ root, snapshot: await snapshotPath(user, roots, root) });
   return snapshots;
 }
 
@@ -238,6 +271,9 @@ async function hooksRoots(user: string, workdir: string, gitDir: string, commonD
 }
 
 export async function workdirState(user: string, workdir: string): Promise<WorkdirState> {
+  const gitPath: string = join(workdir, ".git");
+  const git: PathSnapshot = await snapshotGitEntry(user, [workdir], gitPath);
+  if (git.kind === "link") throw new Error(`Refusing to follow the link ${gitPath}.`);
   const tree: string = await filesHash(user, workdir);
   const head: string | null = await revParse(user, workdir, "HEAD");
   const branch: string = (await gitWorkResult(user, workdir, ["symbolic-ref", "-q", "HEAD"])).stdout.trim();
@@ -245,14 +281,15 @@ export async function workdirState(user: string, workdir: string): Promise<Workd
   const configPath: string = (await gitWork(user, workdir, ["rev-parse", "--path-format=absolute", "--git-path", "config"])).trim();
   const gitDir: string = (await gitWork(user, workdir, ["rev-parse", "--path-format=absolute", "--git-dir"])).trim();
   const commonDir: string = (await gitWork(user, workdir, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+  const roots: string[] = [...new Set([workdir, gitDir, commonDir].map((root) => resolve(root)))];
   const index: string = await gitWork(user, workdir, ["ls-files", "--stage", "-z"]);
   const indexFlags: string = await gitWork(user, workdir, ["ls-files", "-v", "-z"]);
   const infoRoots: string[] = [join(gitDir, "info"), join(commonDir, "info")];
   return {
-    tree, head, branch: branch || null, status, configPath, config: await snapshotPath(user, configPath),
+    tree, head, branch: branch || null, status, gitPath, git, roots, configPath, config: await snapshotPath(user, roots, configPath),
     index, indexFlags, refs: await refsList(user, workdir),
-    hooks: await rootSnapshots(user, await hooksRoots(user, workdir, gitDir, commonDir)),
-    info: await rootSnapshots(user, infoRoots),
+    hooks: await rootSnapshots(user, roots, await hooksRoots(user, workdir, gitDir, commonDir)),
+    info: await rootSnapshots(user, roots, infoRoots),
   };
 }
 
@@ -261,6 +298,9 @@ export function workdirStateChanged(before: WorkdirState, after: WorkdirState): 
     || before.head !== after.head
     || before.branch !== after.branch
     || before.status !== after.status
+    || before.gitPath !== after.gitPath
+    || JSON.stringify(before.git) !== JSON.stringify(after.git)
+    || JSON.stringify(before.roots) !== JSON.stringify(after.roots)
     || JSON.stringify(before.config) !== JSON.stringify(after.config)
     || before.index !== after.index
     || before.indexFlags !== after.indexFlags
@@ -270,6 +310,7 @@ export function workdirStateChanged(before: WorkdirState, after: WorkdirState): 
 }
 
 export async function restoreWorkdir(user: string, workdir: string, state: WorkdirState): Promise<void> {
+  await restoreGitEntry(user, state.roots, state.gitPath, state.git);
   for (const op of [["rebase", "--abort"], ["merge", "--abort"], ["cherry-pick", "--abort"], ["revert", "--abort"], ["am", "--abort"]]) {
     await gitWorkResult(user, workdir, op);
   }
@@ -277,9 +318,9 @@ export async function restoreWorkdir(user: string, workdir: string, state: Workd
   if (state.branch) await gitWorkResult(user, workdir, ["symbolic-ref", "HEAD", state.branch]);
   else if (state.head) await gitWorkResult(user, workdir, ["update-ref", "--no-deref", "HEAD", state.head]);
   if (state.head) await gitWorkResult(user, workdir, ["reset", "--hard", state.head]);
-  await restorePath(user, state.configPath, state.config);
-  for (const root of state.hooks) await restorePath(user, root.root, root.snapshot);
-  for (const root of state.info) await restorePath(user, root.root, root.snapshot);
+  await restorePath(user, state.roots, state.configPath, state.config);
+  for (const root of state.hooks) await restorePath(user, state.roots, root.root, root.snapshot);
+  for (const root of state.info) await restorePath(user, state.roots, root.root, root.snapshot);
   await restoreState(user, workdir, state.tree);
   await restoreIndex(user, workdir, state.index, state.indexFlags);
 }
