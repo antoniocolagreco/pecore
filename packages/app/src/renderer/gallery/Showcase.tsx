@@ -16,6 +16,7 @@ import { ArrowUpIcon, BellIcon, BookIcon, BoxIcon, ChatIcon, FolderIcon, InboxIc
 import { Dialog, Menu, Tooltip, useToasts } from "../ds/overlay";
 import { Combobox, IconSelect, MultiCombobox, Select } from "../ds/select";
 import { ColorPicker, NumberField, Segmented, Slider } from "../ds/values";
+import { Editor } from "../ds/editor";
 import { Colors, Example, Icons, Rules, Section, Sizes, Surfaces, Typography, slug } from "./foundations";
 import { Layouts, Lists } from "./patterns";
 import { Chat } from "./chat";
@@ -318,6 +319,11 @@ export function Showcase() {
               { value: "local", label: <><FolderIcon />Local only</> },
               { value: "remote", label: <><LinkIcon />Existing remote repository</> },
             ]} />          </div>
+        </Example>
+        <Example caption="Code editor" double>
+          <FieldFrame label="Script">
+            <Editor content="cargo check --all-targets" disabled={false} change={() => undefined} isMarkdown={false} />
+          </FieldFrame>
         </Example>
         <Example caption="Colour">
           <ColorPicker label="Colour" description="One of the 18 hues." value={color} onValueChange={setColor} />
