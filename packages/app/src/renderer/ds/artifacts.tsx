@@ -109,7 +109,7 @@ export function ArtifactLoading() {
 }
 
 export function PullRequestLink({ url, linked = true }: { url: string; linked?: boolean }) {
-  return linked && url.startsWith("https://") ? <a href={url} target="_blank" rel="noreferrer">{url}</a> : <Text mono>{url}</Text>;
+  return linked && url.startsWith("https://") ? <a href={url} target="_blank" rel="noreferrer">{url}</a> : <span>{url}</span>;
 }
 
 export function ArtifactChanged() {

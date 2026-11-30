@@ -144,6 +144,36 @@ function History({ detail, selected, onSelect }: { detail: JobDetail; selected: 
   );
 }
 
+function GraphContent({ snapshot, runs, selection, onSelect }: {
+  snapshot: NonNullable<ReturnType<typeof useRecipe>["data"]>;
+  runs: NodeRunView[];
+  selection: string | null;
+  onSelect(id: string): void;
+}) {
+  const connected: boolean = useConnected();
+  const icons = useDefinitionIcons();
+  const agents = useNodeAgents();
+  return <JobGraph recipe={snapshot.recipe} definitions={snapshot.definitions} runs={runs} selected={selection} onSelect={onSelect}
+    connected={connected} icons={icons.data} agents={agents} />;
+}
+
+function Graph({ snapshot, error, runs, selection, onSelect }: {
+  snapshot: ReturnType<typeof useRecipe>["data"];
+  error: Error | null;
+  runs: NodeRunView[];
+  selection: string | null;
+  onSelect(id: string): void;
+}) {
+  return (
+    <Stack>
+      {snapshot
+        ? <GraphContent snapshot={snapshot} runs={runs} selection={selection} onSelect={onSelect} />
+        : !error && <Spinner />}
+      <ErrorText error={error} />
+    </Stack>
+  );
+}
+
 function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetail; error: Error | null; reasons: WhyReason[]; whyError: Error | null; reload(): void }) {
   const connected: boolean = useConnected();
   const { job, nodeRuns, artifacts } = detail;
@@ -159,8 +189,6 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
   const baseChanged: boolean = (firstBase.current !== null && job.base !== null && job.base !== firstBase.current) || job.target !== firstTarget.current ||
     (job.parentJobId === null && job.target !== job.baseBranch);
   const recipe = useRecipe(job);
-  const icons = useDefinitionIcons();
-  const agents = useNodeAgents();
   const delivery = useDelivery(artifacts);
   const branchDelivered: boolean = deliveredBranch(nodeRuns, recipe.data);
   const canCheck: boolean = job.mergedAt === null && Boolean(delivery.data || branchDelivered);
@@ -178,15 +206,7 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
   const selected: NodeRunView | undefined = selection ? nodeRuns.find((run) => run.id === selection) : undefined;
   const selectedNodeName: string | undefined = selected ? recipe.data?.recipe.nodes[selected.node]?.use : undefined;
   const info = jobState(job);
-  const graph = (
-    <Stack>
-      {recipe.data
-        ? <JobGraph recipe={recipe.data.recipe} definitions={recipe.data.definitions} runs={nodeRuns} selected={selection} onSelect={setSelection}
-          connected={connected} icons={icons.data} agents={agents} />
-        : !recipe.error && <Spinner />}
-      <ErrorText error={recipe.error} />
-    </Stack>
-  );
+  const graph = <Graph snapshot={recipe.data} error={recipe.error} runs={nodeRuns} selection={selection} onSelect={setSelection} />;
   return (
     <Page
       title={job.title}

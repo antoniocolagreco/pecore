@@ -5,9 +5,6 @@ import { useAction, useData } from "../api/hooks";
 import { ModelPickerFields } from "../ds/agent-fields";
 import type { ModelChoice } from "../ds/agent-fields";
 
-export { AgentSessionField, harnessName } from "../ds/agent-fields";
-export type { ModelChoice } from "../ds/agent-fields";
-
 export function ModelPicker({ accounts, working, choice, onChoice, disabled }: { accounts: ModelAccount[]; working: string[]; choice: ModelChoice | null; onChoice(choice: ModelChoice | null): void; disabled: boolean }) {
   const account: string = working.some((id) => accounts.some((entry) => entry.id === id && accountEnabled(entry))) ? choice?.account ?? "" : "";
   const model: string = account ? choice?.model ?? "" : "";

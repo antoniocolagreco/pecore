@@ -1358,8 +1358,9 @@ The screens below come from G16. Their layout is designed in [ui-design.md](ui-d
 | `src/renderer/screens/Settings.tsx` | accounts and logins, protected mode, Assistant and Project Manager, projects, global limits, runtime, updates and appearance |
 | `src/renderer/components/NewJobModal.tsx` | New job form |
 | `src/renderer/ds/node-card.tsx` | the one node card used in Templates, the recipe palette and graph, and the job graph; node kind labels and badge |
-| `src/renderer/components/NodeTestPanel.tsx` | the Test panel of the node editor: inputs by artifact type, Run and Stop, Reset, outcome, outputs, log, file changes and a Human node's question |
-| `src/renderer/components/ConfirmItem.tsx` | one confirmation, from the item's `subject` snapshot, sending its hash; used by Notifications (UI18) |
+| `src/renderer/ds/node-run-detail.tsx` | the node run detail panel: duration, state, earlier runs, attempts, artifacts and log; the container in `components/NodeRunDetail.tsx` fetches icons and keeps paging state |
+| `src/renderer/ds/node-test.tsx` | the Test panel of the node editor: inputs by artifact type, Run and Stop, Reset, outcome, outputs, log, file changes and a Human node's question; the container in `components/NodeTestPanel.tsx` runs the test actions |
+| `src/renderer/ds/confirm-item.tsx` | one confirmation, from the item's `subject` snapshot, sending its hash; used by Notifications (UI18); the container in `components/ConfirmItem.tsx` loads the queue and sends the answer |
 
 ### `packages/cli`
 

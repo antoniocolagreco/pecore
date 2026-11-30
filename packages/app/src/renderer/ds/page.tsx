@@ -10,7 +10,7 @@ export { s as pageStyles };
 
 export const pageWidth: number = 820;
 
-export function PageInner({ width, ref, children }: { width?: number; ref?: Ref<HTMLDivElement>; children: ReactNode }) {
+function PageInner({ width, ref, children }: { width?: number; ref?: Ref<HTMLDivElement>; children: ReactNode }) {
   return <div ref={ref} className={s.pageInner} style={width ? { maxWidth: width } : undefined}>{children}</div>;
 }
 

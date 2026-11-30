@@ -4,12 +4,22 @@ import { useEffect, useState } from "react";
 import { call } from "../api/client";
 import { useData } from "../api/hooks";
 import { onLive, subscribeLog, useConnected } from "../api/live";
-import { ErrorText } from "../ds/feedback";
+import { ErrorText, EmptyState } from "../ds/feedback";
+import { usePageScroll } from "./usePageScroll";
 import { useViewState } from "./useViewState";
-import { EmptyState } from "../ds/feedback";
 import { LogEventLines, LogPageButtons, LogPanel, LogUnavailable, RawLogLines } from "../ds/log";
 
 const pageSize: number = 150;
+
+function EventLines({ attemptId, events, offset }: { attemptId: string; events: LogEvent[]; offset: number }) {
+  const { page } = usePageScroll(`log.events:${attemptId}`);
+  return <LogEventLines events={events} offset={offset} scrollRef={page} />;
+}
+
+function RawLines({ attemptId, text }: { attemptId: string; text: string }) {
+  const { page } = usePageScroll(`log.raw:${attemptId}`);
+  return <RawLogLines text={text} scrollRef={page} />;
+}
 
 function withoutOverlap(history: LogEvent[], live: LogEvent[]): LogEvent[] {
   const counts = new Map<string, number>();
@@ -84,7 +94,7 @@ function Events({ attemptId, running }: { attemptId: string; running: boolean })
       {(!running || events.length === 0) && <ErrorText error={error} />}
       {!events.length && <EmptyState title={loading ? "Loading log…" : "No log events."} />}
       {!!events.length && (
-        <LogEventLines attemptId={attemptId} events={events.slice(Math.max(0, end - pageSize), end)} offset={Math.max(0, end - pageSize)} />
+        <EventLines attemptId={attemptId} events={events.slice(Math.max(0, end - pageSize), end)} offset={Math.max(0, end - pageSize)} />
       )}
       <LogPageButtons page={offset} pages={pages} connected={connected} onPage={setPage} />
     </>
@@ -103,7 +113,7 @@ function RawLog({ attemptId, running }: { attemptId: string; running: boolean })
   return (
     <>
       <ErrorText error={log.error} />
-      {lines.length ? <RawLogLines attemptId={attemptId} text={lines.slice(Math.max(0, end - pageSize), end).map((line) => JSON.stringify(line)).join("\n")} /> : <EmptyState title={log.loading ? "Loading log…" : "No log lines."} />}
+      {lines.length ? <RawLines attemptId={attemptId} text={lines.slice(Math.max(0, end - pageSize), end).map((line) => JSON.stringify(line)).join("\n")} /> : <EmptyState title={log.loading ? "Loading log…" : "No log lines."} />}
       <LogPageButtons page={offset} pages={pages} connected={connected} onPage={setPage} />
     </>
   );

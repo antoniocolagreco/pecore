@@ -6,9 +6,9 @@ import { AgentCard } from "../ds/agent-card";
 import { BoundaryCard, NodeCard } from "../ds/node-card";
 import { AssistantAvatar, ProjectManagerAvatar } from "../ds/project-manager";
 import { AiLogo } from "../ds/ai-logo";
-import { DefinitionIcon } from "../ds/definition-icon";
+import { DefinitionIcon, DefinitionIconField } from "../ds/definition-icon";
 import { Button, IconButton } from "../ds/button";
-import { Page } from "../ds/page";
+import { Page, PageContent } from "../ds/page";
 import { FieldHelp } from "../ds/overlay";
 import { Switch } from "../ds/choice";
 import { Alert, Badge, Card, Section as FormSection } from "../ds/feedback";
@@ -425,13 +425,14 @@ export function Surfaces() {
   const [polling, setPolling] = useState(true);
   const [available, setAvailable] = useState(false);
   const [output, setOutput] = useState("spec");
+  const [icon, setIcon] = useState("node-default");
   return (
     <Section title="Cards and panels" note="Surfaces are --surface with a --separator outline. Each group of related fields is a Section: title and description above, fields in its own card. Never draw a new frame with its own border and shadow in a screen.">
       <div className={g.wide}>
         <Example caption="Page header (Page)">
           <div className={g.pageDemo}>
             <Page title="Jobs" actions={<><Button>Import</Button><Button variant="primary" icon={<PlusIcon />}>New job</Button></>}>
-              <span className={g.muted}>The page content sits under the title and its actions.</span>
+              <PageContent><span className={g.muted}>PageContent keeps this block at the shared width inside a full-width page.</span></PageContent>
             </Page>
           </div>
         </Example>
@@ -520,14 +521,17 @@ export function Surfaces() {
         </Example>
         <Example caption="Definition icons and AI tool logos">
           <div className={g.row}>
-            {["node-default", "app-folder", "app-spark", "app-lock"].map((icon) => (
-              <DefinitionIcon key={icon} icons={undefined} type="node" name="example" selected={icon} size="lg" />
+            {["node-default", "app-folder", "app-spark", "app-lock"].map((name) => (
+              <DefinitionIcon key={name} icons={undefined} type="node" name="example" selected={name} size="lg" />
             ))}
             <AiLogo logo="claude" size="md" />
             <AiLogo logo="github" size="md" />
             <AiLogo logo="openai" size="md" />
             <AiLogo logo="jira" size="md" />
           </div>
+        </Example>
+        <Example caption="Definition icon field">
+          <DefinitionIconField icons={undefined} type="node" name="builder" value={icon} disabled={false} onChange={setIcon} />
         </Example>
       </div>
       <Example caption="Agent card">

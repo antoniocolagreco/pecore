@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { basicSetup, EditorView, minimalSetup } from "codemirror";
 import { Compartment, EditorState } from "@codemirror/state";
 import { lineNumbers } from "@codemirror/view";
@@ -8,7 +8,6 @@ import type { Diagnostic } from "@codemirror/lint";
 import { markdown } from "@codemirror/lang-markdown";
 import { StreamLanguage } from "@codemirror/language";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
-import { usePageScroll } from "../components/usePageScroll";
 import { highlight } from "./code-highlight";
 import { Card } from "./feedback";
 import s from "./editor.module.css";
@@ -53,9 +52,8 @@ export function EditorCanvasPanel({ children }: { children: ReactNode }) {
   return <div className={s.canvasPanel}>{children}</div>;
 }
 
-export function EditorInspector({ title, actions, scrollKey = "editor.inspector", children }: { title: string; actions?: ReactNode; scrollKey?: string; children: ReactNode }) {
-  const { page } = usePageScroll(scrollKey);
-  return <Card title={title} actions={actions} className={s.inspector} bodyRef={page}>{children}</Card>;
+export function EditorInspector({ title, actions, bodyRef, children }: { title: string; actions?: ReactNode; bodyRef?: Ref<HTMLDivElement>; children: ReactNode }) {
+  return <Card title={title} actions={actions} className={s.inspector} bodyRef={bodyRef}>{children}</Card>;
 }
 
 export function Editor({ content, disabled, change, isMarkdown, errors = noIssues, warnings = noIssues, paper = false, size = "default", className }: {

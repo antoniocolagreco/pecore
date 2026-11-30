@@ -10,7 +10,7 @@ import type { Mode } from "../theme/themes";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, Chip, Chips, RadioGroup, Switch } from "../ds/choice";
 import { Details, IndentedCell, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
-import { Alert, Badge, Card, Count, EmptyState, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
+import { Alert, Badge, Card, Count, EmptyState, ErrorText, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
 import { FieldFrame, FieldLabel, PasswordField, ReadOnlyField, SearchField, TextArea, TextField } from "../ds/field";
 import { ArrowUpIcon, BellIcon, BookIcon, BoxIcon, ChatIcon, FolderIcon, InboxIcon, LinkIcon, MonitorIcon, MoonIcon, MoreIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, SparkIcon, StopIcon, SunIcon, TrashIcon } from "../ds/icons";
 import { Dialog, Menu, Tooltip, useToasts } from "../ds/overlay";
@@ -439,6 +439,7 @@ function MoreComponents() {
             <Alert tone="warning" title="Log in to github.com" actions={<Button size="sm" variant="primary">Log in</Button>}>The project's Git host has no login yet. Logging in adds the account.</Alert>
             <Alert tone="danger" title="Codex is logged out">Jobs that use it wait until you log in again.</Alert>
             <Alert tone="success">PE/CORE set up Claude Code and Codex: 8 profiles added.</Alert>
+            <ErrorText error="The job could not start." />
           </div>
         </Example>
       </Section>

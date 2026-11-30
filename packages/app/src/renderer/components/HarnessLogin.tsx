@@ -2,19 +2,38 @@ import { useEffect, useRef, useState } from "react";
 import type { LoginView } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction } from "../api/hooks";
-import { useLive } from "../api/live";
+import { useConnected, useLive } from "../api/live";
 import { ErrorText } from "../ds/feedback";
-import { AccountLoginOutput as AccountLoginOutputView } from "../ds/harness-login";
+import { AccountLoginOutput as AccountLoginOutputView, HarnessLogin as HarnessLoginView } from "../ds/harness-login";
 import type { AccountLoginProgress, ForgeLoginFlow, HarnessLoginFlow, LoginProgress } from "../ds/harness-login";
+import { useOpenLoginUrl } from "./useOpenLoginUrl";
 
-export type { AccountLoginProgress, ForgeLoginFlow, HarnessLoginFlow, LoginProgress } from "../ds/harness-login";
+type HarnessLoginProps = Omit<Parameters<typeof HarnessLoginView>[0], "connected" | "onOpenUrl" | "onCopyUrl">;
+
+export function HarnessLogin(props: HarnessLoginProps) {
+  const connected: boolean = useConnected();
+  const current = props.flow.progress;
+  const active: boolean = props.flow.loginId !== null && !props.flow.cancelled && (current ? !current.done : props.running ?? false);
+  const url: string | undefined = current?.url && current.url.startsWith("https://") ? current.url : undefined;
+  useOpenLoginUrl(props.flow.loginId, active ? url : undefined);
+  const openUrl = (target: string): void => { window.open(target, "_blank", "noreferrer"); };
+  const copyUrl = (target: string): void => {
+    const clipboard: Clipboard | undefined = window.navigator.clipboard;
+    if (!clipboard) return;
+    void clipboard.writeText(target).catch(() => undefined);
+  };
+  return <HarnessLoginView {...props} connected={connected} onOpenUrl={openUrl} onCopyUrl={copyUrl} />;
+}
 
 export function AccountLoginOutput({ id, progress, running, openUrl = false }: { id: string; progress?: AccountLoginProgress; running: boolean; openUrl?: boolean }) {
+  const connected: boolean = useConnected();
   const send = useAction(async (code: string) => {
     await call("loginCode", { params: { id }, body: { code } });
   });
+  const url: string | undefined = progress?.url && progress.url.startsWith("https://") ? progress.url : undefined;
+  useOpenLoginUrl(id, openUrl && running ? url : undefined);
   return <>
-    <AccountLoginOutputView id={id} progress={progress} running={running} openUrl={openUrl} sending={send.busy} onSend={(code) => send.run(code)} />
+    <AccountLoginOutputView progress={progress} running={running} connected={connected} sending={send.busy} onSend={(code) => send.run(code)} />
     <ErrorText error={send.error} />
   </>;
 }

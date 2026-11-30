@@ -9,6 +9,7 @@ import { useDefinitionIcons } from "../components/useDefinitionIcons";
 import { defaultDefinitionIcon, definitionIconName, DefinitionIcon, DefinitionIconField } from "../ds/definition-icon";
 import { AgentSessionField } from "../ds/agent-fields";
 import { useViewState } from "../components/useViewState";
+import { usePageScroll } from "../components/usePageScroll";
 import { ErrorText } from "../ds/feedback";
 import { Page } from "../ds/page";
 import { Button, IconButton } from "../ds/button";
@@ -29,7 +30,7 @@ import { RecipeGraph } from "./RecipeGraph";
 import type { RecipeCanvas, RecipeGraphLink, RecipeGraphNode } from "./RecipeGraph";
 import { BoundaryCard, NodeCard, RecipeNodeKindBadge, nodeWait, recipeNodeKind } from "../ds/node-card";
 import { useNodeAgents } from "../components/useNodeAgents";
-import { RecipePalette } from "../ds/recipe-palette";
+import { RecipePalette } from "../components/RecipePalette";
 import type { PaletteNode } from "../ds/recipe-palette";
 import { arrangeRecipe, freeRecipeSlot, recipeEnd, recipeLayout, recipeStart, snapRecipePosition, withRecipeBoundaries } from "./recipeLayout";
 import type { RecipeLayout, RecipeLink } from "./recipeLayout";
@@ -57,6 +58,7 @@ function graphTitle(id: string): string {
 function RecipeFile({ path, project, projectContext, newTemplate }: { path: string; project?: string; projectContext?: string; newTemplate: boolean }) {
   const navigate = useNavigate();
   const { state } = useLocation();
+  const { page: inspectorPage } = usePageScroll("recipe.inspector");
   const recipesSearch = (state as { recipesSearch?: string } | null)?.recipesSearch ?? "?tab=recipes";
   const scope: string = newTemplate ? "templates" : project ? `projects/${project}` : path.slice(0, path.lastIndexOf("/recipes/"));
   const creation = useMemo<NewDefinition | undefined>(() => newTemplate || project ? {
@@ -391,7 +393,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
             layout={graphLayout} automatic={withRecipeBoundaries(automatic, start)}
             start={recipeStart} editable={editable} inspectable={knowledgeMode} selected={selected} onSelect={setSelected}
             onConnect={connect} onReconnect={reconnect} onDelete={deleteConnections} onLayout={(next) => update({ layout: next })} />
-           <EditorInspector scrollKey="recipe.inspector" title={selected ? templateTitle(string(selectedNode.use) || selected) : knowledgeMode ? "Knowledge" : "Recipe settings"}
+           <EditorInspector bodyRef={inspectorPage} title={selected ? templateTitle(string(selectedNode.use) || selected) : knowledgeMode ? "Knowledge" : "Recipe settings"}
             actions={selected && !knowledgeMode ? <IconButton label="Remove node" icon={<TrashIcon />} disabled={!editable} onClick={removeSelected} /> : undefined}
            >
             {knowledgeMode ? <Stack>

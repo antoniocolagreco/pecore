@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import type { LoginView } from "@pecore/schemas";
-import { useConnected } from "../api/live";
 import { Button } from "./button";
 import { CodeBlock } from "./data";
 import { PasswordField } from "./field";
@@ -9,7 +8,6 @@ import { LoginPanel } from "./login";
 import { Text } from "./text";
 import { ProviderPicker } from "./provider-picker";
 import { ErrorText } from "./feedback";
-import { useOpenLoginUrl } from "../components/useOpenLoginUrl";
 
 export type LoginProgress = { lines: string[]; url: string | null; done: boolean; readsCode: boolean; attempt?: number };
 export type AccountLoginProgress = { lines: string[]; url: string | null; done: boolean };
@@ -38,11 +36,9 @@ export type HarnessLoginFlow = {
   send(code: string): Promise<boolean>;
 };
 
-export function AccountLoginOutput({ id, progress, running, openUrl = false, sending = false, onSend }: { id: string; progress?: AccountLoginProgress; running: boolean; openUrl?: boolean; sending?: boolean; onSend?(code: string): Promise<boolean> }) {
-  const connected: boolean = useConnected();
+export function AccountLoginOutput({ progress, running, connected, sending = false, onSend }: { progress?: AccountLoginProgress; running: boolean; connected: boolean; sending?: boolean; onSend?(code: string): Promise<boolean> }) {
   const [code, setCode] = useState("");
   const url: string | undefined = progress?.url && progress.url.startsWith("https://") ? progress.url : undefined;
-  useOpenLoginUrl(id, openUrl && running ? url : undefined);
   return <>
     {url && connected && <a href={url} target="_blank" rel="noreferrer">Open login URL</a>}
     {!!progress?.lines.length && <CodeBlock label="Login progress">{progress.lines.join("\n")}</CodeBlock>}
@@ -66,15 +62,17 @@ function loginFailure(state: string | undefined, loginCheck: LoginView["loginChe
   return "The login could not be verified. Press Check or log in again.";
 }
 
-export function HarnessLogin({ flow, state, name, running = false, compact = false, disabled = false }: {
+export function HarnessLogin({ flow, state, name, running = false, compact = false, disabled = false, connected, onOpenUrl, onCopyUrl }: {
   flow: HarnessLoginFlow;
   state?: string;
   name?: string;
   running?: boolean;
   compact?: boolean;
   disabled?: boolean;
+  connected: boolean;
+  onOpenUrl(url: string): void;
+  onCopyUrl(url: string): void;
 }) {
-  const connected: boolean = useConnected();
   const [code, setCode] = useState("");
   const current: LoginProgress | undefined = flow.progress;
   const cancelled: boolean = flow.cancelled;
@@ -97,21 +95,12 @@ export function HarnessLogin({ flow, state, name, running = false, compact = fal
   const show: boolean = !cancelled && !success && (active || (current !== undefined && !finished));
   const url: string | undefined = current?.url && current.url.startsWith("https://") ? current.url : undefined;
   const failure: string | null = check ? (!stateChanged.current && check.error ? check.error : loginFailure(outcomeState, check.view?.loginCheck, name)) : null;
-  useOpenLoginUrl(flow.loginId, active ? url : undefined);
   useEffect(() => {
     setCode("");
   }, [flow.loginId, active]);
   const submit = async (): Promise<void> => {
     if (!connected || flow.sending || !code.trim()) return;
     if (await flow.send(code)) setCode("");
-  };
-  const open = (): void => {
-    if (url) window.open(url, "_blank", "noreferrer");
-  };
-  const copy = (): void => {
-    const clipboard: Clipboard | undefined = window.navigator.clipboard;
-    if (!url || !clipboard) return;
-    void clipboard.writeText(url).catch(() => undefined);
   };
   return <>
     {flow.picker && <ProviderPicker name={flow.picker.name} providers={flow.picker.providers}
@@ -137,8 +126,8 @@ export function HarnessLogin({ flow, state, name, running = false, compact = fal
       code={code}
       onCodeChange={setCode}
       onSend={() => void submit()}
-      onOpen={open}
-      onCopy={copy}
+      onOpen={() => { if (url) onOpenUrl(url); }}
+      onCopy={() => { if (url) onCopyUrl(url); }}
       onCancel={flow.cancel}
       connected={connected}
       busy={flow.busy}

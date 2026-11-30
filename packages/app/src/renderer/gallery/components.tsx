@@ -13,7 +13,7 @@ import { DiffView } from "../ds/diff";
 import { SearchTrigger } from "../ds/field";
 import { Dialog } from "../ds/overlay";
 import { ProviderPicker } from "../ds/provider-picker";
-import { HarnessLogin } from "../ds/harness-login";
+import { HarnessLogin } from "../components/HarnessLogin";
 import type { HarnessLoginFlow } from "../ds/harness-login";
 import { JobControls } from "../components/JobControls";
 import { JobGraph } from "../ds/job-graph";

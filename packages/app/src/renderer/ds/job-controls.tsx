@@ -24,13 +24,14 @@ const controls: Record<JobControlAction, { label: string; effect: string; icon: 
 const primary: JobControlAction[] = ["pauseJob", "playJob", "resumeJob", "stopJob"];
 const secondary: JobControlAction[] = ["realignJob", "archiveJob", "deleteJob"];
 
-export function JobControls({ job, compact, connected, busy, enabled, error, inspectError, onRun, onClear, onInspectChange }: {
+export function JobControls({ job, compact, connected, busy, enabled, error, hasInspectError, inspectError, onRun, onClear, onInspectChange }: {
   job: Pick<JobView, "title" | "target">;
   compact?: boolean;
   connected: boolean;
   busy: boolean;
   enabled: Record<JobControlAction, boolean>;
   error: string | null;
+  hasInspectError?: boolean;
   inspectError?: ReactNode;
   onRun(route: JobControlAction, target?: string): Promise<boolean>;
   onClear(): void;
@@ -52,13 +53,14 @@ export function JobControls({ job, compact, connected, busy, enabled, error, ins
   };
   const confirm = async (): Promise<void> => {
     if (!dialog) return;
-    if (await onRun(dialog, dialog === "realignJob" ? target.trim() || undefined : undefined)) setDialog(null);
+    await onRun(dialog, dialog === "realignJob" ? target.trim() || undefined : undefined);
+    setDialog(null);
   };
   const shown: JobControlAction[] = primary.filter((route) => enabled[route]);
   return (
     <RowActions
       compact={compact}
-      error={Boolean(error || inspectError)}
+      error={Boolean(error || hasInspectError)}
       data-job-controls
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}

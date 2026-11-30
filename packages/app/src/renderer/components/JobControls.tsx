@@ -9,8 +9,6 @@ import type { JobControlAction } from "../ds/job-controls";
 import { ErrorText } from "../ds/feedback";
 import { readRecipe } from "./useRecipe";
 
-export type { JobControlAction } from "../ds/job-controls";
-
 export function isFinal(job: JobView): boolean {
   return job.state === "succeeded" || job.state === "failed" || job.state === "not_delivered" || job.state === "stopped";
 }
@@ -45,6 +43,7 @@ export function JobControls({ job, compact }: { job: JobView; compact?: boolean 
     if (route === "deleteJob" && pathname === `/jobs/${encodeURIComponent(job.id)}`) void navigate("/jobs", { replace: true });
   });
   return <JobControlsView job={job} compact={compact} connected={connected} busy={action.busy} enabled={enabled}
-    error={action.error} inspectError={inspect ? <><ErrorText error={recipe.error} /><ErrorText error={children.error} /></> : undefined}
+    error={action.error} hasInspectError={inspect && Boolean(recipe.error || children.error)}
+    inspectError={inspect ? <><ErrorText error={recipe.error} /><ErrorText error={children.error} /></> : undefined}
     onRun={(route, target) => action.run(route, target)} onClear={action.clear} onInspectChange={setInspecting} />;
 }

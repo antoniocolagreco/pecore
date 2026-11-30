@@ -1,18 +1,17 @@
 import type { LogEvent } from "@pecore/schemas";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Button } from "./button";
 import { CodeBlock } from "./data";
 import { EmptyState } from "./feedback";
 import { FieldGroup } from "./field";
 import { Inline, Stack } from "./layout";
 import { Text } from "./text";
-import { usePageScroll } from "../components/usePageScroll";
 
 export function LogUnavailable() {
   return <EmptyState title="Log unavailable" />;
 }
 
-export function LogEventLine({ event }: { event: LogEvent }) {
+function LogEventLine({ event }: { event: LogEvent }) {
   switch (event.type) {
     case "tool_call":
       return <div>{event.title || event.toolCallId}{event.kind && ` · ${event.kind}`}{event.status && ` · ${event.status}`}</div>;
@@ -27,9 +26,8 @@ export function LogEventLine({ event }: { event: LogEvent }) {
   }
 }
 
-export function LogEventLines({ attemptId, events, offset }: { attemptId: string; events: LogEvent[]; offset: number }) {
-  const { page } = usePageScroll(`log.events:${attemptId}`);
-  return <CodeBlock ref={page} label="Log events">
+export function LogEventLines({ events, offset, scrollRef }: { events: LogEvent[]; offset: number; scrollRef?: Ref<HTMLDivElement> }) {
+  return <CodeBlock ref={scrollRef} label="Log events">
     {events.map((event, index) => <LogEventLine key={`${offset + index}-${event.at}`} event={event} />)}
   </CodeBlock>;
 }
@@ -44,9 +42,8 @@ export function LogPageButtons({ page, pages, connected, onPage }: { page: numbe
   );
 }
 
-export function RawLogLines({ attemptId, text }: { attemptId: string; text: string }) {
-  const { page } = usePageScroll(`log.raw:${attemptId}`);
-  return <CodeBlock ref={page}>{text}</CodeBlock>;
+export function RawLogLines({ text, scrollRef }: { text: string; scrollRef?: Ref<HTMLDivElement> }) {
+  return <CodeBlock ref={scrollRef}>{text}</CodeBlock>;
 }
 
 export function LogPanel({ raw, connected, onRawChange, children }: {
