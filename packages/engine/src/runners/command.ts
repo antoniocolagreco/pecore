@@ -112,9 +112,10 @@ export function redactText(content: string, secrets: readonly string[]): string 
 }
 
 async function temporaryDirectory(user: string): Promise<string> {
-  const prefix: string = join(tmpdir(), "pecore-remote-");
+  const env = await baseEnv(user);
+  const prefix: string = join(user === appUser ? tmpdir() : env.HOME ?? tmpdir(), "pecore-remote-");
   if (user === appUser) return mkdtemp(prefix);
-  const result: RunResult = await run({ user, argv: ["mktemp", "-d", `${prefix}XXXXXX`], env: await baseEnv(user), cwd: "/" });
+  const result: RunResult = await run({ user, argv: ["mktemp", "-d", `${prefix}XXXXXX`], env, cwd: "/" });
   const directory: string = result.stdout.trim();
   if (result.code !== 0 || !directory) throw new Error("The temporary folder could not be created.");
   return directory;
