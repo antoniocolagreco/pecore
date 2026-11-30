@@ -670,6 +670,41 @@ describe("node tests", () => {
     }
   });
 
+  it("leaves a deleted Git directory for Reset without creating an empty one", async () => {
+    const { call, close, home } = await setup();
+    try {
+      const node = command({
+        name: "read-git-deleted", filesAccess: "read", script: "rm -rf .git",
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      const view = await finished(call, id);
+      expect(view).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [] });
+      expect(view.error).toContain("could not be checked");
+      await expect(lstat(join(home, "test", "repo", ".git"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await close();
+    }
+  });
+
+  it("leaves a symlinked Git directory and its target for Reset", async () => {
+    const { call, close, home } = await setup();
+    try {
+      const node = command({
+        name: "read-git-symlinked", filesAccess: "read",
+        script: "mkdir -p external-git; printf 'outside\\n' > external-git/keep; rm -rf .git; ln -s external-git .git",
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      const view = await finished(call, id);
+      expect(view).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [] });
+      expect(view.error).toContain("could not be checked");
+      const repo: string = join(home, "test", "repo");
+      expect((await lstat(join(repo, ".git"))).isSymbolicLink()).toBe(true);
+      expect(await readFile(join(repo, "external-git", "keep"), "utf8")).toBe("outside\n");
+    } finally {
+      await close();
+    }
+  });
+
   it("deletes a completed node's scratch files before showing file changes", async () => {
     const { call, close, home } = await setup();
     try {

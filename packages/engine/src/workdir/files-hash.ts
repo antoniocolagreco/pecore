@@ -216,9 +216,7 @@ async function restoreGitEntry(user: string, roots: string[], path: string, snap
     return;
   }
   await assertNoSymlinkParents(user, roots, path);
-  const current = await pathKind(user, path);
-  if (current === "link" || current === "file") await removeUserPath(user, roots, path);
-  await makeUserDirectory(user, path);
+  if (await pathKind(user, path) !== "dir") throw new Error(`The Git directory ${path} is missing or is not a directory; it was left for Reset.`);
 }
 
 async function rootSnapshots(user: string, roots: string[], paths: string[]): Promise<RootSnapshot[]> {
