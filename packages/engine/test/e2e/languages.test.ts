@@ -55,7 +55,7 @@ const writer = (name: string, script: string) => ({
   kind: "command",
   script,
   outcomes: ["done"],
-  changesFiles: true,
+  filesAccess: "write",
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
   timeoutSec: 600,
 });

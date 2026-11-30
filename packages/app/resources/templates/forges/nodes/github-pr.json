@@ -20,7 +20,7 @@
   "failOutcomes": [
     "failure"
   ],
-  "changesFiles": false,
+  "filesAccess": "none",
   "script": "set -eu\nrepo=\"$PECORE_PROJECT_REPO_OWNER/$PECORE_PROJECT_REPO_NAME\"\ndraft=$(jq -ce '.pull_request')\ntitle=$(printf '%s\\n' \"$draft\" | jq -er '.title')\nurl=$(gh pr list --repo \"$repo\" --head \"$PECORE_JOB_BRANCH\" --json url --jq '.[0].url // empty')\nif [ -n \"$url\" ]; then\n  printf '%s\\n' \"$draft\" | jq -j '.body' | gh pr edit \"$url\" --base \"$PECORE_JOB_TARGET\" --title \"$title\" --body-file - >/dev/null\nelse\n  url=$(printf '%s\\n' \"$draft\" | jq -j '.body' | gh pr create --repo \"$repo\" --base \"$PECORE_JOB_TARGET\" --head \"$PECORE_JOB_BRANCH\" --title \"$title\" --body-file -)\nfi\nprintf '%s\\n' \"$draft\" | jq -c --arg url \"$url\" '. + {url: $url}'",
   "outcomeRules": [
     {

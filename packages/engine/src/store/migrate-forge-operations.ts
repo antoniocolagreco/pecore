@@ -9,7 +9,7 @@ function installOperation(catalog: Catalog, templates: Catalog | undefined, name
   if (catalog.node(name)) return;
   const delivery: boolean = name === "open-pr";
   const node: Node = templates?.node(name) ?? Node.parse({
-    name, kind: "command", account: "project.account", timeoutSec: 120, changesFiles: false,
+    name, kind: "command", account: "project.account", timeoutSec: 120, filesAccess: "none",
     description: delivery ? "Open or update a pull request, or deliver the job branch." : "Create a private repository and push its base branch.",
     tags: ["source control"],
     outcomes: ["success", "failure"], failOutcomes: ["failure"],

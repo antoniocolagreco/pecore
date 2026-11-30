@@ -118,19 +118,19 @@ describe("pecore.db", () => {
     const legacy = new Catalog(old.db);
     const delivery: Node = Node.parse({
       name: "publish", kind: "command", description: "Publish the job", account: "project.account",
-      script: "echo published", timeoutSec: 45, changesFiles: false, outcomes: ["success"],
+      script: "echo published", timeoutSec: 45, filesAccess: "none", outcomes: ["success"],
       outputs: { success: "pull_request" }, outputRules: { success: { stdoutJson: "" } },
       outcomeRules: [{ exitCode: 0, outcome: "success" }],
       probe: ["true"], mergedCheck: ["false"],
     });
     const correction: Node = Node.parse({
       name: "correct", kind: "command", description: "Read the CI report", script: "true",
-      timeoutSec: 30, changesFiles: false, inputs: ["log"],
+      timeoutSec: 30, filesAccess: "read", inputs: ["log"],
       outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     });
     const waiter: Node = Node.parse({
       name: "wait-for-ci", kind: "command", description: "Old CI node", account: "project.account",
-      script: "sleep 30", timeoutSec: 1860, changesFiles: false, inputs: ["pull_request"],
+      script: "sleep 30", timeoutSec: 1860, filesAccess: "none", inputs: ["pull_request"],
       outcomes: ["success", "failure"], failOutcomes: ["failure"],
       outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
     });
@@ -227,7 +227,7 @@ describe("pecore.db", () => {
     const legacy: Catalog = new Catalog(old.db);
     const waiter: Node = Node.parse({
       name: "wait-for-ci", kind: "command", description: "Wait for CI", account: "project.account",
-      script: "true", timeoutSec: 1860, changesFiles: false, inputs: ["pull_request"],
+      script: "true", timeoutSec: 1860, filesAccess: "none", inputs: ["pull_request"],
       outcomes: ["success", "failure"], failOutcomes: ["failure"],
       outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
     });
@@ -277,7 +277,7 @@ describe("pecore.db", () => {
     restoreAccountColumns(old.db);
     const legacy: Catalog = new Catalog(old.db);
     const publish: Node = Node.parse({
-      name: "publish", kind: "command", description: "Publish", script: "true", timeoutSec: 30, changesFiles: false,
+      name: "publish", kind: "command", description: "Publish", script: "true", timeoutSec: 30, filesAccess: "read",
       outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     });
     legacy.saveNode(publish);
@@ -332,11 +332,11 @@ describe("pecore.db", () => {
     });
     old.catalog.saveRecipe(legacy);
     old.catalog.saveNode(Node.parse({
-      name: "git-delivery", kind: "command", changesFiles: false, timeoutSec: 120, description: "Record delivery", script: "echo branch", account: "project.account",
+      name: "git-delivery", kind: "command", filesAccess: "none", timeoutSec: 120, description: "Record delivery", script: "echo branch", account: "project.account",
       outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     }));
     old.catalog.saveNode(Node.parse({
-      name: "open-pr", kind: "command", changesFiles: false, timeoutSec: 120, description: "Custom remote action", script: "echo custom", account: "project.account",
+      name: "open-pr", kind: "command", filesAccess: "none", timeoutSec: 120, description: "Custom remote action", script: "echo custom", account: "project.account",
       outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     }));
     old.catalog.saveRecipe(Recipe.parse({
@@ -601,7 +601,7 @@ describe("pecore.db", () => {
       outputs: { success: "code_review" }, outputRules: { success: { stdoutJson: "" } },
     };
     const next: Node = Node.parse({
-      name: "consume", description: "Consume the ticket", kind: "command", script: "cat", changesFiles: false, timeoutSec: 30,
+      name: "consume", description: "Consume the ticket", kind: "command", script: "cat", filesAccess: "read", timeoutSec: 30,
       inputs: ["code_review"], outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     });
     const recipe: Recipe = Recipe.parse({
@@ -666,7 +666,7 @@ describe("pecore.db", () => {
       name: "check", description: "Run a check", kind: "command", outcomes: ["passed", "failed"],
       failOutcomes: ["failed"], outputs: { passed: "log" }, outputRules: { passed: { stdoutLastLine: "report" } },
       outcomeRules: [{ exitCode: 0, outcome: "passed" }, { exitCode: "other", outcome: "failed" }],
-      script: "true", changesFiles: false, timeoutSec: 5,
+      script: "true", filesAccess: "read", timeoutSec: 5,
     });
     const review: Node = Node.parse({
       name: "review", description: "Review", kind: "human", interface: "code-review",
@@ -761,7 +761,8 @@ describe("pecore.db", () => {
         VALUES ('publish', 'Publish', 'command', 0, 60, 0, 1, 'engine'), ('check', 'Check', 'command', 0, 60, 0, 1, 'project-user'),
         ('inspect', 'Inspect the remote', 'command', 0, 60, 0, 1, 'engine');
       INSERT INTO catalog_node_lists VALUES ('publish', 'credentials', 0, 'gh-user'), ('publish', 'outcomes', 0, 'done'),
-        ('check', 'outcomes', 0, 'done'), ('inspect', 'outcomes', 0, 'done');
+        ('check', 'outcomes', 0, 'done'), ('inspect', 'outcomes', 0, 'done'),
+        ('publish', 'filesAccess', 0, 'none'), ('check', 'filesAccess', 0, 'read'), ('inspect', 'filesAccess', 0, 'none');
       INSERT INTO catalog_commands (node, action, script) VALUES ('publish', 'command', 'publish.sh'), ('publish', 'probe', NULL),
         ('check', 'command', NULL), ('check', 'probe', NULL), ('inspect', 'command', NULL);
       INSERT INTO catalog_command_args VALUES ('publish', 'probe', 0, 'true'), ('check', 'command', 0, 'true'), ('check', 'probe', 0, 'false'),
@@ -812,7 +813,7 @@ describe("pecore.db", () => {
     const path: string = join(await tempDir(), "pecore.db");
     const old: ProjectDb = new ProjectDb(path);
     const legacy = {
-      name: "suite-check", description: "Run a suite", kind: "command", changesFiles: false, timeoutSec: 60,
+      name: "suite-check", description: "Run a suite", kind: "command", filesAccess: "read", timeoutSec: 60,
       outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     };
     const recipe: Recipe = Recipe.parse({
@@ -837,7 +838,9 @@ describe("pecore.db", () => {
                ('publish', 'Publish', 'repository', 0, 60, 0, 1);
       INSERT INTO catalog_node_lists (node, field, position, value)
         VALUES ('suite-check', 'outcomes', 0, 'success'), ('named-check', 'outcomes', 0, 'success'),
-               ('other-check', 'outcomes', 0, 'success'), ('publish', 'outcomes', 0, 'success');
+               ('other-check', 'outcomes', 0, 'success'), ('publish', 'outcomes', 0, 'success'),
+               ('suite-check', 'filesAccess', 0, 'read'), ('named-check', 'filesAccess', 0, 'read'),
+               ('other-check', 'filesAccess', 0, 'read'), ('publish', 'filesAccess', 0, 'none');
       INSERT INTO catalog_commands (node, action, script)
         VALUES ('suite-check', 'command', NULL), ('named-check', 'command', 'named-check.sh'),
                ('other-check', 'command', 'shared-check.sh'), ('publish', 'probe', 'shared-check.sh');
@@ -974,7 +977,7 @@ describe("pecore.db", () => {
         },
         tests: {
           definition: {
-            name: "tests", description: "Test", kind: "command", changesFiles: false, timeoutSec: 60,
+            name: "tests", description: "Test", kind: "command", filesAccess: "read", timeoutSec: 60,
             outcomes: ["passed"], command: ["true"], outcomeRules: [{ exitCode: 0, outcome: "passed" }], cleanCheckout: true,
           },
           sidecars: {},

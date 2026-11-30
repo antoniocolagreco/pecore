@@ -102,18 +102,19 @@ export class Catalog {
       failOutcomes: list("failOutcomes"), scratchPaths: list("scratchPaths"), retry: row.retry,
     };
     if (row.kind === "human") return Node.parse({ ...base, ...runnable, interface: row.human_interface });
-    const common = { ...base, ...runnable, ...timeout, changesFiles: !!row.changes_files };
+    const common = { ...base, ...runnable, ...timeout };
     const wait: NodeWait | undefined = this.waitsAvailable
       ? this.db.prepare<[string], NodeWait>("SELECT interval_sec AS intervalSec, timeout_sec AS timeoutSec FROM catalog_node_waits WHERE node = ?").get(name)
       : undefined;
     if (row.kind === "agent") {
       const profiles: string[] = list("profiles");
       return Node.parse({
-        ...common, ...(wait ? { wait } : {}), prompt: row.prompt, agentSession: row.agent_session ?? undefined, knowledge: list("knowledge"),
+        ...common, changesFiles: !!row.changes_files, ...(wait ? { wait } : {}), prompt: row.prompt, agentSession: row.agent_session ?? undefined, knowledge: list("knowledge"),
         ...(row.agent_tracker_access ? { tracker: { access: row.agent_tracker_access, account: row.agent_tracker_account } } : {}),
         agent: { tier: row.tier ?? undefined, ...(profiles.length ? { profiles } : {}), providerNot: list("providerNot") },
       });
     }
+    const filesAccess = list("filesAccess")[0];
     const command = this.command(name, "command");
     const probe = this.command(name, "probe");
     const merged = this.command(name, "mergedCheck");
@@ -127,13 +128,13 @@ export class Catalog {
     const inputs = { inputs: list("inputs"), optionalInputs: list("optionalInputs"), outcomeRules };
     const account: string | null | undefined = row.account ?? row.repository_account;
     if (account) return Node.parse({
-      ...common, ...inputs, account, ...(row.reads_only ? { readOnly: true } : {}), ...(wait ? { wait } : {}),
+      ...common, ...inputs, filesAccess, account, ...(row.reads_only ? { readOnly: true } : {}), ...(wait ? { wait } : {}),
       script: row.repository_script ?? command?.script ?? (command?.command?.length ? argvShellScript(command.command) : undefined),
       outputRules: command?.outputRules,
       probe: probe?.command ?? (probe?.script ? { script: probe.script } : undefined), probeRules: probe?.rules,
       mergedCheck: merged?.command ?? (merged?.script ? { script: merged.script } : undefined), mergedCheckRules: merged?.rules,
     });
-    return Node.parse({ ...common, ...command, ...inputs, ...(wait ? { wait } : {}) });
+    return Node.parse({ ...common, ...command, ...inputs, filesAccess, ...(wait ? { wait } : {}) });
   }
 
   private command(node: string, action: CommandAction): { command?: string[]; script?: string; outputRules: Record<string, OutputRule>; rules?: CommandRules } | null {
@@ -187,6 +188,7 @@ export class Catalog {
       this.writeLists("INSERT INTO catalog_node_lists (node, field, position, value) VALUES (?, ?, ?, ?)", [name], {
         tags: node.tags, ...("outcomes" in node ? { outcomes: node.outcomes, failOutcomes: node.failOutcomes, scratchPaths: node.scratchPaths } : {}),
         ...(node.kind === "agent" ? { knowledge: node.knowledge, profiles: node.agent.profiles, providerNot: node.agent.providerNot } : {}),
+        ...(node.kind === "command" ? { filesAccess: [node.filesAccess] } : {}),
         ...("inputs" in node ? { inputs: node.inputs, optionalInputs: node.optionalInputs } : {}),
       });
       if ("outputs" in node) {
@@ -212,7 +214,7 @@ export class Catalog {
     const executable = this.legacyAccounts ? {
       inputs: node.inputs, optionalInputs: node.optionalInputs, outcomeRules: node.outcomeRules, outputRules: node.outputRules,
       name: node.name, params: node.params, outcomes: node.outcomes, outputs: node.outputs, failOutcomes: node.failOutcomes,
-      scratchPaths: node.scratchPaths, retry: node.retry, kind: "repository", timeoutSec: node.timeoutSec, changesFiles: node.changesFiles,
+      scratchPaths: node.scratchPaths, retry: node.retry, kind: "repository", timeoutSec: node.timeoutSec, filesAccess: node.filesAccess,
       account: node.account, readOnly: node.readOnly, script: node.script, probe: node.probe, probeRules: node.probeRules,
       mergedCheck: node.mergedCheck, mergedCheckRules: node.mergedCheckRules,
     } : { ...node, description: undefined, tags: undefined, icon: undefined };

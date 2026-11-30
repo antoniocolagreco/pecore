@@ -24,7 +24,7 @@ const whoami = {
   kind: "command",
   script: "id -un > who.txt",
   outcomes: ["done"],
-  changesFiles: true,
+  filesAccess: "write",
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
   timeoutSec: 60,
 };
@@ -44,7 +44,7 @@ const slow = {
   kind: "command",
   script: "sleep 30",
   outcomes: ["success"],
-  changesFiles: false,
+  filesAccess: "read",
   outcomeRules: [{ exitCode: 0, outcome: "success" }],
   timeoutSec: 120,
 };
@@ -142,7 +142,7 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
       }));
       engine.catalog.saveNode(Node.parse({
         name: "verify-account", description: "Verify the account's isolated process", kind: "command",
-        account: "project.account", changesFiles: false, timeoutSec: 20, outcomes: ["success"],
+        account: "project.account", filesAccess: "none", timeoutSec: 20, outcomes: ["success"],
         outcomeRules: [{ exitCode: 0, outcome: "success" }],
         script: 'test "$GH_TOKEN" = gho_fake && test -z "$(ls -A)" && test "$PWD" = "$PECORE_WORKDIR"',
       }));
@@ -197,7 +197,7 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
 
       const testNode = Node.parse({
         name: "whoami-test", description: "writes the test user", kind: "command",
-        script: "id -un > who.txt", outcomes: ["success"], changesFiles: true,
+        script: "id -un > who.txt", outcomes: ["success"], filesAccess: "write",
         outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 60,
       });
       const testFolder: string = join(homePaths(home).test, "repo");
@@ -206,7 +206,7 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
       expect(await readFile(join(testFolder, "who.txt"), "utf8")).toBe(`${appUser}\n`);
       const slow = Node.parse({
         name: "slow-test", description: "waits", kind: "command", script: "sleep 30",
-        outcomes: ["success"], changesFiles: false, outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 60,
+        outcomes: ["success"], filesAccess: "read", outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 60,
       });
       const slowId: string = await engine.nodeTests.run({ node: slow, inputs: {}, sidecars: {} });
       await until(() => engine.nodeTests.get(slowId).state === "running");
@@ -242,7 +242,7 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
       const nestedNode = Node.parse({
         name: "nested-test", description: "creates nested files", kind: "command",
         script: "mkdir -p src/generated && printf 'nested\\n' > src/generated/file",
-        outcomes: ["success"], changesFiles: true,
+        outcomes: ["success"], filesAccess: "write",
         outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 60,
       });
       const nestedId: string = await engine.nodeTests.run({ node: nestedNode, inputs: {}, sidecars: {} });

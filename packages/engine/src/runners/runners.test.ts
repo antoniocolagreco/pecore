@@ -20,7 +20,7 @@ const node = (extra: object) =>
     kind: "command",
     outcomes: ["passed", "failed"],
     failOutcomes: ["failed"],
-    changesFiles: false,
+    filesAccess: "read",
     outcomeRules: [
       { exitCode: 0, outcome: "passed" },
       { exitCode: "other", outcome: "failed" },
@@ -134,6 +134,23 @@ describe("command nodes", () => {
     expect(await runCommandNode(ctx(node({ script: "test -f nope" })))).toMatchObject({ kind: "completed", outcome: "failed" });
   });
 
+  it("runs Files Access None in an empty folder without an account", async () => {
+    const { ctx, wd } = await setup();
+    await writeFile(join(wd, "marker"), "");
+    const n = node({ filesAccess: "none", script: "test ! -e marker" });
+    expect(await runCommandNode(ctx(n, { isolated: true }))).toMatchObject({ kind: "completed", outcome: "passed" });
+    expect(await stat(join(wd, "marker"))).toBeTruthy();
+  });
+
+  it("runs an account command with Files Access Read in the workdir with its credentials", async () => {
+    const { ctx, wd } = await setup();
+    await writeFile(join(wd, "marker"), "");
+    const n = node({ filesAccess: "read", script: 'test -f marker && test "$GH_TOKEN" = fixture-token' });
+    expect(await runCommandNode(ctx(n, { remote: true, isolated: false, extraEnv: { GH_TOKEN: "fixture-token" } })))
+      .toMatchObject({ kind: "completed", outcome: "passed" });
+    expect(await readFile(join(wd, "marker"), "utf8")).toBe("");
+  });
+
   it("feeds declared inputs as JSON to the probe and command without creating input files", async () => {
     const { ctx, wd } = await setup();
     const n: CommandNode = node({
@@ -157,7 +174,7 @@ describe("command nodes", () => {
     const { ctx, wd } = await setup();
     await writeFile(join(wd, "x"), "");
     const legacy = {
-      name: "check", description: "check", kind: "command", changesFiles: false, timeoutSec: 30,
+      name: "check", description: "check", kind: "command", filesAccess: "read", timeoutSec: 30,
       outcomes: ["passed", "failed"], failOutcomes: ["failed"],
       outputs: { passed: "log" }, outputRules: { passed: { stdoutLastLine: "log" } },
       outcomeRules: [{ exitCode: 0, outcome: "passed" }, { exitCode: "other", outcome: "failed" }],

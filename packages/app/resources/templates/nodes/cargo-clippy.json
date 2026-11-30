@@ -6,7 +6,7 @@
   "script": "cargo clippy --all-targets -- -D warnings",
   "outcomes": ["success", "failure"],
   "failOutcomes": ["failure"],
-  "changesFiles": false,
+  "filesAccess": "read",
   "outcomeRules": [
     { "exitCode": 0, "outcome": "success" },
     { "exitCode": "other", "outcome": "failure" }

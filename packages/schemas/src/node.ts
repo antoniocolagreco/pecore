@@ -81,12 +81,16 @@ function waitSetting(kind: keyof typeof minimumWaitIntervalSec) {
   }).optional();
 }
 
+export const FilesAccess = z.enum(["none", "read", "write"]);
+export type FilesAccess = z.infer<typeof FilesAccess>;
+export const commandFilesAccessNote = "For security, a node cannot use an account while it reads or changes files, because those files can contain malicious code.";
+
 export const CommandNode = z
   .object({
     ...Base,
     ...Runnable,
     timeoutSec: Timeout,
-    changesFiles: z.boolean(),
+    filesAccess: FilesAccess,
     kind: z.literal("command"),
     wait: waitSetting("command"),
     inputs: z.array(ArtifactType).default([]),
@@ -168,6 +172,10 @@ export function hasCommandAccount(node: Node | null | undefined): node is Accoun
   return node?.kind === "command" && node.account !== undefined;
 }
 
+export function commandAccountFilesConflict(node: Pick<CommandNode, "account" | "filesAccess">, protectedMode: boolean): boolean {
+  return protectedMode && node.account !== undefined && node.filesAccess !== "none";
+}
+
 export function argvShellScript(argv: readonly string[]): string {
   return "exec " + argv.map((arg) => "'" + arg.replaceAll("'", "'\\''").replace(placeholderToken, (whole: string, key: string) =>
     unknownPlaceholders(whole).length ? whole : "'\"${" + placeholderEnvName(key) + "}\"'",
@@ -176,14 +184,20 @@ export function argvShellScript(argv: readonly string[]): string {
 
 export function upgradeLegacyNode(value: unknown, sidecars: Readonly<Record<string, string>>): unknown {
   if (!value || typeof value !== "object" || !("kind" in value)) return value;
-  if (value.kind === "repository") return { timeoutSec: 120, changesFiles: false, ...value, kind: "command" };
+  if (value.kind === "repository") {
+    const node: Record<string, unknown> = { ...value };
+    delete node.changesFiles;
+    return { timeoutSec: 120, ...node, kind: "command", filesAccess: "none" };
+  }
   if (value.kind !== "command") return value;
   const node: Record<string, unknown> = { ...value };
   if (node.runsAs !== undefined && node.runsAs !== "project-user" && node.runsAs !== "engine") return value;
+  if (node.filesAccess === undefined && typeof node.changesFiles === "boolean") node.filesAccess = node.changesFiles ? "write" : "read";
+  delete node.changesFiles;
   if (node.runsAs === "engine") {
     const account: unknown = Array.isArray(node.credentials) ? node.credentials[0] : undefined;
     node.account = account ?? "project.account";
-    node.changesFiles = false;
+    node.filesAccess = "none";
     node.script = typeof node.script === "string" ? sidecars[node.script]
       : Array.isArray(node.command) && node.command.length > 0 && node.command.every((arg) => typeof arg === "string") ? argvShellScript(node.command) : undefined;
     delete node.command;
@@ -213,7 +227,6 @@ function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
     if (!node.script && !(node.account && isForgeOperation(node.name))) {
       issues.push({ path: ["script"], message: "Enter a command script." });
     }
-    if (node.account && node.changesFiles) issues.push({ path: ["changesFiles"], message: "Commands with an account run outside the work folder." });
     if (!node.account) {
       for (const key of ["readOnly", "probe", "probeRules", "mergedCheck", "mergedCheckRules"] as const) {
         if (node[key] !== undefined) issues.push({ path: [key], message: "Choose a Git hosting account to use this setting." });
@@ -309,7 +322,11 @@ export function isHumanNode(node: Node): node is HumanNode {
   return node.kind === "human";
 }
 
+export function nodeChangesFiles(node: Node): boolean {
+  return node.kind === "command" ? node.filesAccess === "write" : node.kind === "agent" ? node.changesFiles : false;
+}
+
 export function automaticOutputs(node: Node): ArtifactType[] {
   if (node.kind === "human") return [];
-  return [...(node.changesFiles ? ["diff" as const] : []), ...(node.kind === "command" && !node.account ? ["log" as const] : [])];
+  return [...(nodeChangesFiles(node) ? ["diff" as const] : []), ...(node.kind === "command" && !node.account ? ["log" as const] : [])];
 }

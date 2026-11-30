@@ -13,7 +13,7 @@ const githubPr = {
   outcomes: ["opened", "failed"],
   outputs: { opened: "sha" },
   failOutcomes: ["failed"],
-  changesFiles: false,
+  filesAccess: "none",
   script: 'gh pr create --head "$PECORE_JOB_BRANCH"',
   outcomeRules: [
     { exitCode: 0, outcome: "opened" },
@@ -40,7 +40,7 @@ const review = { name: "review", description: "Review the job", kind: "human", i
 
 const poll = {
   name: "poll", description: "Poll a condition", kind: "command", script: "true",
-  changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+  filesAccess: "read", timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
 };
 
 const issues = (value: unknown) => {
@@ -110,11 +110,11 @@ describe("node schema", () => {
 
   it("accepts an optional account and rejects the former credential fields and node kind", () => {
     const command: NodeInput = { name: "check", description: "Run a check", kind: "command", script: "true",
-      changesFiles: false, timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }] };
+      filesAccess: "read", timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }] };
     expect(issues({ ...command, script: "" })).toContain("script: Enter a command script.");
     expect(issues(command)).toEqual([]);
     expect(issues({ ...command, account: "gh-user" })).toEqual([]);
-    expect(issues({ ...command, account: "gh-user", changesFiles: true })).toContain("changesFiles: Commands with an account run outside the work folder.");
+    expect(issues({ ...command, account: "gh-user", filesAccess: "write" })).toEqual([]);
     expect(Node.parse({ ...command, command: ["true"] })).toMatchObject({ script: "exec 'true'" });
     for (const removed of [{ kind: "repository" }, { credentials: ["gh-user"] }, { runsAs: "engine" }, { probe: ["true"] }]) {
       expect(Node.safeParse({ ...command, ...removed }).success).toBe(false);
@@ -124,7 +124,7 @@ describe("node schema", () => {
   it("converts old Command argument arrays and saved script names", () => {
     const legacy = {
       name: "check", description: "Run a check", kind: "command",
-      changesFiles: false, timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
+      filesAccess: "read", timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
     };
     expect(upgradeLegacyNode({ ...legacy, command: ["echo", "{params.dir}"] }, {})).toMatchObject({
       script: 'exec \'echo\' \'\'"${PECORE_PARAMS_DIR}"\'\'',
@@ -188,7 +188,7 @@ it("reads a saved delivery with its old script and repeat check", () => {
   const old: Record<string, unknown> = {
     name: "publish", kind: "command", description: "Publish the branch", runsAs: "engine",
     credentials: ["gh-user"], script: "publish.sh", probe: { script: "check.sh" },
-    timeoutSec: 30, changesFiles: false, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
+    timeoutSec: 30, filesAccess: "read", outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
   };
   const snapshot: JobDefinitions = JobDefinitions.parse({
     recipeHash: "a".repeat(64),

@@ -27,6 +27,7 @@ export type CommandRun<Output extends string = ArtifactType> = {
   inputs: CommandInput[];
   inlineScript?: string;
   remote?: boolean;
+  isolated?: boolean;
   repeatCheck?: boolean;
   waitDeadline?: number | undefined;
   extraEnv?: Record<string, string>;
@@ -120,11 +121,12 @@ export async function runMergedCheck(c: Pick<CommandRun, "node" | "nodeDir" | "s
 
 export async function runCommandNode<Output extends string = ArtifactType>(c: CommandRun<Output>): Promise<CommandOutcome<Output>> {
   const remote: boolean = c.remote === true;
+  const isolated: boolean = c.isolated ?? remote;
   const user = remote ? appUser : c.user;
   const temp: string[] = [];
   let cwd = c.workdir;
   try {
-    if (remote) {
+    if (isolated) {
       cwd = await mkdtemp(join(tmpdir(), "pecore-remote-"));
       temp.push(cwd);
     }
@@ -191,7 +193,7 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
     const outputs = [];
     for (const [type, rule] of c.outputs(outcome)) {
       try {
-        outputs.push({ type, content: redact(await readOutput(type, rule, r.stdout, (rel) => (remote ? readFile(join(cwd, rel), "utf8") : readFileAs(c.user, cwd, rel)))) });
+        outputs.push({ type, content: redact(await readOutput(type, rule, r.stdout, (rel) => (isolated ? readFile(join(cwd, rel), "utf8") : readFileAs(c.user, cwd, rel)))) });
       } catch (e) {
         if (e instanceof FsAsError) return { kind: "failed", reason: "HARNESS_ERROR", log: log + `output ${type}: ${e.message}\n` };
         throw e;

@@ -11,11 +11,11 @@ import { Button, IconButton } from "../ds/button";
 import { FieldHelp } from "../ds/overlay";
 import { Switch } from "../ds/choice";
 import { Alert, Badge, Card, Section as FormSection } from "../ds/feedback";
-import { FieldGroup, FieldLabel, TextField } from "../ds/field";
+import { FieldFrame, FieldGroup, FieldLabel, TextField } from "../ds/field";
 import { Columns, FieldRow, RowList, Stack } from "../ds/layout";
 import * as icons from "../ds/icons";
 import { EyeIcon, EyeOffIcon, PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";import { Select } from "../ds/select";
-import { NumberField } from "../ds/values";
+import { NumberField, Segmented } from "../ds/values";
 import g from "./gallery.module.css";
 
 export function slug(title: string): string {
@@ -411,6 +411,14 @@ export function Surfaces() {
         <Card padded>
           <TextField label="Timeout" defaultValue="5" suffix="min" />
           <Switch label="Can edit files" detail="The node can change the job's files." defaultChecked />
+          <FieldFrame label="Files Access" labelAction={<FieldHelp title="Files Access">Choose what this command sees of the job's files.</FieldHelp>} description="Runs in the job's files and cannot change them.">
+            <Segmented label="Files Access" defaultValue="read" options={[
+              { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
+            ]} />
+          </FieldFrame>
+          <Select label="Account Access" value="@none" options={[
+            { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
+          ]} />
           <FieldGroup label="Repeat" action={<FieldHelp title="Repeat">Runs the node again while it ends with pending.</FieldHelp>}>
             <RowList label="Repeat"><Stack>
               <Switch label="Repeat while pending" detail="Runs the node again while it ends with pending." checked={polling} onCheckedChange={setPolling} />

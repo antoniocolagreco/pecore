@@ -54,7 +54,7 @@ it("runs a correction with the CI report and completes delivery after the next c
     engine.catalog.saveNode(Node.parse({
       name: "fix-tests", description: "Make a new commit with the CI report", kind: "command",
       script: "jq -ej '.log' > ci-log.txt && echo fixed >> hello.txt", inputs: ["log"],
-      changesFiles: true, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }], timeoutSec: 10,
+      filesAccess: "write", outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }], timeoutSec: 10,
     }));
     ctx.db.definition.write({ ...ctx.project, recipes: ["with-ci"] });
     expect(await engine.reloadProject("shop")).toEqual([]);

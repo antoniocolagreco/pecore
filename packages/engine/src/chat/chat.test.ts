@@ -32,7 +32,7 @@ const writeHello = {
   kind: "command",
   script: "echo hello > hello.txt",
   outcomes: ["done"],
-  changesFiles: true,
+  filesAccess: "write",
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
   timeoutSec: 30,
 };
@@ -42,7 +42,7 @@ const bigOut = {
   kind: "command",
   script: "printf HEAD; head -c 300000 /dev/zero | tr '\\0' x; printf END",
   outcomes: ["done"],
-  changesFiles: false,
+  filesAccess: "read",
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
   timeoutSec: 30,
 };
@@ -1147,7 +1147,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       vi.stubEnv("PATH", bin + ":" + process.env.PATH);
       const script: string = 'printf \'{"title":"Ticket","body":"%s"}\' "$GH_TOKEN"';
       const inspect: Node = Node.parse({
-        kind: "command", changesFiles: false, timeoutSec: 120, name: "inspect-ticket", description: "Inspect a ticket", account: forge.id,
+        kind: "command", filesAccess: "none", timeoutSec: 120, name: "inspect-ticket", description: "Inspect a ticket", account: forge.id,
         readOnly: true, script, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
         outputs: { done: "pull_request" }, outputRules: { done: { stdoutJson: "" } },
       });
@@ -1167,7 +1167,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         const writePath: string = "templates/nodes/publish-from-chat.json";
         const comments: string = join(t.root, "comments");
         const publish: Node = Node.parse({
-          kind: "command", changesFiles: false, timeoutSec: 120, name: "publish-from-chat", description: "Publish a note", account: forge.id,
+          kind: "command", filesAccess: "none", timeoutSec: 120, name: "publish-from-chat", description: "Publish a note", account: forge.id,
           script: "cat >> " + JSON.stringify(comments), inputs: ["feedback"], outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
         });
         await t.call("saveDefinition", { params: { path: writePath }, body: { content: JSON.stringify(publish), baseSha256: null } });
@@ -1235,7 +1235,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const recipes: string[] = ["check-request"];
       t.engine.catalog.saveNode(Node.parse({
         name: "echo-request", description: "Echo the request", kind: "command", script: "jq -r '.job.request'",
-        timeoutSec: 30, changesFiles: false,
+        timeoutSec: 30, filesAccess: "read",
         outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
       }));
       t.engine.catalog.saveRecipe(Recipe.parse({

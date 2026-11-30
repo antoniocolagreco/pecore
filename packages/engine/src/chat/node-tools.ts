@@ -1,13 +1,14 @@
 import { artifactTypes, isForgeOperation } from "@pecore/schemas";
 import { join } from "node:path";
 import { Ajv } from "ajv";
-import { accountEnabled, ArtifactType, ChatForm } from "@pecore/schemas";
+import { accountEnabled, ArtifactType, ChatForm, commandAccountFilesConflict, commandFilesAccessNote } from "@pecore/schemas";
 import type { ChatForm as Form, ForgeAccount, ServiceAccount } from "@pecore/schemas";
 import { z } from "zod";
 import { definitionHash } from "../definitions/snapshot";
 import { outputProblem } from "../graph/executor";
 import type { Engine } from "../main";
 import { withProjectLocation } from "../projects/location";
+import { workdirOf } from "../workdir/worktrees";
 import { outcomeOutputs, runCommandNode } from "../runners/command";
 import type { CommandInput, CommandRun } from "../runners/command";
 import { paramsWithDefaults } from "../runners/placeholders";
@@ -186,6 +187,9 @@ async function prepare(engine: Engine, invocation: Invocation) {
   const { hash } = entry;
   const forge = repositoryAccount(ctx, entry.node);
   const { definition: node, sidecars: checks, hash: resolvedHash } = await repositoryDefinition(ctx, entry.node, forge, entry.checks);
+  if (commandAccountFilesConflict(node, engine.global().settings.protectedMode)) throw new Error(commandFilesAccessNote);
+  const job = input.jobId ? executor.job(input.jobId) : null;
+  if (node.filesAccess !== "none" && !job) throw new Error("Pass a jobId to run a command that uses the job's files.");
   const params: Record<string, unknown> = paramsWithDefaults(node.params, input.params);
   if (!validateParams.validate(node.params, params)) throw new Error(validateParams.errorsText());
   const supplied = input.inputs ?? {};
@@ -198,12 +202,13 @@ async function prepare(engine: Engine, invocation: Invocation) {
     if ((artifactTypes[type].plain) && typeof value !== "string" || outputProblem(type, content)) throw new Error("Invalid " + type + " input.");
     inputs.push({ type, content });
   }
-  const context: CommandRun["context"] = input.jobId ? executor.placeholderContext(executor.job(input.jobId)) : {
+  const context: CommandRun["context"] = job ? executor.placeholderContext(job) : {
     ticketId: null, project: { repoDir: join(ctx.dir, "repo.git"), repoUrl: ctx.project.repo?.url ?? null, baseBranch: ctx.project.baseBranch },
   };
   if (input.ticketId) context.ticketId = input.ticketId;
   const options: Omit<CommandRun, "node" | "outputs"> = {
-    params, inputs, context, sidecars: checks, nodeDir: ctx.defs.nodeDir, user: ctx.user, workdir: ctx.dir,
+    params, inputs, context, sidecars: checks, nodeDir: ctx.defs.nodeDir, user: ctx.user,
+    workdir: job ? workdirOf(ctx.dir, job.id) : ctx.dir, isolated: node.filesAccess === "none",
   };
   return { node, forge, options, catalog, hash, direct: node.readOnly === true,
     fingerprint: definitionHash({ hash, resolvedHash, account: forge, params, inputs, context }) };

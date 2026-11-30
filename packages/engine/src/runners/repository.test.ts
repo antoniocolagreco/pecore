@@ -62,13 +62,13 @@ it("passes credentials only to a Command with an account and runs it in an empty
   try {
     const { ctx, executor } = engine.project("demo");
     const publish: Node = Node.parse({
-      name: "publish", kind: "command", timeoutSec: 120, changesFiles: false, description: "Publish a branch", account: forgeAccount.id,
+      name: "publish", kind: "command", timeoutSec: 120, filesAccess: "none", description: "Publish a branch", account: forgeAccount.id,
       script: 'test "$GH_TOKEN" = fixture-token && test "$GH_HOST" = github.com && test -z "$(ls -A)" && test "$PECORE_WORKDIR" = "$PWD" && echo "$GH_TOKEN"',
       outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
       outputs: { done: "log" }, outputRules: { done: { stdoutLastLine: "" } },
     });
     const check: Node = Node.parse({
-      name: "check", kind: "command", description: "Check the worktree", timeoutSec: 30, changesFiles: false,
+      name: "check", kind: "command", description: "Check the worktree", timeoutSec: 30, filesAccess: "read",
       script: 'test -z "$GH_TOKEN$GITLAB_TOKEN$AWS_PROFILE$PECORE_JIRA_SITE" && test -e .git',
       outcomes: ["passed"], outcomeRules: [{ exitCode: 0, outcome: "passed" }],
     });

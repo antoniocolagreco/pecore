@@ -3,7 +3,7 @@ import { cp, lstat, readdir, readFile, rm, stat, unlink } from "node:fs/promises
 import { join } from "node:path";
 import { errorMessage as harnessErrorMessage } from "@pecore/agents";
 import { monotonicFactory } from "ulid";
-import { accountEnabled, artifactContentProblem, defaultAgentId } from "@pecore/schemas";
+import { accountEnabled, artifactContentProblem, defaultAgentId, nodeChangesFiles } from "@pecore/schemas";
 import type { AccountOptions, AgentNode, ArtifactType, CommandNode, FailureReason, LiveMessage, Node, NodeAgent, NodeTestAnswerBody, NodeTestFile, NodeTestOutput, NodeTestRunBody, NodeTestView } from "@pecore/schemas";
 import type { AgentQuestion } from "../runners/agent";
 import type { AgentServices } from "../accounts/agents";
@@ -326,6 +326,7 @@ export class NodeTestManager {
       params: test.params,
       user: test.user,
       workdir: test.folder,
+      isolated: node.filesAccess === "none",
       context: this.context(test),
       inputs: test.inputs,
       extraEnv: { PECORE_JOB_ID: test.id },
@@ -431,7 +432,7 @@ export class NodeTestManager {
     if (state === "completed" && test.node.kind !== "human") {
       try {
         await deleteScratch(test.user, test.folder, test.node.scratchPaths, test.beforeTree);
-        if (!test.node.changesFiles) {
+        if (!nodeChangesFiles(test.node)) {
           const after: string = await this.treeOf(test.folder, test.user);
           if (after !== test.beforeTree) {
             await gitWorkResult(test.user, test.folder, ["reset", "--hard", test.head]);

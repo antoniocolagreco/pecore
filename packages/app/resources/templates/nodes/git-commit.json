@@ -7,7 +7,7 @@
   "outcomes": ["success", "failure"],
   "outputs": { "success": "sha" },
   "failOutcomes": ["failure"],
-  "changesFiles": false,
+  "filesAccess": "read",
   "outcomeRules": [
     { "exitCode": 0, "outcome": "success" },
     { "exitCode": "other", "outcome": "failure" }

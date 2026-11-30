@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { monotonicFactory } from "ulid";
 import type { Usage } from "@pecore/agents";
 import type { AgentSession, AgentNode, Artifact, ArtifactType, CodeReviewArtifact, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
-import { artifactContentProblem, artifactTypes, accountEnabled, defaultAgentId, hasCommandAccount, isHumanNode, Recipe } from "@pecore/schemas";
+import { artifactContentProblem, artifactTypes, accountEnabled, commandAccountFilesConflict, commandFilesAccessNote, defaultAgentId, hasCommandAccount, isHumanNode, nodeChangesFiles, Recipe } from "@pecore/schemas";
 import { spawnFor } from "../accounts/agents";
 import type { AgentServices } from "../accounts/agents";
 import { knowledgeClosure } from "../definitions/knowledge";
@@ -702,6 +702,10 @@ export class JobExecutor {
       this.waitForHuman(job, run, item, `${run.node} waits for your ${node.interface === "decision" ? "decision" : "review"}`);
       return false;
     }
+    if (node.kind === "command" && commandAccountFilesConflict(node, this.ctx.settings.protectedMode)) {
+      this.fail(job, run.id, "HARNESS_ERROR", commandFilesAccessNote);
+      return false;
+    }
     let repository: ForgeAccount | undefined;
     if (hasCommandAccount(node)) {
       try {
@@ -813,6 +817,7 @@ export class JobExecutor {
             ? await runCommandNode({
                 node,
                 ...(repository ? { inlineScript: node.script, remote: true } : {}),
+                isolated: node.filesAccess === "none",
                 outputs: outcomeOutputs(node),
                 nodeDir: this.ctx.defs.nodeDir,
                 sidecars,
@@ -907,7 +912,7 @@ export class JobExecutor {
         if (result.quotaRejected && profile) this.ctx.agents!.coolDown(profile.account, "quota", result.quotaRejected.resetAt);
         await deleteScratch(this.ctx.user, wd, node.scratchPaths, before);
         const after = await filesHash(this.ctx.user, wd);
-        if (!node.changesFiles && after !== before) {
+        if (!nodeChangesFiles(node) && after !== before) {
           if (pending) end(result.outcome);
           await restoreState(this.ctx.user, wd, before);
           this.fail(job, run.id, "READ_ONLY_VIOLATION");
@@ -950,7 +955,7 @@ export class JobExecutor {
           }
           artifacts.push(this.saveArtifact(job.id, runDir, o.type, content, after));
         }
-        if (node.changesFiles) {
+        if (nodeChangesFiles(node)) {
           const diff = await gitWork(this.ctx.user, wd, ["diff", job.base, after]);
           artifacts.push(this.saveArtifact(job.id, runDir, "diff", diff, after));
         }

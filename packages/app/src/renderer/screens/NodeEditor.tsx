@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "react-router";
-import { accountEnabled, accountLabel, activeJiraAccountLabel, AgentSession, ApiError, ArtifactType, HumanInterface, humanInterfaces, isNodeKindTag, minimumWaitIntervalSec, Name, Node, NodeOutputType } from "@pecore/schemas";
+import { accountEnabled, accountLabel, activeJiraAccountLabel, AgentSession, ApiError, ArtifactType, commandFilesAccessNote, FilesAccess, HumanInterface, humanInterfaces, isNodeKindTag, minimumWaitIntervalSec, Name, Node, NodeOutputType } from "@pecore/schemas";
 import type { DefinitionFile, NodeTestView, RouteResult } from "@pecore/schemas";
 import { AgentSessionField } from "../components/AgentFields";
 import { artifactTypeExamples as typeExamples, artifactTypeLabels as typeLabels } from "../components/artifactLabels";
@@ -21,7 +21,7 @@ import { Chip, Chips, Switch } from "../ds/choice";
 import { FieldFrame, FieldGroup, FieldLabel, ReadOnlyField, TextArea, TextField } from "../ds/field";
 import { Editor } from "../ds/editor";
 import { Text } from "../ds/text";
-import { NumberField } from "../ds/values";
+import { NumberField, Segmented } from "../ds/values";
 import { Columns, FieldRow, Inline, RowList, Stack } from "../ds/layout";
 import { Dialog, FieldHelp } from "../ds/overlay";
 import { Select } from "../ds/select";
@@ -336,10 +336,15 @@ const ruleHints: Record<string, string> = {
   stdoutJson: "Path of the field, for example result.url",
   file: "Path relative to the command folder, for example .pecore/spec.json",
 };
+const filesAccessHelp: Record<FilesAccess, string> = {
+  none: "Runs in an empty folder. It cannot read or change the job's files.",
+  read: "Runs in the job's files and cannot change them.",
+  write: "Runs in the job's files and may change them. Later nodes receive the edits.",
+};
 const initialNodeFields: Record<Node["kind"], Record<string, unknown>> = {
   agent: { outcomes: ["success"], changesFiles: false, timeoutSec: 300, agent: { tier: "standard" } },
   command: {
-    script: "", outcomes: ["success", "failure"], failOutcomes: ["failure"], changesFiles: false, timeoutSec: 300,
+    script: "", outcomes: ["success", "failure"], failOutcomes: ["failure"], filesAccess: "read", timeoutSec: 300,
     outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
   },
   human: humanFields.decision,
@@ -623,6 +628,9 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const accountCommand: boolean = command && !!draft?.account;
   const builtin: boolean = !creation && accountCommand && draft?.name === "open-pr" && !draft.script;
   const remote: boolean = accountCommand && !builtin;
+  const settings = useData(() => call("getSettings"), [], (event) => event.type === "configuration.changed" && event.kind === "settings");
+  const filesAccess: FilesAccess = FilesAccess.safeParse(draft?.filesAccess).data ?? "read";
+  const accountLocked: boolean = command && settings.data?.value.protectedMode === true && filesAccess !== "none";
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [approvedHash, setApprovedHash] = useState<string>();
   const approval = file.chatApproval;
@@ -729,7 +737,8 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   markShown(iconErrorList);
   const interfaceError = human ? errorText(prefixErrors("interface")) : undefined;
   const timeoutError = !human && kind && errorText(prefixErrors("timeoutSec")) ? "Enter a number of minutes." : undefined;
-  const changesFilesError = !human && !remote ? errorText(prefixErrors("changesFiles")) : undefined;
+  const changesFilesError = agent ? errorText(prefixErrors("changesFiles")) : undefined;
+  const filesAccessError = command ? errorText(prefixErrors("filesAccess")) : undefined;
   const accountError = command ? errorText(exactErrors("account")) : undefined;
   const readOnlyError = remote ? errorText(prefixErrors("readOnly")) : undefined;
   const sessionError = agent ? errorText(prefixErrors("agentSession")) : undefined;
@@ -771,7 +780,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
   const runGroupErrors: ValidationError[] = canWait ? markShown(errorList((error) => {
     if (shownErrors.has(error)) return false;
     const key: string = error.path.split(".")[0] ?? "";
-    return ["agent", "retry", "scratchPaths", "params", "changesFiles", "readOnly"].includes(key);
+    return ["agent", "retry", "scratchPaths", "params", "changesFiles", "filesAccess", "readOnly"].includes(key);
   })) : [];
   const waitGroupErrors: ValidationError[] = canWait ? waitResultErrors.concat(markShown(errorList((error) => {
     if (shownErrors.has(error)) return false;
@@ -937,21 +946,31 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                       description="Stops the node if it runs longer than this."
                       value={typeof draft.timeoutSec === "number" ? draft.timeoutSec / 60 : null}
                       onValueChange={(value) => update("timeoutSec", value === null ? undefined : value * 60)} />
-                    {!remote && <FieldFrame error={changesFilesError}>
+                    {agent && <FieldFrame error={changesFilesError}>
                       <Switch label="Can edit files" checked={draft.changesFiles === true} disabled={!editable}
                         detail="Allow this node to edit the job's files. PE/CORE records those edits as a diff for the nodes that read it. If this is off, edits fail the step."
                         onCheckedChange={(checked) => update("changesFiles", checked)} />
                     </FieldFrame>}
                     {command && <FieldGroup label="Access">
                       <RowList label="Access"><Stack>
-                        <Select label="Account" value={string(draft.account) || "@none"} options={options} error={accountError}
-                          description="An account runs this command as the app user in an empty temporary folder."
+                        <FieldFrame label="Files Access" labelAction={help("Files Access", "Choose what this command sees of the job's files. None runs in an empty folder. Read runs on the job's files without changing them. Write may change them and passes a diff to later nodes.")}
+                          description={filesAccessHelp[filesAccess]} error={filesAccessError} disabled={!editable}>
+                          <Segmented label="Files Access" value={filesAccess} disabled={!editable} options={[
+                            { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
+                          ]} onValueChange={(value) => {
+                            const next = FilesAccess.safeParse(value);
+                            if (next.success) update("filesAccess", next.data);
+                          }} />
+                        </FieldFrame>
+                        <Select label="Account Access" value={string(draft.account) || "@none"} options={options} error={accountError}
+                          disabled={!editable || accountLocked}
+                          description={accountLocked ? commandFilesAccessNote : "An account runs this command with its credentials and login."}
                           onValueChange={(value) => {
-                            if (value && value !== "@none") updateFields({ account: value, changesFiles: false, ...(accountCommand || (draft?.name === "open-pr" && !draft.script) ? {} : { readOnly: true }) });
+                            if (value && value !== "@none") updateFields({ account: value, ...(accountCommand || (draft?.name === "open-pr" && !draft.script) ? {} : { readOnly: true }) });
                             else updateFields({ account: undefined, readOnly: undefined, probe: undefined, probeRules: undefined, mergedCheck: undefined, mergedCheckRules: undefined });
                           }} />
                         {remote && <FieldFrame error={readOnlyError}>
-                          <Switch label="Allow writes" checked={draft.readOnly !== true} disabled={!editable}
+                          <Switch label="Allow writes" checked={draft.readOnly !== true} disabled={!editable || accountLocked}
                             detail="Off: the node only reads, and chats run it without asking. On: chats ask you before each run."
                             onCheckedChange={(checked) => update("readOnly", checked ? undefined : true)} />
                         </FieldFrame>}

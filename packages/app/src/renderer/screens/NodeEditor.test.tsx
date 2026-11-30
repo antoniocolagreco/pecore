@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Node } from "@pecore/schemas";
+import { commandFilesAccessNote, Node } from "@pecore/schemas";
 import type { RouteInput } from "@pecore/schemas";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
@@ -18,10 +18,11 @@ afterEach(cleanup);
 
 it("shows where to configure Open PR instead of a disabled editor", async () => {
   const node: Node = Node.parse({
-    name: "open-pr", kind: "command", changesFiles: false, timeoutSec: 120, description: "Uses the configured provider", account: "project.account",
+    name: "open-pr", kind: "command", filesAccess: "none", timeoutSec: 120, description: "Uses the configured provider", account: "project.account",
     outcomes: ["success", "failure"], outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
   });
   api.call.mockImplementation(async (route: string) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
     if (route === "listDefinitions") return [];
     if (route === "validateDefinition") return { errors: [], warnings: [] };
@@ -39,7 +40,7 @@ it("shows where to configure Open PR instead of a disabled editor", async () => 
   expect(screen.getByRole<HTMLAnchorElement>("link", { name: "Git hosting settings" }).getAttribute("href")).toBe("/settings?section=accounts");
   expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull();
   expect(screen.queryByRole("group", { name: "Repository script" })).toBeNull();
-  expect(screen.queryByRole("combobox", { name: "Account" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Account Access" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   const user = userEvent.setup();
   await user.click(screen.getByRole("tab", { name: "Test" }));
@@ -53,6 +54,7 @@ it("shows where to configure Open PR instead of a disabled editor", async () => 
 
 it("offers only Agent, Command and Human", async () => {
   api.call.mockImplementation(async (route: string) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "validateDefinition") return { errors: [], warnings: [] };
     if (route === "getActiveNodeTest") return null;
@@ -77,6 +79,7 @@ it("sets Tracker access and account on an Agent", async () => {
     changesFiles: false, timeoutSec: 120, outcomes: ["success"], agent: { tier: "standard" },
   });
   api.call.mockImplementation(async (route: string) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
     if (route === "getAccounts") return { value: { accounts: [{ kind: "service", id: "atlassian", tool: "atlassian", service: "Atlassian", user: "alice@example.test", site: "acme.atlassian.net" }] } };
     if (route === "getActiveJira") return null;
@@ -104,14 +107,44 @@ it("sets Tracker access and account on an Agent", async () => {
   expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({ tracker: { access: "read", account: "atlassian" } });
 });
 
+it("disables Account Access with the security note when protected mode and Files Access read or write", async () => {
+  const node: Node = Node.parse({
+    name: "status", description: "Read CI status", kind: "command", script: "glab ci status",
+    filesAccess: "read", account: "gh-alice", readOnly: true, timeoutSec: 60, outcomes: ["success"],
+    outcomeRules: [{ exitCode: 0, outcome: "success" }],
+  });
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getSettings") return { value: { protectedMode: true }, sha256: "settings-v1" };
+    if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
+    if (route === "listDefinitions" || route === "getNodeTemplateUsage") return [];
+    if (route === "getAccounts") return { value: { accounts: [{ id: "gh-alice", kind: "forge", forge: "gitlab", host: "gitlab.com", user: "alice" }] } };
+    if (route === "validateDefinition") return { errors: [], warnings: [] };
+    if (route === "getActiveNodeTest") return null;
+    throw new Error("Unexpected route " + route);
+  });
+  const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: ["/edit/node/templates/nodes/status.json"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const access: HTMLElement = await screen.findByRole("group", { name: "Files Access" });
+  expect(within(access).getByRole("button", { name: "Read" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("Runs in the job's files and cannot change them.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "About Files Access" })).toBeTruthy();
+  const account = screen.getByRole<HTMLButtonElement>("combobox", { name: "Account Access" });
+  expect(account.disabled || account.getAttribute("aria-disabled") === "true").toBe(true);
+  expect(screen.getByText(commandFilesAccessNote)).toBeTruthy();
+  await user.click(within(access).getByRole("button", { name: "None" }));
+  await waitFor(() => expect(account.disabled || account.getAttribute("aria-disabled") === "true").toBe(false));
+});
+
 it("shows the saved script before approving it for chat in protected mode", async () => {
   const node: Node = Node.parse({
-    kind: "command", changesFiles: false, timeoutSec: 120, name: "publish", description: "Publish work", account: "project.account",
+    kind: "command", filesAccess: "none", timeoutSec: 120, name: "publish", description: "Publish work", account: "project.account",
     script: "git status", outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
   });
   const path: string = "templates/nodes/publish.json";
   const hash: string = "a".repeat(64);
   api.call.mockImplementation(async (route: string) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1", chatApproval: { approved: false, hash, checks: {} } };
     if (route === "validateDefinition") return { errors: [], warnings: [] };
     if (route === "getAccounts") return { value: { accounts: [] } };
@@ -132,13 +165,14 @@ it("shows the saved script before approving it for chat in protected mode", asyn
   expect(api.call).toHaveBeenCalledWith("approveChatNode", { params: { path }, body: { hash } });
 });
 
-it("edits a Command with no selected account", async () => {
+it("edits a Command's Files Access with no selected account", async () => {
   const node: Node = Node.parse({
     name: "publish", description: "Publish a result", kind: "command", script: "fixture-cli publish",
-    changesFiles: true, timeoutSec: 60, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
+    filesAccess: "write", timeoutSec: 60, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
   });
   const path: string = "templates/nodes/publish.json";
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
     if (route === "validateDefinition") {
@@ -153,23 +187,26 @@ it("edits a Command with no selected account", async () => {
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
-  const editable: HTMLElement = await screen.findByRole("switch", { name: "Can edit files" });
+  const access: HTMLElement = await screen.findByRole("group", { name: "Files Access" });
+  expect(within(access).getByRole("button", { name: "Write" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByRole("switch", { name: "Can edit files" })).toBeNull();
   expect(screen.queryByRole("switch", { name: "Use source control credentials" })).toBeNull();
-  expect(screen.getByRole("combobox", { name: "Account" }).textContent).toBe("None");
+  expect(screen.getByRole("combobox", { name: "Account Access" }).textContent).toBe("None");
   expect(screen.queryByRole("textbox", { name: "Check command" })).toBeNull();
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
-  await user.click(editable);
+  await user.click(within(access).getByRole("button", { name: "Read" }));
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
   expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({
-    kind: "command", changesFiles: false, script: "fixture-cli publish",
+    kind: "command", filesAccess: "read", script: "fixture-cli publish",
   });
 });
 
 
 it("creates a Command with an optional Git hosting account", async () => {
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition"> | RouteInput<"saveDefinition">) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "validateDefinition") {
       const parsed = Node.safeParse(JSON.parse(input?.body.content ?? ""));
@@ -200,7 +237,7 @@ it("creates a Command with an optional Git hosting account", async () => {
   await user.click(script);
   await user.paste("echo checked");
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
-  await user.click(screen.getByRole("combobox", { name: "Account" }));
+  await user.click(screen.getByRole("combobox", { name: "Account Access" }));
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["None", "Project account", "GitHub · CLI · alice · github.com"]);
   await user.click(await screen.findByRole("option", { name: "GitHub · CLI · alice · github.com" }));
   expect(screen.getByRole("switch", { name: "Allow writes" }).getAttribute("aria-checked")).toBe("false");
@@ -220,6 +257,7 @@ it("creates a Command with an optional Git hosting account", async () => {
 it("saves the Check CI names exactly as separate entries", async () => {
   const path: string = "templates/nodes/check-ci.json";
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "getDefinition") return { content: JSON.stringify(checkCi), sha256: "node-v1" };
     if (route === "validateDefinition") {
       const parsed = Node.safeParse(JSON.parse(input?.body.content ?? ""));
@@ -234,7 +272,7 @@ it("saves the Check CI names exactly as separate entries", async () => {
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: ["/edit/node/" + path] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
-  expect((await screen.findByRole("combobox", { name: "Account" })).textContent).toBe("Project account");
+  expect((await screen.findByRole("combobox", { name: "Account Access" })).textContent).toBe("Project account");
   const names: HTMLElement = screen.getByRole("textbox", { name: "Checks" });
   await user.type(names, "unit, linux{Enter}lint");
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
@@ -249,6 +287,7 @@ it("saves the Check CI names exactly as separate entries", async () => {
 
 it("creates a Command with one script editor and no script name", async () => {
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition"> | RouteInput<"saveDefinition">) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "validateDefinition") {
       const parsed = Node.safeParse(JSON.parse(input?.body.content ?? ""));
@@ -285,10 +324,11 @@ it("creates a Command with one script editor and no script name", async () => {
 it("checks a test input against its artifact type", async () => {
   const node: Node = Node.parse({
     name: "read-spec", description: "Read a spec", kind: "command", script: "cat", inputs: ["spec"],
-    changesFiles: false, timeoutSec: 60, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    filesAccess: "read", timeoutSec: 60, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
   });
   const path: string = "templates/nodes/read-spec.json";
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
     if (route === "validateDefinition") {
@@ -334,6 +374,7 @@ it("hides a Human test question after the answer", async () => {
     ...waiting, state: "completed", outcome: "yes", question: null, endedAt: 2,
   };
   api.call.mockImplementation(async (route: string) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
     if (route === "validateDefinition") return { errors: [], warnings: [] };
@@ -364,13 +405,14 @@ it("hides a Human test question after the answer", async () => {
 it("shows a test that is running when the editor opens", async () => {
   const node: Node = Node.parse({
     name: "read", description: "Read a file", kind: "command", script: "cat hello.txt",
-    changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    filesAccess: "read", timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
   });
   const running = {
     id: "node-test-active", state: "running", outcome: null, failureReason: null, outputs: [], diff: "", files: [],
     question: null, error: null, notice: null, startedAt: 1, endedAt: null,
   };
   api.call.mockImplementation(async (route: string) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
     if (route === "validateDefinition") return { errors: [], warnings: [] };
@@ -393,13 +435,14 @@ it("shows a test that is running when the editor opens", async () => {
 it("keeps an unsaved edit when switching tabs and tests the draft", async () => {
   const node: Node = Node.parse({
     name: "read", description: "Read a file", kind: "command", script: "cat hello.txt",
-    changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    filesAccess: "read", timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
   });
   const completed = {
     id: "node-test-draft", state: "completed", outcome: "success", failureReason: null, outputs: [], diff: "", files: [],
     question: null, error: null, notice: null, startedAt: 1, endedAt: 2,
   };
   api.call.mockImplementation(async (route: string) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
     if (route === "validateDefinition") return { errors: [], warnings: [] };
@@ -430,9 +473,10 @@ it("keeps an unsaved edit when switching tabs and tests the draft", async () => 
 it("restores the selected tab on Back and Forward", async () => {
   const node: Node = Node.parse({
     name: "read", description: "Read a file", kind: "command", script: "cat hello.txt",
-    changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    filesAccess: "read", timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
   });
   api.call.mockImplementation(async (route: string) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
     if (route === "validateDefinition") return { errors: [], warnings: [] };
@@ -461,6 +505,7 @@ it("edits the template's agent session and keeps the changesFiles field", async 
     changesFiles: false, timeoutSec: 60, agent: { tier: "standard" },
   });
   api.call.mockImplementation(async (route: string, input?: RouteInput<"getDefinition">) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "getDefinition") return { content: input?.params.path.endsWith(".md") ? "Build the change" : JSON.stringify(node), sha256: "node-v1" };
     if (route === "validateDefinition") return { errors: [], warnings: [] };
@@ -499,10 +544,11 @@ it("edits the template's agent session and keeps the changesFiles field", async 
 it("edits a Command wait and maps a pending exit code", async () => {
   const node: Node = Node.parse({
     name: "poll", description: "Poll a condition", kind: "command", script: "true",
-    changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    filesAccess: "read", timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
   });
   const path: string = "templates/nodes/poll.json";
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
     if (route === "validateDefinition") {
@@ -539,11 +585,12 @@ it("edits a Command wait and maps a pending exit code", async () => {
 it("saves Stop after in seconds", async () => {
   const node: Node = Node.parse({
     name: "poll", description: "Poll a condition", kind: "command", script: "true",
-    changesFiles: false, timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    filesAccess: "read", timeoutSec: 30, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     wait: { intervalSec: 30, timeoutSec: 60 },
   });
   const path: string = "templates/nodes/poll.json";
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
     if (route === "validateDefinition") {

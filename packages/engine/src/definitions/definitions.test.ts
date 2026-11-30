@@ -16,7 +16,7 @@ const check = (name: string, outcomes: string[], extra: object = {}) =>
     script: "true",
     outcomes,
     failOutcomes: outcomes.includes("failed") ? ["failed"] : [],
-    changesFiles: false,
+    filesAccess: "read",
     outcomeRules: [{ exitCode: 0, outcome: outcomes[0] }],
     timeoutSec: 60,
     ...extra,
@@ -163,14 +163,14 @@ describe("recipe check", () => {
   });
 
   it("rejects params overrides on Commands with an account", () => {
-    const repository: Node = Node.parse({ name: "push", description: "Push", kind: "command", timeoutSec: 120, changesFiles: false, script: "true", account: "project.account",
+    const repository: Node = Node.parse({ name: "push", description: "Push", kind: "command", timeoutSec: 120, filesAccess: "none", script: "true", account: "project.account",
       outcomes: ["pushed", "failed"], outcomeRules: [{ exitCode: 0, outcome: "pushed" }] });
     const r = recipe({ start: "push", successOutcomes: ["push:pushed"], nodes: { push: { use: "push", params: { x: 1 } } } });
     expect(checkRecipe(r, new Map([["push", repository]]), true)).toContainEqual({ path: "nodes.push.params", message: "Recipes cannot change parameters for Commands with an account." });
   });
 
   it("rejects a node that needs the project's remote repository only when the project has none (decision 72)", () => {
-    const push: Node = Node.parse({ name: "git-push", description: "Push a branch", kind: "command", timeoutSec: 120, changesFiles: false, script: "true", account: "project.account",
+    const push: Node = Node.parse({ name: "git-push", description: "Push a branch", kind: "command", timeoutSec: 120, filesAccess: "none", script: "true", account: "project.account",
       outcomes: ["pushed", "failed"], outcomeRules: [{ exitCode: 0, outcome: "pushed" }] });
     const r = recipe({ start: "push", successOutcomes: ["push:pushed"], nodes: { push: { use: "git-push" } } });
     const pushNodes = new Map<string, Node>([["git-push", push]]);
@@ -197,6 +197,12 @@ describe("phase 1 gate: shipped templates", () => {
       outputs: { success: "spec", rejected: "feedback" },
       changesFiles: false,
     });
+    for (const name of ["check-ci", "open-pr", "git-push"]) {
+      expect(lib.nodes.get(name)).toMatchObject({ kind: "command", account: "project.account", filesAccess: "none" });
+    }
+    expect(lib.nodes.get("post-delivery-to-ticket")).toMatchObject({ kind: "agent", changesFiles: false });
+    expect(lib.nodes.get("git-rebase")).toMatchObject({ kind: "command", filesAccess: "write" });
+    expect(lib.nodes.get("typecheck")).toMatchObject({ kind: "command", filesAccess: "read" });
   });
 
   it("rejects a connection between incompatible artifact types", () => {
