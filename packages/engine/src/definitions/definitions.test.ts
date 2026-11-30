@@ -201,6 +201,7 @@ describe("phase 1 gate: shipped templates", () => {
       expect(lib.nodes.get(name)).toMatchObject({ kind: "command", account: "project.account", filesAccess: "none" });
     }
     expect(lib.nodes.get("post-delivery-to-ticket")).toMatchObject({ kind: "agent", changesFiles: false });
+    expect(lib.nodes.get("git-commit")).toMatchObject({ kind: "command", filesAccess: "write" });
     expect(lib.nodes.get("git-rebase")).toMatchObject({ kind: "command", filesAccess: "write" });
     expect(lib.nodes.get("typecheck")).toMatchObject({ kind: "command", filesAccess: "read" });
   });

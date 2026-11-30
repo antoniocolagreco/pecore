@@ -8,7 +8,7 @@ import { definitionHash } from "../definitions/snapshot";
 import { outputProblem } from "../graph/executor";
 import type { Engine } from "../main";
 import { withProjectLocation } from "../projects/location";
-import { commitTreeMatches, deleteScratch, restoreWorkdir, workdirState, workdirStateChanged } from "../workdir/files-hash";
+import { deleteScratch, restoreWorkdir, workdirState, workdirStateChanged } from "../workdir/files-hash";
 import type { WorkdirState } from "../workdir/files-hash";
 import { gitWork } from "../workdir/git-as";
 import { workdirOf } from "../workdir/worktrees";
@@ -248,14 +248,7 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
       await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
       throw new Error(`READ_ONLY_VIOLATION: ${node.name} files could not be checked; its changes were not confirmed as restored. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
-    let committed: boolean = false;
-    if (result.kind === "completed" && after.head) {
-      for (const output of result.outputs) {
-        if (output.type === "sha" && output.content === after.head && await commitTreeMatches(ctx.user, options.workdir, output.content, before.tree)) committed = true;
-      }
-    }
-    const changedOutsideCommit: boolean = before.tree !== after.tree || before.config !== after.config || before.ignored !== after.ignored;
-    if (!nodeChangesFiles(node) && (changedOutsideCommit || (workdirStateChanged(before, after) && !committed))) {
+    if (!nodeChangesFiles(node) && workdirStateChanged(before, after)) {
       await restoreWorkdir(ctx.user, options.workdir, before, after).catch((error: unknown) => {
         throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; restoring them failed. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       });
@@ -275,7 +268,8 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
   }
   const failed = async (message: string): Promise<never> => {
     if (before !== null) await restoreWorkdir(ctx.user, options.workdir, before, after ?? undefined).catch(() => undefined);
-    throw new Error(message + (diff !== undefined ? `\n\n${diff}` : ""));
+    const error = new Error(message + (diff !== undefined ? `\n\n${diff}` : ""));
+    throw Object.assign(error, { diffTruncated });
   };
   if (result.kind === "completed" && result.outcome === "pending") return failed(node.name + " is still pending. Run it again when the check finishes, or use it in a job.");
   if (result.kind !== "completed" || node.failOutcomes.includes(result.outcome)) return failed(node.name + " did not complete. Check the inputs and account.");

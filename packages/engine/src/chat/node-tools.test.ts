@@ -1,14 +1,14 @@
 import { commandFilesAccessNote, Node } from "@pecore/schemas";
 import type { ForgeAccount } from "@pecore/schemas";
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi, afterEach } from "vitest";
 import { apiProject } from "../../test/api-project";
 import * as repository from "../runners/repository";
 import { appUser } from "../runners/process";
 import { workdirOf } from "../workdir/worktrees";
-import { gitWork } from "../workdir/git-as";
+import { gitWork, gitWorkResult } from "../workdir/git-as";
 import { callNodeTool, NodeProposal, runApprovedNode } from "./node-tools";
 
 afterEach(() => vi.restoreAllMocks());
@@ -194,6 +194,168 @@ it("reports a failed restore when a chat Read deletes .git", async () => {
   }
 }, 30_000);
 
+it("rejects a chat Read whose sha output accompanies a branch change", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const branch: string = (await gitWork(appUser, workdir, ["symbolic-ref", "--short", "HEAD"])).trim();
+    saveAccountCommand(t, "chat-read-branch-sha", "read", "git checkout -q -b other; git rev-parse HEAD", {
+      outputs: { success: "sha" }, outputRules: { success: { stdoutLastLine: "sha" } },
+    });
+    await expect(callNodeTool(t.engine, "demo", "chat-read-branch-sha", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect((await gitWork(appUser, workdir, ["symbolic-ref", "--short", "HEAD"])).trim()).toBe(branch);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("aborts a rebase started by a chat Read", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const branch: string = (await gitWork(appUser, workdir, ["symbolic-ref", "--short", "HEAD"])).trim();
+    const rebase: string = (await gitWork(appUser, workdir, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"])).trim();
+    saveAccountCommand(t, "chat-read-rebase", "read", [
+      'branch=$(git symbolic-ref --short HEAD)',
+      'git checkout -q -b rebase-read',
+      'printf "side\\n" > rebase.txt',
+      'git add rebase.txt',
+      'git commit -q -m side',
+      'git checkout -q "$branch"',
+      'printf "base\\n" > rebase.txt',
+      'git add rebase.txt',
+      'git commit -q -m base',
+      'git rebase rebase-read || true',
+    ].join("; "));
+    await expect(callNodeTool(t.engine, "demo", "chat-read-rebase", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect((await gitWork(appUser, workdir, ["symbolic-ref", "--short", "HEAD"])).trim()).toBe(branch);
+    expect(existsSync(rebase)).toBe(false);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("does not delete a pre-existing untracked file when a chat Read adds an ignore rule for it", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    await writeFile(join(workdir, "existing.txt"), "keep\n");
+    saveAccountCommand(t, "chat-read-ignore-old", "read", "printf 'existing.txt\\n' > .gitignore");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-ignore-old", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect(await readFile(join(workdir, "existing.txt"), "utf8")).toBe("keep\n");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores a modified file inside an existing ignored directory", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    await writeFile(join(workdir, ".gitignore"), ".cache/\n");
+    await mkdir(join(workdir, ".cache"));
+    await writeFile(join(workdir, ".cache", "value"), "original\n");
+    saveAccountCommand(t, "chat-read-ignored-dir", "read", "printf 'changed\\n' > .cache/value");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-ignored-dir", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect(await readFile(join(workdir, ".cache", "value"), "utf8")).toBe("original\n");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores a deleted file inside an existing ignored directory", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    await writeFile(join(workdir, ".gitignore"), ".cache/\n");
+    await mkdir(join(workdir, ".cache"));
+    await writeFile(join(workdir, ".cache", "value"), "original\n");
+    saveAccountCommand(t, "chat-read-ignored-delete", "read", "rm .cache/value");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-ignored-delete", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect(await readFile(join(workdir, ".cache", "value"), "utf8")).toBe("original\n");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("removes a new file inside an existing ignored directory", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    await writeFile(join(workdir, ".gitignore"), ".cache/\n");
+    await mkdir(join(workdir, ".cache"));
+    saveAccountCommand(t, "chat-read-ignored-new", "read", "printf 'new\\n' > .cache/new.txt");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-ignored-new", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect(existsSync(join(workdir, ".cache", "new.txt"))).toBe(false);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores a tag created by a chat Read", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    saveAccountCommand(t, "chat-read-tag", "read", "git update-ref refs/tags/read-tag HEAD");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-tag", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect((await gitWorkResult(appUser, workdir, ["rev-parse", "-q", "--verify", "refs/tags/read-tag"])).code).not.toBe(0);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores a hook created by a chat Read", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const common: string = (await gitWork(appUser, workdir, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+    const hook: string = join(common, "hooks", "pre-commit");
+    saveAccountCommand(t, "chat-read-hook", "read", "h=$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit; mkdir -p \"$(dirname \"$h\")\"; printf '#!/bin/sh\\n' > \"$h\"");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-hook", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect(existsSync(hook)).toBe(false);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores local Git config changed by a chat Read", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    await gitWork(appUser, workdir, ["config", "--local", "user.name", "Before"]);
+    saveAccountCommand(t, "chat-read-config", "read", "git config --local user.name After");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-config", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect((await gitWork(appUser, workdir, ["config", "--local", "--get", "user.name"])).trim()).toBe("Before");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores staged changes after a chat Read changes the index", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    await gitWork(appUser, workdir, ["add", "hello.txt"]);
+    const staged: string = (await gitWork(appUser, workdir, ["diff", "--cached", "--name-only"])).trim();
+    expect(staged).toContain("hello.txt");
+    saveAccountCommand(t, "chat-read-index", "read", "git reset -q");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-index", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect((await gitWork(appUser, workdir, ["diff", "--cached", "--name-only"])).trim()).toBe(staged);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
 it("restores a failed Write chat run and includes its diff in the error", async () => {
   const t = await apiProject();
   try {
@@ -236,6 +398,22 @@ it("restores an invalid-output Write chat run and includes its diff in the error
     });
     await expect(approve(t, "chat-write-invalid", job)).rejects.toThrow(/invalid output[\s\S]*invalid\.txt/);
     expect(existsSync(join(workdir, "invalid.txt"))).toBe(false);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("reports a truncated diff when a failed Write chat run is large", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    saveAccountCommand(t, "chat-write-large-failed", "write", "head -c 250000 /dev/zero | tr '\\0' x > big.txt; exit 1", {
+      outcomes: ["success", "failure"], failOutcomes: ["failure"],
+      outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: 1, outcome: "failure" }],
+    });
+    const error: unknown = await approve(t, "chat-write-large-failed", job).catch((value: unknown) => value);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error & { diffTruncated?: boolean }).diffTruncated).toBe(true);
   } finally {
     await t.close();
   }

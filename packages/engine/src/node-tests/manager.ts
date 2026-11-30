@@ -19,7 +19,7 @@ import type { CommandInput } from "../runners/command";
 import { humanItem, humanResult } from "../runners/human";
 import { paramsWithDefaults } from "../runners/placeholders";
 import { appUser, baseEnv, killJobProcesses, run, stopGroup } from "../runners/process";
-import { commitTreeMatches, deleteScratch, restoreWorkdir, workdirState, workdirStateChanged } from "../workdir/files-hash";
+import { deleteScratch, restoreWorkdir, workdirState, workdirStateChanged } from "../workdir/files-hash";
 import type { WorkdirState } from "../workdir/files-hash";
 import { mkdirAs, readFileAs, writeFileAs } from "../workdir/fs-as";
 import { gitWork, gitWorkResult } from "../workdir/git-as";
@@ -445,14 +445,7 @@ export class NodeTestManager {
             await restoreWorkdir(test.user, test.folder, test.beforeState).catch(() => undefined);
             throw error;
           }
-          let committed: boolean = false;
-          if (state === "completed" && afterState.head) {
-            for (const output of test.outputs) {
-              if (output.type === "sha" && output.content === afterState.head && await commitTreeMatches(test.user, test.folder, output.content, test.beforeTree)) committed = true;
-            }
-          }
-          const changedOutsideCommit: boolean = test.beforeState.tree !== afterState.tree || test.beforeState.config !== afterState.config || test.beforeState.ignored !== afterState.ignored;
-          if (changedOutsideCommit || (workdirStateChanged(test.beforeState, afterState) && !committed)) {
+          if (workdirStateChanged(test.beforeState, afterState)) {
             await restoreWorkdir(test.user, test.folder, test.beforeState, afterState);
             if (state === "completed") {
               test.failureReason = "READ_ONLY_VIOLATION";
