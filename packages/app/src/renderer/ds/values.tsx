@@ -11,7 +11,6 @@ import { FieldFrame } from "./field";
 import type { FieldProps } from "./field";
 import f from "./field.module.css";
 import { ChevronDownIcon, ChevronUpIcon } from "./icons";
-import { Tooltip } from "./overlay";
 import s from "./values.module.css";
 
 export function NumberField({
@@ -175,10 +174,8 @@ export function ColorPicker({ label, description, error, disabled, className, va
     <FieldFrame label={label} description={description} error={error} disabled={disabled} className={className}>
       <div className={s.colors} role="radiogroup" aria-label={typeof label === "string" ? label : "Colour"}>
         {agentColors.map(({ hue, name }) => (
-          <Tooltip key={hue} content={name} delay={0} side="top">
-            <button type="button" role="radio" aria-checked={hue === value} aria-label={name} disabled={disabled} className={s.swatch}
-              style={{ "--swatch": hueVar(hue) } as CSSProperties} onClick={() => onValueChange(hue)} />
-          </Tooltip>
+          <button key={hue} type="button" role="radio" aria-checked={hue === value} aria-label={name} disabled={disabled} className={s.swatch}
+            style={{ "--swatch": hueVar(hue) } as CSSProperties} onClick={() => onValueChange(hue)} />
         ))}
       </div>
     </FieldFrame>

@@ -321,7 +321,7 @@ export function Showcase() {
           </div>
         </Example>
         <Example caption="Colour">
-          <ColorPicker label="Colour" description="One of the 18 hues, named on hover." value={color} onValueChange={setColor} />
+          <ColorPicker label="Colour" description="One of the 18 hues." value={color} onValueChange={setColor} />
         </Example>
       </Section>
 
