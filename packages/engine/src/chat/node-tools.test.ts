@@ -1,11 +1,17 @@
 import { commandFilesAccessNote, Node } from "@pecore/schemas";
 import type { ForgeAccount } from "@pecore/schemas";
 import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it, vi, afterEach } from "vitest";
 import { apiProject } from "../../test/api-project";
+import * as repository from "../runners/repository";
+import { appUser } from "../runners/process";
 import { workdirOf } from "../workdir/worktrees";
+import { gitWork } from "../workdir/git-as";
 import { callNodeTool, NodeProposal, runApprovedNode } from "./node-tools";
+
+afterEach(() => vi.restoreAllMocks());
 
 async function waitingJob(t: Awaited<ReturnType<typeof apiProject>>): Promise<string> {
   const { ctx, executor } = t.engine.project("demo");
@@ -15,7 +21,7 @@ async function waitingJob(t: Awaited<ReturnType<typeof apiProject>>): Promise<st
   return job;
 }
 
-function saveAccountCommand(t: Awaited<ReturnType<typeof apiProject>>, name: string, filesAccess: "read" | "write", script: string): ForgeAccount {
+function saveAccountCommand(t: Awaited<ReturnType<typeof apiProject>>, name: string, filesAccess: "read" | "write", script: string, extra: Record<string, unknown> = {}): ForgeAccount {
   const account: ForgeAccount = {
     id: "git-account", kind: "forge", forge: "git", host: "git.example.com", tool: "git", user: "",
     author: { name: "Test", email: "test@example.com" },
@@ -25,8 +31,16 @@ function saveAccountCommand(t: Awaited<ReturnType<typeof apiProject>>, name: str
     name, description: "Use the job files", kind: "command", account: account.id, readOnly: true,
     filesAccess, script, timeoutSec: 30, outcomes: ["success"],
     outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    ...extra,
   }));
   return account;
+}
+
+async function approve(t: Awaited<ReturnType<typeof apiProject>>, name: string, job: string): Promise<{ diff?: string; diffTruncated?: boolean }> {
+  const proposed = await callNodeTool(t.engine, "demo", name, { jobId: job });
+  expect(proposed.value).toEqual({ state: "awaiting_answer" });
+  const proposal = NodeProposal.parse("nodeProposal" in proposed.target ? proposed.target.nodeProposal : null);
+  return await runApprovedNode(t.engine, proposal) as { diff?: string; diffTruncated?: boolean };
 }
 
 it("rejects a chat node whose periodic check is still pending", async () => {
@@ -106,11 +120,122 @@ it("confirms a chat command with Files Access Write even when Allow writes is of
   try {
     const job: string = await waitingJob(t);
     saveAccountCommand(t, "chat-write", "write", "printf 'changed\\n' > chat-write.txt");
-    const proposed = await callNodeTool(t.engine, "demo", "chat-write", { jobId: job });
-    expect(proposed.value).toEqual({ state: "awaiting_answer" });
-    const proposal = NodeProposal.parse("nodeProposal" in proposed.target ? proposed.target.nodeProposal : null);
-    const result = await runApprovedNode(t.engine, proposal) as { diff?: string };
+    const result = await approve(t, "chat-write", job);
     expect(result.diff).toContain("chat-write.txt");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("redacts account credentials from a chat Write diff", async () => {
+  const t = await apiProject();
+  try {
+    const token: string = "secret-token-value";
+    vi.spyOn(repository, "repositoryEnv").mockResolvedValue({ GH_TOKEN: token });
+    const job: string = await waitingJob(t);
+    saveAccountCommand(t, "chat-write-secret", "write", "printf '%s\\n' \"$GH_TOKEN\" > secret.txt");
+    const result = await approve(t, "chat-write-secret", job);
+    expect(result.diff).toContain("[redacted]");
+    expect(result.diff).not.toContain(token);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("caps a chat Write diff at the artifact limit", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    saveAccountCommand(t, "chat-write-large", "write", "head -c 250000 /dev/zero | tr '\\0' x > big.txt");
+    const result = await approve(t, "chat-write-large", job);
+    expect(result.diff).toHaveLength(200_000);
+    expect(result.diffTruncated).toBe(true);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("rejects a chat Read that changes an ignored file and restores it", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    await writeFile(join(workdir, ".gitignore"), "ignored.txt\n");
+    saveAccountCommand(t, "chat-read-ignored", "read", "printf 'changed\\n' > ignored.txt");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-ignored", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect(existsSync(join(workdir, "ignored.txt"))).toBe(false);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("rejects a chat Read that moves Git HEAD and restores it", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const head: string = (await gitWork(appUser, workdir, ["rev-parse", "HEAD"])).trim();
+    saveAccountCommand(t, "chat-read-git", "read", "git commit --allow-empty -q -m changed");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-git", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect((await gitWork(appUser, workdir, ["rev-parse", "HEAD"])).trim()).toBe(head);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("reports a failed restore when a chat Read deletes .git", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    saveAccountCommand(t, "chat-read-git-deleted", "read", "rm -rf .git");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-git-deleted", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores a failed Write chat run and includes its diff in the error", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    saveAccountCommand(t, "chat-write-failed", "write", "printf 'changed\\n' > failed.txt; exit 1", {
+      outcomes: ["success", "failure"], failOutcomes: ["failure"],
+      outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: 1, outcome: "failure" }],
+    });
+    await expect(approve(t, "chat-write-failed", job)).rejects.toThrow(/did not complete[\s\S]*failed\.txt/);
+    expect(existsSync(join(workdir, "failed.txt"))).toBe(false);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores a pending Write chat run and includes its diff in the error", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    saveAccountCommand(t, "chat-write-pending", "write", "printf 'changed\\n' > pending.txt; exit 75", {
+      wait: { intervalSec: 30, timeoutSec: 300 }, outcomes: ["success", "failure"], failOutcomes: ["failure"],
+      outcomeRules: [{ exitCode: 75, outcome: "pending" }, { exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
+    });
+    await expect(approve(t, "chat-write-pending", job)).rejects.toThrow(/still pending[\s\S]*pending\.txt/);
+    expect(existsSync(join(workdir, "pending.txt"))).toBe(false);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores an invalid-output Write chat run and includes its diff in the error", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    saveAccountCommand(t, "chat-write-invalid", "write", "printf 'changed\\n' > invalid.txt; printf 'not-a-sha'", {
+      outputs: { success: "sha" }, outputRules: { success: { stdoutLastLine: "sha" } },
+    });
+    await expect(approve(t, "chat-write-invalid", job)).rejects.toThrow(/invalid output[\s\S]*invalid\.txt/);
+    expect(existsSync(join(workdir, "invalid.txt"))).toBe(false);
   } finally {
     await t.close();
   }

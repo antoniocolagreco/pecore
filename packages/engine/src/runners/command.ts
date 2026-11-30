@@ -101,6 +101,16 @@ export function commandHash(argv: string[]): string {
   return createHash("sha256").update(JSON.stringify(argv)).digest("hex");
 }
 
+export function commandSecrets(c: Pick<CommandRun, "remote" | "extraEnv">): string[] {
+  return c.remote
+    ? Object.entries(c.extraEnv ?? {}).flatMap(([key, value]) => value && /TOKEN|SECRET|PASSWORD|ACCESS_KEY/.test(key) ? [value] : [])
+    : [];
+}
+
+export function redactText(content: string, secrets: readonly string[]): string {
+  return secrets.reduce((text, secret) => text.replaceAll(secret, "[redacted]"), content);
+}
+
 async function temporaryDirectory(user: string): Promise<string> {
   const prefix: string = join(tmpdir(), "pecore-remote-");
   if (user === appUser) return mkdtemp(prefix);
@@ -151,10 +161,8 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
     const input: string = commandInput(c.inputs, c.context.job);
     const values = placeholderValues({ ...c.context, params: c.params, workdir: cwd });
     const env = { ...(await baseEnv(user)), ...(await gitIdentityEnv()), ...placeholderEnv(values), ...c.extraEnv };
-    const secrets: string[] = remote
-      ? Object.entries(c.extraEnv ?? {}).flatMap(([key, value]) => value && /TOKEN|SECRET|PASSWORD|ACCESS_KEY/.test(key) ? [value] : [])
-      : [];
-    const redact = (content: string): string => secrets.reduce((text, secret) => text.replaceAll(secret, "[redacted]"), content);
+    const secrets: string[] = commandSecrets(c);
+    const redact = (content: string): string => redactText(content, secrets);
     const timeoutMs = c.node.timeoutSec * 1000;
     let log = "";
 

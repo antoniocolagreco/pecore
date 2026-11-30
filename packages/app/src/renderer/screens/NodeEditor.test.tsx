@@ -246,6 +246,44 @@ it("forces Allow writes on for a Command with Files Access Write and an account"
   expect(JSON.parse(saved.body.content)).not.toHaveProperty("readOnly");
 });
 
+it("keeps Allow writes off after Files Access goes Read, Write and back to Read", async () => {
+  const node: Node = Node.parse({
+    name: "status", description: "Read CI status", kind: "command", script: "glab ci status",
+    filesAccess: "read", account: "gh-alice", readOnly: true, timeoutSec: 60, outcomes: ["success"],
+    outcomeRules: [{ exitCode: 0, outcome: "success" }],
+  });
+  const path: string = "templates/nodes/status.json";
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
+    if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
+    if (route === "listDefinitions" || route === "getNodeTemplateUsage") return [];
+    if (route === "getAccounts") return { value: { accounts: [{ id: "gh-alice", kind: "forge", forge: "gitlab", host: "gitlab.com", user: "alice" }] } };
+    if (route === "validateDefinition") {
+      const parsed = Node.safeParse(JSON.parse(input?.body.content ?? ""));
+      return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
+    }
+    if (route === "saveDefinition") return { sha256: "node-v2" };
+    if (route === "getActiveNodeTest") return null;
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const access: HTMLElement = await screen.findByRole("group", { name: "Files Access" });
+  const allowWrites = (): HTMLButtonElement => screen.getByRole<HTMLButtonElement>("switch", { name: "Allow writes" });
+  expect(allowWrites().getAttribute("aria-checked")).toBe("false");
+  await user.click(within(access).getByRole("button", { name: "Write" }));
+  expect(allowWrites().getAttribute("aria-checked")).toBe("true");
+  await user.click(within(access).getByRole("button", { name: "Read" }));
+  expect(allowWrites().getAttribute("aria-checked")).toBe("false");
+  await user.type(screen.getByRole("textbox", { name: "Description" }), " checked");
+  const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  await user.click(save);
+  const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
+  expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({ description: "Read CI status checked", filesAccess: "read", readOnly: true });
+});
+
 it("creates a Command with an optional Git hosting account", async () => {
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition"> | RouteInput<"saveDefinition">) => {
     if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };

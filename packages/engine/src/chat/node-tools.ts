@@ -8,14 +8,15 @@ import { definitionHash } from "../definitions/snapshot";
 import { outputProblem } from "../graph/executor";
 import type { Engine } from "../main";
 import { withProjectLocation } from "../projects/location";
-import { deleteScratch, filesHash, restoreState } from "../workdir/files-hash";
+import { commitTreeMatches, deleteScratch, restoreWorkdir, workdirState, workdirStateChanged } from "../workdir/files-hash";
+import type { WorkdirState } from "../workdir/files-hash";
 import { gitWork } from "../workdir/git-as";
 import { workdirOf } from "../workdir/worktrees";
-import { outcomeOutputs, runCommandNode } from "../runners/command";
+import { commandSecrets, outcomeOutputs, redactText, runCommandNode } from "../runners/command";
 import type { CommandInput, CommandRun } from "../runners/command";
 import { paramsWithDefaults } from "../runners/placeholders";
 import { repositoryAccount, repositoryDefinition, repositoryEnv } from "../runners/repository";
-import { bindTrackerSite, callTracker, callTrackerReadTool as runTrackerReadTool, listTrackerReadTools, readConfluence, readForge, readTrackerAccount, searchConfluence, trackerAccount, trackerTool } from "./tracker-tools";
+import { bindTrackerSite, boundedText, callTracker, callTrackerReadTool as runTrackerReadTool, listTrackerReadTools, readConfluence, readForge, readTrackerAccount, searchConfluence, trackerAccount, trackerTool } from "./tracker-tools";
 import type { TrackerContext, TrackerReadTool } from "./tracker-tools";
 
 const Input = z.strictObject({
@@ -216,7 +217,7 @@ async function prepare(engine: Engine, invocation: Invocation) {
     fingerprint: definitionHash({ hash, resolvedHash, account: forge, params, inputs, context }) };
 }
 
-async function runPrepared(engine: Engine, project: string, prepared: Awaited<ReturnType<typeof prepare>>): Promise<{ output: Output; diff?: string }> {
+async function runPrepared(engine: Engine, project: string, prepared: Awaited<ReturnType<typeof prepare>>): Promise<{ output: Output; diff?: string; diffTruncated?: boolean }> {
   const { ctx } = engine.project(project);
   const { node, forge, options, catalog, hash } = prepared;
   const latest = catalog.chatNode(node.name);
@@ -224,36 +225,71 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
     throw new Error("The node changed or needs approval. Review the saved node before trying again.");
   }
   const shared: boolean = node.filesAccess !== "none";
-  const before: string | null = shared ? await filesHash(ctx.user, options.workdir) : null;
+  const before: WorkdirState | null = shared ? await workdirState(ctx.user, options.workdir) : null;
+  let env: Record<string, string>;
   let result: Awaited<ReturnType<typeof runCommandNode>>;
   try {
-    result = await repositoryEnv(ctx, forge).then((env) => runCommandNode({
+    env = await repositoryEnv(ctx, forge);
+    result = await runCommandNode({
       ...options, node, outputs: outcomeOutputs(node), inlineScript: node.script, remote: true, extraEnv: env,
-    }));
+    });
   } catch {
-    if (before !== null) await restoreState(ctx.user, options.workdir, before).catch(() => undefined);
+    if (before !== null) await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
     throw new Error(node.name + " could not run. Check the account and node settings.");
   }
+  let after: WorkdirState | null = null;
   let diff: string | undefined;
+  let diffTruncated: boolean = false;
   if (before !== null) {
-    await deleteScratch(ctx.user, options.workdir, node.scratchPaths, before);
-    const after: string = await filesHash(ctx.user, options.workdir);
-    if (!nodeChangesFiles(node) && after !== before) {
-      await restoreState(ctx.user, options.workdir, before);
+    try {
+      await deleteScratch(ctx.user, options.workdir, node.scratchPaths, before.tree);
+      after = await workdirState(ctx.user, options.workdir);
+    } catch (error) {
+      await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
+      throw new Error(`READ_ONLY_VIOLATION: ${node.name} files could not be checked; its changes were not confirmed as restored. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+    let committed: boolean = false;
+    if (result.kind === "completed" && after.head) {
+      for (const output of result.outputs) {
+        if (output.type === "sha" && output.content === after.head && await commitTreeMatches(ctx.user, options.workdir, output.content, before.tree)) committed = true;
+      }
+    }
+    const changedOutsideCommit: boolean = before.tree !== after.tree || before.config !== after.config || before.ignored !== after.ignored;
+    if (!nodeChangesFiles(node) && (changedOutsideCommit || (workdirStateChanged(before, after) && !committed))) {
+      await restoreWorkdir(ctx.user, options.workdir, before, after).catch((error: unknown) => {
+        throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; restoring them failed. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      });
       throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; its changes were restored.`);
     }
     if (nodeChangesFiles(node) && options.context.job) {
-      diff = await gitWork(ctx.user, options.workdir, ["diff", options.context.job.base, after]);
+      try {
+        const secrets: string[] = commandSecrets({ remote: true, extraEnv: env });
+        const bounded = boundedText(redactText(await gitWork(ctx.user, options.workdir, ["diff", options.context.job.base, after.tree]), secrets));
+        diff = bounded.text;
+        diffTruncated = bounded.truncated;
+      } catch (error) {
+        await restoreWorkdir(ctx.user, options.workdir, before, after).catch(() => undefined);
+        throw new Error(`The diff could not be read; ${node.name} changes were restored. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      }
     }
   }
-  if (result.kind === "completed" && result.outcome === "pending") throw new Error(node.name + " is still pending. Run it again when the check finishes, or use it in a job.");
-  if (result.kind !== "completed" || node.failOutcomes.includes(result.outcome)) throw new Error(node.name + " did not complete. Check the inputs and account.");
-  const output: Output = result.outputs.map(({ type, content }) => {
-    const artifactType: ArtifactType = ArtifactType.parse(type);
-    if (outputProblem(artifactType, content)) throw new Error(node.name + " returned invalid output.");
-    return { type: artifactType, content: artifactTypes[artifactType].plain ? content : JSON.parse(content) as unknown };
-  });
-  return { output, ...(diff !== undefined ? { diff } : {}) };
+  const failed = async (message: string): Promise<never> => {
+    if (before !== null) await restoreWorkdir(ctx.user, options.workdir, before, after ?? undefined).catch(() => undefined);
+    throw new Error(message + (diff !== undefined ? `\n\n${diff}` : ""));
+  };
+  if (result.kind === "completed" && result.outcome === "pending") return failed(node.name + " is still pending. Run it again when the check finishes, or use it in a job.");
+  if (result.kind !== "completed" || node.failOutcomes.includes(result.outcome)) return failed(node.name + " did not complete. Check the inputs and account.");
+  let output: Output;
+  try {
+    output = result.outputs.map(({ type, content }) => {
+      const artifactType: ArtifactType = ArtifactType.parse(type);
+      if (outputProblem(artifactType, content)) throw new Error(node.name + " returned invalid output.");
+      return { type: artifactType, content: artifactTypes[artifactType].plain ? content : JSON.parse(content) as unknown };
+    });
+  } catch (error) {
+    return failed(error instanceof Error ? error.message : String(error));
+  }
+  return { output, ...(diff !== undefined ? { diff } : {}), ...(diffTruncated ? { diffTruncated: true } : {}) };
 }
 
 export async function callNodeTool(engine: Engine, project: string, name: string, input: unknown) {

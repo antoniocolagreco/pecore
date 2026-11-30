@@ -19,7 +19,8 @@ import type { CommandInput } from "../runners/command";
 import { humanItem, humanResult } from "../runners/human";
 import { paramsWithDefaults } from "../runners/placeholders";
 import { appUser, baseEnv, killJobProcesses, run, stopGroup } from "../runners/process";
-import { deleteScratch, restoreState } from "../workdir/files-hash";
+import { commitTreeMatches, deleteScratch, restoreWorkdir, workdirState, workdirStateChanged } from "../workdir/files-hash";
+import type { WorkdirState } from "../workdir/files-hash";
 import { mkdirAs, readFileAs, writeFileAs } from "../workdir/fs-as";
 import { gitWork, gitWorkResult } from "../workdir/git-as";
 
@@ -63,6 +64,7 @@ type TestState = {
   base: string;
   oldBase: string;
   beforeTree: string;
+  beforeState?: WorkdirState;
   state: NodeTestView["state"];
   outcome: string | null;
   failureReason: FailureReason | null;
@@ -126,12 +128,14 @@ export class NodeTestManager {
       let base: string;
       let oldBase: string;
       let beforeTree: string;
+      let beforeState: WorkdirState | undefined;
       try {
         folder = await this.ensureFolder();
         head = (await gitWork(user, folder, ["rev-parse", "HEAD"])).trim();
         base = await this.commitOf(folder, user, "refs/heads/upstream") ?? head;
         oldBase = await this.commitOf(folder, user, sampleRef) ?? head;
         beforeTree = await this.treeOf(folder, user);
+        if (!nodeChangesFiles(node)) beforeState = await workdirState(user, folder);
       } catch (error) {
         this.active = null;
         throw error;
@@ -148,6 +152,7 @@ export class NodeTestManager {
         base,
         oldBase,
         beforeTree,
+        ...(beforeState ? { beforeState } : {}),
         state: "running",
         outcome: null,
         failureReason: null,
@@ -432,11 +437,23 @@ export class NodeTestManager {
     if (test.node.kind !== "human") {
       try {
         await deleteScratch(test.user, test.folder, test.node.scratchPaths, test.beforeTree);
-        if (!nodeChangesFiles(test.node)) {
-          const after: string = await this.treeOf(test.folder, test.user);
-          if (after !== test.beforeTree) {
-            await gitWorkResult(test.user, test.folder, ["reset", "--hard", test.head]);
-            await restoreState(test.user, test.folder, test.beforeTree);
+        if (!nodeChangesFiles(test.node) && test.beforeState) {
+          let afterState: WorkdirState;
+          try {
+            afterState = await workdirState(test.user, test.folder);
+          } catch (error) {
+            await restoreWorkdir(test.user, test.folder, test.beforeState).catch(() => undefined);
+            throw error;
+          }
+          let committed: boolean = false;
+          if (state === "completed" && afterState.head) {
+            for (const output of test.outputs) {
+              if (output.type === "sha" && output.content === afterState.head && await commitTreeMatches(test.user, test.folder, output.content, test.beforeTree)) committed = true;
+            }
+          }
+          const changedOutsideCommit: boolean = test.beforeState.tree !== afterState.tree || test.beforeState.config !== afterState.config || test.beforeState.ignored !== afterState.ignored;
+          if (changedOutsideCommit || (workdirStateChanged(test.beforeState, afterState) && !committed)) {
+            await restoreWorkdir(test.user, test.folder, test.beforeState, afterState);
             if (state === "completed") {
               test.failureReason = "READ_ONLY_VIOLATION";
               test.error = "The node changed files but is marked read-only.";

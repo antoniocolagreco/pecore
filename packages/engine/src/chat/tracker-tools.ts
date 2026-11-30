@@ -246,9 +246,14 @@ async function forgeReadAccount(ctx: TrackerContext, target: string, accountId?:
   throw new Error("Choose a GitHub or GitLab account.");
 }
 
+export function boundedText(value: string, limit = 200_000): { text: string; truncated: boolean } {
+  return value.length > limit ? { text: value.slice(0, limit), truncated: true } : { text: value, truncated: false };
+}
+
 function untrusted(value: unknown, field = "result"): unknown {
   const encoded: string = JSON.stringify(value ?? null);
-  if (encoded.length > 200_000) return { untrusted: true, truncated: true, excerpt: encoded.slice(0, 200_000) };
+  const bounded = boundedText(encoded);
+  if (bounded.truncated) return { untrusted: true, truncated: true, excerpt: bounded.text };
   return { untrusted: true, [field]: value };
 }
 

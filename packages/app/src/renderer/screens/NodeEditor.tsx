@@ -960,7 +960,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                             { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
                           ]} onValueChange={(value) => {
                             const next = FilesAccess.safeParse(value);
-                            if (next.success) updateFields({ filesAccess: next.data, ...(next.data === "write" ? { readOnly: undefined } : {}) });
+                            if (next.success) update("filesAccess", next.data);
                           }} />
                         </FieldFrame>
                         <Select label="Account Access" value={string(draft.account) || "@none"} options={options} error={accountError}

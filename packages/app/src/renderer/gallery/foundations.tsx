@@ -432,7 +432,7 @@ export function Surfaces() {
                 description={filesAccess === "none" ? "Runs in an empty folder." : filesAccess === "read" ? "Runs in the job's files and cannot change them." : "Runs in the job's files and passes a diff to later nodes."}>
                 <Segmented label="Files Access" value={filesAccess} options={[
                   { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
-                ]} onValueChange={(value) => { setFilesAccess(value); if (value === "write") setAllowWrites(true); }} />
+                ]} onValueChange={(value) => setFilesAccess(value)} />
               </FieldFrame>
               <Select label="Account Access" value={commandAccount} options={[
                 { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
@@ -460,7 +460,7 @@ export function Surfaces() {
                 { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
               ]} description={commandFilesAccessNote} />
               <FieldFrame>
-                <Switch label="Allow writes" checked disabled detail="Off: the node only reads, and chats run it without asking. On: chats ask you before each run." />
+                <Switch label="Allow writes" checked={false} disabled detail="Off: the node only reads, and chats run it without asking. On: chats ask you before each run." />
               </FieldFrame>
             </Stack></RowList>
           </FieldGroup>
