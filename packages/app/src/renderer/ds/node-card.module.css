@@ -85,11 +85,11 @@
 }
 
 .command {
-  --recipe-node-kind: var(--hue-teal);
+  --recipe-node-kind: var(--hue-green);
 }
 
 .human {
-  --recipe-node-kind: var(--hue-yellow);
+  --recipe-node-kind: var(--hue-amber);
 }
 
 .start {
