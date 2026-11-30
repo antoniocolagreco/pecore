@@ -11,7 +11,7 @@ const spec: Artifact = { type: "spec", jobId: "job", run: "spec", name: "spec.js
 
 function human(fields: Record<string, unknown>): HumanNode {
   const node = Node.parse({ name: "review", description: "Review the job", kind: "human", interface: "code-review",
-    outcomes: ["approve", "changes", "reject"], outputs: { changes: "feedback" }, ...fields });
+    outcomes: ["approved", "changes_requested", "rejected"], outputs: { changes_requested: "feedback" }, ...fields });
   if (node.kind !== "human") throw new Error("Expected a human node");
   return node;
 }
@@ -29,8 +29,8 @@ describe("human interfaces", () => {
 
   it("puts the interface, the shown files and the outcomes that take a note in the item", () => {
     const item = humanItem("run", "review", human({}), [diff, risk], "tree");
-    expect(item.subject).toMatchObject({ interface: "code-review", show: [diff, risk], notes: ["changes"], description: "Review the job" });
-    expect(item.choices).toEqual(["approve", "changes", "reject"]);
+    expect(item.subject).toMatchObject({ interface: "code-review", show: [diff, risk], notes: ["changes_requested"], description: "Review the job" });
+    expect(item.choices).toEqual(["approved", "changes_requested", "rejected"]);
   });
 
   it("asks the decision's question", () => {
@@ -39,8 +39,8 @@ describe("human interfaces", () => {
   });
 
   it("keeps the note only on outcomes that produce text", () => {
-    expect(humanResult(human({}), "changes", "rename x")).toEqual({ outcome: "changes", userNote: "rename x" });
-    expect(humanResult(human({}), "approve", "looks good")).toEqual({ outcome: "approve", userNote: null });
+    expect(humanResult(human({}), "changes_requested", "rename x")).toEqual({ outcome: "changes_requested", userNote: "rename x" });
+    expect(humanResult(human({}), "approved", "looks good")).toEqual({ outcome: "approved", userNote: null });
     expect(() => humanResult(human({}), "merge", null)).toThrow();
   });
 });

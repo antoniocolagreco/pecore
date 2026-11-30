@@ -161,8 +161,6 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
       createRepo: value.remote && value.url.trim() === repo?.url ? raw.createRepo ?? null : null,
       tracker: value.tracker === current?.tracker ? tracker : trackerAccount ? { provider: trackerAccount.provider, account: trackerAccount.value } : null,
     };
-    Reflect.deleteProperty(next, "limits");
-    Reflect.deleteProperty(next, "defaultRecipe");
     await call("saveDefinition", { params: { path }, body: { content: JSON.stringify(next, null, 2) + "\n", baseSha256: draft.sha256 } });
     setDraft(null);
     setSavedAt(Date.now());

@@ -7,7 +7,7 @@ export type Tone = "running" | "success" | "failed" | "warning" | "inactive" | "
 
 export type StateInfo = { label: string; tone: Tone; icon: string; detail: string | null; pulse: boolean };
 
-const needsYouRun = new Set(["human", "confirmation", "round_limit", "budget", "auth"]);
+const needsYouRun = new Set(["human", "confirmation", "round_limit", "auth"]);
 
 const reasonText: Record<string, string> = {
   concurrency: "No free slot",
@@ -21,7 +21,6 @@ const reasonText: Record<string, string> = {
   human: "Review",
   confirmation: "Confirmation",
   round_limit: "Round limit",
-  budget: "Budget limit",
   auth: "Login needed",
   AGENT_UNAVAILABLE: "Agent unavailable",
 };

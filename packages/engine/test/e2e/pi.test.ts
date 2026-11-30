@@ -49,7 +49,7 @@ describe.skipIf(!real)("pi connector with the user's existing login", () => {
       timeoutSec: 600,
     }));
     await writeFile(join(templates, "nodes", "agent-x.md"), "Create the file done.txt containing the single word ok. Do nothing else.\n");
-    await writeFile(join(templates, "recipes", "one-agent.json"), JSON.stringify({ name: "one-agent", description: "one agent", start: "x", successOutcomes: ["x:done"], nodes: { x: { use: "agent-x" } }, edges: [] }));
+    await writeFile(join(templates, "recipes", "one-agent.json"), JSON.stringify({ name: "one-agent", description: "one agent", start: "x", nodes: { x: { use: "agent-x" } }, edges: [], ends: [{ from: "x", on: "done", result: "succeeded" }] }));
     const home = join(root, "home");
     await mkdir(home, { recursive: true });
     await setTestConfiguration(home, "accounts", { accounts });

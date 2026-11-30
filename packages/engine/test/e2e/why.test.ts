@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { JobWaitingReason, WaitingReason } from "@pecore/schemas";
+import { jobRequest, jobRequestHash } from "../../src/jobs/request";
 import type { NewEvent } from "../../src/store/project-db";
 import { apiProject } from "../api-project";
 
-const recipe = { name: "reviewed", start: "write", successOutcomes: [], nodes: {}, edges: [] };
+const recipe = { name: "reviewed", start: "write", nodes: {}, edges: [] };
 
 function job(id: string, extra: Partial<{ parentJobId: string }> = {}): NewEvent {
+  const request = jobRequest({ key: id, title: `Job ${id}`, request: `Job ${id}`, recipe: recipe.name });
   return {
     jobId: id,
     type: "job.created",
-    payload: { title: `Job ${id}`, recipe, request: "", parentJobId: extra.parentJobId ?? null, baseBranch: "main", base: "0".repeat(40), target: "main", branch: `factory/${id}` },
+    payload: { title: `Job ${id}`, recipe, request, requestHash: jobRequestHash(request), parentJobId: extra.parentJobId ?? null, baseBranch: "main", base: "0".repeat(40), target: "main", branch: `factory/${id}` },
   };
 }
 
@@ -55,6 +57,27 @@ describe("why (G13): one blocking reason per waiting reason, through GET /jobs/:
     }
 
     expect(await call("whyJob", { params: { id: "parent" } })).toMatchObject({ state: "failed", reasons: [] });
+    await close();
+  });
+
+  it("names a human decision and a review by the item's interface", async () => {
+    const { engine, call, close } = await apiProject();
+    const db = engine.project("demo").ctx.db;
+    for (const [index, humanInterface] of ["decision", "code-review"].entries()) {
+      const id = `human-${index}`;
+      const nodeRunId = `${id}/ask#0`;
+      const itemId = `item-${index}`;
+      db.append([
+        job(id),
+        { jobId: id, type: "job.state_changed", payload: { state: "running", reason: null } },
+        { jobId: id, type: "node_run.created", payload: { nodeRunId, node: "ask", round: 0 } },
+        { jobId: id, type: "queue.added", payload: { itemId, kind: "human-node", subject: { interface: humanInterface }, subjectHash: "hash", choices: ["approved"] } },
+        { jobId: id, type: "node_run.state_changed", payload: { nodeRunId, state: "waiting", waitingReason: "human", resetAt: null, queueItemId: itemId, auth: null } },
+        { jobId: id, type: "job.state_changed", payload: { state: "waiting", reason: "human" } },
+      ]);
+      const why = await call("whyJob", { params: { id } });
+      expect(why.reasons[0]?.text).toContain(`Node ask waits for your ${humanInterface === "decision" ? "decision" : "review"} in the Inbox`);
+    }
     await close();
   });
 

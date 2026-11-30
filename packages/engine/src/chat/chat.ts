@@ -366,7 +366,7 @@ export class AgentChats {
     const key: string = JSON.stringify([user, account.connector, agents.connector(account.connector)]);
     const sessionKey: string = JSON.stringify([
       user, account.id, account.connector,
-      ...(agent.kind === "pm" && agent.id !== `legacy-${project}` ? [agent.id] : []),
+      ...(agent.kind === "pm" ? [agent.id] : []),
       ...(agent.kind === "pm" && agent.cardId !== defaultAgentId ? [agent.cardId] : []),
     ]);
     return { agent, profile, account, agents, user, key, sessionKey };

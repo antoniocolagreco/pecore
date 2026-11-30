@@ -165,9 +165,9 @@ export class JobExecutor {
 
   constructor(readonly ctx: ProjectContext) {
     this.services = new JobServices(ctx.dir, () => ctx.project.services, () => ctx.settings.servicesRuntime);
-    const requests = ctx.db.db.prepare("SELECT id, job_id FROM human_queue WHERE kind IN ('budget', 'engine-node', 'source-node', 'recipe-change', 'services', 'import') AND state = 'open'").all() as { id: string; job_id: string | null }[];
-    const runs = ctx.db.db.prepare("SELECT id, job_id FROM node_runs WHERE state = 'waiting' AND waiting_reason IN ('budget', 'confirmation')").all() as { id: string; job_id: string }[];
-    const jobs = ctx.db.db.prepare("SELECT id FROM jobs WHERE state = 'waiting' AND waiting_reason IN ('budget', 'confirmation')").all() as { id: string }[];
+    const requests = ctx.db.db.prepare("SELECT id, job_id FROM human_queue WHERE kind IN ('engine-node', 'recipe-change', 'services', 'import') AND state = 'open'").all() as { id: string; job_id: string | null }[];
+    const runs = ctx.db.db.prepare("SELECT id, job_id FROM node_runs WHERE state = 'waiting' AND waiting_reason = 'confirmation'").all() as { id: string; job_id: string }[];
+    const jobs = ctx.db.db.prepare("SELECT id FROM jobs WHERE state = 'waiting' AND waiting_reason = 'confirmation'").all() as { id: string }[];
     const queued = ctx.db.db.prepare(`SELECT j.id FROM jobs j WHERE j.state = 'queued' AND (
       EXISTS (SELECT 1 FROM events e LEFT JOIN human_queue q ON q.id = json_extract(e.payload, '$.recipeConfirmationId')
         WHERE e.job_id = j.id AND e.type = 'job.created' AND json_type(e.payload, '$.recipeConfirmationId') = 'text'
@@ -248,10 +248,6 @@ export class JobExecutor {
     return def;
   }
 
-  private byId(recipe: Recipe, nodes: Map<string, Node>): Map<string, Node> {
-    return new Map(Object.keys(recipe.nodes).map((id) => [id, this.nodeFor(recipe, id, nodes)]));
-  }
-
   private history(jobId: string): RunRecord[] {
     return this.runs(jobId)
       .filter((r) => r.state === "completed" && r.outcome !== null)
@@ -321,7 +317,7 @@ export class JobExecutor {
       const reentry: boolean = reentryPending(this.ctx.db.events(jobId), recipe.onBaseChanged);
       const d = reentry
         ? reenterOnBaseChange(recipe, history)!
-        : nextStep(recipe, this.byId(recipe, nodes), history, this.allowances(jobId));
+        : nextStep(recipe, history, this.allowances(jobId));
       if (d.kind === "end") {
         await this.finish(job, d.state, d.reason);
         return;
@@ -448,7 +444,7 @@ export class JobExecutor {
       name: setupJobId,
       description: "Create the remote repository",
       start: "create",
-      successOutcomes: node.outcomes.filter((o) => !node.failOutcomes.includes(o)).map((o) => `create:${o}`),
+      ends: node.outcomes.map((outcome) => ({ from: "create", on: outcome, result: node.failOutcomes.includes(outcome) ? "failed" as const : "succeeded" as const })),
       nodes: { create: { use: createRepo } },
     });
     const baseBranch = this.ctx.project.baseBranch;
@@ -630,7 +626,7 @@ export class JobExecutor {
       const last = runs.filter((r) => r.node === req).at(-1);
       if (!last) return false;
       const node = this.nodeFor(recipe, req, nodes);
-      const ok: boolean = isHumanNode(node) ? node.interface !== "decision" && (last.outcome === "approved" || last.outcome === "approve") : (last.outcome === "success" || last.outcome === "passed");
+      const ok: boolean = isHumanNode(node) ? node.interface !== "decision" && last.outcome === "approved" : last.outcome === "success";
       if (!ok || last.files_hash_before !== current || last.files_hash_after !== current) return false;
     }
     return true;
@@ -1203,7 +1199,7 @@ export class JobExecutor {
       if (!isHumanNode(node)) return;
       const pending: boolean = this.runs(jobId).some((run) => run.id === subject.nodeRunId && run.state === "waiting" && run.queue_item_id === itemId);
       if (!pending) throw new Error("the item changed or was resolved");
-      if (node.interface !== "decision" && (choice === "approved" || choice === "approve")) {
+      if (node.interface !== "decision" && choice === "approved") {
         const current: string = await filesHash(this.ctx.user, workdirOf(this.ctx.dir, jobId));
         if (current !== subject.filesHash) {
           this.ctx.db.append([{ jobId, type: "queue.resolved", payload: { itemId, state: "cancelled", choice: null, note: "The reviewed content changed." } }]);
@@ -1289,12 +1285,6 @@ export class JobExecutor {
   }
 
   async recoverAfterRestart(): Promise<void> {
-    const obsolete = this.ctx.db.db.prepare<[], { id: string; job_id: string }>(`
-      SELECT id, job_id FROM human_queue
-      WHERE kind = 'round-limit' AND state = 'open' AND json_extract(subject, '$.cap') = 'maxNodeRuns'`).all();
-    if (obsolete.length) this.ctx.db.append(obsolete.map(({ id, job_id }): NewEvent => ({
-      jobId: job_id, type: "queue.resolved", payload: { itemId: id, state: "cancelled", choice: null, note: "The recipe-wide limit was removed." },
-    })));
     for (const job of this.jobs()) {
       const runs: NodeRunRow[] = this.runs(job.id);
       const open: NodeRunRow[] = runs.filter((r) => r.state === "running");

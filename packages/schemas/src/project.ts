@@ -17,6 +17,8 @@ export const ProjectManagerIdentity = z.strictObject({
   agentId: Name.optional(),
 });
 export type ProjectManagerIdentity = z.infer<typeof ProjectManagerIdentity>;
+export const StoredProjectManager = ProjectManagerIdentity.extend({ agentId: Name });
+export type StoredProjectManager = z.infer<typeof StoredProjectManager>;
 
 export const projectManagers: readonly ProjectManagerIdentity[] = agentColors.map(({ agent, hue }) => ({ name: agent, color: hue }));
 
@@ -49,7 +51,7 @@ const ProjectDefinition = z
     variables: JsonSchemaObject.optional(),
     credentials: z.record(z.string(), z.string().min(1)).optional(),
     services: z.string().min(1).nullable().default(null),
-    pm: ProjectManagerIdentity.nullable().default(null),
+    pm: StoredProjectManager.nullable().default(null),
     tracker: z
       .object({
         provider: TrackerProvider,
@@ -63,15 +65,6 @@ const ProjectDefinition = z
   .superRefine((p, ctx) => {
     if (p.repo === null && p.createRepo !== null) ctx.addIssue({ code: "custom", path: ["createRepo"], message: "a local-only project has no createRepo" });
   });
-export const Project = z.preprocess((input: z.input<typeof ProjectDefinition> & { limits?: unknown; defaultRecipe?: unknown; source?: { node?: string; account?: string } | null }) => {
-  if (!input || typeof input !== "object" || (!Object.hasOwn(input, "limits") && !Object.hasOwn(input, "defaultRecipe") && !Object.hasOwn(input, "source"))) return input;
-  const current = { ...input };
-  const provider: string | undefined = { "github-issues": "github", "gitlab-issues": "gitlab", jira: "jira" }[input.source?.node ?? ""];
-  if (current.tracker === undefined && provider) Object.assign(current, { tracker: { provider, account: input.source?.account } });
-  delete current.source;
-  delete current.limits;
-  delete current.defaultRecipe;
-  return current;
-}, ProjectDefinition);
+export const Project = ProjectDefinition;
 export type Project = z.infer<typeof Project>;
-export type ProjectInput = z.input<typeof ProjectDefinition>;
+export type ProjectInput = Omit<z.input<typeof ProjectDefinition>, "pm"> & { pm?: ProjectManagerIdentity | null };

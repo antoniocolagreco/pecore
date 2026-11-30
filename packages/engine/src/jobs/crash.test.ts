@@ -60,13 +60,13 @@ describe("crash during delivery (G12, 4.8)", () => {
 });
 
 it.each([
-  { forge: "git", tool: "git", host: "git.example.com" },
-  { forge: "codecommit", tool: "aws", host: "git-codecommit.eu-south-1.amazonaws.com" },
-] as const)("pushes to $forge without running Write PR or producing a delivery artifact", async ({ forge, tool, host }) => {
+  { forge: "git", tool: "git", host: "git.example.com", awsProfile: undefined },
+  { forge: "codecommit", tool: "aws", host: "git-codecommit.eu-south-1.amazonaws.com", awsProfile: "default" },
+] as const)("pushes to $forge without running Write PR or producing a delivery artifact", async ({ forge, tool, host, awsProfile }) => {
   const { forge: remote, home, templates } = await forgeHome();
   await remote.createRepo("acme/shop");
   await appendFile(join(remote.dir, "home", ".gitconfig"), `[url "${join(remote.dir, "remotes")}/"]\n\tinsteadOf = https://${host}/\n`);
-  const account: ForgeAccount = { id: "remote", kind: "forge", forge, tool, host, user: "default", author: { name: "Test", email: "test@example.com" } };
+  const account: ForgeAccount = { id: "remote", kind: "forge", forge, tool, host, user: "default", ...(awsProfile && { awsProfile }), author: { name: "Test", email: "test@example.com" } };
   await setTestConfiguration(home, "accounts", { accounts: [account] });
   const engine: Engine = await Engine.start({ home, templates });
   try {

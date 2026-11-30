@@ -1,14 +1,9 @@
-import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Node, Recipe } from "@pecore/schemas";
 import { afterEach, expect, it, vi } from "vitest";
 import { forgeProject } from "../../test/forge-project";
-import { restoreAccountColumns } from "../../test/legacy-catalog";
-import { jobDefinitions } from "../definitions/snapshot";
-import { homePaths } from "../home/layout";
 import { Engine } from "../main";
-import { ChatsDb } from "../store/chats-db";
-import { ProjectDb } from "../store/project-db";
+import type { ProjectDb } from "../store/project-db";
 import { gitApp } from "../workdir/git-as";
 
 type CheckRun = { node: string; reset_at: number | null; wait_deadline_at: number | null; outcome: string | null };
@@ -48,7 +43,13 @@ it("runs a correction with the CI report and completes delivery after the next c
         { from: "push", on: "success", to: "pr" }, { from: "pr", on: "success", to: "ci" },
         { from: "ci", on: "failure", to: "fix" }, { from: "fix", on: "done", to: "commit" },
       ],
-      successOutcomes: ["ci:success"],
+      ends: [
+        { from: "commit", on: "failure", result: "failed" },
+        { from: "push", on: "failure", result: "failed" },
+        { from: "pr", on: "failure", result: "failed" },
+        { from: "ci", on: "success", result: "succeeded" },
+        { from: "ci", on: "timeout", result: "not_delivered" },
+      ],
     });
     engine.catalog.saveRecipe(recipe);
     engine.catalog.saveNode(Node.parse({
@@ -90,61 +91,6 @@ it("runs a correction with the CI report and completes delivery after the next c
   }
 }, 35000);
 
-it("starts a saved delivery with its migrated account commands and CI setting", async () => {
-  const fixture = await forgeProject();
-  let engine: Engine = fixture.engine;
-  try {
-    await engine.pauseAll();
-    const job: string = await engine.createJob("shop", { title: "Migrate a queued delivery", request: "x" });
-    const projectPath: string = join(engine.project("shop").ctx.dir, "pecore.db");
-    await engine.shutdown();
-
-    const chats = new ChatsDb(homePaths(fixture.home).chatsDb);
-    try {
-      restoreAccountColumns(chats.db);
-      chats.db.exec(`UPDATE catalog_version SET format = '18';
-        UPDATE catalog_recipes SET ci_after = 'pr', ci_on = 'success', ci_interval_sec = 30, ci_timeout_sec = 120,
-          ci_max_corrections = 0, shipped = 0 WHERE name = 'deliver';
-        UPDATE catalog_recipe_lists SET value = 'pr:ci_passed' WHERE recipe = 'deliver' AND field = 'successOutcomes';
-        INSERT INTO catalog_recipe_lists VALUES ('deliver', 'ciChecks', 0, 'tests');
-        UPDATE schema_version SET version = 44`);
-    } finally {
-      chats.close();
-    }
-    const projectDb = new ProjectDb(projectPath);
-    try {
-      restoreAccountColumns(projectDb.db);
-      const ci: string = JSON.stringify({ after: "pr", on: "success", intervalSec: 30, timeoutSec: 120, maxCorrections: 0, checks: ["tests"] });
-      projectDb.db.prepare(`UPDATE jobs SET recipe = json_set(recipe, '$.ci', json(?), '$.successOutcomes[0]', 'pr:ci_passed') WHERE id = ?`).run(ci, job);
-      projectDb.db.prepare(`UPDATE events SET payload = json_set(payload,
-        '$.recipe.ci', json(?), '$.recipe.successOutcomes[0]', 'pr:ci_passed',
-        '$.definitions.nodes.git-push.definition.kind', 'repository',
-        '$.definitions.nodes.open-pr.definition.kind', 'repository') WHERE job_id = ? AND type = 'job.created'`).run(ci, job);
-      projectDb.db.exec("UPDATE schema_version SET version = 44");
-    } finally {
-      projectDb.close();
-    }
-
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    engine = await Engine.start({ home: fixture.home, templates: fixture.templates });
-    const { ctx, executor } = engine.project("shop");
-    const commit: string = await until(() => executor.job(job).waiting_reason === "node_wait"
-      ? fixture.forge.remoteHead("acme/shop", executor.job(job).branch) ?? undefined : undefined);
-    const snapshot = jobDefinitions(ctx.db, job)!;
-    expect(snapshot.nodes["git-push"]?.definition).toMatchObject({ kind: "command", account: "gh-test" });
-    expect(snapshot.nodes["open-pr"]?.definition).toMatchObject({ kind: "command", account: "gh-test" });
-    const check: string = ctx.defs.recipes.get("deliver")!.nodes["check-ci"]!.use;
-    expect(snapshot.nodes[check]?.definition).toMatchObject({ kind: "command", account: "project.account" });
-    expect(ctx.defs.errors).toEqual([]);
-    await fixture.forge.set({ checks: { [commit]: [{ name: "tests", bucket: "pass", link: "" }, { name: "other", bucket: "pending", link: "" }] } });
-    await vi.advanceTimersByTimeAsync(30_000);
-    await until(() => executor.job(job).state === "succeeded");
-    expect((await fixture.forge.state()).prs).toHaveLength(1);
-  } finally {
-    await engine.shutdown();
-  }
-}, 20000);
-
 it("routes unfinished CI to the timeout outcome at the node deadline", async () => {
   const { engine } = await forgeProject();
   try {
@@ -152,7 +98,7 @@ it("routes unfinished CI to the timeout outcome at the node deadline", async () 
     engine.catalog.saveNode(Node.parse({ ...engine.catalog.node("check-ci"), wait: { intervalSec: 30, timeoutSec: 15 } }));
     const delivery: Recipe = engine.catalog.recipe("deliver")!;
     engine.catalog.saveRecipe(Recipe.parse({
-      ...delivery, successOutcomes: [], nodes: { ...delivery.nodes, ci: { use: "check-ci", reads: ["pr"] } },
+      ...delivery, nodes: { ...delivery.nodes, ci: { use: "check-ci", reads: ["pr"] } },
       edges: [...delivery.edges, { from: "pr", on: "success", to: "ci" }],
       ends: [
         { from: "commit", on: "failure", result: "failed" },

@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { monotonicFactory } from "ulid";
 import type { ChatActionView, ChatAttachmentView, ChatMessageView, ChatReference, ChatSender } from "@pecore/schemas";
-import { migrate } from "./migrate";
+import { createSchema } from "./schema";
 
 const ulid = monotonicFactory();
 
@@ -33,15 +33,11 @@ export class ChatsDb {
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("foreign_keys = ON");
     this.db.pragma("busy_timeout = 5000");
-    migrate(this.db, "chats-");
+    createSchema(this.db, "chats");
   }
 
   close(): void {
     this.db.close();
-  }
-
-  version(): number {
-    return (this.db.prepare("SELECT version FROM schema_version").get() as { version: number }).version;
   }
 
   agentContext(agentId: string): string {

@@ -142,7 +142,7 @@ export function Section({ id, title, description, actions, leading, badge, plain
         </div>
         {actions && <div className={s.sectionActions}>{actions}</div>}
       </header>
-      {plain ? children : <Card padded>{children}</Card>}
+      {plain ? children : <Card padded><div className={s.sectionBody}>{children}</div></Card>}
     </section>
   );
 }

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { JobDefinitions } from "./job-definitions";
 import type { NodeInput } from "./node";
-import { AgentNode, automaticOutputs, Node, placeholderEnvName, recipeNodeOutcomes, unknownPlaceholders, upgradeLegacyNode } from "./node";
+import { AgentNode, automaticOutputs, Node, placeholderEnvName, recipeNodeOutcomes, unknownPlaceholders } from "./node";
 
 const githubPr = {
   name: "github-pr",
@@ -36,7 +35,7 @@ const builder = {
   timeoutSec: 3600,
 };
 
-const review = { name: "review", description: "Review the job", kind: "human", interface: "code-review", outcomes: ["approve", "changes", "reject"], outputs: { changes: "feedback" } };
+const review = { name: "review", description: "Review the job", kind: "human", interface: "code-review", outcomes: ["approved", "changes_requested", "rejected"], outputs: { changes_requested: "feedback" } };
 
 const poll = {
   name: "poll", description: "Poll a condition", kind: "command", script: "true",
@@ -71,12 +70,7 @@ describe("node schema", () => {
     expect(empty.kind === "agent" && empty.outputs).toEqual({});
   });
 
-  it("validates agent session values and reads older agent definitions", () => {
-    const node: Node = Node.parse({ ...builder, resume: true, agentContext: "isolated" });
-    expect(node).toMatchObject({ agentSession: "new" });
-    expect(node).not.toHaveProperty("resume");
-    expect(node).not.toHaveProperty("agentContext");
-    expect(Node.parse({ ...builder, agentContext: "shared" })).toMatchObject({ agentSession: "job" });
+  it("validates agent session values", () => {
     for (const agentSession of ["job", "node", "new"]) {
       expect(Node.parse({ ...builder, agentSession })).toMatchObject({ agentSession });
     }
@@ -108,31 +102,16 @@ describe("node schema", () => {
     expect(issues({ ...githubPr, probe: undefined })).toEqual([]);
   });
 
-  it("accepts an optional account and rejects the former credential fields and node kind", () => {
+  it("accepts an optional account and rejects unknown Command fields", () => {
     const command: NodeInput = { name: "check", description: "Run a check", kind: "command", script: "true",
       changesFiles: false, timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }] };
     expect(issues({ ...command, script: "" })).toContain("script: Enter a command script.");
     expect(issues(command)).toEqual([]);
     expect(issues({ ...command, account: "gh-user" })).toEqual([]);
     expect(issues({ ...command, account: "gh-user", changesFiles: true })).toContain("changesFiles: Commands with an account run outside the work folder.");
-    expect(Node.parse({ ...command, command: ["true"] })).toMatchObject({ script: "exec 'true'" });
-    for (const removed of [{ kind: "repository" }, { credentials: ["gh-user"] }, { runsAs: "engine" }, { probe: ["true"] }]) {
-      expect(Node.safeParse({ ...command, ...removed }).success).toBe(false);
+    for (const unknown of [{ command: ["true"] }, { kind: "repository" }, { credentials: ["gh-user"] }, { runsAs: "engine" }, { probe: ["true"] }]) {
+      expect(Node.safeParse({ ...command, ...unknown }).success).toBe(false);
     }
-  });
-
-  it("converts old Command argument arrays and saved script names", () => {
-    const legacy = {
-      name: "check", description: "Run a check", kind: "command",
-      changesFiles: false, timeoutSec: 30, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
-    };
-    expect(upgradeLegacyNode({ ...legacy, command: ["echo", "{params.dir}"] }, {})).toMatchObject({
-      script: 'exec \'echo\' \'\'"${PECORE_PARAMS_DIR}"\'\'',
-    });
-    expect(upgradeLegacyNode({ ...legacy, command: ["echo", "{params.dir}"] }, {})).not.toHaveProperty("command");
-    expect(upgradeLegacyNode({ ...legacy, script: "check.sh" }, { "check.sh": "echo checked\n" })).toMatchObject({
-      script: "echo checked\n",
-    });
   });
 
   it("rejects failOutcomes and rule outcomes not in outcomes", () => {
@@ -171,35 +150,6 @@ describe("node schema", () => {
   });
 });
 
-it("rejects the former CLI Tracker kind", () => {
-  const input = { kind: "tracker", name: "read-ticket", description: "Read a ticket", provider: "github",
-    account: "project.account", script: "echo checked", outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }] };
-  expect(Node.safeParse(input).success).toBe(false);
-});
-
-it("rejects the former MCP Tracker kind", () => {
-  const node = { kind: "tracker", mode: "mcp", provider: "jira", name: "jira-mcp", description: "Read Jira",
-    server: "atlassian", tool: "getJiraIssue", account: "atlassian", arguments: { cloudId: "{params.cloudId}" },
-    outcomes: ["done"], outputs: { done: "document" }, outcomeRules: [{ exitCode: 0, outcome: "done" }] };
-  expect(Node.safeParse(node).success).toBe(false);
-});
-
-it("reads a saved delivery with its old script and repeat check", () => {
-  const old: Record<string, unknown> = {
-    name: "publish", kind: "command", description: "Publish the branch", runsAs: "engine",
-    credentials: ["gh-user"], script: "publish.sh", probe: { script: "check.sh" },
-    timeoutSec: 30, changesFiles: false, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
-  };
-  const snapshot: JobDefinitions = JobDefinitions.parse({
-    recipeHash: "a".repeat(64),
-    nodes: { publish: { definition: old, sidecars: { "publish.sh": "gh pr create", "check.sh": "gh pr view" }, hash: "b".repeat(64) } },
-  });
-  expect(snapshot.nodes.publish?.definition).toMatchObject({
-    kind: "command", account: "gh-user", script: "gh pr create", probe: { script: "check.sh" },
-  });
-  expect(snapshot.nodes.publish?.sidecars["check.sh"]).toBe("gh pr view");
-});
-
 describe("human node", () => {
   it("chooses an interface and removes kind tags", () => {
     expect(issues({ ...review, interface: undefined }).length).toBeGreaterThan(0);
@@ -208,17 +158,17 @@ describe("human node", () => {
     expect(decision).toMatchObject({ kind: "human", interface: "decision", tags: ["decision"] });
   });
 
-  it("gives review interfaces result names and reads legacy reviews", () => {
+  it("gives review interfaces result names", () => {
     expect(issues(review)).toEqual([]);
     expect(issues({ ...review, interface: "report-review", outcomes: ["approved", "changes_requested", "rejected"], outputs: { changes_requested: "feedback" } })).toEqual([]);
     expect(issues({ ...review, outcomes: ["approve", "reject"], outputs: {} })).toEqual(["outcomes: Code review needs approved, changes_requested, rejected"]);
   });
 
   it("lets a person write feedback or a code review", () => {
-    expect(issues({ ...review, outputs: { changes: "code_analysis" } })).toEqual(["outputs.changes: Choose feedback or a code review for human input."]);
+    expect(issues({ ...review, outputs: { changes_requested: "code_analysis" } })).toEqual(["outputs.changes_requested: Choose feedback or a code review for human input."]);
   });
 
-  it("rejects the old mode, view and answer fields", () => {
+  it("rejects unknown human fields", () => {
     expect(issues({ ...review, mode: "review" }).length).toBeGreaterThan(0);
     expect(issues({ ...review, reviewView: "code" }).length).toBeGreaterThan(0);
     expect(issues({ ...review, answer: true }).length).toBeGreaterThan(0);

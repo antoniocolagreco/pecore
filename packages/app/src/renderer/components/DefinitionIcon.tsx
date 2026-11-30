@@ -10,11 +10,9 @@ import type { IconOption } from "../ds/select";
 export type DefinitionType = "node" | "recipe";
 type IconLibrary = ReadonlyMap<string, string>;
 export const defaultDefinitionIcon: Record<DefinitionType, string> = { node: "node-default", recipe: "recipe-default" };
-const previousDefinitionIcons: Readonly<Record<string, string>> = { "node-spec-writer": "node-spec-reviewer", "node-human-review": "node-human-code-review" };
 
 export function definitionIconName(icons: IconLibrary | undefined, type: DefinitionType, name: string): string {
-  const legacyName: string = `${type}-${name}`;
-  const currentName: string = previousDefinitionIcons[legacyName] ?? legacyName;
+  const currentName: string = `${type}-${name}`;
   return icons?.has(currentName) ? currentName : defaultDefinitionIcon[type];
 }
 

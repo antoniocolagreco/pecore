@@ -4,7 +4,7 @@ import type { ArchiveReview, ArchiveRisk } from "@pecore/schemas";
 import type { Engine } from "../main";
 import { ProjectDb } from "../store/project-db";
 import type { Manifest } from "./archive";
-import { historyArtifacts, historyLogs, migrateHistory } from "./history";
+import { historyArtifacts, historyLogs, validateHistory } from "./history";
 import { withProjectArchive } from "./import";
 import { reviewWithModel } from "./review-model";
 import type { ReviewInput } from "./review-model";
@@ -89,7 +89,7 @@ export async function reviewProjectContents(engine: Engine, dir: string, manifes
     const source: string = join(dir, path);
     const size: number = (await lstat(source)).size;
     if (path === "pecore.db") {
-      migrateHistory(source, manifest.logs);
+      validateHistory(source, manifest.logs);
       const project: ProjectDb = new ProjectDb(source);
       try {
         const text: string | null = historyText(project);

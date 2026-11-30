@@ -22,15 +22,12 @@ const negative: ReadonlySet<string> = new Set(["rejected", "reject", "deny", "st
 
 export const queueKindLabel: Record<QueueItemView["kind"], string> = {
   "human-node": "Human step",
-  "ci-head": "Pull request head changed",
   "engine-node": "Engine node",
-  "source-node": "Retired ticket integration",
   "recipe-change": "Recipe change",
   import: "Import",
   services: "Services",
   ticket: "Untrusted ticket",
   "round-limit": "Round limit",
-  budget: "Budget limit",
   "agent-question": "Agent question",
   outbound: "Comment to post",
 };

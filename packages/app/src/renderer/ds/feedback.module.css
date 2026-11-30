@@ -352,6 +352,13 @@
   color: var(--text-2);
 }
 
+.sectionBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+
 .sectionActions {
   display: flex;
   flex: none;

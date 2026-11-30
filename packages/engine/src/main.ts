@@ -4,13 +4,12 @@ import { lstat, mkdir, readdir, realpath, rename, rm } from "node:fs/promises";
 import { applyTraverseAcls } from "./osuser/acl";
 import { cpus, homedir } from "node:os";
 import { join, relative } from "node:path";
-import { removeAs } from "./workdir/fs-as";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
 import { appName, assistantAgentId, BuiltInHarness, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, Hue, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
 import { listOptions, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
-import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, Tiers, WhyView } from "@pecore/schemas";
+import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, WhyView } from "@pecore/schemas";
 import type { AccountDiscovery } from "@pecore/schemas";
 import { HttpError } from "./api/server";
 import type { CompleteProjectImportBody, ExportProjectBody, ExportProjectResult, ImportProjectBody, ImportProjectPreview, ImportProjectResult } from "@pecore/schemas";
@@ -37,12 +36,12 @@ import { startWatch } from "./jobs/merge-watch";
 import { resumeOrders } from "./jobs/plan";
 import type { CreateJob } from "./jobs/create";
 import { homePaths, initHome } from "./home/layout";
-import { closeHome, moveLegacyFolders } from "./home/legacy";
+import { closeHome } from "./home/close";
 import { detectHarness, ensureBuiltInAgents, findHarness, registerHarnessAccount, saveHarnessProfiles } from "./home/autosetup";
 import { takeLock } from "./home/lock";
 import { beginProject, cancelCreation, finishProject, prepareRepo, readCreation, repoCreated, repoHost, setupJobId } from "./projects/create";
 import type { CreateOptions } from "./projects/create";
-import { checkProjectFolder, removeStagedProjectFolder, restoreProjectFolder, stageProjectFolder } from "./projects/delete";
+import { checkProjectFolder, removeProjectWorkdirs, removeStagedProjectFolder, restoreProjectFolder, stageProjectFolder } from "./projects/delete";
 import type { StagedProjectFolder } from "./projects/delete";
 import { readGitAuthor } from "./workdir/git-as";
 import { appUser, baseEnv } from "./runners/process";
@@ -128,7 +127,6 @@ export class Engine extends EventEmitter {
     const p = homePaths(this.opts.home);
     await initHome(this.opts.home);
     this.releaseLock = await takeLock(p.lock);
-    await moveLegacyFolders(this.opts.home, await protectedUserExists()).catch((e: unknown) => console.error("moving old folders into PECORE_HOME:", e));
     await closeHome(this.opts.home);
     let global: Global;
     try {
@@ -239,7 +237,7 @@ export class Engine extends EventEmitter {
     for (const id of new Set([...this.creating.keys(), ...this.projectErrors.keys()])) {
       if (id === exceptId || this.projects.has(id)) continue;
       try {
-        const db = new ProjectDb(join(this.projectDir(id), "pecore.db"), this.catalog.db);
+        const db = new ProjectDb(join(this.projectDir(id), "pecore.db"));
         try {
           const folder: string | null = db.definition.read()?.folder ?? null;
           if (folder !== null) folders.add(folder);
@@ -265,18 +263,14 @@ export class Engine extends EventEmitter {
     return this.agentDefinitions.agents.find((agent): agent is NodeAgent => agent.kind === "agent" && agent.id === id);
   }
 
-  managerId(project: string, pm: ProjectManagerIdentity): string {
-    return pm.agentId ?? `legacy-${project}`;
-  }
-
   chatAgent(project?: string | null): ChatAgent | undefined {
     if (project == null) {
       const card: NodeAgent | undefined = this.catalogAgent(assistantAgentId);
       return card && { ...card, kind: "assistant" };
     }
     const pm: ProjectManagerIdentity | null | undefined = this.projects.get(project)?.ctx.project.pm;
-    if (!pm) return undefined;
-    const id: string = this.managerId(project, pm);
+    if (!pm?.agentId) return undefined;
+    const id: string = pm.agentId;
     const identity: ProjectManagerAgent | undefined = this.agentDefinitions.agents.find((agent): agent is ProjectManagerAgent => agent.kind === "pm" && agent.id === id);
     const selected: NodeAgent | undefined = identity && this.catalogAgent(identity.cardId);
     const card: NodeAgent | undefined = selected ?? this.catalogAgent(defaultAgentId);
@@ -968,7 +962,7 @@ export class Engine extends EventEmitter {
       this.projectErrors.set(id, [{ file: path, path: "", message: "project database not found" }]);
       return;
     }
-    const db: ProjectDb = new ProjectDb(path, this.catalog.db);
+    const db: ProjectDb = new ProjectDb(path);
     const stored = db.definition.read();
     const project: Project | null = stored ? await this.prepareProjectAccount(stored, db) : null;
     const loaded: Awaited<ReturnType<typeof loadProject>> = await loadProject(dir, templates, project, { global: this.catalog, project: db.catalog });
@@ -1133,7 +1127,7 @@ export class Engine extends EventEmitter {
     });
   }
 
-  projectManagerIdentity(project: string): ProjectManagerIdentity | null {
+  projectManagerIdentity(project: string): StoredProjectManager | null {
     const agent = this.chatAgent(project);
     return agent?.kind === "pm" ? { agentId: agent.id, name: agent.name, color: agent.color } : null;
   }
@@ -1158,11 +1152,19 @@ export class Engine extends EventEmitter {
 
   private async assignProjectManager(id: string): Promise<void> {
     const { ctx } = this.project(id);
-    const current: ProjectManagerIdentity | null = ctx.project.pm;
+    const current: StoredProjectManager | null = ctx.project.pm;
     const used: ProjectManagerIdentity[] = this.projectManagers(id);
-    const resolved: ProjectManagerIdentity | null = this.projectManagerIdentity(id);
-    if (current && resolved && !used.some(({ agentId }) => agentId === resolved.agentId) && !projectManagerClash(resolved, used)) return;
-    const pm: ProjectManagerIdentity = { ...this.projectManagerFor(null, id), agentId: `pm-${randomUUID()}` };
+    const resolved: StoredProjectManager | null = this.projectManagerIdentity(id);
+    if (resolved && !used.some(({ agentId }) => agentId === resolved.agentId) && !projectManagerClash(resolved, used)) {
+      if (current && (current.name !== resolved.name || current.color !== resolved.color)) await this.saveProjectManager(id, resolved);
+      return;
+    }
+    const kept: StoredProjectManager | null = current && !projectManagerClash(current, used) ? current : null;
+    const identity: ProjectManagerIdentity = kept ?? this.projectManagerFor(null, id);
+    await this.saveProjectManager(id, { ...identity, agentId: `pm-${randomUUID()}` });
+  }
+
+  private async saveProjectManager(id: string, pm: StoredProjectManager): Promise<void> {
     const path: string = `projects/${id}/project.json`;
     const definitions = definitionOperations(this).handlers;
     const file = await definitions.getDefinition({ params: { path }, body: undefined, query: undefined });
@@ -1172,7 +1174,7 @@ export class Engine extends EventEmitter {
 
   async createProject(input: ProjectInput): Promise<void> {
     const project = await this.withConfiguration(async () => {
-      const pm: ProjectManagerIdentity = { ...this.projectManagerFor(input.pm), agentId: `pm-${randomUUID()}` };
+      const pm: StoredProjectManager = { ...this.projectManagerFor(input.pm), agentId: `pm-${randomUUID()}` };
       const project = await beginProject(this.opts.home, { ...input, pm }, this.createOptions(), this.projectFolders(input.id));
       await this.openProject(project.id);
       this.setCreating(project.id, { step: 3, error: null });
@@ -1303,7 +1305,7 @@ export class Engine extends EventEmitter {
       if (failures.length > 0) throw new Error(failures.join("; "));
       await p.executor.close();
       executorClosed = true;
-      if (p.ctx.user !== appUser) await removeAs(p.ctx.user, p.ctx.dir, "work");
+      if (p.ctx.user !== appUser) await removeProjectWorkdirs(p.ctx.user, p.ctx.dir);
       p.ctx.db.close();
       dbClosed = true;
       stagedDir = join(homePaths(this.opts.home).projects, `.delete-${id}-${randomUUID()}`);

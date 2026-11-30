@@ -180,39 +180,34 @@ export function checkRecipe(recipe: Recipe, nodes: Map<string, Node>, remote: bo
     const outcomes = nodeOutcomes(recipe, e.from, resolved.get(e.from)!);
     if (!outcomes.includes(e.on)) issues.push({ path: `edges.${i}.on`, message: `${stepTitle(recipe, e.from)} has no ${outcomeTitle(e.on)} outcome. Choose another outcome for this connection.` });
   }
-  for (const [i, s] of recipe.successOutcomes.entries()) {
-    const [id, outcome] = s.split(":") as [string, string];
-    const node = resolved.get(id);
-    if (!node) continue;
-    if (!nodeOutcomes(recipe, id, node).includes(outcome)) issues.push({ path: `successOutcomes.${i}`, message: `${stepTitle(recipe, id)} has no ${outcomeTitle(outcome)} outcome. Choose another outcome for this connection.` });
-    if (node.failOutcomes.includes(outcome)) issues.push({ path: `successOutcomes.${i}`, message: `${stepTitle(recipe, id)} reports ${outcomeTitle(outcome)} as a failure. Choose another outcome to end the job successfully.` });
-  }
   const live = reachable(recipe);
   for (const id of Object.keys(recipe.nodes)) if (!live.has(id)) issues.push({ path: `nodes.${id}`, message: `Connect ${stepTitle(recipe, id)} to the flow from Start or the base-change step.` });
-  if (recipe.ends !== undefined) {
-    const canEnd = new Set<string>();
-    for (const [index, end] of recipe.ends.entries()) {
-      if (nodeOutcomes(recipe, end.from, resolved.get(end.from)!).includes(end.on)) canEnd.add(end.from);
-      else issues.push({ path: `ends.${index}.on`, message: `${stepTitle(recipe, end.from)} has no ${outcomeTitle(end.on)} outcome. Choose another outcome for this connection to End.` });
+  const canEnd = new Set<string>();
+  for (const [index, end] of (recipe.ends ?? []).entries()) {
+    const node = resolved.get(end.from)!;
+    if (nodeOutcomes(recipe, end.from, node).includes(end.on)) canEnd.add(end.from);
+    else issues.push({ path: `ends.${index}.on`, message: `${stepTitle(recipe, end.from)} has no ${outcomeTitle(end.on)} outcome. Choose another outcome for this connection to End.` });
+    if (end.result === "succeeded" && (end.on === "stale" || node.failOutcomes.includes(end.on))) {
+      issues.push({ path: `ends.${index}.result`, message: `${stepTitle(recipe, end.from)} reports ${outcomeTitle(end.on)} as a failure. Choose another result for this connection to End.` });
     }
-    for (let changed: boolean = true; changed;) {
-      changed = false;
-      for (const edge of recipe.edges) {
-        if (canEnd.has(edge.to) && !canEnd.has(edge.from)) {
-          canEnd.add(edge.from);
-          changed = true;
-        }
+  }
+  for (let changed: boolean = true; changed;) {
+    changed = false;
+    for (const edge of recipe.edges) {
+      if (canEnd.has(edge.to) && !canEnd.has(edge.from)) {
+        canEnd.add(edge.from);
+        changed = true;
       }
     }
-    for (const id of live) {
-      const outcomes: string[] = nodeOutcomes(recipe, id, resolved.get(id)!);
-      const missing: string[] = outcomes.filter((outcome) => {
-        const key: string = `${id}:${outcome}`;
-        return !edgeKeys.has(key) && !endKeys.has(key);
-      });
-      if (missing.length) issues.push({ path: `nodes.${id}`, message: `Connect the remaining outcomes of ${stepTitle(recipe, id)} to another step or End (${missing.map(outcomeTitle).join(", ")}).` });
-      if (!canEnd.has(id)) issues.push({ path: `nodes.${id}`, message: `Add a path from ${stepTitle(recipe, id)} to End.` });
-    }
+  }
+  for (const id of live) {
+    const outcomes: string[] = nodeOutcomes(recipe, id, resolved.get(id)!);
+    const missing: string[] = outcomes.filter((outcome) => {
+      const key: string = `${id}:${outcome}`;
+      return !edgeKeys.has(key) && !endKeys.has(key);
+    });
+    if (missing.length) issues.push({ path: `nodes.${id}`, message: `Connect the remaining outcomes of ${stepTitle(recipe, id)} to another step or End (${missing.map(outcomeTitle).join(", ")}).` });
+    if (!canEnd.has(id)) issues.push({ path: `nodes.${id}`, message: `Add a path from ${stepTitle(recipe, id)} to End.` });
   }
   issues.push(...readIssues(recipe, resolved, live));
   return issues;

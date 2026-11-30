@@ -1,5 +1,6 @@
 import { Children } from "react";
 import type { CSSProperties, ReactNode, Ref } from "react";
+import { FieldRowContext } from "./field";
 import s from "./layout.module.css";
 
 function cx(...names: (string | false | undefined)[]): string {
@@ -53,8 +54,10 @@ export function RowList({ label, action, children }: { label?: string; action?: 
 
 export function FieldRow({ fields, action, label, children }: { fields: number; action?: ReactNode; label?: string; children: ReactNode }) {
   const style = { "--fields": fields } as CSSProperties;
-  return <div className={s.fieldRow} style={style} role={label ? "group" : undefined} aria-label={label}>
-    {children}
-    {action ? <div className={s.fieldRowAction}>{action}</div> : <span />}
-  </div>;
+  return <FieldRowContext.Provider value>
+    <div className={s.fieldRow} style={style} role={label ? "group" : undefined} aria-label={label}>
+      {children}
+      {action && <div className={s.fieldRowAction}>{action}</div>}
+    </div>
+  </FieldRowContext.Provider>;
 }

@@ -5,16 +5,16 @@ import { defineConfig } from "electron-vite";
 
 const workspace = ["@pecore/engine", "@pecore/schemas", "@pecore/agents"];
 
-const copyMigrations = {
-  name: "pecore-copy-migrations",
+const copySchema = {
+  name: "pecore-copy-schema",
   async writeBundle(options: { dir?: string }) {
-    await cp(resolve(import.meta.dirname, "../engine/src/store/migrations"), resolve(options.dir ?? "out/main", "migrations"), { recursive: true });
+    await cp(resolve(import.meta.dirname, "../engine/src/store/schema"), resolve(options.dir ?? "out/main", "schema"), { recursive: true });
   },
 };
 
 export default defineConfig({
   main: {
-    plugins: [copyMigrations],
+    plugins: [copySchema],
     build: {
       externalizeDeps: { exclude: workspace },
       rollupOptions: {

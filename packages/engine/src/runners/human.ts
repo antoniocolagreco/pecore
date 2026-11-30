@@ -32,7 +32,7 @@ export function humanItem(nodeRunId: string, recipeNodeId: string, node: HumanNo
     filesHash,
     show,
     job,
-    ...(node.interface === "code-review" && (node.outputs.changes_requested ?? node.outputs.changes) === "code_review" ? { inlineReview: true as const } : {}),
+    ...(node.interface === "code-review" && node.outputs.changes_requested === "code_review" ? { inlineReview: true as const } : {}),
     notes: node.outcomes.filter((outcome) => ["feedback", "code_review"].includes(node.outputs[outcome] ?? "")),
   };
   return { kind: "human-node" as const, subject, subjectHash: subjectHash(subject), choices: [...node.outcomes] };

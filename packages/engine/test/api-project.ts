@@ -23,11 +23,16 @@ const reviewed = {
   name: "reviewed",
   description: "write, human review, commit",
   start: "write",
-  successOutcomes: ["commit:success"],
   nodes: { write: { use: "write-hello" }, human: { use: "human-code-review" }, commit: { use: "git-commit" } },
   edges: [
     { from: "write", on: "done", to: "human" },
     { from: "human", on: "approved", to: "commit" },
+  ],
+  ends: [
+    { from: "human", on: "changes_requested", result: "not_delivered" },
+    { from: "human", on: "rejected", result: "not_delivered" },
+    { from: "commit", on: "success", result: "succeeded" },
+    { from: "commit", on: "failure", result: "failed" },
   ],
 };
 

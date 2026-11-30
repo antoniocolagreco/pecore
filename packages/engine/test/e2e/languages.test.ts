@@ -71,12 +71,18 @@ const shape = (name: string, write: string, check: string, test: string) => ({
   name,
   description: "write, type check, test, commit",
   start: "write",
-  successOutcomes: ["commit:success"],
   nodes: { write: { use: write }, check: { use: check }, test: { use: test }, commit: { use: "git-commit", requires: ["check", "test"] } },
   edges: [
     { from: "write", on: "done", to: "check" },
     { from: "check", on: "success", to: "test" },
     { from: "test", on: "success", to: "commit" },
+  ],
+  ends: [
+    { from: "check", on: "failure", result: "failed" },
+    { from: "test", on: "failure", result: "failed" },
+    { from: "commit", on: "success", result: "succeeded" },
+    { from: "commit", on: "failure", result: "failed" },
+    { from: "commit", on: "stale", result: "failed" },
   ],
 });
 

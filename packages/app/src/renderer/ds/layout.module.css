@@ -119,15 +119,18 @@
 .fieldRow {
   display: grid;
   grid-template-columns: repeat(var(--fields), minmax(0, 1fr)) auto;
+  grid-template-rows: repeat(4, auto);
   align-items: start;
-  gap: var(--space-field);
+  column-gap: var(--space-field);
 }
 
 .fieldRowAction {
   display: flex;
+  grid-column: -2 / -1;
+  grid-row: 2;
   align-items: center;
   height: var(--control-h);
-  margin-top: calc(1lh + var(--space-label));
+  margin-top: var(--space-label);
 }
 
 .rowList {

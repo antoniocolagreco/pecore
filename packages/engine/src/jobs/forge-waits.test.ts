@@ -1,6 +1,10 @@
-import { rename } from "node:fs/promises";
+import { rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { forgeProject, until } from "../../test/forge-project";
+import { forgeAccount } from "../../test/fake-forge";
+import { forgeHome, forgeProject, until } from "../../test/forge-project";
+import { createProjectWithRecipes } from "../../test/project";
+import { Engine } from "../main";
 
 describe("auth versus network on forge nodes (decision 4)", () => {
   it("an unreachable forge with a valid login waits for network", async () => {
@@ -76,6 +80,29 @@ describe("auth versus network on forge nodes (decision 4)", () => {
     expect(p.executor.job(id).state).toBe("queued");
     await p.executor.stop(id);
     await engine.shutdown();
+  });
+
+  it("a queued job whose project account no longer exists stays queued with reason auth", async () => {
+    const { forge, home, templates } = await forgeHome();
+    await forge.createRepo("acme/empty");
+    await writeFile(join(templates, "recipes", "empty.json"), JSON.stringify({ name: "empty", description: "No steps" }));
+    const engine = await Engine.start({ home, templates });
+    try {
+      await createProjectWithRecipes(engine, { id: "empty", name: "Empty", repo: { url: "https://github.com/acme/empty.git", account: forgeAccount.id } }, ["empty"]);
+      const p = engine.project("empty");
+      const settings = p.ctx.settings;
+      p.ctx.settings = { ...settings, minFreeDiskGb: 1e12 };
+      const id = await engine.createJob("empty", { title: "Add hello", request: "x" });
+      await until(() => p.executor.job(id).waiting_reason === "disk");
+      p.ctx.forgeAccount = () => undefined;
+      p.ctx.settings = settings;
+      await p.executor.kick();
+      await until(() => p.executor.job(id).waiting_reason === "auth");
+      expect(p.executor.job(id).state).toBe("queued");
+      await p.executor.stop(id);
+    } finally {
+      await engine.shutdown();
+    }
   });
 
 });

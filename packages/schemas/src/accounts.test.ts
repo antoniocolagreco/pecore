@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forgeForHost, forgeHost, withForgeHosts } from "./accounts";
+import { codeCommitProfile, ForgeAccount, forgeForHost, forgeHost, withForgeHosts } from "./accounts";
 import type { Accounts } from "./accounts";
 
 describe("forge host", () => {
@@ -11,6 +11,13 @@ describe("forge host", () => {
     expect(forgeHost("git@git.example.com:team/app.git")).toBe("git.example.com");
     expect(forgeHost("github.com")).toBe("github.com");
     expect(forgeHost("")).toBe("");
+  });
+
+  it("requires an AWS profile for a CodeCommit account and reads it as the profile", () => {
+    const account = { id: "aws-work", kind: "forge", forge: "codecommit", tool: "aws", host: "git-codecommit.eu-west-1.amazonaws.com", user: "work", author: { name: "", email: "" } };
+    expect(ForgeAccount.safeParse(account).success).toBe(false);
+    const parsed = ForgeAccount.parse({ ...account, awsProfile: "work-profile" });
+    expect(codeCommitProfile(parsed)).toBe("work-profile");
   });
 
   it("names the forge of a known host and leaves every other host to Git credentials", () => {

@@ -77,7 +77,7 @@ it("passes credentials only to a Command with an account and runs it in an empty
     const recipe: Recipe = Recipe.parse({
       name: "publish-fixture", description: "Publish and check", start: "publish",
       nodes: { publish: { use: "publish" }, check: { use: "check" } },
-      edges: [{ from: "publish", on: "done", to: "check" }], successOutcomes: ["check:passed"],
+      edges: [{ from: "publish", on: "done", to: "check" }], ends: [{ from: "check", on: "passed", result: "succeeded" }],
     });
     ctx.defs.recipes.set(recipe.name, recipe);
     await expect(createJob(ctx, { title: "Publish", request: "Publish this", recipe: recipe.name }))
