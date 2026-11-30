@@ -9,7 +9,7 @@ import { outcomeOutputs, pickOutcome, runCommandNode } from "./command";
 import type { CommandRun } from "./command";
 import { placeholderValues, repoOwnerAndName, substituteArgv } from "./placeholders";
 import { readProbe } from "./probe";
-import { appUser, killJobProcesses, run, spawnAs } from "./process";
+import { appUser, baseEnv, killJobProcesses, run, spawnAs } from "./process";
 import * as proc from "./process";
 
 const u = appUser;
@@ -159,7 +159,8 @@ describe("command nodes", () => {
     try {
       const n = node({ filesAccess: "none", script: "true" });
       expect(await runCommandNode(ctx(n, { isolated: true, user: "nobody" }))).toMatchObject({ kind: "completed", outcome: "passed" });
-      expect(run.mock.calls[0]?.[0]).toMatchObject({ user: "nobody", argv: ["mktemp", "-d", expect.stringContaining("pecore-remote-")] });
+      const home: string = (await baseEnv("nobody")).HOME!;
+      expect(run.mock.calls[0]?.[0]).toMatchObject({ user: "nobody", argv: ["mktemp", "-d", expect.stringContaining(join(home, "pecore-remote-"))] });
       expect(run.mock.calls.at(-1)?.[0]).toMatchObject({ user: "nobody", argv: ["rm", "-rf", "--", directory] });
     } finally {
       run.mockRestore();
