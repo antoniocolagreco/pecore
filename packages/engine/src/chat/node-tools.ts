@@ -1,8 +1,8 @@
 import { artifactTypes, isForgeOperation } from "@pecore/schemas";
 import { join } from "node:path";
 import { Ajv } from "ajv";
-import { ArtifactType, ChatForm } from "@pecore/schemas";
-import type { ChatForm as Form } from "@pecore/schemas";
+import { accountEnabled, ArtifactType, ChatForm } from "@pecore/schemas";
+import type { ChatForm as Form, ForgeAccount, ServiceAccount } from "@pecore/schemas";
 import { z } from "zod";
 import { definitionHash } from "../definitions/snapshot";
 import { outputProblem } from "../graph/executor";
@@ -12,7 +12,8 @@ import { outcomeOutputs, runCommandNode } from "../runners/command";
 import type { CommandInput, CommandRun } from "../runners/command";
 import { paramsWithDefaults } from "../runners/placeholders";
 import { repositoryAccount, repositoryDefinition, repositoryEnv } from "../runners/repository";
-import { bindTrackerSite, callTracker, trackerAccount, trackerTool } from "./tracker-tools";
+import { bindTrackerSite, callTracker, callTrackerReadTool as runTrackerReadTool, listTrackerReadTools, readConfluence, readForge, readTrackerAccount, searchConfluence, trackerAccount, trackerTool } from "./tracker-tools";
+import type { TrackerContext, TrackerReadTool } from "./tracker-tools";
 
 const Input = z.strictObject({
   jobId: z.string().min(1).optional(),
@@ -54,6 +55,72 @@ export async function callProjectTracker(engine: Engine, project: string, name: 
       nodeProposal: { invocation: { project, trackerTool: name, args: call.args }, fingerprint: definitionHash({ account, repo: ctx.project.repo, call }) },
     } };
   });
+}
+
+export function trackerReadScope(engine: Engine, project?: string | null): TrackerContext {
+  const accounts = engine.global().accounts.accounts.filter(accountEnabled);
+  const loaded = project ? engine.project(project).ctx : undefined;
+  const globalForge = (): ForgeAccount[] => accounts.filter((account): account is ForgeAccount => account.kind === "forge");
+  const globalService = (): ServiceAccount[] => accounts.filter((account): account is ServiceAccount => account.kind === "service");
+  const forgeAccounts = (): ForgeAccount[] => {
+    const local = [loaded?.project.repo?.account, loaded?.project.tracker?.account].flatMap((id) => {
+      const account: ForgeAccount | undefined = id ? loaded?.forgeAccount(id) : undefined;
+      return account ? [account] : [];
+    });
+    return [...new Map([...local, ...globalForge()].map((account) => [account.id, account])).values()];
+  };
+  const serviceAccounts = (): ServiceAccount[] => {
+    const local = loaded?.serviceAccounts?.() ?? [];
+    return [...new Map([...globalService(), ...local].map((account) => [account.id, account])).values()];
+  };
+  return {
+    ...(loaded ? { project: loaded.project } : {}),
+    forgeAccount: (id: string): ForgeAccount | undefined => loaded?.forgeAccount(id) ?? accounts.find((account): account is ForgeAccount => account.kind === "forge" && account.id === id),
+    forgeAccounts,
+    serviceAccount: (id: string): ServiceAccount | undefined => loaded?.serviceAccount?.(id) ?? accounts.find((account): account is ServiceAccount => account.kind === "service" && account.id === id),
+    serviceAccounts,
+  };
+}
+
+function readScope<T>(engine: Engine, project: string | null | undefined, run: (ctx: TrackerContext) => Promise<T>): Promise<T> {
+  const ctx: TrackerContext = trackerReadScope(engine, project);
+  return project ? withProjectLocation(engine.project(project).ctx, () => run(ctx)) : run(ctx);
+}
+
+export async function callTrackerRead(engine: Engine, project: string | null | undefined, name: string, input: Record<string, unknown>) {
+  return readScope(engine, project, async (ctx) => {
+    const call = trackerTool(name, input, "read");
+    const account = await readTrackerAccount(ctx, call.args);
+    return { value: await callTracker(ctx, account, call), target: { ...(project ? { project } : {}), state: "completed" } };
+  });
+}
+
+export async function callForgeRead(engine: Engine, project: string | null | undefined, target: string, account?: string) {
+  return readScope(engine, project, async (ctx) => ({
+    value: await readForge(ctx, target, account), target: { ...(project ? { project } : {}), state: "completed" },
+  }));
+}
+
+export async function callConfluenceRead(engine: Engine, project: string | null | undefined, target: string, site?: string, account?: string) {
+  return readScope(engine, project, async (ctx) => ({
+    value: await readConfluence(ctx, target, site, account), target: { ...(project ? { project } : {}), state: "completed" },
+  }));
+}
+
+export async function callConfluenceSearch(engine: Engine, project: string | null | undefined, query: string, site?: string, account?: string) {
+  return readScope(engine, project, async (ctx) => ({
+    value: await searchConfluence(ctx, query, site, account), target: { ...(project ? { project } : {}), state: "completed" },
+  }));
+}
+
+export async function listTrackerRead(engine: Engine, project?: string | null): Promise<TrackerReadTool[]> {
+  return listTrackerReadTools(trackerReadScope(engine, project));
+}
+
+export async function callTrackerReadTool(engine: Engine, project: string | null | undefined, tool: TrackerReadTool, input: unknown) {
+  return readScope(engine, project, async (ctx) => ({
+    value: await runTrackerReadTool(ctx, tool, input), target: { ...(project ? { project } : {}), state: "completed" },
+  }));
 }
 
 function catalogFor(engine: Engine, project: string) {

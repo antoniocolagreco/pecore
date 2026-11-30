@@ -1462,6 +1462,44 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
     }
   }, 60000);
 
+  it("gives the Assistant the same read tools across connected accounts and refuses writes", async () => {
+    const t = await setup((root) => [[
+      ...init(),
+      ...newSession,
+      { expect: "session/prompt" },
+      { waitFile: join(root, "done") },
+      ...replyWith("Read it."),
+    ]], { tracker: true });
+    try {
+      const current = t.engine.global().accounts.accounts;
+      await setTestConfiguration(engineHome, "accounts", { accounts: [...current, forgeAccount] });
+      await t.engine.reloadGlobal();
+      await t.call("sendChatMessage", { body: { text: "Read the pull request" } });
+      await until(() => existsSync(tokenFileOf("assistant")));
+      const m = mcp(tokenFileOf("assistant"));
+      try {
+        const names: string[] = (await m.rpc("tools/list", {})).result!.tools!.map(({ name }) => name);
+        expect(names).toEqual(expect.arrayContaining(["read_ticket", "search_tickets", "read_forge", "read_confluence", "search_confluence", "read_web_page"]));
+        expect(names).not.toContain("comment_ticket");
+        const ticket = await m.tool("read_ticket", { ticketId: "https://github.com/example/demo/issues/7", includeComments: true });
+        expect(JSON.parse(ticket.result!.content![0]!.text)).toMatchObject({ untrusted: true, ticket: { title: "Login broken" } });
+        const pull = await m.tool("read_forge", { target: "https://github.com/example/demo/pull/7" });
+        expect(JSON.parse(pull.result!.content![0]!.text)).toMatchObject({ untrusted: true, result: { title: "Login broken" } });
+        expect((await t.call("getChat")).actions.find(({ tool }) => tool === "read_forge")?.target).toMatchObject({ state: "completed" });
+        const extra = await m.tool("read_forge", { target: "repos/example/demo/issues/7", method: "POST" });
+        expect(extra.result!.isError).toBe(true);
+        const write = await m.tool("read_forge", { target: "--method POST" });
+        expect(write.result!.isError).toBe(true);
+        expect(write.result!.content![0]!.text).toContain("API path");
+      } finally {
+        m.close();
+      }
+    } finally {
+      await writeFile(join(t.root, "done"), "");
+      await t.close();
+    }
+  }, 30000);
+
   it("sends an image attachment as an ACP image block when the connector supports images", async () => {
     const t = await setup((root) => [
       [...init(true)],

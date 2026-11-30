@@ -949,9 +949,9 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
                         else updateFields({ account: undefined, readOnly: undefined, probe: undefined, probeRules: undefined, mergedCheck: undefined, mergedCheckRules: undefined });
                       }} />}
                     {remote && <FieldFrame error={readOnlyError}>
-                      <Switch label="Reads only" checked={draft.readOnly === true} disabled={!editable}
-                        detail="Run this node from chat without asking for confirmation. Protected mode still requires script approval."
-                        onCheckedChange={(checked) => update("readOnly", checked ? true : undefined)} />
+                      <Switch label="Changes something" checked={draft.readOnly !== true} disabled={!editable}
+                        detail="Asks for your approval in chat before this command runs. Turn it off only for a command that reads data and never changes anything."
+                        onCheckedChange={(checked) => update("readOnly", checked ? undefined : true)} />
                     </FieldFrame>}
                     {agent && <>
                       <AgentSessionField value={AgentSession.safeParse(draft.agentSession).data ?? "job"} disabled={!editable} error={sessionError}

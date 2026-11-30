@@ -5,7 +5,7 @@ import * as bridge from "../accounts/atlassian";
 import * as jira from "../accounts/jira";
 import * as forgeEnv from "../runners/forge-env";
 import * as process from "../runners/process";
-import { bindTrackerSite, callTracker, trackerAccount, trackerTool } from "./tracker-tools";
+import { bindTrackerSite, callTracker, callTrackerReadTool, listTrackerReadTools, readConfluence, readForge, searchConfluence, trackerAccount, trackerTool } from "./tracker-tools";
 
 const github: ForgeAccount = {
   id: "gh-account", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "alice",
@@ -18,6 +18,7 @@ const gitlab: ForgeAccount = {
 const ctx = {
   project: Project.parse({ id: "example", name: "Example", repo: { url: "git@github.com:team/repo.git", account: github.id } }),
   forgeAccount: (id: string): ForgeAccount | undefined => [github, gitlab].find((account) => account.id === id),
+  forgeAccounts: (): ForgeAccount[] => [github, gitlab],
   serviceAccount: (id: string) => [atlassianAccount, linearAccount].find((account) => account.id === id),
   serviceAccounts: () => [atlassianAccount, linearAccount],
 };
@@ -192,4 +193,104 @@ it("edits ordinary Jira CLI fields on the active site and sends custom fields to
     ticketId, fields: { customfield_10055: "new" },
   }, "read-write"))).rejects.toThrow("Atlassian MCP account");
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+it("reads GitHub links and API paths with GET only and refuses anything that could choose another method", async () => {
+  vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token" });
+  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  const run = vi.spyOn(process, "run").mockResolvedValue(success({ title: "Fix login" }));
+  await expect(readForge(ctx, "https://github.com/team/repo/pull/12")).resolves.toEqual({ untrusted: true, result: { title: "Fix login" } });
+  expect(run.mock.lastCall?.[0].argv).toEqual(["gh", "api", "--hostname", "github.com", "--method", "GET", "repos/team/repo/pulls/12"]);
+  await expect(readForge(ctx, "repos/team/repo/issues/9?state=open")).resolves.toEqual({ untrusted: true, result: { title: "Fix login" } });
+  expect(run.mock.lastCall?.[0].argv).toEqual(["gh", "api", "--hostname", "github.com", "--method", "GET", "repos/team/repo/issues/9?state=open"]);
+  await expect(readForge(ctx, "--method POST")).rejects.toThrow("API path");
+  await expect(readForge(ctx, "repos/team/repo/issues/9\n--method POST")).rejects.toThrow("API path");
+  expect(run).toHaveBeenCalledTimes(2);
+});
+
+it("reads pull request checks through the head commit and maps GitLab merge requests", async () => {
+  vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValueOnce({ GH_TOKEN: "test-token" }).mockResolvedValueOnce({ GITLAB_TOKEN: "test-token" });
+  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  const sha: string = "a".repeat(40);
+  const run = vi.spyOn(process, "run")
+    .mockResolvedValueOnce(success({ head: { sha } }))
+    .mockResolvedValueOnce(success({ check_runs: [] }))
+    .mockResolvedValueOnce(success({ iid: 6 }));
+  await expect(readForge(ctx, "https://github.com/team/repo/pull/12/checks")).resolves.toEqual({
+    untrusted: true, result: { pull: { head: { sha } }, checks: { check_runs: [] } },
+  });
+  expect(run.mock.calls.map(([input]) => input.argv.at(-1))).toEqual([
+    "repos/team/repo/pulls/12",
+    `repos/team/repo/commits/${sha}/check-runs`,
+  ]);
+  await expect(readForge(ctx, "https://gitlab.com/team/sub/repo/-/merge_requests/6")).resolves.toEqual({ untrusted: true, result: { iid: 6 } });
+  expect(run.mock.lastCall?.[0].argv).toEqual(["glab", "api", "--hostname", "gitlab.com", "--method", "GET", "projects/team%2Fsub%2Frepo/merge_requests/6"]);
+});
+
+it("reads a Confluence page and searches with CQL on the linked Atlassian site", async () => {
+  const tool = vi.spyOn(bridge, "trackerBridgeTool")
+    .mockResolvedValueOnce({ data: { resources: [{ cloudId: "cloud-team", url: "https://team.atlassian.net" }] } })
+    .mockResolvedValueOnce({ id: "123", title: "Runbook" })
+    .mockResolvedValueOnce({ data: { resources: [{ cloudId: "cloud-team", url: "https://team.atlassian.net" }] } })
+    .mockResolvedValueOnce({ results: [{ id: "123" }] });
+  await expect(readConfluence(ctx, "https://team.atlassian.net/wiki/spaces/ENG/pages/123/Runbook")).resolves.toEqual({
+    untrusted: true, page: { id: "123", title: "Runbook" },
+  });
+  expect(tool.mock.lastCall?.slice(0, 4)).toEqual([atlassianAccount.id, "atlassian", "getConfluencePage", { cloudId: "cloud-team", pageId: "123" }]);
+  await expect(searchConfluence(ctx, 'space = "ENG"')).resolves.toEqual({ untrusted: true, result: { results: [{ id: "123" }] } });
+  expect(tool.mock.lastCall?.slice(0, 4)).toEqual([atlassianAccount.id, "atlassian", "searchConfluenceUsingCql", { cloudId: "cloud-team", cql: 'space = "ENG"', limit: 30 }]);
+});
+
+it("keeps Jira linked tickets when a ticket is read with its comments", async () => {
+  const mcp = vi.spyOn(bridge, "trackerBridgeTool").mockResolvedValue({ fields: { issuelinks: [{ key: "TST-8" }] } });
+  const account = await trackerAccount(ctx, atlassianAccount.id);
+  await callTracker(ctx, account, trackerTool("read_ticket", { ticketId: "TST-7", site: "cloud-team", includeComments: true }, "read"));
+  expect(mcp.mock.lastCall).toEqual([atlassianAccount.id, "atlassian", "getJiraIssue", {
+    cloudId: "cloud-team", issueIdOrKey: "TST-7", fields: ["summary", "description", "status", "comment", "issuelinks"],
+  }]);
+  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  const run = vi.spyOn(process, "run").mockResolvedValue(success({ key: "TST-7" }));
+  await callTracker(ctx, { id: "jira-alice", jira: "one.atlassian.net", user: "alice@example.test" }, trackerTool("read_ticket", {
+    ticketId: "https://one.atlassian.net/browse/TST-7", includeComments: true,
+  }, "read"));
+  expect(run.mock.lastCall?.[0].argv).toEqual([
+    "acli", "jira", "workitem", "view", "TST-7", "--fields", "key,summary,description,status,comment,issuelinks", "--json",
+  ]);
+});
+
+it("exposes and calls every read tool of the connected Atlassian and Linear MCP servers", async () => {
+  vi.spyOn(bridge, "trackerBridgeTools").mockImplementation(async (_account: string, server) => server === "atlassian" ? [
+    { name: "getConfluencePage", description: "Read a page", inputSchema: { type: "object", properties: { pageId: { type: "string" }, cloudId: { type: "string" } } }, annotations: { readOnlyHint: true } },
+    { name: "createConfluencePage", description: "Create a page", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+  ] : [
+    { name: "list_projects", description: "List projects", inputSchema: { type: "object", properties: {} } },
+    { name: "create_issue", description: "Create an issue", inputSchema: { type: "object", properties: {} } },
+  ]);
+  const reads = await listTrackerReadTools(ctx);
+  expect(reads.map(({ name }) => name)).toEqual(["atlassian_getConfluencePage", "linear_list_projects"]);
+  const tool = vi.spyOn(bridge, "trackerBridgeTool")
+    .mockResolvedValueOnce({ data: { resources: [{ cloudId: "cloud-team", url: "https://team.atlassian.net" }] } })
+    .mockResolvedValueOnce({ id: "123", title: "Runbook" });
+  const page = reads.find(({ name }) => name === "atlassian_getConfluencePage")!;
+  await expect(callTrackerReadTool(ctx, page, { link: "https://team.atlassian.net/wiki/spaces/ENG/pages/123/Runbook" })).resolves.toEqual({
+    untrusted: true, result: { id: "123", title: "Runbook" },
+  });
+  expect(tool.mock.lastCall?.slice(0, 4)).toEqual([atlassianAccount.id, "atlassian", "getConfluencePage", { pageId: "123", cloudId: "cloud-team" }]);
+});
+
+it("maps GitHub files and GitLab files and pipelines to GET API paths", async () => {
+  vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token", GITLAB_TOKEN: "test-token" });
+  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  const run = vi.spyOn(process, "run")
+    .mockResolvedValueOnce(success({ content: "aGVsbG8=" }))
+    .mockResolvedValueOnce(success("hello"))
+    .mockResolvedValueOnce(success({ id: 44 }));
+  await readForge(ctx, "https://github.com/team/repo/blob/main/src/index.ts");
+  expect(run.mock.lastCall?.[0].argv).toEqual(["gh", "api", "--hostname", "github.com", "--method", "GET", "repos/team/repo/contents/src/index.ts?ref=main"]);
+  await readForge(ctx, "https://gitlab.com/team/sub/repo/-/blob/main/src/index.ts");
+  expect(run.mock.lastCall?.[0].argv).toEqual([
+    "glab", "api", "--hostname", "gitlab.com", "--method", "GET", "projects/team%2Fsub%2Frepo/repository/files/src%2Findex.ts/raw?ref=main",
+  ]);
+  await readForge(ctx, "https://gitlab.com/team/sub/repo/-/pipelines/44");
+  expect(run.mock.lastCall?.[0].argv).toEqual(["glab", "api", "--hostname", "gitlab.com", "--method", "GET", "projects/team%2Fsub%2Frepo/pipelines/44"]);
 });

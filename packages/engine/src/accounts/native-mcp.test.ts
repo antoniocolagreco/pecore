@@ -9,7 +9,7 @@ import { apiProject } from "../../test/api-project";
 import { setTestConfiguration } from "../../test/configuration";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { Engine } from "../main";
-import { checkTrackerBridge, setBrowserOpener, setMcpHome, trackerBridgeTool, trackerIdentity } from "./native-mcp";
+import { checkTrackerBridge, setBrowserOpener, setMcpHome, trackerBridgeTool, trackerBridgeTools, trackerIdentity } from "./native-mcp";
 import * as jira from "./jira";
 import * as atlassian from "./atlassian";
 import * as forges from "./forges";
@@ -284,6 +284,8 @@ it("logs in through native OAuth, stores secure files and reconnects without a b
 
   const result = await trackerBridgeTool("atlassian", "atlassian", "getAccessibleAtlassianResources", {});
   expect(result).toEqual({ data: { resources: [{ url: "https://team.atlassian.net", products: [{ id: "jira" }] }] } });
+  expect((await trackerBridgeTools("atlassian", "atlassian")).map(({ name }) => name))
+    .toEqual(["atlassianUserInfo", "getAccessibleAtlassianResources", "forbidden"]);
 });
 
 it("opens the browser for a Linear sign-in and combines user and workspace in the identity", async () => {
