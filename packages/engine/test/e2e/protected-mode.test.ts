@@ -56,9 +56,9 @@ const slowRecipe = {
   name: "slow",
   description: "a job that stays running",
   start: "slow",
-  successOutcomes: ["slow:success"],
   nodes: { slow: { use: "slow" } },
   edges: [],
+  ends: [{ from: "slow", on: "success", result: "succeeded" }],
 };
 
 async function as(user: string, script: string, ...args: string[]): Promise<{ ok: boolean; out: string }> {
