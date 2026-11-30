@@ -237,7 +237,7 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
     if (before !== null) await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
     throw new Error(node.name + " could not run. Check the account and node settings.");
   }
-  let after: WorkdirState | null = null;
+  let after: WorkdirState;
   let diff: string | undefined;
   let diffTruncated: boolean = false;
   if (before !== null) {
@@ -249,7 +249,7 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
       throw new Error(`READ_ONLY_VIOLATION: ${node.name} files could not be checked; its changes were not confirmed as restored. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     if (!nodeChangesFiles(node) && workdirStateChanged(before, after)) {
-      await restoreWorkdir(ctx.user, options.workdir, before, after).catch((error: unknown) => {
+      await restoreWorkdir(ctx.user, options.workdir, before).catch((error: unknown) => {
         throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; restoring them failed. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       });
       throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; its changes were restored.`);
@@ -261,13 +261,13 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
         diff = bounded.text;
         diffTruncated = bounded.truncated;
       } catch (error) {
-        await restoreWorkdir(ctx.user, options.workdir, before, after).catch(() => undefined);
+        await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
         throw new Error(`The diff could not be read; ${node.name} changes were restored. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }
     }
   }
   const failed = async (message: string): Promise<never> => {
-    if (before !== null) await restoreWorkdir(ctx.user, options.workdir, before, after ?? undefined).catch(() => undefined);
+    if (before !== null) await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
     const error = new Error(message + (diff !== undefined ? `\n\n${diff}` : ""));
     throw Object.assign(error, { diffTruncated });
   };

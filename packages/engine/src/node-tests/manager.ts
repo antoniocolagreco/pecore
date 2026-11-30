@@ -446,7 +446,7 @@ export class NodeTestManager {
             throw error;
           }
           if (workdirStateChanged(test.beforeState, afterState)) {
-            await restoreWorkdir(test.user, test.folder, test.beforeState, afterState);
+            await restoreWorkdir(test.user, test.folder, test.beforeState);
             if (state === "completed") {
               test.failureReason = "READ_ONLY_VIOLATION";
               test.error = "The node changed files but is marked read-only.";

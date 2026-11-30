@@ -1,7 +1,7 @@
 import { commandFilesAccessNote, Node } from "@pecore/schemas";
 import type { ForgeAccount } from "@pecore/schemas";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi, afterEach } from "vitest";
 import { apiProject } from "../../test/api-project";
@@ -155,20 +155,6 @@ it("caps a chat Write diff at the artifact limit", async () => {
   }
 }, 30_000);
 
-it("rejects a chat Read that changes an ignored file and restores it", async () => {
-  const t = await apiProject();
-  try {
-    const job: string = await waitingJob(t);
-    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
-    await writeFile(join(workdir, ".gitignore"), "ignored.txt\n");
-    saveAccountCommand(t, "chat-read-ignored", "read", "printf 'changed\\n' > ignored.txt");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-ignored", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
-    expect(existsSync(join(workdir, "ignored.txt"))).toBe(false);
-  } finally {
-    await t.close();
-  }
-}, 30_000);
-
 it("rejects a chat Read that moves Git HEAD and restores it", async () => {
   const t = await apiProject();
   try {
@@ -251,53 +237,6 @@ it("does not delete a pre-existing untracked file when a chat Read adds an ignor
   }
 }, 30_000);
 
-it("restores a modified file inside an existing ignored directory", async () => {
-  const t = await apiProject();
-  try {
-    const job: string = await waitingJob(t);
-    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
-    await writeFile(join(workdir, ".gitignore"), ".cache/\n");
-    await mkdir(join(workdir, ".cache"));
-    await writeFile(join(workdir, ".cache", "value"), "original\n");
-    saveAccountCommand(t, "chat-read-ignored-dir", "read", "printf 'changed\\n' > .cache/value");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-ignored-dir", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
-    expect(await readFile(join(workdir, ".cache", "value"), "utf8")).toBe("original\n");
-  } finally {
-    await t.close();
-  }
-}, 30_000);
-
-it("restores a deleted file inside an existing ignored directory", async () => {
-  const t = await apiProject();
-  try {
-    const job: string = await waitingJob(t);
-    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
-    await writeFile(join(workdir, ".gitignore"), ".cache/\n");
-    await mkdir(join(workdir, ".cache"));
-    await writeFile(join(workdir, ".cache", "value"), "original\n");
-    saveAccountCommand(t, "chat-read-ignored-delete", "read", "rm .cache/value");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-ignored-delete", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
-    expect(await readFile(join(workdir, ".cache", "value"), "utf8")).toBe("original\n");
-  } finally {
-    await t.close();
-  }
-}, 30_000);
-
-it("removes a new file inside an existing ignored directory", async () => {
-  const t = await apiProject();
-  try {
-    const job: string = await waitingJob(t);
-    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
-    await writeFile(join(workdir, ".gitignore"), ".cache/\n");
-    await mkdir(join(workdir, ".cache"));
-    saveAccountCommand(t, "chat-read-ignored-new", "read", "printf 'new\\n' > .cache/new.txt");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-ignored-new", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
-    expect(existsSync(join(workdir, ".cache", "new.txt"))).toBe(false);
-  } finally {
-    await t.close();
-  }
-}, 30_000);
-
 it("restores a tag created by a chat Read", async () => {
   const t = await apiProject();
   try {
@@ -335,6 +274,108 @@ it("restores local Git config changed by a chat Read", async () => {
     saveAccountCommand(t, "chat-read-config", "read", "git config --local user.name After");
     await expect(callNodeTool(t.engine, "demo", "chat-read-config", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await gitWork(appUser, workdir, ["config", "--local", "--get", "user.name"])).trim()).toBe("Before");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores a symlinked Git config without writing through it", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const config: string = (await gitWork(appUser, workdir, ["rev-parse", "--path-format=absolute", "--git-path", "config"])).trim();
+    const external: string = join(t.home, "external-config");
+    await writeFile(external, "outside\n");
+    saveAccountCommand(t, "chat-read-config-link", "read", `ln -sf ${JSON.stringify(external)} "$(git rev-parse --path-format=absolute --git-path config)"`);
+    await expect(callNodeTool(t.engine, "demo", "chat-read-config-link", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect((await lstat(config)).isSymbolicLink()).toBe(false);
+    expect(await readFile(external, "utf8")).toBe("outside\n");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("removes a symlink hook without writing through it", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const common: string = (await gitWork(appUser, workdir, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+    const hook: string = join(common, "hooks", "pre-commit");
+    const external: string = join(t.home, "external-hook");
+    await writeFile(external, "#!/bin/sh\n");
+    saveAccountCommand(t, "chat-read-hook-link", "read", `h=$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit; mkdir -p "$(dirname "$h")"; ln -sf ${JSON.stringify(external)} "$h"`);
+    await expect(callNodeTool(t.engine, "demo", "chat-read-hook-link", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect(existsSync(hook)).toBe(false);
+    expect(await readFile(external, "utf8")).toBe("#!/bin/sh\n");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores a symlinked hooks directory", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const common: string = (await gitWork(appUser, workdir, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+    const hooks: string = join(common, "hooks");
+    const external: string = join(t.home, "external-hooks");
+    await mkdir(external);
+    await writeFile(join(external, "pre-commit"), "#!/bin/sh\n");
+    saveAccountCommand(t, "chat-read-hooks-link", "read", `h=$(git rev-parse --path-format=absolute --git-common-dir)/hooks; rm -rf "$h"; ln -s ${JSON.stringify(external)} "$h"`);
+    await expect(callNodeTool(t.engine, "demo", "chat-read-hooks-link", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect((await lstat(hooks)).isSymbolicLink()).toBe(false);
+    expect(await readFile(join(external, "pre-commit"), "utf8")).toBe("#!/bin/sh\n");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores assume-unchanged and skip-worktree index flags", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    await gitWork(appUser, workdir, ["add", "hello.txt"]);
+    await gitWork(appUser, workdir, ["update-index", "--assume-unchanged", "--", "hello.txt"]);
+    await gitWork(appUser, workdir, ["update-index", "--skip-worktree", "--", "hello.txt"]);
+    const before: string = (await gitWork(appUser, workdir, ["ls-files", "-v", "--", "hello.txt"])).trim();
+    saveAccountCommand(t, "chat-read-index-flags", "read", "git update-index --no-assume-unchanged -- hello.txt; git update-index --no-skip-worktree -- hello.txt");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-index-flags", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect((await gitWork(appUser, workdir, ["ls-files", "-v", "--", "hello.txt"])).trim()).toBe(before);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores a custom hooks path inside the repository", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    await writeFile(join(workdir, ".gitignore"), ".githooks/\n");
+    await gitWork(appUser, workdir, ["config", "--local", "core.hooksPath", ".githooks"]);
+    saveAccountCommand(t, "chat-read-custom-hooks", "read", "mkdir -p .githooks; printf '#!/bin/sh\\n' > .githooks/pre-commit");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-custom-hooks", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect(existsSync(join(workdir, ".githooks", "pre-commit"))).toBe(false);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("restores a symbolic ref changed by a chat Read", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const branch: string = (await gitWork(appUser, workdir, ["symbolic-ref", "--short", "HEAD"])).trim();
+    await gitWork(appUser, workdir, ["branch", "other", "HEAD"]);
+    await gitWork(appUser, workdir, ["symbolic-ref", "refs/remotes/origin/HEAD", `refs/heads/${branch}`]);
+    saveAccountCommand(t, "chat-read-symref", "read", "git symbolic-ref refs/remotes/origin/HEAD refs/heads/other");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-symref", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    expect((await gitWork(appUser, workdir, ["symbolic-ref", "refs/remotes/origin/HEAD"])).trim()).toBe(`refs/heads/${branch}`);
   } finally {
     await t.close();
   }
