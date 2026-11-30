@@ -72,9 +72,9 @@ async function setup(scripts: object[][], node: object = agentNode(), recipeExtr
     await setTestConfiguration(home, "profiles", { profiles: [{ id: "p1", account: "fake", model: "m1" }] });
     await setTestConfiguration(home, "tiers", { tiers: { strong: ["p1"], standard: ["p1"] } });
     await setTestConfiguration(home, "agents", { agents: [
-      { id: "agent-default", kind: "agent", name: "Default Agent", color: "#68389A",
+      { id: "agent-default", kind: "agent", name: "Default Agent", color: "purple",
         model: { account: "fake", model: "m-default" }, compaction: { auto: 131_072, max: 262_144 } },
-      { id: "reviewer", kind: "agent", name: "Reviewer", color: "#FFFFFF",
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "gray",
         model: { account: "fake", model: "m-default" }, compaction: { auto: 131_072, max: 262_144 } },
     ] });
   }

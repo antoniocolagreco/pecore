@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import type { ModelAccount, NodeAgent } from "@pecore/schemas";
+import { agentColors } from "@pecore/schemas";
+import type { ModelAccount, NodeAgent, ProjectManagerIdentity } from "@pecore/schemas";
 import { AgentCard } from "../ds/agent-card";
 import { BoundaryCard, NodeCard } from "../components/NodeCard";
 import { AssistantAvatar, ProjectManagerAvatar } from "../components/ProjectManager";
@@ -9,9 +10,9 @@ import { DefinitionIcon } from "../components/DefinitionIcon";
 import { Button, IconButton } from "../ds/button";
 import { FieldHelp } from "../ds/overlay";
 import { Switch } from "../ds/choice";
-import { Badge, Card, Section as FormSection } from "../ds/feedback";
-import { FieldLabel, TextField } from "../ds/field";
-import { Columns, FieldRow, Inline, Stack } from "../ds/layout";
+import { Alert, Badge, Card, Section as FormSection } from "../ds/feedback";
+import { FieldGroup, FieldLabel, TextField } from "../ds/field";
+import { Columns, FieldRow, RowList, Stack } from "../ds/layout";
 import * as icons from "../ds/icons";
 import { EyeIcon, EyeOffIcon, PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";import { Select } from "../ds/select";
 import { NumberField } from "../ds/values";
@@ -31,9 +32,9 @@ export function Section({ title, note, children }: { title: string; note?: strin
   );
 }
 
-export function Example({ caption, children }: { caption: string; children: ReactNode }) {
+export function Example({ caption, double, children }: { caption: string; double?: boolean; children: ReactNode }) {
   return (
-    <div className={g.example}>
+    <div className={double ? `${g.example} ${g.double}` : g.example}>
       <span className={g.caption}>{caption}</span>
       {children}
     </div>
@@ -59,7 +60,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
     title: "Components",
     items: [
       <>Build screens only from <code>ds/</code> (this page) and the page shell <code>Page</code>, <code>PageContent</code>, <code>PageActions</code> and <code>ErrorText</code> from <code>components/</code>. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, fields one under another are <code>Stack</code>, fields side by side are <code>Columns</code>, a row of fields with a remove action is <code>FieldRow</code>, buttons in a row are <code>Inline</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
-      <>No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: the 24 agent colours, each with its agent name, and a custom colour from the system picker.</>,
+      <>No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: one of the 18 hues.</>,
       <>Before writing a new component, look here. If one is close, extend it in <code>ds/</code> instead of copying it into a screen.</>,
       <>A new or changed component is added to this page in the same commit.</>,
     ],
@@ -129,8 +130,12 @@ const colorGroups: { title: string; kind: "fill" | "text" | "line" | "shadow"; t
       { name: "--accent-fill", use: "primary buttons, selected items" },
       { name: "--accent-fill-hover", use: "hover of accent fills" },
       { name: "--on-accent", use: "text on accent fills" },
-      { name: "--agent-kind-color", use: "Agent node badge and Default Agent card" },
     ],
+  },
+  {
+    title: "Hues",
+    kind: "fill",
+    tokens: agentColors.map(({ hue, name }) => ({ name: `--hue-${hue}`, use: name })),
   },
   {
     title: "Status",
@@ -180,6 +185,7 @@ const colorGroups: { title: string; kind: "fill" | "text" | "line" | "shadow"; t
     kind: "line",
     tokens: [
       { name: "--separator", use: "dividers, card outlines, table rows" },
+      { name: "--recipe-grid", use: "recipe editor grid, quieter than --separator in dark themes" },
       { name: "--control-border", use: "field and button borders" },
       { name: "--control-border-hover", use: "hovered field borders" },
       { name: "--ring", use: "keyboard focus ring" },
@@ -346,13 +352,19 @@ export function Icons() {
 }
 
 const sampleAgent: NodeAgent = {
-  id: "developer", name: "Developer", kind: "agent", color: "#D97757",
+  id: "developer", name: "Developer", kind: "agent", color: "orange",
   model: { account: "claude", model: "opus", effort: "high" }, compaction: { auto: 262144, max: 524288 },
 };
 
 const sampleAccount: ModelAccount = {
   id: "claude", kind: "model", connector: "claude-code", provider: "Anthropic", login: "subscription", email: null, maxParallel: 2,
 };
+
+const sampleManagers: { pm: ProjectManagerIdentity; project: string }[] = [
+  { pm: { name: "Aura", color: "amber" }, project: "shop" },
+  { pm: { name: "Cole", color: "blue" }, project: "blog" },
+  { pm: { name: "Chris", color: "red" }, project: "space-game" },
+];
 
 export function Surfaces() {
   const [polling, setPolling] = useState(true);
@@ -399,29 +411,33 @@ export function Surfaces() {
         <Card padded>
           <TextField label="Timeout" defaultValue="5" suffix="min" />
           <Switch label="Can edit files" detail="The node can change the job's files." defaultChecked />
-          <Stack>
-            <Switch label="Check again while pending" checked={polling} onCheckedChange={setPolling} />
-            {polling && <Columns>
-              <NumberField label="Check interval" defaultValue={30} unit="sec" fullWidth />
-              <NumberField label="Wait timeout" defaultValue={1800} unit="sec" fullWidth />
-            </Columns>}
-          </Stack>
+          <FieldGroup label="Repeat" action={<FieldHelp title="Repeat">Runs the node again while it ends with pending.</FieldHelp>}>
+            <RowList label="Repeat"><Stack>
+              <Switch label="Repeat while pending" detail="Runs the node again while it ends with pending." checked={polling} onCheckedChange={setPolling} />
+              {polling && <Columns>
+                <NumberField label="Every" defaultValue={30} unit="sec" fullWidth />
+                <NumberField label="Stop after" defaultValue={30} unit="min" fullWidth />
+              </Columns>}
+            </Stack></RowList>
+          </FieldGroup>
         </Card>
       </Example>
-      <Example caption="Rows with a remove action (FieldRow)">
+      <Example caption="Rows in a box with a remove action (RowList, FieldRow) and one error alert">
         <Card padded>
           <Stack>
-            <FieldLabel action={<FieldHelp title="Results">Each result is a path you connect in the recipe.</FieldHelp>}>Results</FieldLabel>
-            <FieldRow fields={2} label="Result success" action={<IconButton label="Remove result success" icon={<TrashIcon />} />}>
-              <TextField label="Result" defaultValue="success" />
-              <Select label="Hands on" value={output} onValueChange={(value) => setOutput(value ?? "")}
-                options={[{ value: "", label: "Nothing" }, { value: "spec", label: "Spec" }, { value: "feedback", label: "Feedback" }]} />
-            </FieldRow>
-            <FieldRow fields={2} label="Result with an error" action={<IconButton label="Remove result" icon={<TrashIcon />} />}>
-              <TextField label="Result" defaultValue="Bad name" error="Use lowercase letters, digits and underscores." />
-              <Select label="Hands on" value="" options={[{ value: "", label: "Nothing" }]} />
-            </FieldRow>
-            <Inline><Button size="sm" icon={<PlusIcon />}>Add result</Button></Inline>
+            <FieldLabel action={<FieldHelp title="Results">A result is one way this node can end.</FieldHelp>}>Results</FieldLabel>
+            <RowList label="Results" action={<Button size="sm" icon={<PlusIcon />}>Add result</Button>}>
+              <FieldRow fields={2} label="Result success" action={<IconButton label="Remove result success" icon={<TrashIcon />} />}>
+                <TextField label="Result" defaultValue="success" />
+                <Select label="Output" labelAction={<FieldHelp title="Output">What the next nodes receive.</FieldHelp>} value={output} onValueChange={(value) => setOutput(value ?? "")}
+                  options={[{ value: "", label: "None" }, { value: "spec", label: "Spec" }, { value: "feedback", label: "Feedback" }]} />
+              </FieldRow>
+              <FieldRow fields={2} label="Result with an error" action={<IconButton label="Remove result" icon={<TrashIcon />} />}>
+                <TextField label="Result" defaultValue="success" error />
+                <Select label="Output" value="" options={[{ value: "", label: "None" }]} />
+              </FieldRow>
+            </RowList>
+            <Alert tone="danger">Result “success” is used twice.</Alert>
           </Stack>
         </Card>
       </Example>
@@ -442,8 +458,10 @@ export function Surfaces() {
           <div className={g.row}>
             <BoundaryCard boundary="start" />
             <NodeCard icon={<SparkIcon size="md" />} title="Write the fix" kind="agent" />
+            <NodeCard icon={<SparkIcon size="md" />} title="Draft the plan" kind="agent" agent={{ name: "Reviewer", color: "sky" }} />
             <NodeCard icon={<icons.PlayIcon size="md" />} title="Run the tests" kind="command" wait={{ intervalSec: 30, timeoutSec: 1800 }} />
             <NodeCard icon={<icons.CheckCircleIcon size="md" />} title="Review the change" kind="human" />
+            <NodeCard icon={<SparkIcon size="md" />} title="Bug fix to PR" accentStripe />
             <BoundaryCard boundary="end" />
           </div>
         </Example>
@@ -468,11 +486,11 @@ export function Surfaces() {
             <AssistantAvatar />
             <span>Assistant</span>
           </div>
-          {[{ name: "Aura", color: "#FBBF24", project: "shop" }, { name: "Cole", color: "#1D4ED8", project: "blog" }, { name: "Chris", color: "#DC2626", project: "space-game" }].map((pm) => (
+          {sampleManagers.map(({ pm, project }) => (
             <div key={pm.name} className={g.row}>
               <ProjectManagerAvatar pm={pm} />
               <span>{pm.name} - Project Manager</span>
-              <Badge>{pm.project}</Badge>
+              <Badge>{project}</Badge>
             </div>
           ))}
         </div>

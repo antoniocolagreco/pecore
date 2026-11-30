@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { accountEnabled, appName, ArchiveReviewBody, ChatForm, Compaction, InstantiateBody, Name, NodeAgent, NodeAgentCatalog, JobRequest, ProjectExportOptions, builtInAgentNames, defaultAgentColor } from "@pecore/schemas";
+import { accountEnabled, appName, ArchiveReviewBody, ChatForm, Compaction, Hue, InstantiateBody, Name, NodeAgent, NodeAgentCatalog, JobRequest, ProjectExportOptions, builtInAgentNames, defaultAgentColor } from "@pecore/schemas";
 import type { ExportProjectResult, ImportProjectPreview } from "@pecore/schemas";
 import { ToolAuthError } from "../runners/forge-env";
 import { definitionOperations } from "../api/routes/definitions";
@@ -30,6 +30,7 @@ type Tool = {
 };
 
 const id = z.string().min(1);
+const hues: string = Hue.options.join(", ");
 const project = ProjectSelection;
 const ticket = project.extend({ ticketId: id });
 const definition = z.strictObject({ path: id, content: z.string() });
@@ -197,7 +198,7 @@ export function chatTools(engine: Engine): {
       const pm = engine.projectManagerIdentity(project);
       return { value: { id, name, baseBranch, services, repo, folder, pm }, target: { project } };
     }),
-    update_project: tool("Propose changes to the project's settings, including its Project Manager's name and colour. Omit unchanged fields. Set services to null to auto-detect the Compose file. Only the user can apply the changes by pressing Confirm.", ProjectUpdate, async (input) => {
+    update_project: tool(`Propose changes to the project's settings, including its Project Manager's name and colour. The colour is one of ${hues}. Omit unchanged fields. Set services to null to auto-detect the Compose file. Only the user can apply the changes by pressing Confirm.`, ProjectUpdate, async (input) => {
       const rows = await projectUpdateRows(engine, input);
       return {
         value: { state: "awaiting_confirmation" },
@@ -232,13 +233,13 @@ export function chatTools(engine: Engine): {
       if (!engine.global().accounts.accounts.some((entry) => entry.id === account && entry.kind === "model" && accountEnabled(entry))) throw new NotFoundError(`Model account ${account} not found.`);
       return { value: await engine.accountOptions(account, model, refresh) };
     }),
-    create_agent: tool("Create a reusable agent in Agents. Use a model account from list_agents. Omit model to create an unconfigured card, compaction for default thresholds and color for white. To add initial Markdown, use get_agent then write_agent_context with its hash.", catalogAgentFields.partial({ model: true, compaction: true, color: true }), async (fields) => {
+    create_agent: tool(`Create a reusable agent in Agents. Use a model account from list_agents. Omit model to create an unconfigured card, compaction for default thresholds and colour to use gray. The colour is one of ${hues}. To add initial Markdown, use get_agent then write_agent_context with its hash.`, catalogAgentFields.partial({ model: true, compaction: true, color: true }), async (fields) => {
       const file = await settings.getAgents();
       const agent: NodeAgent = { ...fields, id: `agent-${randomUUID()}`, kind: "agent", model: fields.model ?? null, color: fields.color ?? defaultAgentColor, compaction: fields.compaction ?? Compaction.parse({}) };
       await saveAgents({ ...file.value, agents: [...file.value.agents, agent] }, file.sha256);
       return { value: agent, target: { agentId: agent.id, agentName: agent.name } };
     }),
-    update_agent: tool("Edit an existing agent by catalog ID. Omit unchanged fields. Supply the full model selection or both compaction thresholds when changing them.", catalogAgentFields.partial().extend(catalogAgentId.shape), async ({ id, ...fields }) => {
+    update_agent: tool(`Edit an existing agent by catalog ID. Omit unchanged fields. Supply the full model selection or both compaction thresholds when changing them. The colour is one of ${hues}.`, catalogAgentFields.partial().extend(catalogAgentId.shape), async ({ id, ...fields }) => {
       const file = await settings.getAgents();
       const agent: NodeAgent = { ...findAgent(file.value, id), ...fields };
       await saveAgents({ ...file.value, agents: file.value.agents.map((entry) => entry.id === id ? agent : entry) }, file.sha256);

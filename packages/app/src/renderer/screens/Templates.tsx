@@ -1,4 +1,5 @@
 import { Link, useNavigate, useSearchParams } from "react-router";
+import { defaultAgentId } from "@pecore/schemas";
 import type { DefinitionEntry } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useData } from "../api/hooks";
@@ -15,14 +16,14 @@ import { PlusIcon } from "../ds/icons";
 import { CardGrid, Stack, Toolbar } from "../ds/layout";
 import { Text } from "../ds/text";
 import { definitionUrl, object, string } from "./NodeEditor";
-import { NodeCard, nodeKindLabels, nodeWait, recipeNodeKind, useDefaultNodeAgent } from "../components/NodeCard";
+import { NodeCard, nodeKindLabels, nodeWait, recipeNodeKind, useNodeAgents } from "../components/NodeCard";
 import type { RecipeNodeKind } from "../components/NodeCard";
 import { templateTitle } from "../components/templateTitle";
 import { useViewState } from "../components/useViewState";
 
 function TemplateList({ type, icons }: { type: DefinitionType; icons: ReadonlyMap<string, string> | undefined }) {
   const connected: boolean = useConnected();
-  const defaultAgent = useDefaultNodeAgent();
+  const agents = useNodeAgents();
   const [filter, setFilter] = useViewState(`templates.${type}Filter`, "");
   const dir: string = `templates/${type}s`;
   const templates = useData(() => call("listDefinitions", { query: { dir } }), [dir],
@@ -59,9 +60,11 @@ function TemplateList({ type, icons }: { type: DefinitionType; icons: ReadonlyMa
           const title: string = templateTitle(name);
           const description: string = string(definition.description);
           const kind: RecipeNodeKind | undefined = type === "node" ? recipeNodeKind(definition.kind) : undefined;
+          const agentId: string = string(definition.agentId) || defaultAgentId;
+          const agent = agents?.find(({ id }) => id === agentId);
           const icon = <DefinitionIcon icons={icons} type={type} name={name} selected={string(definition.icon)} size="lg" />;
           return <Entry key={path} link={connected ? <Link to={definitionUrl(type, path)} /> : null}
-            media={<NodeCard icon={icon} title={title} kind={kind} agent={defaultAgent} wait={type === "node" ? nodeWait(definition.wait) : undefined} />}>
+            media={<NodeCard icon={icon} title={title} kind={kind} agent={agent} accentStripe={type === "recipe"} wait={type === "node" ? nodeWait(definition.wait) : undefined} />}>
             {description}
             {errors.length > 0 && <> <Badge tone="danger">Definition errors</Badge></>}
           </Entry>;

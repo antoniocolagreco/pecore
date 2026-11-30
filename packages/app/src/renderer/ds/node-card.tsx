@@ -1,8 +1,9 @@
-import { agentKindColor, builtInAgentNames, defaultAgentId } from "@pecore/schemas";
+import { builtInAgentNames, defaultAgentColor, defaultAgentId, hueVar } from "@pecore/schemas";
 import type { Node, NodeAgent } from "@pecore/schemas";
 import type { CSSProperties, ReactNode } from "react";
+import { IconTile } from "./data";
 import { Badge, Card } from "./feedback";
-import { ClockIcon } from "./icons";
+import { ClockIcon, FinishIcon, StartIcon } from "./icons";
 import { Tooltip } from "./overlay";
 import { duration } from "../components/ui";
 import s from "./node-card.module.css";
@@ -31,15 +32,15 @@ export function recipeNodeKind(kind: unknown): RecipeNodeKind | undefined {
 export type NodeAgentBadge = Pick<NodeAgent, "name" | "color">;
 
 export function RecipeNodeKindBadge({ kind, agent }: { kind: RecipeNodeKind; agent?: NodeAgentBadge }) {
-  const label: string = kind === "agent" ? (agent?.name ?? builtInAgentNames.get(defaultAgentId)!) : nodeKindLabels[kind];
-  const style: CSSProperties | undefined = kind === "agent" && agent && agent.color !== agentKindColor
-    ? { "--recipe-node-kind": agent.color } as CSSProperties : undefined;
+  const label: string = kind === "agent" ? agent?.name ?? builtInAgentNames.get(defaultAgentId)! : nodeKindLabels[kind];
+  const color: string | undefined = kind === "agent" ? hueVar(agent?.color ?? defaultAgentColor) : undefined;
+  const style: CSSProperties | undefined = color ? { "--badge-kind-color": color } as CSSProperties : undefined;
   return <span className={`${s.kindBadge} ${s[kind]}`} style={style} title={label}><Badge><span className={s.badgeLabel}>{label}</span></Badge></span>;
 }
 
-export function NodeCard({ icon, title, kind, badge, agent, wait }: { icon: ReactNode; title: string; kind?: RecipeNodeKind; badge?: ReactNode; agent?: NodeAgentBadge; wait?: NodeWait }) {
+export function NodeCard({ icon, title, kind, badge, agent, accentStripe, wait }: { icon: ReactNode; title: string; kind?: RecipeNodeKind; badge?: ReactNode; agent?: NodeAgentBadge; accentStripe?: boolean; wait?: NodeWait }) {
   const description: string | undefined = wait && waitDescription(wait);
-  return <Card className={[s.card, kind && s[kind]].filter(Boolean).join(" ")}>
+  return <Card className={[s.card, kind && s[kind], accentStripe && s.accentStripe].filter(Boolean).join(" ")}>
     {description && <Tooltip content={description} side="top">
       <span className={s.wait} aria-label={description} tabIndex={0}><ClockIcon size="md" /></span>
     </Tooltip>}
@@ -50,7 +51,6 @@ export function NodeCard({ icon, title, kind, badge, agent, wait }: { icon: Reac
 }
 
 export function BoundaryCard({ boundary }: { boundary: "start" | "end" }) {
-  return <Card className={`${s.boundary} ${s[boundary]}`}>
-    <strong>{boundary === "start" ? "Start" : "End"}</strong>
-  </Card>;
+  const icon: ReactNode = boundary === "start" ? <StartIcon size="md" /> : <FinishIcon size="md" />;
+  return <NodeCard icon={<IconTile size="md">{icon}</IconTile>} title={boundary === "start" ? "Start" : "End"} accentStripe />;
 }

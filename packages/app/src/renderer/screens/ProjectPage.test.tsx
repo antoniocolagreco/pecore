@@ -215,7 +215,7 @@ it("centers fixed-width tab content and keeps the project header and tabs full w
     if (route === "listDefinitions") return [];
     if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
     if (route === "getActiveJira") return null;
-    if (route === "getChatAgentSettings") return { value: { id: "pm-garden", kind: "pm", name: "Aura", color: "#FBBF24", cardId: "default" }, sha256: "pm" };
+    if (route === "getChatAgentSettings") return { value: { id: "pm-garden", kind: "pm", name: "Aura", color: "amber", cardId: "default" }, sha256: "pm" };
     if (route === "getAgents") return { value: { agents: [] }, sha256: "agents" };
     if (route === "getAgentContext") return { content: "", sha256: "context" };
     throw new Error(`Unexpected route ${route}`);

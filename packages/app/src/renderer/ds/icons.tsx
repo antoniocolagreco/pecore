@@ -35,7 +35,9 @@ export const MoonIcon = icon(<path d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 
 export const PlayIcon = icon(<path d="M5 3.6v8.8c0 .5.55.8.98.54l6.9-4.4a.64.64 0 0 0 0-1.08l-6.9-4.4A.64.64 0 0 0 5 3.6Z" fill="currentColor" stroke="none" />);
 export const PauseIcon = icon(<><rect x="4" y="3" width="2.6" height="10" rx=".8" fill="currentColor" stroke="none" /><rect x="9.4" y="3" width="2.6" height="10" rx=".8" fill="currentColor" stroke="none" /></>);
 export const StopIcon = icon(<rect x="3.75" y="3.75" width="8.5" height="8.5" rx="1.6" fill="currentColor" stroke="none" />);
-export const BellIcon = icon(<><path d="M4 11.25V7a4 4 0 1 1 8 0v4.25l1.25 1.25H2.75Z" /><path d="M6.5 14a1.6 1.6 0 0 0 3 0" /></>);
+export const StartIcon = icon(<><circle cx="8" cy="8" r="6.25" /><path d="M5.25 8h5.5M8.5 5.75 10.75 8 8.5 10.25" /></>);
+export const FinishIcon = icon(<path d="M3.5 14V2.5M3.5 3h8.75l-2 2.75 2 2.75H3.5" />);
+export const BellIcon =icon(<><path d="M4 11.25V7a4 4 0 1 1 8 0v4.25l1.25 1.25H2.75Z" /><path d="M6.5 14a1.6 1.6 0 0 0 3 0" /></>);
 export const FactoryIcon = icon(<path d="M2 13.5V6.75l3.5 2.25V6.75L9 9V3h4.5v10.5Z M5 11.25h1.5M8.5 11.25H10" />);
 export const ListIcon = icon(<path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01" strokeWidth={1.8} />);
 export const InboxIcon = icon(<><path d="M2 9.25 3.6 3.9c.15-.5.6-.85 1.13-.85h6.54c.52 0 .98.34 1.13.85L14 9.25V12c0 .55-.45 1-1 1H3c-.55 0-1-.45-1-1Z" /><path d="M2 9.25h3.25l.75 1.5h4l.75-1.5H14" /></>);

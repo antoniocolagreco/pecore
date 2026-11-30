@@ -58,7 +58,7 @@ it("shows the logged-in Jira account in Trackers and refreshes it with the group
   await screen.findByText("second.atlassian.net");
 });
 
-it("shows a healthy dot, no status badge, the CodeCommit region and monospace account details", async () => {
+it("shows a healthy dot, no status badge, the CodeCommit region and account details in the app font", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [
     { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
@@ -86,17 +86,17 @@ it("shows a healthy dot, no status badge, the CodeCommit region and monospace ac
   expect(within(claude).getByRole("img", { name: "Logged in" })).toBeTruthy();
   expect(within(claude).queryByText("Logged in")).toBeNull();
   expect(within(claude).queryByText(/Runs as/)).toBeNull();
-  expect(within(claude).getByText("ada@example.test").className).toContain(textCss.mono);
+  expect(within(claude).getByText("ada@example.test").className).not.toContain(textCss.mono);
   expect(within(claude).getByText("Pro").className).not.toContain(textCss.mono);
 
   const aws: HTMLElement = within(forge).getByText("AWS CodeCommit").closest("li")!;
   expect(within(aws).getByText("eu-south-1")).toBeTruthy();
-  expect(within(aws).getByText("eu-south-1").className).toContain(textCss.mono);
-  expect(within(aws).getByText("ada").className).toContain(textCss.mono);
+  expect(within(aws).getByText("eu-south-1").className).not.toContain(textCss.mono);
+  expect(within(aws).getByText("ada").className).not.toContain(textCss.mono);
   expect(within(aws).queryByText(/git-codecommit/)).toBeNull();
 
   const github: HTMLElement = within(forge).getByText("GitHub").closest("li")!;
-  expect(within(github).getByText("github.com").className).toContain(textCss.mono);
+  expect(within(github).getByText("github.com").className).not.toContain(textCss.mono);
 });
 
 it("shows the connected providers in the OpenCode and Pi rows", async () => {

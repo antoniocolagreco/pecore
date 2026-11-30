@@ -143,7 +143,7 @@ CREATE TABLE agents (
   effort TEXT,
   compaction_auto INTEGER,
   compaction_max INTEGER,
-  color TEXT NOT NULL DEFAULT '#FFFFFF',
+  color TEXT NOT NULL DEFAULT 'gray',
   card_id TEXT
 ) STRICT;
 

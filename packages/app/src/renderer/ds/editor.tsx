@@ -18,7 +18,8 @@ const codeTheme = EditorView.theme({
   "&": { backgroundColor: "var(--surface)", color: "var(--text)" },
   ".cm-gutters": { backgroundColor: "var(--control-bg)", color: "var(--text-2)" },
   ".cm-content": { caretColor: "var(--text)", fontFamily: "var(--mono)" },
-  ".cm-scroller": { maxHeight: "55vh", minHeight: "12rem" },
+  ".cm-scroller": { maxHeight: "55vh" },
+  ".cm-content, .cm-gutter": { minHeight: "calc(8lh + 8px)" },
   ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "color-mix(in srgb, var(--text) 6%, transparent)" },
   ".cm-activeLineGutter": { color: "var(--text)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "color-mix(in srgb, var(--accent) 30%, transparent)" },
@@ -94,6 +95,6 @@ export function Editor({ content, disabled, change, isMarkdown, errors = noIssue
     };
     editor.dispatch(setDiagnostics(editor.state, [...errors.flatMap((issue) => place(issue, "error")), ...warnings.flatMap((issue) => place(issue, "warning"))]));
   }, [content, errors, warnings]);
-  const layout: string = paper ? [s.editorSurface, s.editorPaper, size !== "default" && s[size]].filter(Boolean).join(" ") : "";
+  const layout: string = paper ? [s.editorSurface, s.editorPaper, size !== "default" && s[size]].filter(Boolean).join(" ") : s.code ?? "";
   return <div ref={parent} className={[layout, className].filter(Boolean).join(" ")} />;
 }

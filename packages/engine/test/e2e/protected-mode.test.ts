@@ -317,7 +317,8 @@ describe.skipIf(!enabled)("protected mode on a real Linux system (PECORE_PROTECT
       await writeFile(join(fixture.templates, "nodes", "slow.json"), JSON.stringify(slow));
       await writeFile(join(fixture.templates, "recipes", "slow.json"), JSON.stringify(slowRecipe));
       const folder: string = join(root, "local");
-      const engine: Engine = await Engine.start({ home: fixture.home, templates: fixture.templates, admin });
+      const sampleProject: string = await createSampleProject(root);
+      const engine: Engine = await Engine.start({ home: fixture.home, templates: fixture.templates, sampleProject, admin });
       started = engine;
       await createProjectWithRecipes(engine, { id: "local", name: "Local", repo: null, folder }, ["slow"]);
       await engine.setProtectedMode(true);

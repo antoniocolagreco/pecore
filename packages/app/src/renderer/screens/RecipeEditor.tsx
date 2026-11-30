@@ -79,7 +79,6 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   [knowledgeDir], (event) => event.type === "definition.changed" && event.path.startsWith(knowledgeDir + "/"));
   const icons = useDefinitionIcons();
   const agents: NodeAgent[] | undefined = useNodeAgents();
-  const defaultAgent: NodeAgent | undefined = agents?.find(({ id }) => id === defaultAgentId);
   const duplicate = useAction(async () => {
     const source = parseDraft(file.content);
     if (!source || file.dirty) return;
@@ -162,6 +161,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       tags: Array.isArray(node.tags) ? node.tags.map(string).filter(Boolean) : [],
       icon: <DefinitionIcon icons={icons.data} type="node" name={name} selected={string(node.icon)} size="lg" />,
       kind,
+      agent: agents?.find(({ id }) => id === (string(node.agentId) || defaultAgentId)),
       wait: nodeWait(node.wait),
     }];
   });
@@ -379,7 +379,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     </FieldRow><ErrorText error={recipeTemplates.error ?? importRecipe.error} /></Card>}
     {file.ready && <div className={s.recipePanel}>
       {draft ? <>
-        {!knowledgeMode && <RecipePalette nodes={paletteNodes} defaultAgent={defaultAgent} disabled={!editable} loading={definitions.loading} onAdd={add}>
+        {!knowledgeMode && <RecipePalette nodes={paletteNodes} disabled={!editable} loading={definitions.loading} onAdd={add}>
           <ErrorText error={definitions.error} />
           {project && <Stack>
             <FieldRow fields={1} action={<Button loading={importNode.busy} disabled={!editable || !templateNode} onClick={() => void importNode.run()}>Import node</Button>}>
@@ -468,6 +468,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                 </Stack>)}
               </> : <>
                 {creation && <TextField label="Name" required disabled={!editable} value={string(draft.name)}
+                  error={highlight("name") ? true : undefined}
                   onValueChange={(name) => update({ name })} description="Lowercase letters, digits and hyphens. Start with a letter." />}
                 <TextArea label="Description" required disabled={!editable} value={string(draft.description)}
                   onValueChange={(description) => update({ description })} />

@@ -18,7 +18,7 @@ const project = {
     name: "Garden",
     baseBranch: "main",
     repo: { url: "https://github.com/alice/garden.git", account: "gh-alice" },
-    pm: { name: "Aura", color: "#FBBF24" },
+    pm: { name: "Aura", color: "amber" },
   },
   creating: null,
   errors: [],
@@ -54,7 +54,7 @@ it("shows the project name, tinted avatar, branch icon and dot state without a f
   expect(card.querySelector('path[d^="M2 4.75"]')).toBeNull();
   const avatar: HTMLElement = card.querySelector("[style*='--pm']") as HTMLElement;
   expect(avatar.textContent).toBe("A");
-  expect(avatar.style.getPropertyValue("--pm")).toBe("#FBBF24");
+  expect(avatar.style.getPropertyValue("--pm")).toBe("var(--hue-amber)");
   const branch: HTMLElement = screen.getByText("main");
   expect(branch.previousElementSibling?.tagName.toLowerCase()).toBe("svg");
   expect(branch.previousElementSibling?.getAttribute("data-icon")).toBe("xs");
@@ -83,7 +83,7 @@ it("shows the compact tinted Project Manager avatar in the sidebar", async () =>
   await waitFor(() => expect(slot.textContent).toContain("Garden"));
   const avatar: HTMLElement = slot.querySelector("[style*='--pm']") as HTMLElement;
   expect(avatar.textContent).toBe("A");
-  expect(avatar.style.getPropertyValue("--pm")).toBe("#FBBF24");
+  expect(avatar.style.getPropertyValue("--pm")).toBe("var(--hue-amber)");
   expect(avatar.className).toMatch(/avatarCompact/);
   slot.remove();
 });

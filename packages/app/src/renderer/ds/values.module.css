@@ -182,6 +182,7 @@
   color: var(--text-2);
   font-size: var(--text-size);
   font-weight: 500;
+  white-space: nowrap;
   cursor: default;
   outline: 0;
   transition:
@@ -250,7 +251,7 @@
 
 .colors {
   display: grid;
-  grid-template-columns: repeat(8, 26px);
+  grid-template-columns: repeat(6, 26px);
   gap: 8px;
 }
 
@@ -279,33 +280,11 @@
   box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text);
 }
 
-.swatch:focus-visible,
-.swatch:has(input:focus-visible) {
+.swatch:focus-visible {
   box-shadow: 0 0 0 2px var(--surface), 0 0 0 5px var(--ring);
 }
 
 .swatch:disabled,
 .swatch[data-disabled] {
   opacity: 0.45;
-}
-
-.custom {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-2);
-  font-size: var(--text-size-sm);
-}
-
-.customSwatch {
-  background: var(--swatch, conic-gradient(#dc2626, #fbbf24, #16a34a, #0ea5e9, #6366f1, #d946ef, #dc2626));
-}
-
-.customSwatch input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: default;
 }

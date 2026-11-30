@@ -338,15 +338,15 @@ describe("auto-setup", () => {
     const app = await s.start();
     const catalog = await app.call("getAgents");
     expect(catalog.value.agents).toMatchObject([
-      { id: "assistant", name: "Assistant", color: "#FFFFFF", model: { account: "codex", model: "gpt-9", effort: "medium" } },
-      { id: "agent-default", name: "Default Agent", color: "#68389A", model: { account: "codex", model: "gpt-9", effort: "medium" } },
+      { id: "assistant", name: "Assistant", color: "gray", model: { account: "codex", model: "gpt-9", effort: "medium" } },
+      { id: "agent-default", name: "Default Agent", color: "purple", model: { account: "codex", model: "gpt-9", effort: "medium" } },
     ]);
     for (const card of catalog.value.agents) {
       const others: NodeAgent[] = catalog.value.agents.filter(({ id }) => id !== card.id);
       await expect(app.call("putAgents", { body: { value: { agents: others }, baseSha256: catalog.sha256 } })).rejects.toThrow("cannot be renamed or deleted");
       await expect(app.call("putAgents", { body: { value: { agents: [...others, { ...card, name: "Renamed" }] }, baseSha256: catalog.sha256 } })).rejects.toThrow("cannot be renamed or deleted");
     }
-    const agents: NodeAgent[] = catalog.value.agents.map((card) => ({ ...card, color: "#224466", model: { account: "codex", model: "gpt-9-mini", effort: "low" } }));
+    const agents: NodeAgent[] = catalog.value.agents.map((card) => ({ ...card, color: "blue", model: { account: "codex", model: "gpt-9-mini", effort: "low" } }));
     await app.call("putAgents", { body: { value: { agents }, baseSha256: catalog.sha256 } });
     expect(app.engine.chatAgent()?.model).toEqual(agents[0]?.model);
     await app.close();
@@ -414,7 +414,7 @@ describe("auto-setup", () => {
       tracking: { profiles: [] },
     });
     expect(s.notices).toEqual([]);
-    expect((await app.call("getAgents")).value.agents).toMatchObject([{ name: "Assistant", color: "#FFFFFF", model: null }, { name: "Default Agent", color: "#68389A", model: null }]);
+    expect((await app.call("getAgents")).value.agents).toMatchObject([{ name: "Assistant", color: "gray", model: null }, { name: "Default Agent", color: "purple", model: null }]);
     expect(await app.call("getSetup")).toEqual({
       harnesses: [
         { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: false, loginCheck: "identity" },
@@ -520,7 +520,7 @@ describe("auto-setup", () => {
     await mkdir(s.home, { recursive: true });
     await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "work", kind: "model", provider: "openai", connector: "codex", login: "subscription" }] });
     await setTestConfiguration(s.home, "profiles", { profiles: [{ id: "mine", account: "work", model: "gpt-9" }] });
-    await setTestConfiguration(s.home, "agents", { agents: [{ id: "assistant", kind: "agent", name: "Assistant", color: "#FFFFFF", model: { account: "work", model: "gpt-9", effort: null }, compaction: { auto: 131_072, max: 262_144 } }] });
+    await setTestConfiguration(s.home, "agents", { agents: [{ id: "assistant", kind: "agent", name: "Assistant", color: "gray", model: { account: "work", model: "gpt-9", effort: null }, compaction: { auto: 131_072, max: 262_144 } }] });
     const app = await s.start();
 
     expect((await s.records()).accounts).toEqual({ accounts: [{ id: "work", kind: "model", provider: "openai", connector: "codex", login: "subscription", email: null, maxParallel: 2, enabled: true }] });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentColors } from "./colors";
+import { agentColors, Hue } from "./colors";
 import { JsonSchemaObject, KnowledgeFileName, Name } from "./common";
 import { TrackerProvider } from "./node";
 
@@ -13,14 +13,14 @@ export function projectIdCandidate(name: string, index: number): string {
 
 export const ProjectManagerIdentity = z.strictObject({
   name: z.string().trim().min(1).max(24),
-  color: z.string().regex(/^#[0-9A-F]{6}$/, "a colour like #FFDE38"),
+  color: Hue,
   agentId: Name.optional(),
 });
 export type ProjectManagerIdentity = z.infer<typeof ProjectManagerIdentity>;
 export const StoredProjectManager = ProjectManagerIdentity.extend({ agentId: Name });
 export type StoredProjectManager = z.infer<typeof StoredProjectManager>;
 
-export const projectManagers: readonly ProjectManagerIdentity[] = agentColors.map(({ agent, hex }) => ({ name: agent, color: hex }));
+export const projectManagers: readonly ProjectManagerIdentity[] = agentColors.map(({ agent, hue }) => ({ name: agent, color: hue }));
 
 export function projectManagerClash(identity: ProjectManagerIdentity, others: ProjectManagerIdentity[]): "name" | "color" | null {
   if (others.some(({ name }) => name.toLowerCase() === identity.name.toLowerCase())) return "name";

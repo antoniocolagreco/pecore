@@ -23,7 +23,6 @@ import { Columns, Inline, Stack } from "../ds/layout";
 import { EyeIcon, EyeOffIcon, PencilIcon, RefreshIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
-import { Text } from "../ds/text";
 import { NumberField, Segmented } from "../ds/values";
 import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { builtInThemes, themePrefs } from "../theme/themes";
@@ -67,18 +66,12 @@ function Issues({ issues }: { issues: { path: PropertyKey[]; message: string }[]
 
 const stateText: Record<string, string> = { logged_out: "Logged out", not_installed: "Not installed", no_models: "No models", error: "Error", unknown: "Unknown", coming_soon: "Coming soon" };
 
-type DetailPart = string | { text: string; mono: true };
-
-function details(parts: (DetailPart | null | undefined | false)[]): ReactNode {
-  const shown: DetailPart[] = parts.filter((part): part is DetailPart => !!part);
+function details(parts: (string | null | undefined)[]): ReactNode {
+  const shown: string[] = parts.filter((part): part is string => !!part);
   return shown.map((part, index) => <Fragment key={index}>
     {index > 0 ? " · " : null}
-    {typeof part === "string" ? <span>{part}</span> : <Text mono>{part.text}</Text>}
+    <span>{part}</span>
   </Fragment>);
-}
-
-function mono(text: string | null | undefined): { text: string; mono: true } | undefined {
-  return text ? { text, mono: true } : undefined;
 }
 
 function codeCommitRegion(host: string): string | undefined {
@@ -86,15 +79,15 @@ function codeCommitRegion(host: string): string | undefined {
 }
 
 function forgeDetail(account: ForgeAccount, note?: string): ReactNode {
-  if (account.forge !== "codecommit") return details([mono(account.user), mono(account.host), note]);
+  if (account.forge !== "codecommit") return details([account.user, account.host, note]);
   const name: string = account.user || account.awsProfile || "default";
   const profile: string | undefined = account.awsProfile && account.awsProfile !== name ? account.awsProfile : undefined;
-  return details([mono(name), mono(profile), mono(codeCommitRegion(account.host)), note]);
+  return details([name, profile, codeCommitRegion(account.host), note]);
 }
 
 function loginDetail(login: LoginView, name: string, state: string): ReactNode {
-  const parts: (DetailPart | null | undefined)[] = [];
-  if (login.email) parts.push(mono(login.email), login.plan);
+  const parts: (string | null | undefined)[] = [];
+  if (login.email) parts.push(login.email, login.plan);
   else if (login.providers?.length) parts.push(login.providers.join(", "));
   else if (state === "no_models") parts.push(`Open ${name} and set up a model provider, then check again.`);
   else if (state === "logged_out" && login.defaultDir) parts.push(`Log in with ${name} on this computer, then check again.`);
@@ -300,7 +293,7 @@ function LoginControls({ id, title, description, actions, children, accounts, st
             enabled={enabled} switchLabel={`Enable ${name}`} onEnabledChange={(next) => changeEnabled(account, next)} toggleDisabled={toggleDisabled} muted={!enabled} />;
           return items.map((login) => {
             const state: string = login.loginCheck === "models" && login.state === "unknown" ? "no_models" : login.state;
-            const detail: ReactNode = enabled ? loginDetail(login, name, state) : login.email ? details([mono(login.email)]) : "";
+            const detail: ReactNode = enabled ? loginDetail(login, name, state) : login.email ? details([login.email]) : "";
             return <ModelLoginRow key={login.id} login={login} name={name} detail={detail} state={state}
               checking={checking.has(login.id) || pendingModels.has(account.id)} locked={locked}
               enabled={enabled} switchLabel={`Enable ${name}`} onEnabledChange={(next) => changeEnabled(account, next)} toggleDisabled={toggleDisabled}
@@ -318,7 +311,7 @@ function LoginControls({ id, title, description, actions, children, accounts, st
         const isChecking: boolean = checking.has(account.id) || pendingTools.has(account.id);
         return <AccountRow key={account.id} logo={serviceLogos[account.kind === "forge" ? account.forge : account.tool]}
           name={name}
-          detail={override?.detail ?? (account.kind === "forge" ? forgeDetail(account) : account.tool === "atlassian" ? details([mono(account.site)]) : details([mono(account.user)]))}
+          detail={override?.detail ?? (account.kind === "forge" ? forgeDetail(account) : account.tool === "atlassian" ? details([account.site]) : details([account.user]))}
           state={enabled ? state : "disabled"} badge={enabled ? override?.badge : undefined} muted={!enabled}
           enabled={enabled} switchLabel={`Enable ${switchName}`} onEnabledChange={(next) => changeEnabled(account, next)} toggleDisabled={toggleDisabled}
           actions={<>
@@ -442,8 +435,8 @@ export function Settings() {
     ...trackerForges.map((account) => [account.id, { detail: forgeDetail(account, "From Git hosting"), ...(states[account.id] ? { state: states[account.id] } : {}) }]),
     ...trackerAccounts.map((account) => [account.id, {
       detail: account.tool === "atlassian" && jiraFallback && account.id === jiraAccount?.id && jira.data
-        ? details([mono(jira.data.account.user), mono(jira.data.site)])
-        : account.tool === "atlassian" ? details([mono(account.site)]) : details([mono(account.user)]),
+        ? details([jira.data.account.user, jira.data.site])
+        : account.tool === "atlassian" ? details([account.site]) : details([account.user]),
       ...(states[account.id] ? { state: states[account.id] } : {}),
       ...(states[account.id] === "logged_in" ? { badge: <Badge tone="accent">MCP</Badge> } : {}),
       ...(account.tool === "atlassian" && jiraFallback && account.id === jiraAccount?.id
@@ -453,7 +446,7 @@ export function Settings() {
   ]);
   const forgeRows: Record<string, RowOverride> = Object.fromEntries(trackerForges.flatMap((account) => states[account.id] ? [[account.id, { state: states[account.id] }]] : []));
   const jiraCli = jira.data
-    ? { key: "jira-cli", name: "Jira", logo: "jira" as const, detail: details([mono(jira.data.account.user), mono(jira.data.site)]), state: "logged_in",
+    ? { key: "jira-cli", name: "Jira", logo: "jira" as const, detail: details([jira.data.account.user, jira.data.site]), state: "logged_in",
       actions: <Button size="sm" variant="primary" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("atlassian")}>Connect MCP</Button> }
     : undefined;
   const extras: ExtraAccountRow[] = [

@@ -233,10 +233,6 @@
   font-size: var(--text-size-sm);
 }
 
-.avatarLight {
-  color: color-mix(in srgb, var(--pm) 30%, black);
-}
-
 :root[data-theme="dark"] .avatar {
   color: color-mix(in srgb, var(--pm) 70%, white);
 }

@@ -1,7 +1,3 @@
-import { z } from "zod";
-
-export const HexColor = z.string().regex(/^#[0-9A-F]{6}$/, "a colour like #FFDE38");
-
 export type HarnessInfo = { readonly id: string; readonly name: string; readonly supported: boolean };
 
 export const harnesses: readonly HarnessInfo[] = [

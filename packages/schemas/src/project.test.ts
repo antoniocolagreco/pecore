@@ -1,40 +1,53 @@
 import { describe, expect, it } from "vitest";
+import { NodeAgent } from "./agent";
+import { agentColors, Hue } from "./colors";
 import { freeProjectManager, Project, projectManagerClash, ProjectManagerIdentity, projectManagers } from "./project";
 
 describe("Project Manager names and colours", () => {
-  it("offers the twenty-four palette colours with their names, in the palette's order", () => {
-    expect(projectManagers).toEqual([
-      { name: "Chris", color: "#DC2626" }, { name: "Amber", color: "#F97316" }, { name: "Aura", color: "#FBBF24" }, { name: "Liam", color: "#84CC16" },
-      { name: "Greta", color: "#16A34A" }, { name: "Talia", color: "#14B8A6" }, { name: "Azra", color: "#0EA5E9" }, { name: "Cole", color: "#1D4ED8" },
-      { name: "Coral", color: "#F87171" }, { name: "Penny", color: "#FDBA74" }, { name: "Lena", color: "#FEF08A" }, { name: "Mina", color: "#6EE7B7" },
-      { name: "Aki", color: "#67E8F9" }, { name: "Elsa", color: "#BAE6FD" }, { name: "Lavinia", color: "#C4B5FD" }, { name: "Rosie", color: "#F9A8D4" },
-      { name: "Bree", color: "#9F1239" }, { name: "Cora", color: "#92400E" }, { name: "Olive", color: "#3F6212" }, { name: "Forrest", color: "#065F46" },
-      { name: "Sloane", color: "#64748B" }, { name: "Indra", color: "#6366F1" }, { name: "Violet", color: "#7E22CE" }, { name: "Magda", color: "#D946EF" },
+  it("offers the eighteen hues with their display names and Project Manager names, in the picker's order", () => {
+    expect(agentColors).toEqual([
+      { hue: "red", name: "Red", agent: "Chris" }, { hue: "orange", name: "Orange", agent: "Amber" },
+      { hue: "amber", name: "Amber", agent: "Aura" }, { hue: "yellow", name: "Yellow", agent: "Lena" },
+      { hue: "lime", name: "Lime", agent: "Liam" }, { hue: "green", name: "Green", agent: "Greta" },
+      { hue: "emerald", name: "Emerald", agent: "Emmett" }, { hue: "teal", name: "Teal", agent: "Talia" },
+      { hue: "cyan", name: "Cyan", agent: "Aki" }, { hue: "sky", name: "Sky", agent: "Azra" },
+      { hue: "blue", name: "Blue", agent: "Cole" }, { hue: "indigo", name: "Indigo", agent: "Indra" },
+      { hue: "violet", name: "Violet", agent: "Violet" }, { hue: "purple", name: "Purple", agent: "Perla" },
+      { hue: "fuchsia", name: "Fuchsia", agent: "Magda" }, { hue: "pink", name: "Pink", agent: "Rosie" },
+      { hue: "rose", name: "Rose", agent: "Rosa" }, { hue: "gray", name: "Gray", agent: "Sloane" },
     ]);
-    expect(new Set(projectManagers.map(({ name }) => name.toLowerCase())).size).toBe(24);
-    expect(new Set(projectManagers.map(({ color }) => color)).size).toBe(24);
+    expect(projectManagers).toEqual(agentColors.map(({ hue, agent }) => ({ name: agent, color: hue })));
+    expect(new Set(projectManagers.map(({ name }) => name.toLowerCase())).size).toBe(18);
+    expect(new Set(projectManagers.map(({ color }) => color)).size).toBe(18);
     for (const { color } of projectManagers) expect(ProjectManagerIdentity.shape.color.safeParse(color).success).toBe(true);
   });
 
   it("gives the first name and colour not used by another project, and none when all are used", () => {
-    expect(freeProjectManager([])).toEqual({ name: "Chris", color: "#DC2626" });
-    expect(freeProjectManager([{ name: "chris", color: "#000000" }, { name: "Custom", color: "#F97316" }])).toEqual({ name: "Aura", color: "#FBBF24" });
+    expect(freeProjectManager([])).toEqual({ name: "Chris", color: "red" });
+    expect(freeProjectManager([{ name: "chris", color: "gray" }, { name: "Custom", color: "orange" }])).toEqual({ name: "Aura", color: "amber" });
     expect(freeProjectManager([...projectManagers])).toBeNull();
   });
 
-  it("refuses a name used by another project in any case, or the same colour", () => {
-    const used = [{ name: "Eva", color: "#FFDE38" }];
-    expect(projectManagerClash({ name: "EVA", color: "#123456" }, used)).toBe("name");
-    expect(projectManagerClash({ name: "Kim", color: "#FFDE38" }, used)).toBe("color");
-    expect(projectManagerClash({ name: "Kim", color: "#123456" }, used)).toBeNull();
+  it("refuses a name used by another project in any case, or the same hue", () => {
+    const used: ProjectManagerIdentity[] = [{ name: "Eva", color: "amber" }];
+    expect(projectManagerClash({ name: "EVA", color: "red" }, used)).toBe("name");
+    expect(projectManagerClash({ name: "Kim", color: "amber" }, used)).toBe("color");
+    expect(projectManagerClash({ name: "Kim", color: "red" }, used)).toBeNull();
   });
 
-  it("reads a project without a Project Manager, and accepts only a name, an upper-case hex colour and an agent ID", () => {
+  it("reads a project without a Project Manager, and accepts only a name with a hue and an agent ID", () => {
     const base = { id: "shop", name: "Shop", repo: null };
     expect(Project.parse(base).pm).toBeNull();
-    expect(Project.parse({ ...base, pm: { name: "Kim", color: "#12AB34", agentId: "pm-kim" } }).pm).toEqual({ name: "Kim", color: "#12AB34", agentId: "pm-kim" });
-    for (const pm of [{ name: " ", color: "#12AB34", agentId: "pm-kim" }, { name: "Kim", color: "#12ab34", agentId: "pm-kim" }, { name: "Kim", color: "red", agentId: "pm-kim" }, { name: "Kim", color: "#12AB34" }]) {
+    expect(Project.parse({ ...base, pm: { name: "Kim", color: "blue", agentId: "pm-kim" } }).pm).toEqual({ name: "Kim", color: "blue", agentId: "pm-kim" });
+    for (const pm of [{ name: " ", color: "blue", agentId: "pm-kim" }, { name: "Kim", color: "#12AB34", agentId: "pm-kim" }, { name: "Kim", color: "Blue", agentId: "pm-kim" }, { name: "Kim", color: "sky-blue", agentId: "pm-kim" }, { name: "Kim", color: "blue" }]) {
       expect(Project.safeParse({ ...base, pm }).success).toBe(false);
     }
+  });
+
+  it("rejects a hex colour for an agent and accepts a hue", () => {
+    const agent = { id: "reviewer", kind: "agent", name: "Reviewer", model: null, compaction: { auto: 131_072, max: 262_144 } };
+    expect(NodeAgent.safeParse({ ...agent, color: "sky" }).success).toBe(true);
+    expect(NodeAgent.safeParse({ ...agent, color: "#0EA5E9" }).success).toBe(false);
+    expect(Hue.safeParse("#DC2626").success).toBe(false);
   });
 });

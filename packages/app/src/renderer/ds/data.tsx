@@ -166,10 +166,10 @@ export function CodeBlock({ label, children, ref }: { label?: string; children?:
   return <div ref={ref} className={s.code} aria-label={label}>{children}</div>;
 }
 
-export function Avatar({ color, compact, light, children }: {
-  color?: string; compact?: boolean; light?: boolean; children: ReactNode;
+export function Avatar({ color, compact, children }: {
+  color?: string; compact?: boolean; children: ReactNode;
 }) {
-  const className: string = [s.avatar, compact ? s.avatarCompact : "", light ? s.avatarLight : ""].filter(Boolean).join(" ");
+  const className: string = [s.avatar, compact ? s.avatarCompact : ""].filter(Boolean).join(" ");
   return <span className={className} style={color ? { "--pm": color } as CSSProperties : undefined} aria-hidden>{children}</span>;
 }
 

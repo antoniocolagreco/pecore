@@ -17,9 +17,9 @@ describe("Project Manager names and colours per project", () => {
     try {
       const handlers = globalFileHandlers(engine);
       const catalog = await handlers.getAgents();
-      const reviewer: NodeAgent = { id: "reviewer", kind: "agent", name: "Reviewer", color: "#FFFFFF",
+      const reviewer: NodeAgent = { id: "reviewer", kind: "agent", name: "Reviewer", color: "gray",
         model: { account: "codex", model: "review-model", effort: "high" }, compaction: { auto: 65_536, max: 131_072 } };
-      const builder: NodeAgent = { id: "builder", kind: "agent", name: "Builder", color: "#123456",
+      const builder: NodeAgent = { id: "builder", kind: "agent", name: "Builder", color: "blue",
         model: { account: "codex", model: "build-model", effort: "low" }, compaction: { auto: 262_144, max: 524_288 } };
       const value = { agents: [...catalog.value.agents, reviewer, builder] };
       await handlers.putAgents({ params: undefined, query: undefined, body: { value, baseSha256: catalog.sha256 } });
@@ -41,7 +41,7 @@ describe("Project Manager names and colours per project", () => {
       await assign("two", builder.id);
       await engine.shutdown();
       engine = await Engine.start({ home, templates });
-      expect(engine.chatAgent("one")).toMatchObject({ name: "Chris", color: "#DC2626", cardId: reviewer.id, model: reviewer.model, compaction: reviewer.compaction });
+      expect(engine.chatAgent("one")).toMatchObject({ name: "Chris", color: "red", cardId: reviewer.id, model: reviewer.model, compaction: reviewer.compaction });
       expect(engine.chatAgent("two")).toMatchObject({ name: "Amber", cardId: builder.id, model: builder.model, compaction: builder.compaction });
       const reopened = globalFileHandlers(engine);
       const saved = await reopened.getAgents();
@@ -57,7 +57,7 @@ describe("Project Manager names and colours per project", () => {
 
   it("saves a Project Manager rename in the project definition and keeps it after a restart", async () => {
     const { home, templates } = await forgeHome();
-    const manager = { name: "Viola", color: "#9D57FF" };
+    const manager = { name: "Viola", color: "violet" as const };
     let agentId: string;
     let engine: Engine = await Engine.start({ home, templates });
     try {
@@ -94,14 +94,14 @@ describe("Project Manager names and colours per project", () => {
       }
     };
     strip("alpha", null);
-    strip("beta", { name: "Viola", color: "#9D57FF", agentId: "pm-beta" });
-    strip("gamma", { name: "Viola", color: "#9D57FF", agentId: "pm-gamma" });
+    strip("beta", { name: "Viola", color: "violet", agentId: "pm-beta" });
+    strip("gamma", { name: "Viola", color: "violet", agentId: "pm-gamma" });
 
     const engine = await Engine.start({ home, templates });
     try {
-      expect(engine.project("alpha").ctx.project.pm).toMatchObject({ name: "Chris", color: "#DC2626", agentId: expect.stringMatching(/^pm-/) });
-      expect(engine.project("beta").ctx.project.pm).toEqual({ name: "Viola", color: "#9D57FF", agentId: "pm-beta" });
-      expect(engine.project("gamma").ctx.project.pm).toMatchObject({ name: "Amber", color: "#F97316", agentId: expect.stringMatching(/^pm-/) });
+      expect(engine.project("alpha").ctx.project.pm).toMatchObject({ name: "Chris", color: "red", agentId: expect.stringMatching(/^pm-/) });
+      expect(engine.project("beta").ctx.project.pm).toEqual({ name: "Viola", color: "violet", agentId: "pm-beta" });
+      expect(engine.project("gamma").ctx.project.pm).toMatchObject({ name: "Amber", color: "orange", agentId: expect.stringMatching(/^pm-/) });
       expect(engine.project("gamma").ctx.db.definition.read()).toMatchObject({ pm: { name: "Amber" } });
     } finally {
       await engine.shutdown();
@@ -118,7 +118,7 @@ describe("Project Manager names and colours per project", () => {
     if (file.value.kind !== "pm") throw new Error("Missing Project Manager.");
     const { id, cardId } = file.value;
     await handlers.putChatAgentSettings({ query: { project: "two" }, params: undefined, body: {
-      value: { id, kind: "pm", name: "Viola", color: "#9D57FF", cardId }, baseSha256: file.sha256,
+      value: { id, kind: "pm", name: "Viola", color: "violet", cardId }, baseSha256: file.sha256,
     } });
     await first.shutdown();
     const one: ProjectDb = new ProjectDb(join(home, "projects", "one", "pecore.db"));
@@ -126,8 +126,8 @@ describe("Project Manager names and colours per project", () => {
     const before = two.definition.read()!;
     const projectAgentId: string = before.pm!.agentId!;
     try {
-      one.definition.write({ ...one.definition.read()!, pm: { name: "Viola", color: "#9D57FF", agentId: "pm-one" } });
-      two.definition.write({ ...before, pm: { ...before.pm!, name: "Viola", color: "#9D57FF" } });
+      one.definition.write({ ...one.definition.read()!, pm: { name: "Viola", color: "violet", agentId: "pm-one" } });
+      two.definition.write({ ...before, pm: { ...before.pm!, name: "Viola", color: "violet" } });
     } finally {
       one.close();
       two.close();
@@ -135,9 +135,9 @@ describe("Project Manager names and colours per project", () => {
     const engine = await Engine.start({ home, templates });
     try {
       const pm = engine.project("two").ctx.project.pm;
-      expect(pm).toMatchObject({ name: "Chris", color: "#DC2626" });
+      expect(pm).toMatchObject({ name: "Chris", color: "red" });
       expect(pm?.agentId).not.toBe(projectAgentId);
-      expect(engine.chatAgent("two")).toMatchObject({ name: "Chris", color: "#DC2626" });
+      expect(engine.chatAgent("two")).toMatchObject({ name: "Chris", color: "red" });
     } finally {
       await engine.shutdown();
     }

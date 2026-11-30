@@ -213,10 +213,7 @@ export function RecipeGraph({ ref, steps, links, layout, automatic, start, edita
     place(id, { x: point.x + move.x, y: point.y + move.y });
   };
 
-  const align = (): void => {
-    onLayout(automatic);
-    void flow?.setViewport(startViewport(automatic, start));
-  };
+  const align = (): void => onLayout(automatic);
 
   return (
     <div ref={canvas} className={s.graph} inert={!editable && !inspectable} onKeyDownCapture={moveByKeyboard}>
@@ -271,7 +268,7 @@ export function RecipeGraph({ ref, steps, links, layout, automatic, start, edita
         }}
         onPaneClick={() => { setSelectedEdge(undefined); onSelect(""); }}
       >
-        <Background variant={BackgroundVariant.Lines} gap={20} className={s.graphPaper} color="var(--separator)" />
+        <Background variant={BackgroundVariant.Lines} gap={20} color="var(--recipe-grid)" />
         <Panel position="bottom-left" className={s.graphControls}>
           <IconButton label="Zoom in" size="sm" icon={<PlusIcon />} disabled={!flow} onClick={() => void flow?.zoomIn()} />
           <IconButton label="Zoom out" size="sm" icon={<MinusIcon />} disabled={!flow} onClick={() => void flow?.zoomOut()} />

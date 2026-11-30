@@ -10,7 +10,7 @@ import { NodeCard, nodeKindLabels } from "../components/NodeCard";
 import type { NodeAgentBadge, NodeWait, RecipeNodeKind } from "../components/NodeCard";
 import s from "./Editors.module.css";
 
-export type PaletteNode = { name: string; title: string; tags: string[]; icon: ReactNode; kind: RecipeNodeKind; wait?: NodeWait };
+export type PaletteNode = { name: string; title: string; tags: string[]; icon: ReactNode; kind: RecipeNodeKind; agent?: NodeAgentBadge; wait?: NodeWait };
 
 type Gesture = {
   id: number;
@@ -20,9 +20,8 @@ type Gesture = {
   mode?: "scroll" | "node";
 };
 
-export function RecipePalette({ nodes, defaultAgent, disabled, loading, onAdd, children }: {
+export function RecipePalette({ nodes, disabled, loading, onAdd, children }: {
   nodes: PaletteNode[];
-  defaultAgent?: NodeAgentBadge;
   disabled: boolean;
   loading: boolean;
   onAdd(name: string, point: XYPosition): void;
@@ -90,8 +89,8 @@ export function RecipePalette({ nodes, defaultAgent, disabled, loading, onAdd, c
       <ul ref={rail} className={s.paletteRail} aria-label="Node palette" aria-disabled={disabled || undefined} onPointerDown={start} onPointerMove={move}
         onPointerUp={(event) => finish(event, true)} onPointerCancel={(event) => finish(event, false)}
         onLostPointerCapture={(event) => finish(event, false)} onDragStart={(event) => event.preventDefault()}>
-        {filtered.map(({ name, title, icon, kind, wait }) => <li key={name} data-node-template={name}>
-          <NodeCard icon={icon} title={title} kind={kind} agent={defaultAgent} wait={wait} />
+        {filtered.map(({ name, title, icon, kind, agent, wait }) => <li key={name} data-node-template={name}>
+          <NodeCard icon={icon} title={title} kind={kind} agent={agent} wait={wait} />
         </li>)}
         {!filtered.length && <li className={s.paletteEmpty} role="status">
           {loading ? <Spinner /> : nodes.length ? "No matching nodes" : "No nodes available"}
@@ -101,7 +100,7 @@ export function RecipePalette({ nodes, defaultAgent, disabled, loading, onAdd, c
     </div>
     {preview && dragged && createPortal(
       <div className={s.nodePreview} style={{ left: preview.point.x, top: preview.point.y }} aria-hidden="true">
-        <NodeCard icon={dragged.icon} title={dragged.title} kind={dragged.kind} agent={defaultAgent} wait={dragged.wait} />
+        <NodeCard icon={dragged.icon} title={dragged.title} kind={dragged.kind} agent={dragged.agent} wait={dragged.wait} />
       </div>, document.body,
     )}
   </Card>;

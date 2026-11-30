@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { Hue } from "@pecore/schemas";
 import { LoginPanel } from "../ds/login";
 import { scrollToSection } from "../components/usePageScroll";
 import { Page } from "../components/ui";
@@ -15,6 +16,7 @@ import { ArrowUpIcon, BellIcon, BookIcon, BoxIcon, ChatIcon, FolderIcon, InboxIc
 import { Dialog, Menu, Tooltip, useToasts } from "../ds/overlay";
 import { Combobox, IconSelect, MultiCombobox, Select } from "../ds/select";
 import { ColorPicker, NumberField, Segmented, Slider } from "../ds/values";
+import { Editor } from "../ds/editor";
 import { Colors, Example, Icons, Rules, Section, Sizes, Surfaces, Typography, slug } from "./foundations";
 import { Layouts, Lists } from "./patterns";
 import { Chat } from "./chat";
@@ -136,7 +138,7 @@ export function Showcase() {
   const [recipe, setRecipe] = useState<string | null>(null);
   const [effort, setEffort] = useState(2);
   const [freeDisk, setFreeDisk] = useState<number | null>(10);
-  const [color, setColor] = useState("#DC2626");
+  const [color, setColor] = useState<Hue>("red");
   const [mode, setMode] = useState("ask");
   const [all, setAll] = useState<boolean[]>([true, false, true]);
   const [filters, setFilters] = useViewState<string[]>("showcase.filters", ["Running"]);
@@ -309,18 +311,22 @@ export function Showcase() {
           <Slider label="Volume" defaultValue={40} format={(v) => `${v}%`} />
           <Slider label="Disabled" defaultValue={70} disabled />
         </Example>
-        <Example caption="Segmented control">
+        <Example caption="Segmented control" double>
           <div className={g.stack}>
             <Segmented options={[{ value: "all", label: "All" }, { value: "running", label: "Running" }, { value: "waiting", label: "Waiting" }, { value: "done", label: "Done" }]} />
             <Segmented options={[{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }]} defaultValue="week" />
             <Segmented wide label="Repository" options={[
               { value: "local", label: <><FolderIcon />Local only</> },
               { value: "remote", label: <><LinkIcon />Existing remote repository</> },
-            ]} />
-          </div>
+            ]} />          </div>
+        </Example>
+        <Example caption="Code editor" double>
+          <FieldFrame label="Script">
+            <Editor content="cargo check --all-targets" disabled={false} change={() => undefined} isMarkdown={false} />
+          </FieldFrame>
         </Example>
         <Example caption="Colour">
-          <ColorPicker label="Colour" description="The 24 agent colours, or a custom one." value={color} onValueChange={setColor} />
+          <ColorPicker label="Colour" description="One of the 18 hues." value={color} onValueChange={setColor} />
         </Example>
       </Section>
 

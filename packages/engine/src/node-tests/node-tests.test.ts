@@ -84,7 +84,7 @@ async function setup(agent = false, opts: {
     await mkdir(home, { recursive: true });
     await setTestConfiguration(home, "accounts", { accounts: [{ id: connectorName, kind: "model", provider: "fakeco", connector: connectorName, login: "subscription" }] });
     await setTestConfiguration(home, "agents", { agents: [{
-      id: "agent-default", kind: "agent", name: "Default Agent", color: "#68389A",
+      id: "agent-default", kind: "agent", name: "Default Agent", color: "purple",
       model: { account: connectorName, model: opts.model ?? "m1", effort: opts.effort ?? null }, compaction: { auto: 131_072, max: 262_144 },
     }] });
     agents = { connectorsDir: connectors, adaptersDir: join(root, "adapters"), adapters: {} };

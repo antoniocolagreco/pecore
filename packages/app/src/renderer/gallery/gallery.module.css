@@ -70,6 +70,10 @@
   grid-column: 1 / -1;
 }
 
+.double {
+  grid-column: span 2;
+}
+
 .output {
   font-size: var(--text-size-sm);
   color: var(--text-2);

@@ -127,7 +127,7 @@ async function setup(build: (root: string) => object[][], extra: { tracker?: boo
     ] });
     await setTestConfiguration(home, "profiles", { profiles: [{ id: "p1", account: "fake", model: "m1" }, { id: "p2", account: "background", model: "m2" }] });
     await setTestConfiguration(home, "agents", { agents: [{
-      id: "agent-default", name: "Default", kind: "agent", color: "#FFFFFF",
+      id: "agent-default", name: "Default", kind: "agent", color: "gray",
       model: { account: "background", model: "m2" }, compaction: extra.compaction ?? { auto: 131_072, max: 262_144 },
     }] });
   } else {
@@ -432,7 +432,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       [...init(), ...resumed, { expect: "session/prompt" }, { dump: join(root, "compact.json") }, ...replyWith("")],
     ]);
     const home: string = join(t.root, "home");
-    await setTestConfiguration(home, "agents", { agents: [{ id: "assistant", kind: "agent", name: "Assistant", color: "#FFFFFF", model: { account: "fake", model: "m1" }, compaction: { auto: 524_288, max: 1_048_576 } }] });
+    await setTestConfiguration(home, "agents", { agents: [{ id: "assistant", kind: "agent", name: "Assistant", color: "gray", model: { account: "fake", model: "m1" }, compaction: { auto: 524_288, max: 1_048_576 } }] });
     await t.close();
     const first = await t.open();
     expect((await first.call("getChat")).supportsImages).toBe(false);
@@ -684,11 +684,11 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect(created).toMatchObject({ kind: "agent", name: "Reviewer", model, compaction: { auto: 131_072, max: 262_144 } });
       expect((await run("create_agent", { name: "reviewer", model })).result?.isError).toBe(true);
       const params = { id: created!.id };
-      expect(created?.color).toBe("#FFFFFF");
-      expect((await run("update_agent", { ...params, color: "red" })).result?.isError).toBe(true);
+      expect(created?.color).toBe("gray");
+      expect((await run("update_agent", { ...params, color: "#D97757" })).result?.isError).toBe(true);
       expect((await run("update_agent", { ...params, color: null })).result?.isError).toBe(true);
-      expect((await run("update_agent", { ...params, color: "#D97757" })).result?.isError).toBeUndefined();
-      expect((await catalog())[0]?.color).toBe("#D97757");
+      expect((await run("update_agent", { ...params, color: "orange" })).result?.isError).toBeUndefined();
+      expect((await catalog())[0]?.color).toBe("orange");
       const { sha256 } = await t.call("getAgentContext", { params });
       expect((await run("get_agent", params)).result?.content?.[0]?.text).toContain(sha256);
       expect((await run("get_agent", { id: "assistant" })).result?.isError).toBeUndefined();
@@ -709,10 +709,10 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       await answer(cancelled, "cancel");
       await expect(answer(cancelled, "approve")).rejects.toThrow("no longer pending");
       const stale: string = await propose("Reviewer");
-      expect((await run("update_agent", { ...params, name: "Code Reviewer", color: "#D97757", compaction: { auto: 262_144, max: 524_288 } })).result?.isError).toBeUndefined();
+      expect((await run("update_agent", { ...params, name: "Code Reviewer", color: "orange", compaction: { auto: 262_144, max: 524_288 } })).result?.isError).toBeUndefined();
       await answer(stale, "approve");
       expect((await t.call("getChat")).actions.find(({ id }) => id === stale)?.target).toMatchObject({ state: "failed" });
-      expect(await catalog()).toEqual([{ ...created, name: "Code Reviewer", color: "#D97757", compaction: { auto: 262_144, max: 524_288 } }]);
+      expect(await catalog()).toEqual([{ ...created, name: "Code Reviewer", color: "orange", compaction: { auto: 262_144, max: 524_288 } }]);
       const approved: string = await propose("Code Reviewer");
       expect(await catalog()).toHaveLength(1);
       await answer(approved, "approve");
@@ -769,13 +769,13 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect((await get()).project).toEqual({ ...original.project, name: "Renamed", services: "ops/compose.yaml" });
       await answerUpdate(await update({ services: null }), "approve");
       expect((await get()).project?.services).toBeNull();
-      const manager: string = await update({ pm: { name: "Viola", color: "#9D57FF" } });
+      const manager: string = await update({ pm: { name: "Viola", color: "violet" } });
       expect((await t.call("getChat")).actions.at(-1)?.target).toMatchObject({ rows: expect.arrayContaining([
-        { label: "Project Manager", value: "Amber (#F97316) → Viola (#9D57FF)" },
+        { label: "Project Manager", value: "Amber (orange) → Viola (violet)" },
       ]) });
       await answerUpdate(manager, "approve");
-      expect((await get()).project?.pm).toMatchObject({ name: "Viola", color: "#9D57FF", agentId: original.project?.pm?.agentId });
-      expect(t.engine.project("managed").ctx.db.definition.read()?.pm).toEqual({ name: "Viola", color: "#9D57FF", agentId: original.project?.pm?.agentId });
+      expect((await get()).project?.pm).toMatchObject({ name: "Viola", color: "violet", agentId: original.project?.pm?.agentId });
+      expect(t.engine.project("managed").ctx.db.definition.read()?.pm).toEqual({ name: "Viola", color: "violet", agentId: original.project?.pm?.agentId });
 
       const proposeDeletion = async (name: string): Promise<string> => {
         expect((await m.tool("delete_project", { project: "managed" })).result?.content?.[0]?.text).toBe('{"state":"awaiting_confirmation"}');
@@ -869,7 +869,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         { name: "Mock One" },
         { ...settings, baseBranch: "bad..branch" },
         { ...settings, recipes: ["feature-to-local-commit"] },
-        { ...settings, pm: { name: "Amber", color: "#F97316" } },
+        { ...settings, pm: { name: "Amber", color: "orange" } },
         { ...settings, repository: { mode: "new", url: "https://github.com/acme/mock-one.git", account: "missing" } },
       ]) {
         expect((await m.tool("create_project", invalid)).result?.isError).toBe(true);

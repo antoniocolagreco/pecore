@@ -248,6 +248,10 @@ async function main(): Promise<void> {
 					},
 				],
 			},
+			...(app.isPackaged ? [] : [{
+				label: "Develop",
+				submenu: [{ role: "forceReload" as const }, { role: "toggleDevTools" as const }],
+			}]),
 		]),
 	);
 	const home = await homeLocation();
