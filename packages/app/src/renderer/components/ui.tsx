@@ -1,7 +1,11 @@
 import { errorMessage } from "@pecore/agents/error-message";
 import type { ReactNode, Ref } from "react";
+import { Link } from "react-router";
+import type { To } from "react-router";
 import { Alert } from "../ds/feedback";
-import { usePageScroll } from "./usePageScroll";
+import { Inline } from "../ds/layout";
+import { Text } from "../ds/text";
+import { restorePageScroll, usePageScroll } from "./usePageScroll";
 import s from "./ui.module.css";
 
 export { s as ui };
@@ -16,7 +20,9 @@ export function PageContent({ children }: { children: ReactNode }) {
   return <PageInner width={pageWidth}>{children}</PageInner>;
 }
 
-export function Page({ title, titleExtra, actions, width, fillHeight, scrollTo, scrollReady, children }: { title: string; titleExtra?: ReactNode; actions?: ReactNode; width?: number; fillHeight?: boolean; scrollTo?: string | null; scrollReady?: boolean; children: ReactNode }) {
+export type BackTo = { to: To; label: string; disabled?: boolean };
+
+export function Page({ title, titleExtra, actions, back, width, fillHeight, scrollTo, scrollReady, children }: { title: string; titleExtra?: ReactNode; actions?: ReactNode; back?: BackTo; width?: number; fillHeight?: boolean; scrollTo?: string | null; scrollReady?: boolean; children: ReactNode }) {
   const { page, content } = usePageScroll("page", scrollTo, scrollReady);
   return (
     <div ref={page} className={s.page} data-page="" data-fill-height={fillHeight || undefined}>
@@ -26,9 +32,12 @@ export function Page({ title, titleExtra, actions, width, fillHeight, scrollTo, 
             <h1 className={s.title}>{title}</h1>
             {titleExtra}
           </div>
-          <div className={s.row}>{actions}</div>
+          <Inline>{actions}</Inline>
         </header>
-        <div className={s.stack}>{children}</div>
+        {back && <div className={s.back}>
+          {back.disabled ? <Text tone="muted">{back.label}</Text> : <Link to={back.to} state={restorePageScroll}>{back.label}</Link>}
+        </div>}
+        <div className={s.content}>{children}</div>
       </PageInner>
     </div>
   );

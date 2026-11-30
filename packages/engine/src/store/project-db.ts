@@ -95,10 +95,12 @@ export class ProjectDb {
     switch (e.type) {
       case "job.created": {
         const p = e.payload;
+        const request: string = p.request.request;
+        const jobRequest: string = JSON.stringify(p.request);
         run(
-          `INSERT INTO jobs (id, title, request, ticket_id, recipe, state, parent_job_id, base_branch, base, old_base, target, branch, created_at, updated_at, order_id, order_key)
-           VALUES (@id, @title, @request, @ticketId, @recipe, 'queued', @parent, @baseBranch, @base, @base, @target, @branch, @at, @at, @orderId, @orderKey)`,
-          { id: e.jobId, title: p.title, request: p.request, ticketId: p.ticketId ?? null, recipe: JSON.stringify(p.recipe), parent: p.parentJobId, baseBranch: p.baseBranch, base: p.base, target: p.target, branch: p.branch, at, orderId: p.orderId ?? null, orderKey: p.orderKey ?? null },
+          `INSERT INTO jobs (id, title, request, job_request, request_hash, ticket_id, recipe, state, parent_job_id, base_branch, base, old_base, target, branch, created_at, updated_at, order_id, order_key)
+           VALUES (@id, @title, @request, @jobRequest, @requestHash, @ticketId, @recipe, 'queued', @parent, @baseBranch, @base, @base, @target, @branch, @at, @at, @orderId, @orderKey)`,
+          { id: e.jobId, title: p.title, request, jobRequest, requestHash: p.requestHash, ticketId: p.ticketId ?? null, recipe: JSON.stringify(p.recipe), parent: p.parentJobId, baseBranch: p.baseBranch, base: p.base, target: p.target, branch: p.branch, at, orderId: p.orderId ?? null, orderKey: p.orderKey ?? null },
         );
         return;
       }

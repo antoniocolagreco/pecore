@@ -43,11 +43,7 @@ async function createMissing(ctx: ProjectContext, { orderId, plan }: PlannedOrde
       const attachmentIds: string[] = entry.attachmentIds ?? [];
       if (attachmentIds.length && !ctx.orderAttachments) throw new JobCreateError("order attachments are unavailable");
       const id: string = await createJob(ctx, {
-        title: entry.title,
-        request: entry.request,
-        ticketId: entry.ticketId,
-        recipe: entry.recipe,
-        baseBranch: entry.baseBranch,
+        jobRequest: entry,
         parentJobId,
         orderId,
         orderKey: entry.key,

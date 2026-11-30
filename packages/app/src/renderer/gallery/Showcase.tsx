@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { HarnessLoginPanel } from "../components/HarnessLoginPanel";
+import { LoginPanel } from "../ds/login";
 import { scrollToSection } from "../components/usePageScroll";
 import { Page } from "../components/ui";
 import { useViewState } from "../components/useViewState";
@@ -10,12 +10,15 @@ import { Button, IconButton } from "../ds/button";
 import { Checkbox, Chip, Chips, RadioGroup, Switch } from "../ds/choice";
 import { Details, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
 import { Alert, Badge, Card, Count, EmptyState, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
-import { FieldLabel, PasswordField, ReadOnlyField, SearchField, TextArea, TextField } from "../ds/field";
-import { ArrowUpIcon, BellIcon, ChatIcon, FolderIcon, InboxIcon, LinkIcon, MonitorIcon, MoonIcon, MoreIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, StopIcon, SunIcon, TrashIcon } from "../ds/icons";
-import { Dialog, Menu, useToasts } from "../ds/overlay";
-import { Combobox, MultiCombobox, Select } from "../ds/select";
+import { FieldFrame, FieldLabel, PasswordField, ReadOnlyField, SearchField, TextArea, TextField } from "../ds/field";
+import { ArrowUpIcon, BellIcon, BookIcon, BoxIcon, ChatIcon, FolderIcon, InboxIcon, LinkIcon, MonitorIcon, MoonIcon, MoreIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, SparkIcon, StopIcon, SunIcon, TrashIcon } from "../ds/icons";
+import { Dialog, Menu, Tooltip, useToasts } from "../ds/overlay";
+import { Combobox, IconSelect, MultiCombobox, Select } from "../ds/select";
 import { ColorPicker, NumberField, Segmented, Slider } from "../ds/values";
 import { Colors, Example, Icons, Rules, Section, Sizes, Surfaces, Typography, slug } from "./foundations";
+import { Layouts, Lists } from "./patterns";
+import { Chat } from "./chat";
+import { Artifacts, JobGraphs, Shell } from "./components";
 import g from "./gallery.module.css";
 
 type PreviewMode = "app" | Mode;
@@ -62,9 +65,9 @@ function ThemePreview() {
 }
 
 const sections: string[] = [
-  "Rules", "Colours", "Typography", "Sizes", "Icons", "Cards and panels",
+  "Rules", "Colours", "Typography", "Sizes", "Icons", "Cards and panels", "Layout", "Lists and text", "Chat",
   "Text fields", "Text areas, password, search", "Select and combobox", "Checkbox, radio, switch", "Numbers and ranges",
-  "Buttons", "Status and feedback", "Login panel", "Overlays", "Data",
+  "Buttons", "Status and feedback", "Login panel", "Overlays", "Data", "Artifacts and code", "Job graph and controls", "Search, setup and login",
 ];
 
 const recipes = [
@@ -155,6 +158,9 @@ export function Showcase() {
       <Sizes />
       <Icons />
       <Surfaces />
+      <Layouts />
+      <Lists />
+      <Chat />
 
       <Section title="Text fields" note="Focus ring, hover, live validation with animated error, prefix, suffix and icon.">
         <Example caption="Default">
@@ -171,6 +177,11 @@ export function Showcase() {
         </Example>
         <Example caption="Read-only value">
           <ReadOnlyField label="Kind" description="Chosen when the node was created.">Command</ReadOnlyField>
+        </Example>
+        <Example caption="Field frame around another control">
+          <FieldFrame label="Mode" description="How the app follows the system theme.">
+            <span className={g.output}>System</span>
+          </FieldFrame>
         </Example>
         <Example caption="Prefix and icon">
           <TextField label="Website" prefix="https://" placeholder="example.com" type="url" />
@@ -229,6 +240,13 @@ export function Showcase() {
         </Example>
         <Example caption="Multiple with chips">
           <MultiCombobox label="Labels" options={labels} defaultValue={["bug", "ui"]} placeholder="Add labels" />
+        </Example>
+        <Example caption="Icon select">
+          <IconSelect label="Icon" value="app-box" onValueChange={() => undefined} options={[
+            { value: "app-box", label: "Box", icon: <BoxIcon /> },
+            { value: "app-book", label: "Book", icon: <BookIcon /> },
+            { value: "app-spark", label: "Spark", icon: <SparkIcon /> },
+          ]} />
         </Example>
       </Section>
 
@@ -307,6 +325,9 @@ export function Showcase() {
       </Section>
 
       <MoreComponents />
+      <Artifacts />
+      <JobGraphs />
+      <Shell />
     </Page>
   );
 }
@@ -406,6 +427,7 @@ function MoreComponents() {
           <div className={g.stack}>
             <Alert tone="accent" title="Accounts were checked">Claude Code and Codex are working.</Alert>
             <Alert tone="warning" title="Global pause is on" actions={<Button size="sm">Resume all</Button>}>Running jobs hold and queued jobs do not start.</Alert>
+            <Alert tone="warning" title="Log in to github.com" actions={<Button size="sm" variant="primary">Log in</Button>}>The project's Git host has no login yet. Logging in adds the account.</Alert>
             <Alert tone="danger" title="Codex is logged out">Jobs that use it wait until you log in again.</Alert>
             <Alert tone="success">PE/CORE set up Claude Code and Codex: 8 profiles added.</Alert>
           </div>
@@ -414,7 +436,7 @@ function MoreComponents() {
 
       <Section title="Login panel" note="The Settings rows and the setup banner show this panel. Output stays under Details, Cancel stops the login, and the outcome is an alert.">
         <Example caption="Waiting for the browser">
-          <HarnessLoginPanel
+          <LoginPanel
             show
             active
             checking={false}
@@ -431,7 +453,7 @@ function MoreComponents() {
           />
         </Example>
         <Example caption="Asking for a code">
-          <HarnessLoginPanel
+          <LoginPanel
             show
             active
             checking={false}
@@ -448,7 +470,7 @@ function MoreComponents() {
           />
         </Example>
         <Example caption="Error">
-          <HarnessLoginPanel
+          <LoginPanel
             show
             active={false}
             checking={false}
@@ -481,6 +503,9 @@ function MoreComponents() {
               Show a toast
             </Button>
           </div>
+        </Example>
+        <Example caption="Tooltip">
+          <Tooltip content="Runs the recipe from the first step" shortcut="Enter"><Button>Run</Button></Tooltip>
         </Example>
       </Section>
 

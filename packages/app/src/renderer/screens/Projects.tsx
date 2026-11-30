@@ -6,13 +6,14 @@ import { useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { ProjectManagerAvatar } from "../components/ProjectManager";
 import { needsYou } from "../components/states";
-import { ErrorText, Page, ui } from "../components/ui";
+import { ErrorText, Page } from "../components/ui";
 import { Button } from "../ds/button";
-import { Badge, Card, EmptyState, Skeleton } from "../ds/feedback";
+import { Badge, Card, EmptyState, LinkCard, Skeleton } from "../ds/feedback";
 import { BranchIcon, FolderIcon, LinkIcon, PlusIcon } from "../ds/icons";
+import { CardGrid, Inline } from "../ds/layout";
+import { IconText, Text } from "../ds/text";
 import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { ProjectImportDialog } from "./ProjectShareDialogs";
-import s from "./Projects.module.css";
 
 type JobCounts = { attention: number; failed: number; running: number; auth: boolean };
 
@@ -20,11 +21,9 @@ export function ProjectsSidebar({ active }: { active?: string }) {
   const projects = useData(() => call("listProjects"), [], (m) => m.type === "project.updated" || m.type === "definition.changed");
   if (!projects.data?.length) return null;
   return <SidebarSection title="Projects" label="Projects list">
-    {projects.data.map(({ id, project, creating }) => <SidebarItem key={id} to={creating ? `/projects/new?resume=${id}` : `/projects/${id}`} active={id === active}>
-      <span className={s.sidebarProject}>
-        {project?.pm && <ProjectManagerAvatar pm={project.pm} compact />}
-        <span>{project?.name ?? id}</span>
-      </span>
+    {projects.data.map(({ id, project, creating }) => <SidebarItem key={id} to={creating ? `/projects/new?resume=${id}` : `/projects/${id}`} active={id === active}
+      leading={project?.pm && <ProjectManagerAvatar pm={project.pm} compact />}>
+      {project?.name ?? id}
     </SidebarItem>)}
   </SidebarSection>;
 }
@@ -44,10 +43,10 @@ export function Projects() {
     if (job.state === "waiting" && job.waitingReason === "auth") stats.auth = true;
     counts.set(job.projectId, stats);
   }
-  const actions = <div className={ui.row}>
+  const actions = <Inline>
     <Button variant="primary" icon={<PlusIcon />} disabled={!connected} onClick={() => void navigate("/projects/new")}>New project</Button>
     <Button disabled={!connected} onClick={() => setImporting(true)}>Import</Button>
-  </div>;
+  </Inline>;
   return (
     <Page title="Projects" actions={projects.data?.length === 0 ? undefined : actions}>
       <ProjectsSidebar />
@@ -63,46 +62,34 @@ export function Projects() {
           </EmptyState>
         </Card>
       )}
-      <div className={s.grid}>
-        {projects.loading && !projects.data && [0, 1, 2].map((i) => <Card key={i} padded><Skeleton width="40%" /><Skeleton width="70%" height={10} style={{ marginTop: 10 }} /></Card>)}
+      <CardGrid label="Projects">
+        {projects.loading && !projects.data && [0, 1, 2].map((i) => <Card key={i} padded><Skeleton width="40%" /><Skeleton width="70%" height={10} /></Card>)}
         {projects.data?.map(({ id, project, creating, errors }) => {
           const stats: JobCounts | undefined = counts.get(id);
-          const body = (
-            <>
-              <span className={s.head}>
-                <span className={s.name}>{project?.name ?? id}</span>
-                {project?.pm && <span className={s.manager}>
-                  <ProjectManagerAvatar pm={project.pm} />
-                  <span>{project.pm.name}</span>
-                </span>}
-              </span>
-              <span className={s.meta}>
-                <span className={s.repo}>
-                  {project?.repo ? <>
-                    <LinkIcon size="xs" />
-                    <span className={s.repoName}>{project.repo.url.replace(/^https?:\/\//, "").replace(/\.git$/, "")}</span>
-                  </> : "Local only"}
-                </span>
-                {project && <span className={s.branch}>
-                  <BranchIcon size="xs" />
-                  <span>{project.baseBranch}</span>
-                </span>}
-              </span>
-              <span className={s.states}>
-                {creating && <Badge tone="warning">Unfinished creation</Badge>}
-                {errors.length > 0 && <Badge tone="danger">Definition errors</Badge>}
-                {stats?.auth && <span className={s.state} data-tone="warning"><span className={s.stateDot} aria-hidden />Login needed</span>}
-                {!!stats?.attention && <span className={s.state} data-tone="warning"><span className={s.stateDot} aria-hidden />{stats.attention} need you</span>}
-                {!!stats?.running && <span className={s.state} data-tone="accent"><span className={`${s.stateDot} ${s.pulse}`} aria-hidden />{stats.running} running</span>}
-                {!!stats?.failed && <span className={s.state} data-tone="danger"><span className={s.stateDot} aria-hidden />{stats.failed} failed</span>}
-                {!creating && !errors.length && !stats?.attention && !stats?.running && !stats?.failed && !stats?.auth && <span className={s.state} data-tone="success"><span className={s.stateDot} aria-hidden />Idle</span>}
-              </span>
-            </>
-          );
           const to: string = creating ? `/projects/new?resume=${id}` : `/projects/${id}`;
-          return connected ? <Link key={id} to={to} className={s.card}>{body}</Link> : <div key={id} className={s.card}>{body}</div>;
+          return <LinkCard key={id} link={connected ? <Link to={to} /> : null}>
+            <Inline justify="between">
+              <Text size="md" weight="strong">{project?.name ?? id}</Text>
+              {project?.pm && <Inline><ProjectManagerAvatar pm={project.pm} /><Text tone="muted" size="sm">{project.pm.name}</Text></Inline>}
+            </Inline>
+            <Inline>
+              {project?.repo
+                ? <IconText icon={<LinkIcon size="xs" />} tone="muted" size="sm" mono>{project.repo.url.replace(/^https?:\/\//, "").replace(/\.git$/, "")}</IconText>
+                : <Text tone="muted" size="sm">Local only</Text>}
+              {project && <IconText icon={<BranchIcon size="xs" />} tone="muted" size="sm" mono>{project.baseBranch}</IconText>}
+            </Inline>
+            <Inline>
+              {creating && <Badge tone="warning">Unfinished creation</Badge>}
+              {errors.length > 0 && <Badge tone="danger">Definition errors</Badge>}
+              {stats?.auth && <Badge tone="warning" dot>Login needed</Badge>}
+              {!!stats?.attention && <Badge tone="warning" dot>{stats.attention} need you</Badge>}
+              {!!stats?.running && <Badge tone="accent" dot pulse>{stats.running} running</Badge>}
+              {!!stats?.failed && <Badge tone="danger" dot>{stats.failed} failed</Badge>}
+              {!creating && !errors.length && !stats?.attention && !stats?.running && !stats?.failed && !stats?.auth && <Badge tone="success" dot>Idle</Badge>}
+            </Inline>
+          </LinkCard>;
         })}
-      </div>
+      </CardGrid>
     </Page>
   );
 }

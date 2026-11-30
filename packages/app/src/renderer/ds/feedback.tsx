@@ -1,5 +1,5 @@
-import { useId } from "react";
-import type { CSSProperties, ReactNode, Ref } from "react";
+import { cloneElement, useId } from "react";
+import type { CSSProperties, ReactElement, ReactNode, Ref } from "react";
 import { IconButton } from "./button";
 import s from "./feedback.module.css";
 import { AlertIcon, CheckCircleIcon, InfoIcon, XIcon } from "./icons";
@@ -96,6 +96,11 @@ export function Card({
   );
 }
 
+export function LinkCard({ link, children }: { link: ReactElement<{ className?: string; children?: ReactNode }> | null; children: ReactNode }) {
+  const className: string = `${s.card} ${s.cardPadded} ${s.cardItem}`;
+  return link ? cloneElement(link, { className: `${className} ${s.cardLink}` }, children) : <div className={className}>{children}</div>;
+}
+
 export function Section({ id, title, description, actions, leading, badge, plain, tone, children }: {
   id?: string;
   title: ReactNode;
@@ -142,6 +147,24 @@ export function Section({ id, title, description, actions, leading, badge, plain
   );
 }
 
+
+export function DropOverlay({ children }: { children: ReactNode }) {
+  return <div className={s.dropOverlay} aria-hidden="true">{children}</div>;
+}
+
+export function StickyBar({ children }: { children: ReactNode }) {
+  return <div className={s.stickyBar}>{children}</div>;
+}
+
+export function StatusIcon({ ok }: { ok: boolean }) {
+  return ok
+    ? <CheckCircleIcon className={s.statusOk} />
+    : <AlertIcon className={s.statusBad} />;
+}
+
+export function StatusDot({ label }: { label: string }) {
+  return <span className={s.statusDot} role="img" aria-label={label} title={label} />;
+}
 
 export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className={s.kbd}>{children}</kbd>;

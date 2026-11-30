@@ -7,14 +7,15 @@ import type { CodeReviewArtifact, QueueItemView } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { artifactKey, ArtifactView } from "./ArtifactView";
+import { artifactKey, ArtifactLoader } from "./ArtifactView";
 import { CodeSnapshot } from "./CodeSnapshot";
 import { Button } from "../ds/button";
-import { Details } from "../ds/data";
+import { CodeBlock, Details, Item, ItemList } from "../ds/data";
 import { Alert, EmptyState } from "../ds/feedback";
-import { TextArea } from "../ds/field";
-import { ErrorText, ui } from "./ui";
-import s from "./ConfirmItem.module.css";
+import { FieldGroup, TextArea } from "../ds/field";
+import { Inline, Stack } from "../ds/layout";
+import { Text } from "../ds/text";
+import { ErrorText } from "./ui";
 
 const positive: ReadonlySet<string> = new Set(["approved", "approve", "confirm", "accept", "yes", "continue", "retry", "allow", "start", "post"]);
 const negative: ReadonlySet<string> = new Set(["rejected", "reject", "deny", "stop", "no", "abort", "cancel", "fail"]);
@@ -37,7 +38,7 @@ function record(value: unknown): Record<string, unknown> {
 
 function Snapshot({ value }: { value: unknown }) {
   if (value !== null && typeof value === "object") return <CodeSnapshot content={JSON.stringify(value, null, 2)} language="json" label="Details" />;
-  return <pre className={s.snapshot}>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>;
+  return <CodeBlock>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</CodeBlock>;
 }
 
 const artifactLabel: Record<Artifact["type"], string> = {
@@ -48,9 +49,9 @@ const reportOrder: Artifact["type"][] = ["spec", "code_analysis", "code_review",
 function Shown({ artifacts }: { artifacts: Artifact[] }) {
   const sorted: Artifact[] = [...artifacts].sort((a, b) => (reportOrder.indexOf(a.type) + 99) % 99 - (reportOrder.indexOf(b.type) + 99) % 99);
   return (
-    <div className={ui.stack}>
-      {sorted.map((a) => <div key={artifactKey(a)}><strong>{artifactLabel[a.type]}</strong><ArtifactView artifact={a} /></div>)}
-    </div>
+    <Stack>
+      {sorted.map((a) => <FieldGroup key={artifactKey(a)} label={artifactLabel[a.type]}><ArtifactLoader artifact={a} /></FieldGroup>)}
+    </Stack>
   );
 }
 
@@ -61,10 +62,10 @@ function CodeReview({ artifacts, onComment }: { artifacts: Artifact[]; onComment
   if (!diff) return <EmptyState title="No code changes to review." />;
   const reports: Artifact[] = artifacts.filter((a) => a.type === "code_analysis" || a.type === "code_review");
   return (
-    <div className={ui.stack}>
-      <div><strong>Changes</strong><ArtifactView artifact={diff} analysis={reports.find(({ type }) => type === "code_analysis")} onComment={onComment} /></div>
+    <Stack>
+      <FieldGroup label="Changes"><ArtifactLoader artifact={diff} analysis={reports.find(({ type }) => type === "code_analysis")} onComment={onComment} /></FieldGroup>
       {reports.length > 0 && <Shown artifacts={reports} />}
-    </div>
+    </Stack>
   );
 }
 
@@ -157,7 +158,7 @@ function ItemDetail({ item, replacement, reload, onDone }: {
   });
   const locked: boolean = item.state !== "open" || submitted !== null;
   return (
-    <div className={ui.stack}>
+    <Stack>
       {locked && (
         <Alert
           tone={item.state === "cancelled" ? "neutral" : "success"}
@@ -167,11 +168,11 @@ function ItemDetail({ item, replacement, reload, onDone }: {
           {item.note && <div>{item.note}</div>}
         </Alert>
       )}
-      <h2 className={s.kind}>{iface ? humanInterfaces[iface].label : queueKindLabel[item.kind]}</h2>
+      <Text size="lg" weight="strong">{iface ? humanInterfaces[iface].label : queueKindLabel[item.kind]}</Text>
       <Subject item={item} connected={connected} onComment={inlineReview && !locked && connected && !answer.busy ? setLine : undefined} />
-      <div className={s.hash}>SHA-256 <code>{item.subjectHash}</code></div>
+      <Text tone="faint" size="sm">SHA-256 <code>{item.subjectHash}</code></Text>
       {!locked && (
-        <div className={s.answer}>
+        <Stack>
           {line && <Dialog open onOpenChange={(open) => {
             if (!open) { setInline(""); setLine(null); }
           }} title={`Comment on ${line.file}:${line.line}`} footer={<>
@@ -184,26 +185,26 @@ function ItemDetail({ item, replacement, reload, onDone }: {
           </>}>
             <TextArea label="Comment" value={inline} onValueChange={setInline} autoFocus />
           </Dialog>}
-          {comments.map(({ file, line, text }, index) => <div className={ui.row} key={index}><code>{file}:{line}</code><span>{text}</span>
-            <Button disabled={answer.busy} onClick={() => setComments(comments.filter((_, i) => i !== index))}>Remove</Button></div>)}
+          {comments.length > 0 && <ItemList label="Comments">{comments.map(({ file, line, text }, index) => <Item key={index}
+            title={<Text mono size="sm">{file}:{line}</Text>} detail={text}
+            actions={<Button size="sm" disabled={answer.busy} onClick={() => setComments(comments.filter((_, i) => i !== index))}>Remove</Button>} />)}</ItemList>}
           {acceptsNote && <TextArea label="Note" description={`Sent with ${notes.join(", ")}`} value={note} onValueChange={setNote} disabled={!connected || answer.busy} placeholder="Optional: what should change, or why" />}
-          <div className={ui.row}>
+          <Inline>
             {item.choices.map((choice) => (
               <Button
                 key={choice}
-                className={s.choice}
                 variant={positive.has(choice) ? "primary" : negative.has(choice) ? "danger" : "secondary"}
                 disabled={!connected || answer.busy}
                 onClick={() => void answer.run(choice)}
               >
-                {choice === "approved" ? "Approve" : choice === "changes_requested" ? "Request changes" : choice === "rejected" ? "Reject" : choice}
+                {choice === "approved" ? "Approve" : choice === "changes_requested" ? "Request changes" : choice === "rejected" ? "Reject" : choice.charAt(0).toUpperCase() + choice.slice(1)}
               </Button>
             ))}
-          </div>
-        </div>
+          </Inline>
+        </Stack>
       )}
       <ErrorText error={answer.error} />
-    </div>
+    </Stack>
   );
 }
 

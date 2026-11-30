@@ -1,12 +1,4 @@
 :root {
-  --surface-raised: var(--control-bg);
-  --border: var(--separator);
-  --text-muted: var(--text-2);
-  --status-running: var(--accent);
-  --status-success: var(--success);
-  --status-failed: var(--danger);
-  --status-warning: var(--warning);
-  --status-inactive: var(--text-3);
   --gap: 12px;
 }
 

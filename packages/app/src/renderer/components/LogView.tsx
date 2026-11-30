@@ -4,12 +4,15 @@ import { useEffect, useState } from "react";
 import { call } from "../api/client";
 import { useData } from "../api/hooks";
 import { onLive, subscribeLog, useConnected } from "../api/live";
-import { ErrorText, ui } from "./ui";
+import { ErrorText } from "./ui";
 import { usePageScroll } from "./usePageScroll";
 import { useViewState } from "./useViewState";
 import { Button } from "../ds/button";
 import { EmptyState } from "../ds/feedback";
-import s from "./LogView.module.css";
+import { CodeBlock } from "../ds/data";
+import { FieldGroup } from "../ds/field";
+import { Inline, Stack } from "../ds/layout";
+import { Text } from "../ds/text";
 
 const pageSize: number = 150;
 
@@ -20,7 +23,7 @@ function EventLine({ event }: { event: LogEvent }) {
     case "permission":
       return <div>Permission · {event.toolCallId || "Tool call"}{event.optionId && ` · ${event.optionId}`}</div>;
     case "stderr":
-      return <div className={s.stderr}>stderr · {event.text}</div>;
+      return <div><Text tone="warning">stderr · {event.text}</Text></div>;
     case "output":
       return <div>Output · {event.text}</div>;
     case "text":
@@ -110,19 +113,19 @@ function Events({ attemptId, running }: { attemptId: string; running: boolean })
 
 function EventLines({ attemptId, events, offset }: { attemptId: string; events: LogEvent[]; offset: number }) {
   const { page } = usePageScroll(`log.events:${attemptId}`);
-  return <div ref={page} className={s.log} aria-label="Log events">
+  return <CodeBlock ref={page} label="Log events">
     {events.map((event, index) => <EventLine key={`${offset + index}-${event.at}`} event={event} />)}
-  </div>;
+  </CodeBlock>;
 }
 
 function LogPages({ page, pages, setPage }: { page: number; pages: number; setPage(page: number): void }) {
   const connected: boolean = useConnected();
   if (!pages) return null;
   return (
-    <div className={ui.row}>
+    <Inline>
       <Button disabled={!connected || page >= pages} onClick={() => setPage(page + 1)}>Show more (older)</Button>
       <Button disabled={!connected || page === 0} onClick={() => setPage(page - 1)}>Newer</Button>
-    </div>
+    </Inline>
   );
 }
 
@@ -144,17 +147,18 @@ function RawLog({ attemptId, running }: { attemptId: string; running: boolean })
 }
 
 function RawLines({ attemptId, text }: { attemptId: string; text: string }) {
-  const { page } = usePageScroll<HTMLPreElement>(`log.raw:${attemptId}`);
-  return <pre ref={page} className={s.log}>{text}</pre>;
+  const { page } = usePageScroll(`log.raw:${attemptId}`);
+  return <CodeBlock ref={page}>{text}</CodeBlock>;
 }
 
 export function LogView({ attemptId, running }: { attemptId: string; running: boolean }) {
   const connected: boolean = useConnected();
   const [raw, setRaw] = useViewState(`log.raw:${attemptId}`, false);
   return (
-    <section className={ui.stack} aria-label="Attempt log">
-      <div className={ui.row}><strong>Log</strong><Button disabled={!connected} aria-pressed={raw} onClick={() => setRaw(!raw)}>Raw</Button></div>
-      {raw ? <RawLog key={attemptId} attemptId={attemptId} running={running} /> : <Events key={attemptId} attemptId={attemptId} running={running} />}
-    </section>
+    <FieldGroup label="Log" action={<Button size="sm" disabled={!connected} aria-pressed={raw} onClick={() => setRaw(!raw)}>Raw</Button>}>
+      <Stack label="Attempt log">
+        {raw ? <RawLog key={attemptId} attemptId={attemptId} running={running} /> : <Events key={attemptId} attemptId={attemptId} running={running} />}
+      </Stack>
+    </FieldGroup>
   );
 }

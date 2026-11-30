@@ -53,10 +53,10 @@ describe("PECORE_HOME layout", () => {
     const catalog: Catalog = new Catalog(db.db);
     try {
       await seedTemplates(catalog, shippedTemplates);
-      db.db.prepare("UPDATE catalog_nodes SET timeout_sec = 300 WHERE name = 'git-commit'").run();
+      db.db.prepare("UPDATE catalog_nodes SET timeout_sec = 999 WHERE name = 'git-commit'").run();
       db.db.prepare("UPDATE catalog_version SET format = 'old'").run();
       await seedTemplates(catalog, shippedTemplates);
-      expect(catalog.node("git-commit")).toMatchObject({ kind: "command", timeoutSec: 120 });
+      expect(catalog.node("git-commit")).toMatchObject({ kind: "command", timeoutSec: 300 });
       expect(db.db.prepare("SELECT format FROM catalog_version").pluck().get()).toBe(templatesFormat);
     } finally {
       db.close();

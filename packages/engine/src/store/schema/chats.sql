@@ -63,7 +63,7 @@ CREATE TABLE agent_contexts (
 CREATE TABLE settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   user_name TEXT,
-  job_limit INTEGER,
+  job_limit INTEGER NOT NULL,
   agent_limit INTEGER NOT NULL,
   services_runtime TEXT,
   min_free_disk_gb REAL NOT NULL,

@@ -77,7 +77,7 @@ export async function updateProject(engine: Engine, { project, changes }: z.infe
 
 export const ProjectDeletion = ProjectSelection.extend({ identity: z.string().min(1) });
 
-export function projectDeletion(engine: Engine, project: string): { identity: string; rows: ChatConfirmationRow[] } {
+export function projectDeletion(engine: Engine, project: string): { identity: string; rows: ChatConfirmationRow[]; projectName: string; requiresName: boolean } {
   const loaded = engine.project(project);
   if (engine.creating.has(project) || loaded.deleting) throw new Error("Wait for project setup or deletion to finish.");
   if (loaded.executor.jobs().some(({ state }) => state === "running")) throw new Error("Stop the running jobs first.");
@@ -87,9 +87,9 @@ export function projectDeletion(engine: Engine, project: string): { identity: st
     { label: "Project", value: name },
     { label: "Project ID", value: project },
     { label: "Data to delete", value: `${appName}’s repository copy, work folders, artifacts, logs, database, definitions and service containers.` },
-    ...(folder ? [{ label: "Project folder kept", value: folder }] : []),
-    ...(repo ? [{ label: "Remote repository and pull requests kept", value: repo.url }] : []),
+    ...(folder ? [{ label: "Project folder deleted", value: folder }] : []),
+    ...(repo ? [{ label: "Remote repository and pull requests kept", value: repo.url }] : [{ label: "Code lost", value: folder ? `The code in ${folder} exists only there.` : "The project has no remote repository. Its code will be lost." }]),
   ];
   const identity: string = createHash("sha256").update(JSON.stringify([String(dev), String(ino), String(birthtimeNs), rows])).digest("hex");
-  return { identity, rows };
+  return { identity, rows, projectName: name, requiresName: repo === null };
 }

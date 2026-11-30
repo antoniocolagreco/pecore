@@ -6,6 +6,7 @@ import { Node, Recipe } from "@pecore/schemas";
 import { setTestConfiguration } from "../../test/configuration";
 import { createProjectWithRecipes } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
+import { jobRequest, jobRequestHash } from "../jobs/request";
 import { Engine } from "../main";
 import { jobDefinitions } from "./snapshot";
 
@@ -60,9 +61,10 @@ describe("commands with an account", () => {
     const jobId: string = ulid();
     try {
       const recipe = p.ctx.defs.recipes.get("notify")!;
+      const request = jobRequest({ key: jobId, title: "Pending draft", request: "Notify about the draft", recipe: recipe.name });
       p.ctx.db.append([
         { jobId: null, type: "queue.added", payload: { itemId, kind: "recipe-change", subject: {}, subjectHash: "a".repeat(64), choices: ["confirm", "reject"] } },
-        { jobId, type: "job.created", payload: { title: "Pending draft", recipe, request: "", parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${jobId}`, recipeConfirmationId: itemId } },
+        { jobId, type: "job.created", payload: { title: "Pending draft", recipe, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${jobId}`, recipeConfirmationId: itemId } },
         { jobId, type: "job.state_changed", payload: { state: "queued", reason: "confirmation" } },
       ]);
     } finally {

@@ -1,4 +1,4 @@
-import type { CreationView, JobState, ProjectView } from "@pecore/schemas";
+import type { CreationView, JobState, Project, ProjectView } from "@pecore/schemas";
 import type { Engine } from "../../main";
 import { NotFoundError } from "../../main";
 import { ProjectCreateError, setupJobId } from "../../projects/create";
@@ -18,7 +18,8 @@ function creationView(engine: Engine, id: string): CreationView | null {
 
 function projectView(engine: Engine, id: string): ProjectView {
   const p = engine.projects.get(id);
-  return { id, project: p ? { ...p.ctx.project, pm: engine.projectManagerIdentity(id) } : null, creating: creationView(engine, id), errors: engine.projectErrors.get(id) ?? [] };
+  const project: Project | null = p ? { ...p.ctx.project, pm: engine.projectManagerIdentity(id) } : null;
+  return { id, project, forge: engine.forgeView(project), creating: creationView(engine, id), errors: engine.projectErrors.get(id) ?? [] };
 }
 
 function known(engine: Engine, id: string): void {
@@ -83,10 +84,10 @@ export function projectHandlers(engine: Engine) {
         throw error;
       }
     },
-    deleteProject: async ({ params }) => {
+    deleteProject: async ({ params, body }) => {
       if (!engine.projects.has(params.id)) throw new NotFoundError(`project ${params.id} not found`);
       try {
-        await definitionOperations(engine).removeProject(params.id);
+        await definitionOperations(engine).removeProject(params.id, body.confirmName);
       } catch (e) {
         throw new HttpError("conflict", (e as Error).message);
       }

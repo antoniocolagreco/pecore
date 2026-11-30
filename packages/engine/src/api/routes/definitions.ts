@@ -559,9 +559,9 @@ export function definitionOperations(engine: Engine) {
 
   return {
     handlers,
-    removeProject: (id: string, validate?: () => void) => mutate(async () => {
+    removeProject: (id: string, confirmName = "", validate?: () => void) => mutate(async () => {
       validate?.();
-      await engine.deleteProject(id);
+      await engine.deleteProject(id, confirmName);
     }),
     write: (path: string, content: string) => mutate(async () => {
       const target: ReturnType<typeof location> = location(path, false);

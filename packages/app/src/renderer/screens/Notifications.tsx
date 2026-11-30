@@ -1,6 +1,5 @@
 import { appName } from "@pecore/schemas";
 import { useEffect } from "react";
-import type { ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import type { NotificationView, ProjectView, QueueItemView } from "@pecore/schemas";
 import { call } from "../api/client";
@@ -9,9 +8,10 @@ import { useConnected } from "../api/live";
 import { ConfirmItem, queueKindLabel } from "../components/ConfirmItem";
 import { ErrorText, Page, duration } from "../components/ui";
 import { IconButton } from "../ds/button";
+import { NavItem, NavList, NavMarker } from "../ds/data";
 import { Card, EmptyState, Skeleton } from "../ds/feedback";
 import { BellIcon, TrashIcon } from "../ds/icons";
-import s from "./Notifications.module.css";
+import { Split } from "../ds/layout";
 
 function notificationLink({ target }: NotificationView, projects: ProjectView[] | undefined): string | null {
   if (target?.item) return `/notifications/${encodeURIComponent(target.item)}`;
@@ -24,35 +24,16 @@ function notificationLink({ target }: NotificationView, projects: ProjectView[] 
   return null;
 }
 
-function Row({ to, current, children, action, error }: { to: string | null; current?: boolean; children: ReactNode; action?: ReactNode; error?: string | null }) {
-  const connected: boolean = useConnected();
-  return (
-    <li>
-      <div className={s.row}>
-        {connected && to ? <Link className={s.item} to={to} aria-current={current ? "page" : undefined}>{children}</Link> : <span className={s.item}>{children}</span>}
-        {action}
-      </div>
-      <ErrorText error={error} />
-    </li>
-  );
-}
-
 function NotificationRow({ notification, to, current, connected, reload }: { notification: NotificationView; to: string | null; current: boolean; connected: boolean; reload(): void }) {
   const remove = useAction(async () => {
     await call("deleteNotification", { params: { id: notification.id } });
     reload();
   });
   return (
-    <Row to={to} current={current} error={remove.error} action={
-      <IconButton size="sm" label={`Delete notification: ${notification.title}`} icon={<TrashIcon />} disabled={!connected}
-        loading={remove.busy} onClick={() => void remove.run()} />
-    }>
-      <span className={s.itemHead}>
-        <span className={s.title}>{notification.title}</span>
-        <span className={s.age}>{duration(Date.now() - notification.createdAt)}</span>
-      </span>
-      <span className={s.itemMeta}>{notification.body}</span>
-    </Row>
+    <NavItem link={connected && to ? <Link to={to} /> : null} current={current} after={<ErrorText error={remove.error} />}
+      title={notification.title} aside={duration(Date.now() - notification.createdAt)} detail={notification.body}
+      action={<IconButton size="sm" label={`Delete notification: ${notification.title}`} icon={<TrashIcon />} disabled={!connected}
+        loading={remove.busy} onClick={() => void remove.run()} />} />
   );
 }
 
@@ -86,25 +67,20 @@ export function Notifications() {
           </EmptyState>
         </Card>
       ) : (
-        <div className={id ? s.split : undefined}>
+        <Split list aside={id && <Card padded><ConfirmItem itemId={id} onDone={queue.reload} /></Card>}>
           <Card padded={false}>
-            <ul className={s.list} aria-label="Notifications">
-              {loading && [0, 1, 2].map((i) => <li key={i} className={s.placeholder}><Skeleton width="50%" /><Skeleton width="80%" height={10} /></li>)}
+            <NavList label="Notifications">
+              {loading && [0, 1, 2].map((i) => <NavItem key={i} link={null} title={<Skeleton width="50%" />} detail={<Skeleton width="80%" height={10} />} />)}
               {items.map((item) => (
-                <Row key={item.id} to={`/notifications/${item.id}`} current={item.id === id}>
-                  <span className={s.itemHead}>
-                    <span className={s.kind}><span className={s.dot} aria-label="Needs you" />{queueKindLabel[item.kind]}</span>
-                    <span className={s.age}>{duration(Date.now() - item.createdAt)}</span>
-                  </span>
-                  <span className={s.itemMeta}>{names.get(item.projectId) ?? item.projectId}{jobTitle(item) && ` · ${jobTitle(item)}`}</span>
-                </Row>
+                <NavItem key={item.id} link={connected ? <Link to={`/notifications/${item.id}`} /> : null} current={item.id === id}
+                  marker={<NavMarker label="Needs you" />} title={queueKindLabel[item.kind]} aside={duration(Date.now() - item.createdAt)}
+                  detail={<>{names.get(item.projectId) ?? item.projectId}{jobTitle(item) && ` · ${jobTitle(item)}`}</>} />
               ))}
               {log.map((n) => <NotificationRow key={n.id} notification={n} to={notificationLink(n, projects.data)} current={!!id && n.target?.item === id}
                 connected={connected} reload={notifications.reload} />)}
-            </ul>
+            </NavList>
           </Card>
-          {id && <Card padded className={s.detail}><ConfirmItem itemId={id} onDone={queue.reload} /></Card>}
-        </div>
+        </Split>
       )}
     </Page>
   );

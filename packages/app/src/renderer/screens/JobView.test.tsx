@@ -34,6 +34,8 @@ it("shows branch delivery for an Open PR step that produces no pull request", as
       target: "main", branch: "factory/job-1", archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
     },
     request: "Deliver the branch",
+    jobRequest: { key: "job-1", title: "Deliver the branch", recipe: "branch", request: "Deliver the branch", dependsOn: [] },
+    requestHash: "a".repeat(64),
     nodeRuns: [{
       id: "job-1/pr#0", node: "pr", round: 0, state: "completed", outcome: "success", waitingReason: null,
       resetAt: null, queueItemId: null, auth: null, failureReason: null, startedAt: 1, endedAt: 2,
@@ -43,6 +45,7 @@ it("shows branch delivery for an Open PR step that produces no pull request", as
   };
   api.call.mockImplementation(async (route: string, input?: { params?: { path?: string } }) => {
     if (route === "getJob") return detail;
+    if (route === "listJobs") return [];
     if (route === "whyJob") return { jobId: "job-1", state: "succeeded", reasons: [] };
     if (route === "getDefinition") {
       if (input?.params?.path === "projects/demo/recipes/branch.json") return { path: input.params.path, content: JSON.stringify(recipe), sha256: "recipe" };
@@ -55,9 +58,7 @@ it("shows branch delivery for an Open PR step that produces no pull request", as
   });
   const router = createMemoryRouter([{ path: "/jobs/:id", element: <JobView /> }], { initialEntries: ["/jobs/job-1"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
-  const heading = await screen.findByRole("heading", { name: "Delivery" });
-  const section = heading.closest("section");
-  expect(section).not.toBeNull();
-  expect(within(section!).getByText("factory/job-1")).toBeTruthy();
+  const section = await screen.findByRole("group", { name: "Delivery" });
+  expect(within(section).getByText("factory/job-1")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Check merge" })).toBeTruthy();
 });

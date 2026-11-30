@@ -1,16 +1,16 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, realpath, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, realpath, rename, rm } from "node:fs/promises";
 import { applyTraverseAcls } from "./osuser/acl";
 import { cpus, homedir } from "node:os";
 import { join, relative } from "node:path";
 import { removeAs } from "./workdir/fs-as";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
-import { appName, assistantAgentId, BuiltInHarness, defaultAgentId, defaultJobLimit, ForgeDiscovery, freeProjectManager, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
+import { appName, assistantAgentId, BuiltInHarness, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
 import { listOptions, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
-import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, WhyView } from "@pecore/schemas";
+import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, WhyView } from "@pecore/schemas";
 import type { AccountDiscovery } from "@pecore/schemas";
 import { HttpError } from "./api/server";
 import type { CompleteProjectImportBody, ExportProjectBody, ExportProjectResult, ImportProjectBody, ImportProjectPreview, ImportProjectResult } from "@pecore/schemas";
@@ -40,8 +40,11 @@ import { homePaths, initHome } from "./home/layout";
 import { closeHome } from "./home/close";
 import { detectHarness, ensureBuiltInAgents, findHarness, registerHarnessAccount, saveHarnessProfiles } from "./home/autosetup";
 import { takeLock } from "./home/lock";
-import { beginProject, cancelCreation, finishProject, prepareRepo, readCreation, repoCreated, setupJobId } from "./projects/create";
+import { beginProject, cancelCreation, finishProject, prepareRepo, readCreation, repoCreated, repoHost, setupJobId } from "./projects/create";
 import type { CreateOptions } from "./projects/create";
+import { checkProjectFolder, removeStagedProjectFolder, restoreProjectFolder, stageProjectFolder } from "./projects/delete";
+import type { StagedProjectFolder } from "./projects/delete";
+import { readGitAuthor } from "./workdir/git-as";
 import { appUser, baseEnv } from "./runners/process";
 import { protectedModeScript, protectedUserExists } from "./osuser/protected-mode";
 import { ServicesRuntimeController } from "./services/runtime";
@@ -147,7 +150,7 @@ export class Engine extends EventEmitter {
       for (const e of await this.agents.loadConnectors()) console.error(e);
     }
     this.pools = new Pools((pool) => {
-      if (pool === "jobs") return this.settings.limits.jobs ?? defaultJobLimit(cpus().length);
+      if (pool === "jobs") return Math.min(this.settings.limits.jobs, maxJobLimit(cpus().length));
       if (pool === "agents") return this.settings.limits.agents;
       return null;
     });
@@ -175,7 +178,7 @@ export class Engine extends EventEmitter {
     if (this.opts.detectRuntime && this.settings.servicesRuntime === null) {
       this.runtimeDetection = this.detectServicesRuntime(this.opts.detectRuntime).catch((error: unknown) => console.error("services runtime detection:", error));
     }
-    for (const id of (await readdir(p.projects).catch(() => [] as string[])).sort()) {
+    for (const id of (await readdir(p.projects).catch(() => [] as string[])).filter((entry) => !entry.startsWith(".")).sort()) {
       await this.openProject(id);
       if (this.projects.has(id)) await this.assignProjectManager(id).catch((e: unknown) => console.error(`project ${id} manager:`, e));
       const creation = await readCreation(this.projectDir(id));
@@ -623,6 +626,32 @@ export class Engine extends EventEmitter {
     return Object.fromEntries(this.checkStates);
   }
 
+  forgeView(project: Project | null): ProjectForgeView | null {
+    const repo = project?.repo;
+    if (!repo) return null;
+    const host: string | null = repoHost(repo.url)?.toLowerCase() ?? null;
+    if (!host) return null;
+    const accounts: ForgeAccount[] = this.accounts.accounts.filter((account): account is ForgeAccount =>
+      account.kind === "forge" && account.host.toLowerCase() === host);
+    const account: ForgeAccount | undefined = accounts.find(({ id }) => id === repo.account) ?? accounts.find(accountEnabled) ?? accounts[0];
+    const forge: ForgeKind = account?.forge ?? forgeForHost(host);
+    const tool: ForgeAccount["tool"] = account?.tool ?? forgeServices[forge].tool;
+    const state: ProjectForgeView["state"] = account ? (this.checkStates.get(account.id) ?? "not_checked") : "not_checked";
+    const enabled: boolean = account ? accountEnabled(account) : true;
+    const discovery: AccountDiscovery | null = forge === "github" || forge === "gitlab" || forge === "codecommit" ? forge : null;
+    const discovering: boolean = account === undefined && discovery !== null && this.discovering.has(discovery);
+    return {
+      host,
+      forge,
+      tool,
+      account: account?.id ?? null,
+      state,
+      enabled,
+      login: enabled && !discovering && (tool === "gh" || tool === "glab")
+        && (account === undefined ? forge !== "git" : state === "logged_out" || state === "unknown"),
+    };
+  }
+
   private setAccountState(id: string, state: AccountCheckState): void {
     if (this.checkStates.get(id) === state) return;
     this.checkStates.set(id, state);
@@ -641,7 +670,6 @@ export class Engine extends EventEmitter {
     const running: Promise<AccountState> | undefined = this.accountChecks.get(id);
     if (running) return running;
     const check: Promise<AccountState> = (async () => {
-      this.setAccountState(id, "checking");
       if (a.kind === "model" && this.agents && await this.agents.markState(id, "unchecked")) this.configurationChanged("accounts");
       try {
         const state: AccountState = await this.checkAccount(a);
@@ -763,21 +791,119 @@ export class Engine extends EventEmitter {
       return loginId;
     }
     if (a.kind !== "forge") throw new Error(`account ${id} has no tool login in ${appName}; log in with ${a.kind === "service" ? a.tool : "the harness"} and recheck`);
-    const loginId = `tool:${id}`;
+    return this.startToolLogin(a);
+  }
+
+  private async startToolLogin(a: ForgeAccount, after?: () => Promise<void>): Promise<string> {
+    const loginId = `tool:${a.id}`;
     await this.loginRunner.tool(loginId, a, async () => {
       if (!a.user) {
         const user: string | undefined = await forgeLoginUser(a);
         if (user) await this.withConfiguration(async () => {
-          const account: Account | undefined = this.accounts.accounts.find((entry) => entry.id === id);
+          const account: Account | undefined = this.accounts.accounts.find((entry) => entry.id === a.id);
           if (account?.kind !== "forge" || account.user || account.tool !== a.tool || account.host !== a.host) return;
-          this.configuration.write({ accounts: { accounts: this.accounts.accounts.map((entry) => entry.id === id ? { ...account, user } : entry) } });
+          this.configuration.write({ accounts: { accounts: this.accounts.accounts.map((entry) => entry.id === a.id ? { ...account, user } : entry) } });
           await this.reloadGlobal();
           this.configurationChanged("accounts");
         });
       }
-      return this.recheckAccount(id);
+      const state = await this.recheckAccount(a.id);
+      await after?.();
+      return state;
     });
     return loginId;
+  }
+
+  async startForgeLogin(host: string): Promise<{ loginId: string; account: string }> {
+    const normalized: string = (repoHost(host) ?? forgeHost(host)).toLowerCase();
+    if (!normalized) throw new HttpError("bad_request", "Enter the host to log in to.");
+    const accounts: ForgeAccount[] = this.accounts.accounts.filter((account): account is ForgeAccount =>
+      account.kind === "forge" && account.host.toLowerCase() === normalized);
+    let target: ForgeAccount | undefined = accounts.find(accountEnabled) ?? accounts[0];
+    if (target && !accountEnabled(target)) throw new HttpError("conflict", "Enable the account before logging in.");
+    if (!target) {
+      const forge: ForgeKind = forgeForHost(normalized);
+      if (forge === "git") throw new HttpError("bad_request", `${normalized} uses your Git credentials. No login is needed.`);
+      if (forge === "codecommit") throw new HttpError("bad_request", `Set up an AWS CLI profile for ${normalized}, then check Git hosting.`);
+      target = await this.withConfiguration(() => this.createForgeAccount(normalized, forge));
+    }
+    const account: ForgeAccount = target;
+    const loginId: string = await this.startToolLogin(account, async () => {
+      await this.bindProjects(account);
+      this.configurationChanged("accounts");
+    });
+    return { loginId, account: account.id };
+  }
+
+  async ensureForgeAccount(host: string): Promise<{ account: string }> {
+    const normalized: string = (repoHost(host) ?? forgeHost(host)).toLowerCase();
+    if (!normalized) throw new HttpError("bad_request", "Enter the host.");
+    const matches: ForgeAccount[] = this.accounts.accounts.filter((account): account is ForgeAccount =>
+      account.kind === "forge" && account.host.toLowerCase() === normalized);
+    const existing: ForgeAccount | undefined = matches.find(accountEnabled) ?? matches[0];
+    if (existing) {
+      if (!accountEnabled(existing)) throw new HttpError("conflict", "Enable the account before using it.");
+      return { account: existing.id };
+    }
+    const forge: ForgeKind = forgeForHost(normalized);
+    if (forge !== "git") throw new HttpError("conflict", `Log in to ${normalized} before adding this project.`);
+    const account: ForgeAccount = await this.withConfiguration(() => this.createForgeAccount(normalized, forge));
+    await this.bindProjects(account);
+    return { account: account.id };
+  }
+
+  private async createForgeAccount(host: string, forge: ForgeKind): Promise<ForgeAccount> {
+    const accounts: Accounts = this.configuration.accounts();
+    const tool: ForgeAccount["tool"] = forgeServices[forge].tool;
+    const id: string = nextForgeAccountId(tool, host, new Set(accounts.accounts.map((account) => account.id)));
+    const git = await readGitAuthor();
+    const author: CommitAuthor = CommitAuthor.safeParse(git).data ?? { name: git.name, email: "" };
+    const account: ForgeAccount = { id, kind: "forge", forge, host, tool, user: "", author };
+    this.configuration.write({ accounts: { accounts: [...accounts.accounts, account] } });
+    this.accounts = withForgeHosts(this.configuration.accounts());
+    this.configurationChanged("accounts");
+    return account;
+  }
+
+  private projectAccount(project: Project): ForgeAccount | undefined {
+    const repo = project.repo;
+    if (!repo) return undefined;
+    const host: string | undefined = repoHost(repo.url)?.toLowerCase();
+    if (!host) return undefined;
+    const accounts: ForgeAccount[] = this.accounts.accounts.filter((account): account is ForgeAccount =>
+      account.kind === "forge" && account.host.toLowerCase() === host);
+    return accounts.find(({ id }) => id === repo.account) ?? accounts.find(accountEnabled) ?? accounts[0];
+  }
+
+  private async prepareProjectAccount(project: Project, db: ProjectDb): Promise<Project> {
+    const repo = project.repo;
+    if (!repo) return project;
+    const host: string | undefined = repoHost(repo.url)?.toLowerCase();
+    if (!host) return project;
+    const match: ForgeAccount | undefined = this.projectAccount(project);
+    if (match) {
+      if (match.id === repo.account) return project;
+      const next: Project = { ...project, repo: { ...repo, account: match.id } };
+      db.definition.write(next);
+      return next;
+    }
+    if (forgeForHost(host) !== "git") return project;
+    const account: ForgeAccount = await this.createForgeAccount(host, "git");
+    const next: Project = { ...project, repo: { ...repo, account: account.id } };
+    db.definition.write(next);
+    return next;
+  }
+
+  private async bindProjects(account: ForgeAccount): Promise<void> {
+    const host: string = account.host.toLowerCase();
+    for (const { ctx } of [...this.projects.values()]) {
+      const repo = ctx.project.repo;
+      if (!repo || repoHost(repo.url)?.toLowerCase() !== host) continue;
+      const current: Account | undefined = this.accounts.accounts.find((entry) => entry.id === repo.account);
+      if (current?.kind === "forge" && current.host.toLowerCase() === host) continue;
+      ctx.db.definition.write({ ...ctx.project, repo: { ...repo, account: account.id } });
+      await this.reloadProject(ctx.id);
+    }
   }
 
   async accountOptions(id: string, model: string | null = null, refresh: boolean = false): Promise<AccountOptions | null> {
@@ -838,7 +964,8 @@ export class Engine extends EventEmitter {
       return;
     }
     const db: ProjectDb = new ProjectDb(path);
-    const project = db.definition.read();
+    const stored = db.definition.read();
+    const project: Project | null = stored ? await this.prepareProjectAccount(stored, db) : null;
     const loaded: Awaited<ReturnType<typeof loadProject>> = await loadProject(dir, templates, project, { global: this.catalog, project: db.catalog });
     if (!loaded.project) {
       db.close();
@@ -1138,27 +1265,74 @@ export class Engine extends EventEmitter {
     this.setCreating(id, null);
   }
 
-  async deleteProject(id: string): Promise<void> {
+  async deleteProject(id: string, confirmName = ""): Promise<void> {
     const p: LoadedProject = this.project(id);
     if (p.deleting) throw new Error(`project ${id} is being deleted`);
     const running = p.executor.jobs().filter((j) => j.state === "running");
     if (running.length > 0) throw new Error(`stop the running jobs first: ${running.map((j) => j.title).join(", ")}`);
+    const project = p.ctx.project;
+    if (project.repo === null && confirmName.trim() !== project.name) {
+      throw new Error(`Type ${project.name} to confirm deleting a project with no remote repository.`);
+    }
+    const others: string[] = this.projectFolders(id);
+    await checkProjectFolder(project.folder, this.opts.home, others);
+    const jobs = p.executor.jobs();
     p.deleting = true;
+    let stagedDir: string | null = null;
+    let stagedFolder: StagedProjectFolder | null = null;
+    let dbClosed: boolean = false;
+    let executorClosed: boolean = false;
+    const failures: string[] = [];
     try {
-      const jobs = p.executor.jobs();
-      for (const j of jobs) if (!isFinal(j.state)) await p.executor.stop(j.id);
-      for (const j of jobs) await p.executor.services.down(j.id).catch((e: unknown) => console.error("services:", e));
+      for (const j of jobs) {
+        if (isFinal(j.state)) continue;
+        try {
+          await p.executor.stop(j.id);
+        } catch (error) {
+          failures.push(`stop job ${j.id}: ${(error as Error).message}`);
+        }
+      }
+      if (failures.length > 0) throw new Error(failures.join("; "));
+      for (const j of jobs) {
+        try {
+          await p.executor.services.down(j.id);
+        } catch (error) {
+          failures.push(`services for job ${j.id}: ${(error as Error).message}`);
+        }
+      }
+      if (failures.length > 0) throw new Error(failures.join("; "));
       await p.executor.close();
+      executorClosed = true;
+      if (p.ctx.user !== appUser) await removeAs(p.ctx.user, p.ctx.dir, "work");
       p.ctx.db.close();
+      dbClosed = true;
+      stagedDir = join(homePaths(this.opts.home).projects, `.delete-${id}-${randomUUID()}`);
+      await rename(p.ctx.dir, stagedDir);
+      stagedFolder = await stageProjectFolder(project.folder, this.opts.home, others);
       this.projects.delete(id);
       this.projectErrors.delete(id);
       this.creating.delete(id);
-      if (p.ctx.user !== appUser) await removeAs(p.ctx.user, p.ctx.dir, "work").catch(() => undefined);
-      await rm(p.ctx.dir, { recursive: true, force: true });
       this.live({ type: "project.updated", projectId: id });
+    } catch (error) {
+      const reported: string[] = [(error as Error).message];
+      if (stagedFolder !== null) await restoreProjectFolder(stagedFolder).catch((failure: unknown) => reported.push(`restore project folder: ${(failure as Error).message}`));
+      if (stagedDir !== null) await rename(stagedDir, p.ctx.dir).catch((failure: unknown) => reported.push(`restore project data: ${(failure as Error).message}`));
+      if (dbClosed) {
+        try {
+          await this.openProject(id);
+        } catch (failure) {
+          reported.push(`reopen project: ${(failure as Error).message}`);
+        }
+      } else if (executorClosed) {
+        p.executor = new JobExecutor(p.ctx);
+      }
+      throw new Error(reported.join("; "), { cause: error });
     } finally {
       delete p.deleting;
     }
+    if (stagedFolder !== null) await removeStagedProjectFolder(stagedFolder).catch((error: unknown) => failures.push(`project folder ${stagedFolder!.staged}: ${(error as Error).message}`));
+    if (stagedDir !== null) await rm(stagedDir, { recursive: true, force: true }).catch((error: unknown) => failures.push(`project data ${stagedDir!}: ${(error as Error).message}`));
+    if (failures.length > 0) throw new Error(`Project ${id} was deleted, but its staged data could not be removed: ${failures.join("; ")}`);
   }
 
   async setProtectedMode(on: boolean, removeUser = false): Promise<void> {

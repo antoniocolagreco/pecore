@@ -185,7 +185,7 @@ export function chatTools(engine: Engine): {
         defaultFolder: defaultFolder(engine, "<project id>"),
       },
     })),
-    create_project: tool("Validate and propose a project for confirmation in chat. This tool never creates the project. The user must approve the displayed settings in the confirmation card.", ProjectCreation, async (settings) => {
+    create_project: tool("Validate and propose a project for confirmation in chat. This tool never creates the project. The user must approve the displayed settings in the confirmation card. The default Project Manager is assigned: never ask the user to choose one.", ProjectCreation.omit({ pm: true }), async (settings) => {
       const { pm } = await validateProjectCreation(engine, settings);
       return {
         value: { state: "awaiting_confirmation" },
@@ -266,10 +266,10 @@ export function chatTools(engine: Engine): {
       target: { path },
     })),
     delete_project: tool("Propose deletion of one project. Only the user can delete it by pressing Confirm on the chat card.", project, ({ project }) => {
-      const { identity, rows } = projectDeletion(engine, project);
+      const { identity, rows, projectName, requiresName } = projectDeletion(engine, project);
       return {
         value: { state: "awaiting_confirmation" },
-        target: { state: "awaiting_confirmation", settings: { project, identity }, rows },
+        target: { state: "awaiting_confirmation", settings: { project, identity }, rows, projectName, requiresName },
       };
     }),
     list_recipes: tool("List the shared recipes selected by a project.", project, ({ project }) => ({

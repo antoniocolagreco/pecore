@@ -143,8 +143,8 @@ export function JobGraph({ recipe, definitions, runs, selected, onSelect }: {
     target: edge.to,
     type: back.has(index) ? "back" : "smoothstep",
     label: edge.on,
-    markerEnd: { type: MarkerType.ArrowClosed, color: "var(--text-muted)" },
-    style: { stroke: "var(--text-muted)" },
+    markerEnd: { type: MarkerType.ArrowClosed, color: "var(--text-2)" },
+    style: { stroke: "var(--text-2)" },
     selectable: false,
     focusable: false,
   }));
@@ -160,7 +160,7 @@ export function JobGraph({ recipe, definitions, runs, selected, onSelect }: {
     );
     edges.push({
       id: "start", source: "@start", target: recipe.start ?? "@end", type: "smoothstep",
-      markerEnd: { type: MarkerType.ArrowClosed, color: "var(--text-muted)" },
+      markerEnd: { type: MarkerType.ArrowClosed, color: "var(--text-2)" },
     });
     for (const [index, end] of recipe.ends.entries()) {
       const color: string = toneColor(end.result === "succeeded" ? "success" : end.result === "failed" ? "failed" : "inactive");

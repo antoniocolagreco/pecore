@@ -52,6 +52,8 @@ export function systemHandlers(engine: Engine) {
     recheckAccount: async ({ params }) => ({ state: await engine.recheckAccount(params.id) }),
     getAccountStates: async () => engine.accountStates(),
     startAccountLogin: async ({ params }) => ({ loginId: await conflictOn(() => engine.startAccountLogin(params.id)) }),
+    startForgeLogin: async ({ body }) => conflictOn(() => engine.startForgeLogin(body.host)),
+    ensureForgeAccount: async ({ body }) => conflictOn(() => engine.ensureForgeAccount(body.host)),
     accountOptions: async ({ params, query }) => engine.accountOptions(params.id, query.model ?? null),
     refreshAccountOptions: async ({ params }) => engine.accountOptions(params.id, null, true),
     checkPrerequisites: async (): Promise<PrerequisiteView[]> => (await prerequisites(engine)).map((p) => ({ ...p, setting: prerequisiteSetting[p.tool] ?? null })),

@@ -72,6 +72,26 @@ describe("local API (phase 5 decisions 2-5)", () => {
     await close();
   });
 
+  it("creates a manual job from one stored JobRequest with its hash", async () => {
+    const { engine, call, close } = await apiProject();
+    try {
+      const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", request: "Create hello.txt", ticketId: "7" } });
+      const detail = await call("getJob", { params: { id } });
+      const request = { key: "job", title: "Add hello", request: "Create hello.txt", recipe: "reviewed", ticketId: "7", dependsOn: [] };
+      expect(detail.request).toBe("Create hello.txt");
+      expect(detail.jobRequest).toEqual(request);
+      expect(detail.requestHash).toMatch(/^[0-9a-f]{64}$/);
+      const event = engine.project("demo").ctx.db.events(id).find((event) => event.type === "job.created")!;
+      expect(event.payload).toMatchObject({ request: request, requestHash: detail.requestHash, title: "Add hello", ticketId: "7" });
+      const row = engine.project("demo").ctx.db.db.prepare("SELECT request, job_request, request_hash FROM jobs WHERE id = ?").get(id) as { request: string; job_request: string; request_hash: string };
+      expect(row.request).toBe("Create hello.txt");
+      expect(JSON.parse(row.job_request)).toEqual(request);
+      expect(row.request_hash).toBe(detail.requestHash);
+    } finally {
+      await close();
+    }
+  });
+
   it("runs a job through the API: why, queue with hash, live updates, history and log", async () => {
     const { api, call, close } = await apiProject();
     const l = live(api.port, JSON.stringify({ auth: api.token }));
@@ -111,7 +131,9 @@ describe("local API (phase 5 decisions 2-5)", () => {
     await expect(call("getArtifact", { params: { job: id, run, name: "../../pecore.db" } })).rejects.toMatchObject({ status: 404 });
     const dir = engine.project("demo").ctx.dir;
     await expect(stat(join(dir, "artifacts"))).rejects.toMatchObject({ code: "ENOENT" });
-    await call("deleteProject", { params: { id: "demo" } });
+    await expect(call("deleteProject", { params: { id: "demo" }, body: { confirmName: "" } })).rejects.toMatchObject({ status: 409 });
+    await expect(call("deleteProject", { params: { id: "demo" }, body: { confirmName: "Wrong" } })).rejects.toMatchObject({ status: 409 });
+    await call("deleteProject", { params: { id: "demo" }, body: { confirmName: "Demo" } });
     await expect(stat(dir)).rejects.toThrow();
     expect(await call("listProjects")).toEqual([]);
     expect(await call("listJobs", { query: {} })).toEqual([]);

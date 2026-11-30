@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { JobWaitingReason, WaitingReason } from "@pecore/schemas";
+import { jobRequest, jobRequestHash } from "../../src/jobs/request";
 import type { NewEvent } from "../../src/store/project-db";
 import { apiProject } from "../api-project";
 
 const recipe = { name: "reviewed", start: "write", nodes: {}, edges: [] };
 
 function job(id: string, extra: Partial<{ parentJobId: string }> = {}): NewEvent {
+  const request = jobRequest({ key: id, title: `Job ${id}`, request: `Job ${id}`, recipe: recipe.name });
   return {
     jobId: id,
     type: "job.created",
-    payload: { title: `Job ${id}`, recipe, request: "", parentJobId: extra.parentJobId ?? null, baseBranch: "main", base: "0".repeat(40), target: "main", branch: `factory/${id}` },
+    payload: { title: `Job ${id}`, recipe, request, requestHash: jobRequestHash(request), parentJobId: extra.parentJobId ?? null, baseBranch: "main", base: "0".repeat(40), target: "main", branch: `factory/${id}` },
   };
 }
 

@@ -1,6 +1,6 @@
 import { monotonicFactory } from "ulid";
 import { hasCommandAccount, isForgeOperation, templateTitle } from "@pecore/schemas";
-import type { Artifact, JobDefinitions, Node, Recipe } from "@pecore/schemas";
+import type { Artifact, JobDefinitions, JobRequest, Node, Recipe } from "@pecore/schemas";
 import { checkRecipe, hasCommitNode, recipeParameterIssues } from "../definitions/recipe-check";
 import { definitionHash, jobDefinitions, jobNodes, snapshotNode } from "../definitions/snapshot";
 import type { JobRow, ProjectContext } from "../graph/executor";
@@ -8,6 +8,7 @@ import { recipeForBranchDelivery } from "../projects/defaults";
 import { ProjectLocationConflict, withProjectLocation } from "../projects/location";
 import { repositoryAccount, repositoryDefinition } from "../runners/repository";
 import { jobBranch } from "../workdir/repo";
+import { canonicalJobRequest, jobRequest, jobRequestHash } from "./request";
 import { fetchBase, jobCommit } from "./stacked";
 
 const ulid = monotonicFactory();
@@ -20,16 +21,32 @@ function fail(e: unknown): never {
 }
 
 export type CreateJob = {
-  title: string;
-  request: string;
-  ticketId?: string;
-  recipe?: string;
-  baseBranch?: string;
   parentJobId?: string | null;
   orderId?: string;
   orderKey?: string;
   attachments?: JobAttachment[];
-};
+} & (
+  | { jobRequest: JobRequest }
+  | {
+    title: string;
+    request: string;
+    ticketId?: string;
+    recipe?: string;
+    baseBranch?: string;
+  }
+);
+
+function requestForJob(req: CreateJob): JobRequest {
+  if ("jobRequest" in req) return canonicalJobRequest(req.jobRequest);
+  return jobRequest({
+    key: req.orderKey ?? "job",
+    title: req.title,
+    request: req.request,
+    ...(req.ticketId !== undefined ? { ticketId: req.ticketId } : {}),
+    ...(req.recipe !== undefined ? { recipe: req.recipe } : {}),
+    ...(req.baseBranch !== undefined ? { baseBranch: req.baseBranch } : {}),
+  });
+}
 
 export function jobRecipeName(ctx: ProjectContext, requested: string | undefined): string {
   if (requested !== undefined) return requested;
@@ -102,12 +119,15 @@ export async function createJob(ctx: ProjectContext, req: CreateJob): Promise<st
 
 async function createJobInProject(ctx: ProjectContext, req: CreateJob): Promise<string> {
   if ((req.orderId === undefined) !== (req.orderKey === undefined)) throw new JobCreateError("orderId and orderKey must be set together");
-  const { recipe, definitions } = await prepareJob(ctx, jobRecipeName(ctx, req.recipe));
+  const input: JobRequest = requestForJob(req);
+  const recipeName: string = jobRecipeName(ctx, input.recipe);
+  const { recipe, definitions } = await prepareJob(ctx, recipeName);
+  const request: JobRequest = canonicalJobRequest({ ...input, recipe: recipe.name });
   const knowledgeByRecipe = ctx.project.recipeKnowledge;
   if (knowledgeByRecipe && Object.hasOwn(knowledgeByRecipe, recipe.name)) definitions.knowledgeByStep = knowledgeByRecipe[recipe.name];
   const parent = req.parentJobId ? (ctx.db.db.prepare("SELECT * FROM jobs WHERE id = ?").get(req.parentJobId) as JobRow | undefined) : null;
   if (parent === undefined) throw new JobCreateError(`parent job ${req.parentJobId} not found`);
-  let baseBranch = req.baseBranch ?? ctx.project.baseBranch;
+  let baseBranch = request.baseBranch ?? ctx.project.baseBranch;
   let target = baseBranch;
   let base: string;
   let reason: "parent_job" | "parent_failed" | null = null;
@@ -124,13 +144,14 @@ async function createJobInProject(ctx: ProjectContext, req: CreateJob): Promise<
     }
   } else base = await fetchBase(ctx, baseBranch).catch((e: unknown) => fail(e));
   const id = ulid();
+  const orderKey: string | undefined = req.orderKey;
   ctx.db.db.transaction(() => {
     const attachments: Artifact[] = (req.attachments ?? []).map(({ name, data }) => ctx.db.saveArtifact(id, "attachments", name, "attachment", data, null));
     ctx.db.append([
       {
         jobId: id,
         type: "job.created",
-        payload: { title: req.title, recipe, definitions, request: req.request, ticketId: req.ticketId, ...(attachments.length ? { attachments } : {}), parentJobId: parent?.id ?? null, baseBranch, base, target, branch: jobBranch(id), orderId: req.orderId, orderKey: req.orderKey },
+        payload: { title: request.title, recipe, definitions, request, requestHash: jobRequestHash(request), ticketId: request.ticketId, ...(attachments.length ? { attachments } : {}), parentJobId: parent?.id ?? null, baseBranch, base, target, branch: jobBranch(id), orderId: req.orderId, orderKey },
       },
       ...(reason ? [{ jobId: id, type: "job.state_changed" as const, payload: { state: "queued" as const, reason } }] : []),
     ]);

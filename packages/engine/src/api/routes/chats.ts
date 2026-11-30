@@ -17,7 +17,7 @@ export function chatHandlers(engine: Engine) {
       return { ok: true as const };
     },
     answerChatProjectDeletion: async ({ params, body }) => {
-      await chats.answerAction("delete_project", params.id, body.decision);
+      await chats.answerAction("delete_project", params.id, body.decision, body.confirmName);
       return { ok: true as const };
     },
     answerChatProjectUpdate: async ({ params, body }) => {

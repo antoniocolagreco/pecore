@@ -3,16 +3,19 @@ import { join } from "node:path";
 import type { Artifact } from "@pecore/schemas";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/tmp";
+import { jobRequest, jobRequestHash } from "../jobs/request";
 import { assistantChat, ChatsDb, notificationsKept } from "./chats-db";
 import { Configuration } from "./configuration";
 import { ProjectDb } from "./project-db";
 
 const job = "01JOB";
 
+const request = jobRequest({ key: job, title: "Fix login", request: "Fix login", recipe: "empty" });
+
 const created = {
   jobId: job,
   type: "job.created" as const,
-  payload: { title: "Fix login", recipe: { name: "empty" }, request: "", parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${job}` },
+  payload: { title: "Fix login", recipe: { name: "empty" }, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${job}` },
 };
 
 describe("pecore.db", () => {

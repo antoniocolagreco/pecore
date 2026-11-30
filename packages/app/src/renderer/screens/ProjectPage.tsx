@@ -1,30 +1,32 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { accountEnabled, accountLabel, activeJiraAccountLabel, appName } from "@pecore/schemas";
-import type { DefinitionEntry, ForgeAccount, Project, ProjectView, TrackerProvider } from "@pecore/schemas";
+import { accountEnabled, accountLabel, activeJiraAccountLabel, appName, forgeHost } from "@pecore/schemas";
+import type { DefinitionEntry, ForgeAccount, Project, ProjectForgeView, ProjectView, TrackerProvider } from "@pecore/schemas";
 import { ProjectManagerSettings } from "./Agents";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
+import { AccountLoginOutput, useForgeLogin } from "../components/HarnessLogin";
 import { DefinitionIcon, useDefinitionIcons } from "../components/DefinitionIcon";
 import { PageActions, PageActionsSlot } from "../components/PageActions";
-import { ErrorText, Page, PageContent, ui } from "../components/ui";
+import { ErrorText, Page, PageContent } from "../components/ui";
 import { useViewState } from "../components/useViewState";
 import { Button, IconButton } from "../ds/button";
-import { Table, Tabs } from "../ds/data";
+import { Item, ItemList, Table, Tabs } from "../ds/data";
 import { Alert, Badge, Card, EmptyState, Section, Spinner } from "../ds/feedback";
-import { FieldLabel, TextArea, TextField } from "../ds/field";
+import { FieldFrame, TextArea, TextField } from "../ds/field";
+import { Columns, Disclosure, FieldRow, Inline, Stack } from "../ds/layout";
 import { BranchIcon, FolderIcon, LinkIcon, PlusIcon, TrashIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
+import { Text } from "../ds/text";
 import { Segmented } from "../ds/values";
 import { JobTable, useJobs } from "./Jobs";
 import { KnowledgeBase } from "./KnowledgeBase";
 import { object, string } from "./NodeEditor";
 import { ProjectsSidebar } from "./Projects";
 import { ProjectExportDialog } from "./ProjectShareDialogs";
-import s from "./ProjectPage.module.css";
 
 const pageSize: number = 100;
 
@@ -56,27 +58,23 @@ function Recipes({ id }: { id: string }) {
   const templates: DefinitionEntry[] = (available.data ?? []).filter((entry) => entry.path.endsWith(".json") && entry.errors.length === 0 && !files.some(({ path }) => entry.path === path));
   const start: number = Math.min(page, Math.max(0, Math.ceil(files.length / pageSize) - 1)) * pageSize;
   return (
-    <div className={ui.stack}>
+    <Stack>
       <ErrorText error={entries.error ?? available.error} />
       {entries.loading && !entries.data ? <Spinner /> :
         files.length === 0 && !entries.error ? <EmptyState title="No recipes selected" /> : (
-          <ul className={s.files}>{files.slice(start, start + pageSize).map(({ path, value, errors }) => {
+          <Card padded><ItemList label="Recipes">{files.slice(start, start + pageSize).map(({ path, value, errors }) => {
             const name: string = string(object(value).name);
-            const label = <><DefinitionIcon icons={icons.data} type="recipe" name={name} selected={string(object(value).icon)} size="sm" /> {name}</>;
-            return <li key={path}>
-              {connected
-                ? <Link className={s.file} to={`/edit/recipe/${path.split("/").map(encodeURIComponent).join("/")}?project=${encodeURIComponent(id)}`} state={{ recipesSearch }}>{label}</Link>
-                : <span className={s.file}>{label}</span>}
-              {errors.length > 0 && <Badge tone="danger">Definition errors</Badge>}
-              {path.startsWith("templates/") && <Button disabled={!connected || remove.busy} onClick={() => void remove.run(name)}>Remove</Button>}
-            </li>;
-          })}</ul>
+            return <Item key={path} leading={<DefinitionIcon icons={icons.data} type="recipe" name={name} selected={string(object(value).icon)} size="sm" />}
+              title={connected ? <Link to={`/edit/recipe/${path.split("/").map(encodeURIComponent).join("/")}?project=${encodeURIComponent(id)}`} state={{ recipesSearch }}>{name}</Link> : name}
+              badges={errors.length > 0 && <Badge tone="danger">Definition errors</Badge>}
+              actions={path.startsWith("templates/") && <Button size="sm" disabled={!connected || remove.busy} onClick={() => void remove.run(name)}>Remove</Button>} />;
+          })}</ItemList></Card>
         )}
-      {files.length > pageSize && <div className={ui.row}>
+      {files.length > pageSize && <Inline>
         <Button disabled={!connected || start === 0} onClick={() => setPage(start / pageSize - 1)}>Previous</Button>
         <Button disabled={!connected || start + pageSize >= files.length} onClick={() => setPage(start / pageSize + 1)}>Show more</Button>
-      </div>}
-      <div className={s.instantiate}>
+      </Inline>}
+      <FieldRow fields={1} action={<Button disabled={!connected || add.busy || !name} onClick={() => void add.run()}>Add to project</Button>}>
         <Select
           label="Add from templates"
           value={name || null}
@@ -85,10 +83,9 @@ function Recipes({ id }: { id: string }) {
           options={templates.map(({ path }) => path.slice(templatesDir.length + 1, -5)).map((template) => ({ value: template, label: template }))}
           placeholder="Choose a template"
         />
-        <Button disabled={!connected || add.busy || !name} onClick={() => void add.run()}>Add to project</Button>
-      </div>
+      </FieldRow>
       <ErrorText error={add.error ?? remove.error} />
-    </div>
+    </Stack>
   );
 }
 
@@ -160,7 +157,7 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
       baseBranch: value.baseBranch.trim(),
       services: value.services.trim() || null,
       folder: value.folder.trim() || null,
-      repo: value.remote ? { url: value.url.trim(), account: value.account } : null,
+      repo: value.remote ? { url: value.url.trim(), account: account?.id ?? value.account } : null,
       createRepo: value.remote && value.url.trim() === repo?.url ? raw.createRepo ?? null : null,
       tracker: value.tracker === current?.tracker ? tracker : trackerAccount ? { provider: trackerAccount.provider, account: trackerAccount.value } : null,
     };
@@ -173,9 +170,13 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
   if (!value || !current) return <ErrorText error={file.error ?? (file.data ? "project.json is not valid JSON." : null)} />;
   const disabled: boolean = !connected || save.busy;
   const folder: string | null = current.folder.replace(/\/+$/, "") || null;
-  const account: ForgeAccount | undefined = forgeAccounts.find(({ id }) => id === value.account);
-  const existingRemote: boolean = current.remote && value.account === current.account && value.url === current.url;
-  const valid: boolean = !!value.name.trim() && !!value.baseBranch.trim() && (!value.remote || existingRemote || (!!account && !!value.url.trim()));
+  const host: string = value.url.trim() ? forgeHost(value.url) : "";
+  const selectedAccount: ForgeAccount | undefined = forgeAccounts.find(({ id }) => id === value.account);
+  const account: ForgeAccount | undefined = selectedAccount && (!host || selectedAccount.host === host)
+    ? selectedAccount
+    : forgeAccounts.find((entry) => host !== "" && entry.host === host) ?? selectedAccount;
+  const existingRemote: boolean = current.remote && account?.id === current.account && value.url === current.url;
+  const valid: boolean = !!value.name.trim() && !!value.baseBranch.trim() && (!value.remote || existingRemote || (!!account && !!value.url.trim() && (!host || account.host === host)));
   const pickCompose = async (): Promise<void> => {
     setPickError(null);
     const picked: string | null = await window.pecore.pickFile(folder);
@@ -184,49 +185,45 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
     else set({ services: picked.slice(folder.length + 1) });
   };
   return (
-    <form id="project-settings" className={`${s.form} ${s.settingsForm}`} onSubmit={(e) => { e.preventDefault(); if (dirty && valid && !disabled) void save.run(); }}>
+    <form id="project-settings" onSubmit={(e) => { e.preventDefault(); if (dirty && valid && !disabled) void save.run(); }}>
+      <Stack gap="panel">
       <Section title="General" description="The project's name and the branch new jobs start from.">
-        <div className={s.pair}>
+        <Columns>
           <TextField label="Name" value={value.name} onValueChange={(name) => set({ name })} disabled={disabled} error={value.name.trim() ? undefined : "Give the project a name."} />
           <TextField label="Base branch" mono value={value.baseBranch} onValueChange={(baseBranch) => set({ baseBranch })} disabled={disabled} description="New jobs start from here." />
-        </div>
+        </Columns>
       </Section>
       <Section title="Source & Tracker" description="Where the code lives and the accounts that deliver and read its work.">
-        <div className={s.group}>
-          <div className={s.field}>
-            <FieldLabel disabled={disabled}>Repository</FieldLabel>
+          <FieldFrame label="Repository" disabled={disabled}>
             <Segmented wide label="Repository" value={value.remote ? "remote" : "local"} disabled={disabled}
               options={[{ value: "local", label: <><FolderIcon />Local only</> }, { value: "remote", label: <><LinkIcon />Existing remote repository</> }]}
               onValueChange={(mode) => set({ remote: mode === "remote", account: value.account || (forgeAccounts.length === 1 ? forgeAccounts[0]!.id : "") })} />
-          </div>
-          {value.remote && <div className={s.pair}>
+          </FieldFrame>
+          {value.remote && <Columns>
             <Select label="Forge account" value={account?.id ?? null} disabled={disabled || forgeAccounts.length === 0}
               options={forgeAccounts.map((entry) => ({ value: entry.id, label: accountLabel(entry) }))} placeholder="Select an account"
               onValueChange={(id) => set({ account: id ?? "", url: forgeAccounts.find((entry) => entry.id === id)?.host === account?.host ? value.url : "" })} />
             <TextField label="Repository URL" mono value={value.url} onValueChange={(url) => set({ url })} disabled={disabled || !account}
               placeholder={account ? `https://${account.host}/owner/name.git` : undefined} />
-          </div>}
+          </Columns>}
           {value.remote && <ErrorText error={accounts.error} />}
-          {value.remote && accounts.data && forgeAccounts.length === 0 && <Alert tone="warning">Add a forge account in <Link to="/settings">Settings</Link>.</Alert>}
+          {value.remote && accounts.data && forgeAccounts.length === 0 && <Alert tone="warning">No Git hosting account yet. Use Log in on this project page for the repository's host.</Alert>}
           {repo && (value.remote ? value.url.trim() !== repo.url : true) && <Alert tone="accent">Changing the remote keeps your local files and the old repository. Review the project's recipes for the new setup.</Alert>}
           <Select label="Tracker account" value={value.tracker} disabled={disabled}
             description="Used by the Project Manager and by Agent nodes set to Project account."
             options={[{ value: "project.account", label: "Use repository account" }, ...trackerAccounts,
               ...(value.tracker !== "project.account" && !trackerAccounts.some(({ value: id }) => id === value.tracker) ? [{ value: value.tracker, label: "Account unavailable" }] : [])]}
             onValueChange={(tracker) => set({ tracker: tracker ?? "project.account" })} />
-        </div>
       </Section>
       <Section title="Paths & Runtime" description="The local checkout and the Compose file that starts the project's services.">
-        <div className={s.group}>
           <TextField label="Folder" mono value={value.folder} onValueChange={(folder) => set({ folder })} disabled={disabled}
             description={folder ? "Enter a new path or choose an empty folder to move your copy of the code." : "Choose an existing checkout or an empty folder to create a local copy."}
             action={<Button disabled={disabled} onClick={() => void window.pecore.pickFolder().then((picked) => picked && set({ folder: picked }))}>Choose…</Button>} />
           <TextField label="Services compose file" mono value={value.services} onValueChange={(services) => { setPickError(null); set({ services }); }} disabled={disabled}
             placeholder="Automatic" error={pickError ?? undefined} description="Empty: a compose file at the repository root, if there is one."
             action={<Button disabled={disabled} onClick={() => void pickCompose()}>Choose…</Button>} />
-        </div>
       </Section>
-      <Section title="Danger Zone" tone="danger" description={`Remove ${current.name || id} from ${appName}. Local repository files on disk will remain intact.`}
+      <Section title="Danger Zone" tone="danger" description={`Delete ${current.name || id} and its folder on this computer. The remote repository stays.`}
         actions={<Button variant="danger" icon={<TrashIcon />} disabled={deleteDisabled} onClick={onDelete}>Delete project</Button>}>
         {deleteNotice}
       </Section>
@@ -237,6 +234,7 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
         <Button disabled={!dirty || disabled} onClick={() => setDraft(null)}>Discard</Button>
         <Button type="submit" form="project-settings" variant="primary" disabled={!dirty || !valid || disabled} loading={save.busy}>Save</Button>
       </PageActions>
+      </Stack>
     </form>
   );
 }
@@ -278,12 +276,11 @@ function VariableTypeSelect({ value, disabled, onChange }: { value: VariableValu
 
 function VariableCell({ rowPath, value, disabled, onChange }: { rowPath: string; value: VariableValue; disabled: boolean; onChange(value: VariableValue): void }) {
   const [open, setOpen] = useViewState(`project.variables.open:${rowPath}`, false);
-  if ("rows" in value) return <details className={s.nestedValues} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{value.rows.length} {value.kind === "list" ? "items" : "keys"}</summary>
+  if ("rows" in value) return <Disclosure summary={`${value.rows.length} ${value.kind === "list" ? "items" : "keys"}`} open={open} onOpenChange={setOpen}>
       <VariableTable label={value.kind === "list" ? "List items" : "Object keys"} keyLabel={value.kind === "object" ? "Key" : undefined}
         parent={rowPath} rows={value.rows} disabled={disabled} onChange={(rows) => onChange({ ...value, rows })} />
-      <Button size="sm" icon={<PlusIcon />} disabled={disabled} onClick={() => onChange({ ...value, rows: [...value.rows, newVariable()] })}>{value.kind === "list" ? "Add item" : "Add key"}</Button>
-    </details>;
+      <Inline><Button size="sm" icon={<PlusIcon />} disabled={disabled} onClick={() => onChange({ ...value, rows: [...value.rows, newVariable()] })}>{value.kind === "list" ? "Add item" : "Add key"}</Button></Inline>
+    </Disclosure>;
   if (value.kind === "null") return null;
   if (value.kind === "boolean") return <Select ariaLabel="Value" value={value.text} options={[{ value: "true", label: "Yes" }, { value: "false", label: "No" }]}
     disabled={disabled} onValueChange={(text) => { if (text) onChange({ ...value, text }); }} />;
@@ -297,13 +294,13 @@ function VariableTable({ label, keyLabel, rows, disabled, onChange, parent = "" 
   onChange(rows: VariableRow[]): void;
 }) {
   const update = (id: string, changes: Partial<Pick<VariableRow, "name" | "value">>): void => onChange(rows.map((row) => row.id === id ? { ...row, ...changes } : row));
-  return <div className={s.variableTable}><Table label={label} rows={rows} rowKey={(row) => row.id} columns={[
+  return <Table label={label} rows={rows} rowKey={(row) => row.id} columns={[
     ...(keyLabel ? [{ key: "name", header: keyLabel, width: "30%", cell: (row: VariableRow) => <TextField ariaLabel={keyLabel} autoFocus={!row.name} mono disabled={disabled} value={row.name} onValueChange={(name) => update(row.id, { name })} /> }] : []),
     { key: "type", header: "Type", width: "9.5rem", cell: (row) => <VariableTypeSelect value={row.value} disabled={disabled} onChange={(value) => update(row.id, { value })} /> },
     { key: "value", header: "Value", cell: (row) => <VariableCell rowPath={`${parent}/${row.id}`} value={row.value} disabled={disabled} onChange={(value) => update(row.id, { value })} /> },
     { key: "remove", header: "", width: "3rem", cell: (row) => <IconButton label={row.name ? `Remove ${row.name}` : "Remove row"} icon={<TrashIcon />}
       disabled={disabled} onClick={() => onChange(rows.filter(({ id }) => id !== row.id))} /> },
-  ]} /></div>;
+  ]} />;
 }
 
 function rowsToRecord(rows: VariableRow[], parent?: string): Record<string, unknown> {
@@ -359,21 +356,19 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
   if (!rows) return file.loading ? <Spinner /> : <ErrorText error={file.error ?? "Unable to read the project definition."} />;
   const disabled: boolean = !connected || save.busy;
   return (
-    <form id="project-variables" className={s.form} onSubmit={(event) => { event.preventDefault(); if (dirty && !disabled) void save.run(); }}>
-      <section className={s.keyValues}>
-        <h2>Project variables</h2>
-        <p className={ui.muted}>A recipe can use a variable such as <code>build-dir</code> with <code>{"{project.vars.build-dir}"}</code>.</p>
+    <form id="project-variables" onSubmit={(event) => { event.preventDefault(); if (dirty && !disabled) void save.run(); }}>
+      <Stack>
+      <Section plain title="Project variables" description={<>Here you declare variables that every node of a recipe can use, such as a folder or a port. Write <code>{"{project.vars.port}"}</code> in a recipe and the job uses this project's <code>port</code>. These are not environment variables (<code>.env</code>).</>}>
         <VariableTable label="Project variables" keyLabel="Name" rows={rows} disabled={disabled} onChange={set} />
-      </section>
+      </Section>
       <ErrorText error={save.error ?? file.error} />
-      <div className={ui.row}>
-        <Button icon={<PlusIcon />} disabled={disabled} onClick={() => set([...rows, newVariable()])}>Add variable</Button>
-      </div>
+      <Inline><Button icon={<PlusIcon />} disabled={disabled} onClick={() => set([...rows, newVariable()])}>Add variable</Button></Inline>
       {saved && <Alert tone="success">Saved</Alert>}
       <PageActions>
         <Button disabled={!dirty || disabled} onClick={() => { setDraft(null); save.clear(); }}>Discard</Button>
         <Button type="submit" form="project-variables" variant="primary" disabled={!dirty || disabled} loading={save.busy}>Save</Button>
       </PageActions>
+      </Stack>
     </form>
   );
 }
@@ -399,16 +394,35 @@ function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
         <Button disabled={create.busy} onClick={onClose}>Cancel</Button>
         <Button variant="primary" loading={create.busy} disabled={disabled || !valid} onClick={() => void create.run()}>Create job</Button>
       </>}>
-      <form className={s.form} onSubmit={(e) => { e.preventDefault(); if (valid && !disabled) void create.run(); }}>
+      <form onSubmit={(e) => { e.preventDefault(); if (valid && !disabled) void create.run(); }}>
+        <Stack>
         <TextField label="Title" required autoFocus value={title} onValueChange={setTitle} disabled={disabled} placeholder="e.g. Add dark mode" />
         <TextArea label="What to do" required value={text} onValueChange={setText} disabled={disabled} placeholder="Describe the change, as in a ticket." />
         {recipes.data && names.length === 0
           ? <Alert tone="warning">This project has no recipes. Add one in the Recipes tab.</Alert>
           : <Select label="Recipe" value={recipe} onValueChange={setChosen} disabled={disabled || names.length < 2} options={names.map((name) => ({ value: name, label: name }))} />}
         <ErrorText error={recipes.error ?? create.error} />
+        </Stack>
       </form>
     </Dialog>
   );
+}
+
+function ForgeLoginNotice({ forge, onLoggedIn }: { forge: ProjectForgeView; onLoggedIn(): void }) {
+  const connected: boolean = useConnected();
+  const login = useForgeLogin(onLoggedIn);
+  const progress = login.progress;
+  const running: boolean = !!login.loginId && !progress?.done;
+  if (!forge.login && !(login.loginId && forge.state !== "logged_in")) return null;
+  return <Alert tone="warning" title={`Log in to ${forge.host}`} actions={
+    <Button size="sm" variant="primary" loading={login.busy} disabled={!connected || running} onClick={() => login.start(forge.host)}>Log in</Button>
+  }>
+    <Stack>
+      <span>The project's Git host has no login yet. Logging in adds the account and lets jobs push branches and open pull requests there.</span>
+      {login.loginId && <AccountLoginOutput id={login.loginId} progress={progress} running={running} openUrl />}
+      <ErrorText error={login.error} />
+    </Stack>
+  </Alert>;
 }
 
 function ProjectDetails({ id }: { id: string }) {
@@ -418,24 +432,30 @@ function ProjectDetails({ id }: { id: string }) {
   const tab: string | null = query.get("tab");
   const [activeTab, setActiveTab] = useViewState("project.tab", tab === "recipes" || tab === "variables" || tab === "knowledge" || tab === "project-manager" ? tab : "jobs");
   const [deleting, setDeleting] = useState<boolean>(false);
+  const [confirmName, setConfirmName] = useState<string>("");
   const [exporting, setExporting] = useState<boolean>(false);
   const [creatingJob, setCreatingJob] = useState<boolean>(false);
-  const [actionSlot, setActionSlot] = useState<HTMLSpanElement | null>(null);
+  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
   const data = useData(() => call("getProject", { params: { id } }), [id], (m) =>
-    (m.type === "project.updated" && m.projectId === id) || (m.type === "definition.changed" && m.path.startsWith(`projects/${id}/`)) || (m.type === "configuration.changed" && m.kind === "agents"),
+    (m.type === "project.updated" && m.projectId === id) || (m.type === "definition.changed" && m.path.startsWith(`projects/${id}/`))
+    || (m.type === "configuration.changed" && (m.kind === "agents" || m.kind === "accounts"))
+    || m.type === "accounts.states_changed" || m.type === "accounts.discovery_changed",
   );
   const jobs = useJobs("false", id);
   const running: boolean = jobs.data?.some((job) => job.state === "running") ?? false;
   const deleteDisabled: boolean = !connected || !jobs.data || !!jobs.error || running;
   const remove = useAction(async () => {
-    await call("deleteProject", { params: { id } });
+    await call("deleteProject", { params: { id }, body: { confirmName: localOnly ? confirmName.trim() : "" } });
     await navigate("/projects");
   });
   const view: ProjectView | undefined = data.data;
   const project: ProjectView["project"] | undefined = view?.project;
+  const folder: string | null = project?.folder ?? null;
+  const localOnly: boolean = project?.repo === null;
+  const deleteReady: boolean = !localOnly || confirmName.trim() === project?.name;
   return (
     <Page title={project?.name ?? id} titleExtra={project?.baseBranch ? <Badge><BranchIcon />{project.baseBranch}</Badge> : undefined} fillHeight={activeTab === "knowledge"} actions={project && !view?.creating && <>
-      <span ref={setActionSlot} className={ui.row} />
+      <Inline ref={setActionSlot} />
       {activeTab === "jobs" && <Button variant="primary" icon={<PlusIcon />} disabled={!connected} onClick={() => setCreatingJob(true)}>New job</Button>}
     </>}>
       {creatingJob && <NewJobDialog id={id} onClose={() => setCreatingJob(false)} />}
@@ -443,6 +463,7 @@ function ProjectDetails({ id }: { id: string }) {
       <ErrorText error={data.error} />
       {data.loading && !view && <Spinner />}
       {view?.errors.map(({ file, path, message }, index) => <ErrorText key={index} error={`${file}${path ? ` · ${path}` : ""}: ${message}`} />)}
+      {view?.forge && <ForgeLoginNotice forge={view.forge} onLoggedIn={data.reload} />}
       {view?.creating ? <Alert tone="warning" actions={connected && <Link to={`/projects/new?resume=${id}`}>Resume creation</Link>}>This project was not fully created.</Alert> : project && (
         <PageActionsSlot.Provider value={actionSlot}>
           <Tabs
@@ -465,7 +486,7 @@ function ProjectDetails({ id }: { id: string }) {
                       onSaved={data.reload}
                       headerActions={<Button disabled={!connected} onClick={() => setExporting(true)}>Export</Button>}
                       deleteDisabled={deleteDisabled}
-                      onDelete={() => setDeleting(true)}
+                      onDelete={() => { setConfirmName(""); setDeleting(true); }}
                       deleteNotice={<>
                         <ErrorText error={jobs.error} />
                         {running && <Alert tone="warning">Stop the running jobs, in the Jobs tab, before deleting this project.</Alert>}
@@ -484,15 +505,22 @@ function ProjectDetails({ id }: { id: string }) {
             open={deleting}
             onOpenChange={(open) => { if (!open && !remove.busy) setDeleting(false); }}
             title={`Delete ${project.name}?`}
-            description={`${appName}'s copy of the repository, work folders, artifacts, logs, database, definitions and service containers are removed. Your project folder and the repositories and pull requests on the forge stay.`}
+            description={`${appName}'s copy of the repository, work folders, artifacts, logs, database, definitions and service containers${folder ? " and the project folder" : ""} are removed. The remote repository and its pull requests stay.`}
             width={460}
             footer={<>
               <Button disabled={!connected || remove.busy} onClick={() => setDeleting(false)}>Cancel</Button>
-              <Button variant="dangerSolid" loading={remove.busy} disabled={deleteDisabled} onClick={() => void remove.run()}>Delete project</Button>
+              <Button variant="dangerSolid" loading={remove.busy} disabled={deleteDisabled || !deleteReady} onClick={() => void remove.run()}>Delete project</Button>
             </>}
           >
-            {running && <span>Stop the running jobs first.</span>}
-            <ErrorText error={remove.error} />
+            <Stack>
+              {running && <span>Stop the running jobs first.</span>}
+              {folder
+                ? <span>Folder: <Text mono size="sm">{folder}</Text></span>
+                : <span>This project has no folder on this computer.</span>}
+              {localOnly && <Alert tone="warning">{folder ? `The code in ${folder} exists only there and will be lost.` : "The project has no remote repository. Its code exists only in PE/CORE and will be lost."}</Alert>}
+              {localOnly && <TextField label={`Type ${project.name} to confirm`} value={confirmName} onValueChange={setConfirmName} disabled={remove.busy} />}
+              <ErrorText error={remove.error} />
+            </Stack>
           </Dialog>
         </PageActionsSlot.Provider>
       )}

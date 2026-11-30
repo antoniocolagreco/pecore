@@ -28,7 +28,9 @@ CREATE TABLE jobs (
   order_id TEXT,
   order_key TEXT,
   request TEXT NOT NULL DEFAULT '',
-  ticket_id TEXT
+  ticket_id TEXT,
+  job_request TEXT,
+  request_hash TEXT
 );
 CREATE INDEX jobs_state ON jobs (state);
 CREATE INDEX jobs_parent ON jobs (parent_job_id);

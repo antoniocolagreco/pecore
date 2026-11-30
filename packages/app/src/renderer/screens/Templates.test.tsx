@@ -52,6 +52,29 @@ it("shows the wait clock and tooltip only on nodes that wait", async () => {
   expect(await screen.findByText("Checks every 30 s, up to 30 min", {}, { timeout: 2000 })).toBeTruthy();
 });
 
+it("filters recipe templates by name or description", async () => {
+  const user = userEvent.setup();
+  const recipes: DefinitionEntry[] = [
+    { path: "templates/recipes/feature.json", sha256: "feature", value: { name: "feature", description: "Builds a feature" }, errors: [] },
+    { path: "templates/recipes/hotfix.json", sha256: "hotfix", value: { name: "hotfix", description: "Patches production" }, errors: [] },
+  ];
+  api.call.mockImplementation(async (route: string, input?: { query: { dir: string } }) => {
+    if (route === "listDefinitions") return input?.query.dir === "templates/recipes" ? recipes : nodes;
+    if (route === "getAgents") return { value: { agents: [] } };
+    throw new Error(`Unexpected route: ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/templates", element: <Templates /> }], { initialEntries: ["/templates?tab=recipes"] });
+  render(<RouterProvider router={router} />, { wrapper: Providers });
+
+  await screen.findByRole("link", { name: /Hotfix/ });
+  await user.type(screen.getByRole("searchbox", { name: "Search recipes" }), "production");
+  expect(screen.getByRole("link", { name: /Hotfix/ })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Feature/ })).toBeNull();
+  await user.clear(screen.getByRole("searchbox", { name: "Search recipes" }));
+  await user.type(screen.getByRole("searchbox", { name: "Search recipes" }), "nothing");
+  expect(screen.getByText("No recipes match your search.")).toBeTruthy();
+});
+
 it("restores the node filter and scroll after opening a node and going back", async () => {
   const user = userEvent.setup();
   const router = createMemoryRouter([

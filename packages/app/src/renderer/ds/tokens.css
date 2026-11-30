@@ -24,6 +24,14 @@
   --icon-size-xs: 12px;
   --icon-stroke: 1.5px;
   --icon-stroke-bold: 2px;
+  --avatar-size: 32px;
+  --card-width: 392px;
+  --card-width-narrow: 280px;
+  --space-label: 6px;
+  --space-inline: 8px;
+  --space-field: 18px;
+  --space-card: 20px;
+  --space-panel: 28px;
   --radius-sm: 6px;
   --radius: 8px;
   --radius-lg: 12px;

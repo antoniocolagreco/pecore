@@ -14,6 +14,7 @@ import { shippedTemplates, tempDir } from "../../test/tmp";
 import { definitionOperations } from "../api/routes/definitions";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
+import { jobRequest, jobRequestHash } from "../jobs/request";
 import { Engine } from "../main";
 import { workdirOf } from "../workdir/worktrees";
 import { callNodeTool } from "./node-tools";
@@ -567,7 +568,8 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       await rm(archive);
       const db = t.engine.project("demo").ctx.db;
       const leakJob: string = "leak-job";
-      db.append([{ jobId: leakJob, type: "job.created", payload: { title: "Leak fixture", recipe: { name: "empty" }, request: "", parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/leak-job" } },
+      const leakRequest = jobRequest({ key: leakJob, title: "Leak fixture", request: "Leak fixture", recipe: "empty" });
+      db.append([{ jobId: leakJob, type: "job.created", payload: { title: "Leak fixture", recipe: { name: "empty" }, request: leakRequest, requestHash: jobRequestHash(leakRequest), parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/leak-job" } },
         { jobId: leakJob, type: "job.state_changed", payload: { state: "stopped", reason: null } }]);
       db.saveArtifact(leakJob, "leak", "out.txt", "log", `token ${"ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"}\n`, null);
       expect(JSON.parse((await m.tool("export_project", { project: "demo", history: true })).result?.content?.[0]?.text ?? "")).toEqual({ state: "awaiting_confirmation", totalFindings: 1 });
@@ -778,12 +780,12 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const proposeDeletion = async (name: string): Promise<string> => {
         expect((await m.tool("delete_project", { project: "managed" })).result?.content?.[0]?.text).toBe('{"state":"awaiting_confirmation"}');
         const action = (await t.call("getChat")).actions.at(-1)!;
-        expect(action.target).toMatchObject({ state: "awaiting_confirmation", rows: expect.arrayContaining([
-          { label: "Project", value: name }, { label: "Project ID", value: "managed" }, { label: "Project folder kept", value: folder },
+        expect(action.target).toMatchObject({ state: "awaiting_confirmation", projectName: name, requiresName: true, rows: expect.arrayContaining([
+          { label: "Project", value: name }, { label: "Project ID", value: "managed" }, { label: "Project folder deleted", value: folder },
         ]) });
         return action.id;
       };
-      const answer = (id: string, decision: "approve" | "cancel") => t.call("answerChatProjectDeletion", { params: { id }, body: { decision } });
+      const answer = (id: string, decision: "approve" | "cancel", confirmName = "") => t.call("answerChatProjectDeletion", { params: { id }, body: { decision, confirmName } });
       const rejected: string = await proposeDeletion("Renamed");
       expect(existsSync(t.engine.projectDir("managed"))).toBe(true);
       const { token } = JSON.parse(await readFile(tokenFile, "utf8")) as { token: string };
@@ -795,19 +797,29 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       await expect(answer(rejected, "approve")).rejects.toThrow("no longer pending");
       expect((await get()).project?.name).toBe("Renamed");
 
+      const emptyName: string = await proposeDeletion("Renamed");
+      await answer(emptyName, "approve");
+      expect((await t.call("getChat")).actions.find(({ id }) => id === emptyName)?.target).toMatchObject({ state: "failed", error: expect.stringContaining("Type Renamed") });
+      expect((await get()).project?.name).toBe("Renamed");
+
+      const wrongName: string = await proposeDeletion("Renamed");
+      await answer(wrongName, "approve", "Wrong");
+      expect((await t.call("getChat")).actions.find(({ id }) => id === wrongName)?.target).toMatchObject({ state: "failed", error: expect.stringContaining("Type Renamed") });
+      expect((await get()).project?.name).toBe("Renamed");
+
       const stale: string = await proposeDeletion("Renamed");
       await answerUpdate(await update({ name: "Demo updated" }), "approve");
-      await answer(stale, "approve");
+      await answer(stale, "approve", "Demo updated");
       expect((await t.call("getChat")).actions.find(({ id }) => id === stale)?.target).toMatchObject({ state: "failed", error: expect.stringContaining("project changed") });
       expect((await get()).project?.name).toBe("Demo updated");
 
       const approved: string = await proposeDeletion("Demo updated");
-      const decisions = await Promise.allSettled([answer(approved, "approve"), answer(approved, "approve")]);
+      const decisions = await Promise.allSettled([answer(approved, "approve", "Demo updated"), answer(approved, "approve", "Demo updated")]);
       expect(decisions.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
       expect((await t.call("getChat")).actions.find(({ id }) => id === approved)?.target).toMatchObject({ state: "approved" });
       expect(existsSync(t.engine.projectDir("managed"))).toBe(false);
       expect(existsSync(t.engine.projectDir("demo"))).toBe(true);
-      expect(existsSync(folder)).toBe(true);
+      expect(existsSync(folder)).toBe(false);
       await writeFile(join(t.root, "done"), "");
     } finally {
       m.close();
@@ -857,6 +869,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         { name: "Mock One" },
         { ...settings, baseBranch: "bad..branch" },
         { ...settings, recipes: ["feature-to-local-commit"] },
+        { ...settings, pm: { name: "Amber", color: "#F97316" } },
         { ...settings, repository: { mode: "new", url: "https://github.com/acme/mock-one.git", account: "missing" } },
       ]) {
         expect((await m.tool("create_project", invalid)).result?.isError).toBe(true);
@@ -1287,7 +1300,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         const { jobIds }: { jobIds: { login: string } } = JSON.parse(created.result!.content![0]!.text);
         expect(ctx.db.db.prepare("SELECT id FROM jobs WHERE order_id = ?").pluck().all(order.id)).toEqual([jobIds.login]);
         const event = ctx.db.events(jobIds.login).find((event) => event.type === "job.created")!;
-        expect(event.payload).toMatchObject({ title: entry.title, request, ticketId });
+        expect(event.payload).toMatchObject({ title: entry.title, request: entry, requestHash: jobRequestHash(entry), ticketId });
         expect(event.payload.attachments).toHaveLength(8);
         await writeFile(join(t.root, "order-planned"), "");
         await until(() => existsSync(join(t.root, "spec-prompt.json")));

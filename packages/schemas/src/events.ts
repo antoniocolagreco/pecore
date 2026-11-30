@@ -48,6 +48,7 @@ export const JobRequest = z.object({
   attachmentIds: z.array(z.ulid()).optional().describe("IDs of original files from the current order to attach to this job."),
 }).strict();
 export type JobRequest = z.infer<typeof JobRequest>;
+export const RequestHash = z.string().regex(/^[0-9a-f]{64}$/);
 const OrderId = z.string().min(1);
 const ev = <T extends string, P extends z.ZodType>(type: T, payload: P) => z.object({ type: z.literal(type), payload });
 
@@ -58,7 +59,8 @@ export const EventBody = z.discriminatedUnion("type", [
       title: z.string(),
       recipe: z.unknown(),
       definitions: JobDefinitions.optional(),
-      request: z.string(),
+      request: JobRequest,
+      requestHash: RequestHash,
       ticketId: z.string().optional(),
       attachments: z.array(Artifact).optional(),
       recipeConfirmationId: z.ulid().optional(),

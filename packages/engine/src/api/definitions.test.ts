@@ -289,7 +289,7 @@ describe("global configuration routes", () => {
     try {
       expect(await engine.reloadGlobal()).toEqual([]);
       const settings = await call("getSettings");
-      expect(settings.value.limits).toEqual({ jobs: null, agents: 4 });
+      expect(settings.value.limits).toEqual({ jobs: 4, agents: 4 });
       expect(settings.value.mergeCheckSec).toBe(300);
       expect(engine.projectDir("demo")).toBe(join(home, "projects", "demo"));
       await expect(call("listDefinitions", { query: { dir: "connectors" } })).rejects.toMatchObject({ status: 400 });

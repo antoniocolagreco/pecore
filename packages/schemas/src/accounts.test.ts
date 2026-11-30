@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeCommitProfile, ForgeAccount, forgeHost, withForgeHosts } from "./accounts";
+import { codeCommitProfile, ForgeAccount, forgeForHost, forgeHost, withForgeHosts } from "./accounts";
 import type { Accounts } from "./accounts";
 
 describe("forge host", () => {
@@ -8,6 +8,7 @@ describe("forge host", () => {
     expect(forgeHost(" HTTPS://GitLab.example.com/team/app.git ")).toBe("gitlab.example.com");
     expect(forgeHost("ssh://git@git.example.com:2222/team/app.git")).toBe("git.example.com:2222");
     expect(forgeHost("git@git.example.com")).toBe("git.example.com");
+    expect(forgeHost("git@git.example.com:team/app.git")).toBe("git.example.com");
     expect(forgeHost("github.com")).toBe("github.com");
     expect(forgeHost("")).toBe("");
   });
@@ -17,6 +18,16 @@ describe("forge host", () => {
     expect(ForgeAccount.safeParse(account).success).toBe(false);
     const parsed = ForgeAccount.parse({ ...account, awsProfile: "work-profile" });
     expect(codeCommitProfile(parsed)).toBe("work-profile");
+  });
+
+  it("names the forge of a known host and leaves every other host to Git credentials", () => {
+    expect(forgeForHost("github.com")).toBe("github");
+    expect(forgeForHost("https://GitHub.com/acme/app.git")).toBe("github");
+    expect(forgeForHost("gitlab.com")).toBe("gitlab");
+    expect(forgeForHost("git-codecommit.eu-west-1.amazonaws.com")).toBe("codecommit");
+    expect(forgeForHost("git-codecommit.cn-north-1.amazonaws.com.cn")).toBe("codecommit");
+    expect(forgeForHost("github.example.com")).toBe("git");
+    expect(forgeForHost("git.example.com:2222")).toBe("git");
   });
 
   it("cleans the host of forge accounts loaded from an accounts file and leaves other accounts alone", () => {

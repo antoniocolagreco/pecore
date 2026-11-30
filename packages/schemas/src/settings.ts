@@ -19,11 +19,11 @@ export const Settings = z
     user: z.object({ name: z.string().trim().min(1).max(60).nullable().default(null) }).strict().default({ name: null }),
     limits: z
       .object({
-        jobs: z.number().int().positive().nullable().default(null),
+        jobs: z.number().int().positive().default(4),
         agents: z.number().int().positive().default(4),
       })
       .strict()
-      .default({ jobs: null, agents: 4 }),
+      .default({ jobs: 4, agents: 4 }),
     servicesRuntime: z.enum(["docker", "podman", "colima", "orbstack"]).nullable().default(null),
     minFreeDiskGb: z.number().nonnegative().default(10),
     mergeCheckSec: z.number().int().positive().default(300),
@@ -36,6 +36,6 @@ export type Settings = z.infer<typeof Settings>;
 
 export type Role = "assistant" | "pm";
 
-export function defaultJobLimit(cpuCount: number): number {
+export function maxJobLimit(cpuCount: number): number {
   return Math.max(1, Math.floor(cpuCount / 2));
 }
