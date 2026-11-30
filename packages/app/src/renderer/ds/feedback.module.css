@@ -320,7 +320,7 @@
 }
 
 .section {
-  scroll-margin-top: 12px;
+  scroll-margin-top: var(--space-3);
 }
 
 .sectionHeader {

@@ -3,7 +3,7 @@
 }
 
 .section {
-  scroll-margin-top: 12px;
+  scroll-margin-top: var(--space-3);
   padding: var(--space-6) var(--space-6) var(--space-7);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -24,13 +24,13 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: var(--space-7) var(--space-7);
+  gap: var(--space-panel);
 }
 
 .example {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-gap);
   min-width: 0;
 }
 
@@ -49,21 +49,21 @@
 .stack {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-gap);
 }
 
 .row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 
 .inline {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  margin-right: var(--space-3);
+  gap: var(--space-inline);
+  margin-right: var(--space-gap);
 }
 
 .wide {
@@ -90,7 +90,7 @@
 
 .rules {
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-inline);
   margin: 0;
   padding-left: var(--space-5);
   color: var(--text-2);
@@ -106,13 +106,13 @@
 
 .tokens {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-gap);
 }
 
 .token {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-gap);
   min-width: 0;
 }
 
@@ -173,13 +173,13 @@
 .icons {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: var(--space-2);
+  gap: var(--space-inline);
 }
 
 .icon {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-gap);
   min-width: 0;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);

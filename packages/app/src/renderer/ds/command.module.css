@@ -12,7 +12,7 @@
 .results {
   max-height: min(55vh, 26rem);
   overflow: auto;
-  scroll-padding-block: 4px;
+  scroll-padding-block: var(--space-1);
 }
 
 .empty {

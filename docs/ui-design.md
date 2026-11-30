@@ -464,7 +464,7 @@ Every page follows these rules; an exception is written in that page's section.
 
 Spacing has two levels in `ds/tokens.css`.
 
-*   **Scale:** `--space-1` to `--space-8` are 4, 8, 12, 16, 20, 24, 28 and 32 px. A `ds/` component uses a scale step directly only for an internal detail with no role, such as the inside of a chip. Pages do not use the scale directly.
+*   **Scale:** `--space-1` to `--space-8` are 4, 8, 12, 16, 20, 24, 28 and 32 px. A `ds/` component uses a scale step directly only for an internal detail with no role, such as the inside of a chip. Page and shell CSS use role tokens wherever one fits; a remaining scale step has no role yet and moves into `ds/` later.
 *   **Roles:** components and pages use the role tokens, and each role points to a scale step.
     *   `--space-label` (`--space-2`, 8 px): between a label and its control, and between tightly stacked lines of text.
     *   `--space-inline` (`--space-2`, 8 px): between items in a row, such as an icon and its text.
@@ -473,7 +473,7 @@ Spacing has two levels in `ds/tokens.css`.
     *   `--space-card` (`--space-5`, 20 px): between cards in a grid.
     *   `--space-panel` (`--space-7`, 28 px): between panels and sections.
 *   A 2 px hairline is allowed only for borders and tight chips.
-*   Every padding, gap and margin in the app CSS uses a token. `pnpm lint` runs Stylelint and fails on a raw px value in any of them.
+*   Every padding, margin, gap and scroll padding or scroll margin in the app CSS uses a token. `pnpm lint` runs Stylelint and fails on a raw px value in any of them.
 
 ### Missing configuration and warnings
 

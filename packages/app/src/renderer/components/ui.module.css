@@ -10,7 +10,7 @@
 
 .page {
   height: 100%;
-  padding: var(--space-6) var(--space-7) calc(var(--space-8) + var(--space-2));
+  padding: var(--space-6) var(--space-panel) calc(var(--space-8) + var(--space-2));
   overflow: auto;
   animation: page-in var(--medium) var(--ease-out);
 }
@@ -45,7 +45,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-gap);
   min-height: var(--control-h);
   margin-bottom: var(--space-5);
 }
@@ -54,7 +54,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-gap);
   min-width: 0;
 }
 

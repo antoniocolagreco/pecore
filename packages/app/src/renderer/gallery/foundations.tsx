@@ -70,7 +70,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
     items: [
       <>Colours only as <code>var(--token)</code> from the Colours section. No hex, <code>rgb()</code> or named colours in screens: every theme must still work.</>,
       <>Text, control, row, icon and radius sizes only from the size tokens. No text smaller than <code>--text-size-sm</code> (14 px).</>,
-      <>Spacing uses the role tokens; the <code>--space-1</code> to <code>--space-8</code> scale is only for internal details without a role. No padding, gap or margin writes its own px value.</>,
+      <>Spacing uses the role tokens; the <code>--space-1</code> to <code>--space-8</code> scale is only for internal details without a role. Page CSS uses a role wherever one fits; a remaining scale step moves into <code>ds/</code> later. No padding, gap or margin writes its own px value.</>,
       <>Font weights: 400 body, 500 controls and emphasis, 600 titles and labels, 650 page titles.</>,
       <>Colour is never the only signal: a state also has its icon or dot and its label.</>,
     ],
