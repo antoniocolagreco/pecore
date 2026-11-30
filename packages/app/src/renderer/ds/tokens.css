@@ -252,8 +252,8 @@
   --accent-fill-hover: #185e3a;
   --on-accent: #ffffff;
   --danger: #c4372f;
-  --warning: #8f6200;
-  --success: #5f7300;
+  --warning: #c85700;
+  --success: #2e7d32;
 
   --bg: #eae5df;
   --surface: #f8f5f2;
@@ -279,8 +279,8 @@
   --accent-fill-hover: #2d6f4d;
   --on-accent: #fdf6e3;
   --danger: #ec8a84;
-  --warning: #e5c07b;
-  --success: #86c6a6;
+  --warning: #f5ad63;
+  --success: #86d98f;
 
   --bg: #202625;
   --surface: #303533;
