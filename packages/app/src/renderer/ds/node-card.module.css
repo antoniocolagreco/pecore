@@ -81,16 +81,15 @@
 }
 
 .agent {
-  --recipe-node-kind: var(--hue-purple);
+  --recipe-node-kind: var(--hue-violet);
 }
 
 .command {
-  --recipe-node-kind: var(--accent);
+  --recipe-node-kind: var(--hue-teal);
 }
 
 .human {
-  --recipe-node-kind: var(--warning);
-  --recipe-node-stripe: var(--warning);
+  --recipe-node-kind: var(--hue-yellow);
 }
 
 .start {
