@@ -1,5 +1,6 @@
+import { builtInAgentNames, defaultAgentColor, defaultAgentId, hueVar } from "@pecore/schemas";
 import type { Node, NodeAgent } from "@pecore/schemas";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Badge, Card } from "./feedback";
 import { ClockIcon } from "./icons";
 import { Tooltip } from "./overlay";
@@ -29,9 +30,11 @@ export function recipeNodeKind(kind: unknown): RecipeNodeKind | undefined {
 
 export type NodeAgentBadge = Pick<NodeAgent, "name" | "color">;
 
-export function RecipeNodeKindBadge({ kind }: { kind: RecipeNodeKind; agent?: NodeAgentBadge }) {
-  const label: string = nodeKindLabels[kind];
-  return <span className={`${s.kindBadge} ${s[kind]}`} title={label}><Badge><span className={s.badgeLabel}>{label}</span></Badge></span>;
+export function RecipeNodeKindBadge({ kind, agent }: { kind: RecipeNodeKind; agent?: NodeAgentBadge }) {
+  const label: string = kind === "agent" ? agent?.name ?? builtInAgentNames.get(defaultAgentId)! : nodeKindLabels[kind];
+  const color: string | undefined = kind === "agent" ? hueVar(agent?.color ?? defaultAgentColor) : undefined;
+  const style: CSSProperties | undefined = color ? { "--badge-kind-color": color } as CSSProperties : undefined;
+  return <span className={`${s.kindBadge} ${s[kind]}`} style={style} title={label}><Badge><span className={s.badgeLabel}>{label}</span></Badge></span>;
 }
 
 export function NodeCard({ icon, title, kind, badge, agent, wait }: { icon: ReactNode; title: string; kind?: RecipeNodeKind; badge?: ReactNode; agent?: NodeAgentBadge; wait?: NodeWait }) {

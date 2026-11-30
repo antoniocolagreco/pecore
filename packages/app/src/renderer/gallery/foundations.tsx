@@ -60,7 +60,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
     title: "Components",
     items: [
       <>Build screens only from <code>ds/</code> (this page) and the page shell <code>Page</code>, <code>PageContent</code>, <code>PageActions</code> and <code>ErrorText</code> from <code>components/</code>. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, fields one under another are <code>Stack</code>, fields side by side are <code>Columns</code>, a row of fields with a remove action is <code>FieldRow</code>, buttons in a row are <code>Inline</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
-      <>No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: one of the 18 hues, named on hover.</>,
+      <>No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: one of the 18 hues.</>,
       <>Before writing a new component, look here. If one is close, extend it in <code>ds/</code> instead of copying it into a screen.</>,
       <>A new or changed component is added to this page in the same commit.</>,
     ],
@@ -457,6 +457,7 @@ export function Surfaces() {
           <div className={g.row}>
             <BoundaryCard boundary="start" />
             <NodeCard icon={<SparkIcon size="md" />} title="Write the fix" kind="agent" />
+            <NodeCard icon={<SparkIcon size="md" />} title="Draft the plan" kind="agent" agent={{ name: "Reviewer", color: "sky" }} />
             <NodeCard icon={<icons.PlayIcon size="md" />} title="Run the tests" kind="command" wait={{ intervalSec: 30, timeoutSec: 1800 }} />
             <NodeCard icon={<icons.CheckCircleIcon size="md" />} title="Review the change" kind="human" />
             <BoundaryCard boundary="end" />

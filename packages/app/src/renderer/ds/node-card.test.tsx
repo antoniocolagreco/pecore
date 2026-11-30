@@ -1,0 +1,26 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
+import { NodeCard, RecipeNodeKindBadge } from "./node-card";
+
+afterEach(cleanup);
+
+it("shows the assigned agent name and colour in an Agent node badge", () => {
+  const { container } = render(<RecipeNodeKindBadge kind="agent" agent={{ name: "Reviewer", color: "sky" }} />);
+  expect(screen.getByText("Reviewer")).toBeTruthy();
+  const badge: HTMLElement = container.querySelector("[style*='--badge-kind-color']") as HTMLElement;
+  expect(badge.style.getPropertyValue("--badge-kind-color")).toBe("var(--hue-sky)");
+  expect(badge.title).toBe("Reviewer");
+});
+
+it("shows Default Agent when the node has no assigned agent", () => {
+  const { container } = render(<RecipeNodeKindBadge kind="agent" />);
+  expect(screen.getByText("Default Agent")).toBeTruthy();
+  const badge: HTMLElement = container.querySelector("[style*='--badge-kind-color']") as HTMLElement;
+  expect(badge.style.getPropertyValue("--badge-kind-color")).toBe("var(--hue-gray)");
+});
+
+it("keeps the kind label and colour for Command and Human nodes", () => {
+  const { container } = render(<NodeCard icon={<span />} title="Lint" kind="command" agent={{ name: "Reviewer", color: "sky" }} />);
+  expect(screen.getByText("Command")).toBeTruthy();
+  expect(container.querySelector("[style*='--badge-kind-color']")).toBeNull();
+});

@@ -74,7 +74,10 @@
 .kind {
   display: flex;
   align-items: center;
-  max-width: 100%;
+  justify-content: center;
+  width: calc(100% + 2 * var(--space-inline));
+  margin-inline: calc(-1 * var(--space-inline));
+  max-width: none;
 }
 
 .agent {
@@ -118,9 +121,9 @@
 }
 
 .kindBadge > span {
-  --tone: var(--recipe-node-kind);
+  --tone: var(--badge-kind-color, var(--recipe-node-kind));
   --tag-h: 20px;
-  color: var(--recipe-node-kind);
+  color: var(--badge-kind-color, var(--recipe-node-kind));
   min-width: 0;
   max-width: 100%;
   padding: 0 var(--space-label);
