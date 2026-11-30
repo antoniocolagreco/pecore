@@ -25,9 +25,10 @@ a.entry:focus-visible {
   gap: var(--gap);
   height: 100%;
   padding: var(--gap);
+  background-color: light-dark(var(--surface), var(--bg));
   background-image: linear-gradient(155deg,
-    light-dark(color-mix(in srgb, var(--agent-color) 55%, transparent), color-mix(in srgb, var(--agent-color) 12%, transparent)),
-    light-dark(color-mix(in srgb, var(--agent-color) 25%, transparent), transparent) 60%);
+    color-mix(in srgb, var(--agent-color) 28%, transparent),
+    color-mix(in srgb, var(--agent-color) 12%, transparent) 60%);
   transition: background-color var(--fast) ease;
 }
 
