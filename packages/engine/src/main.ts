@@ -4,7 +4,6 @@ import { lstat, mkdir, readdir, realpath, rename, rm } from "node:fs/promises";
 import { applyTraverseAcls } from "./osuser/acl";
 import { cpus, homedir } from "node:os";
 import { join, relative } from "node:path";
-import { removeAs } from "./workdir/fs-as";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
 import { appName, assistantAgentId, BuiltInHarness, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, Hue, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
@@ -42,7 +41,7 @@ import { detectHarness, ensureBuiltInAgents, findHarness, registerHarnessAccount
 import { takeLock } from "./home/lock";
 import { beginProject, cancelCreation, finishProject, prepareRepo, readCreation, repoCreated, repoHost, setupJobId } from "./projects/create";
 import type { CreateOptions } from "./projects/create";
-import { checkProjectFolder, removeStagedProjectFolder, restoreProjectFolder, stageProjectFolder } from "./projects/delete";
+import { checkProjectFolder, removeProjectWorkdirs, removeStagedProjectFolder, restoreProjectFolder, stageProjectFolder } from "./projects/delete";
 import type { StagedProjectFolder } from "./projects/delete";
 import { readGitAuthor } from "./workdir/git-as";
 import { appUser, baseEnv } from "./runners/process";
@@ -1306,7 +1305,7 @@ export class Engine extends EventEmitter {
       if (failures.length > 0) throw new Error(failures.join("; "));
       await p.executor.close();
       executorClosed = true;
-      if (p.ctx.user !== appUser) await removeAs(p.ctx.user, p.ctx.dir, "work");
+      if (p.ctx.user !== appUser) await removeProjectWorkdirs(p.ctx.user, p.ctx.dir);
       p.ctx.db.close();
       dbClosed = true;
       stagedDir = join(homePaths(this.opts.home).projects, `.delete-${id}-${randomUUID()}`);
