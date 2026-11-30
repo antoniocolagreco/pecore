@@ -213,10 +213,7 @@ export function RecipeGraph({ ref, steps, links, layout, automatic, start, edita
     place(id, { x: point.x + move.x, y: point.y + move.y });
   };
 
-  const align = (): void => {
-    onLayout(automatic);
-    void flow?.setViewport(startViewport(automatic, start));
-  };
+  const align = (): void => onLayout(automatic);
 
   return (
     <div ref={canvas} className={s.graph} inert={!editable && !inspectable} onKeyDownCapture={moveByKeyboard}>
