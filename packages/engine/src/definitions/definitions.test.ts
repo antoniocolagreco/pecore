@@ -304,7 +304,7 @@ describe("phase 1 gate: shipped templates", () => {
       node.kind === "agent" ? [[node.name, node.agentSession]] : []);
     expect(sessions.sort(([a], [b]) => a.localeCompare(b))).toEqual([
       ["approver", "new"], ["builder", "job"], ["code-reviewer", "new"], ["post-delivery-to-ticket", "job"],
-      ["resolve-rebase-conflicts", "job"], ["spec-reviewer", "job"], ["tests-writer", "job"], ["write-pr", "job"],
+      ["resolve-conflicts", "job"], ["spec-reviewer", "job"], ["tests-writer", "job"], ["write-pr", "job"],
     ]);
   });
 });

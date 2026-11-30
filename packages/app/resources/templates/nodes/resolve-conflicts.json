@@ -1,9 +1,9 @@
 {
-  "name": "resolve-rebase-conflicts",
+  "name": "resolve-conflicts",
   "tags": ["git", "rebase", "conflicts"],
   "description": "Resolve conflicts while rebasing the job branch onto its new base.",
   "kind": "agent",
-  "prompt": "resolve-rebase-conflicts.md",
+  "prompt": "resolve-conflicts.md",
   "agent": { "tier": "strong" },
   "outcomes": ["success", "failure"],
   "outputs": { "failure": "feedback" },
