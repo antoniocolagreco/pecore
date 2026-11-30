@@ -5,6 +5,17 @@
   min-width: 0;
 }
 
+.subgrid {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: 1 / span 4;
+  gap: 0;
+}
+
+.subgrid > * + * {
+  margin-top: var(--space-label);
+}
+
 .controlRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -77,6 +88,7 @@
   position: relative;
   display: flex;
   align-items: center;
+  min-width: 0;
   min-height: var(--control-h);
   background: var(--control-bg);
   border: 1px solid var(--control-border);
