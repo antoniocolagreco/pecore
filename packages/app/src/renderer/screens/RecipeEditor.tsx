@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Connection, XYPosition } from "@xyflow/react";
-import { AgentSession, automaticOutputs, Node, assistantAgentId, builtInAgentNames, defaultAgentId, HumanInterface, humanInterfaces, KnowledgeFileName, Name, Outcome, ProjectId, RecipeEnd, RecipeEndResult, recipeNodeOutcomes } from "@pecore/schemas";
+import { AgentSession, automaticOutputs, Node, assistantAgentId, builtInAgentNames, defaultAgentId, HumanInterface, humanInterfaces, KnowledgeFileName, Name, Outcome, ProjectId, RecipeEnd, RecipeEndResult, recipeNodeOutcomes, uniqueName } from "@pecore/schemas";
 import type { DefinitionEntry, NodeAgent } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
@@ -24,7 +24,7 @@ import { MultiCombobox, Select } from "../ds/select";
 import type { Option } from "../ds/select";
 import { NumberField } from "../ds/values";
 import { EditorCanvasPanel, EditorInspector, EditorWorkspace } from "../ds/editor";
-import { DefinitionErrors, DeleteTemplateButton, definitionUrl, object, parseDraft, string, useDefinitionDraft, useUnsaved } from "./NodeEditor";
+import { DefinitionErrors, DeleteTemplateButton, definitionUrl, object, parseDraft, string, useDefinitionDraft, useTakenNames, useUnsaved } from "./NodeEditor";
 import type { NewDefinition } from "./NodeEditor";
 import { RecipeGraph } from "./RecipeGraph";
 import type { RecipeCanvas, RecipeGraphLink, RecipeGraphNode } from "./RecipeGraph";
@@ -34,7 +34,7 @@ import { RecipePalette } from "../components/RecipePalette";
 import type { PaletteNode } from "../ds/recipe-palette";
 import { arrangeRecipe, freeRecipeSlot, recipeEnd, recipeLayout, recipeStart, snapRecipePosition, withRecipeBoundaries } from "./recipeLayout";
 import type { RecipeLayout, RecipeLink } from "./recipeLayout";
-import { templateTitle } from "../components/templateTitle";
+import { definitionTitle, templateTitle } from "../components/templateTitle";
 import s from "./Editors.module.css";
 
 const failureOutcomes: ReadonlySet<string> = new Set<string>([
@@ -62,13 +62,14 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const recipesSearch = (state as { recipesSearch?: string } | null)?.recipesSearch ?? "?tab=recipes";
   const scope: string = newTemplate ? "templates" : project ? `projects/${project}` : path.slice(0, path.lastIndexOf("/recipes/"));
   const creation = useMemo<NewDefinition | undefined>(() => newTemplate || project ? {
-    content: JSON.stringify({ name: "", description: "", icon: defaultDefinitionIcon.recipe, nodes: {}, edges: [], ends: [] }, null, 2) + "\n",
+    content: JSON.stringify({ name: "", title: "", description: "", icon: defaultDefinitionIcon.recipe, nodes: {}, edges: [], ends: [] }, null, 2) + "\n",
     path(content) {
       const name = Name.safeParse(parseDraft(content)?.name);
       return name.success ? `${scope}/recipes/${name.data}.json` : "";
     },
   } : undefined, [newTemplate, project, scope]);
   const file = useDefinitionDraft(path, false, creation);
+  const takenNames: string[] = useTakenNames(`${scope}/recipes`, !!creation);
   const knowledgeMode: boolean = !!projectContext;
   const projectFile = useDefinitionDraft(projectContext ? `projects/${projectContext}/project.json` : "");
   const projectConfig = parseDraft(projectFile.content);
@@ -156,7 +157,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     const name: string = string(node.name);
     return [{
       name,
-      title: templateTitle(name),
+      title: definitionTitle(name, node.title),
       tags: Array.isArray(node.tags) ? node.tags.map(string).filter(Boolean) : [],
       icon: <DefinitionIcon icons={icons.data} type="node" name={name} selected={string(node.icon)} size="lg" />,
       kind,
@@ -165,7 +166,8 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     }];
   });
   const stepOptions: Option[] = entries.map(([value, step]) => {
-    const name: string = templateTitle(string(object(step).use) || value);
+    const use: string = string(object(step).use);
+    const name: string = definitionTitle(use || value, object(nodeDefinitions.get(use)?.value).title);
     const caption: string = templateTitle(value);
     return { value, label: name === caption ? name : `${name} (${caption})` };
   });
@@ -189,12 +191,12 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const graphNodes: RecipeGraphNode[] = entries.map(([id, value]) => {
     const name: string = string(object(value).use);
     const stepTitle: string = templateTitle(id);
-    const title: string = templateTitle(name) || stepTitle;
     const definitionValue = object(nodeDefinitions.get(name)?.value);
+    const title: string = name ? definitionTitle(name, definitionValue.title) : stepTitle;
     const kind = recipeNodeKind(definitionValue.kind);
     const wait = nodeWait(definitionValue.wait);
     const agentId: string = string(object(value).agentId) || defaultAgentId;
-    const showStepTitle: boolean = stepTitle !== title && stepTitle.toLowerCase() !== kind;
+    const showStepTitle: boolean = stepTitle !== (templateTitle(name) || stepTitle) && stepTitle.toLowerCase() !== kind;
     return {
       id,
       caption: showStepTitle ? stepTitle : undefined,
@@ -360,7 +362,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
 
   const recipeOptions = templateOptions(recipeTemplates.data);
   const nodeOptions = templateOptions(nodeTemplates.data).filter(({ value }) => !palette.some((item) => object(item.value).name === value));
-  const title: string = templateTitle(string(draft?.name) || path.split("/").at(-1)?.replace(/\.json$/, "") || "");
+  const title: string = definitionTitle(string(draft?.name) || path.split("/").at(-1)?.replace(/\.json$/, "") || "", draft?.title);
   return <Page fillHeight title={creation ? "New Recipe" : title || "Recipe editor"}
     back={projectId ? { to: { pathname: `/projects/${encodeURIComponent(projectId)}`, search: recipesSearch }, label: "Back to recipes" }
       : !knowledgeMode && scope === "templates" ? { to: "/templates?tab=recipes", label: "Back to templates" } : undefined} actions={<>
@@ -393,7 +395,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
             layout={graphLayout} automatic={withRecipeBoundaries(automatic, start)}
             start={recipeStart} editable={editable} inspectable={knowledgeMode} selected={selected} onSelect={setSelected}
             onConnect={connect} onReconnect={reconnect} onDelete={deleteConnections} onLayout={(next) => update({ layout: next })} />
-           <EditorInspector bodyRef={inspectorPage} title={selected ? templateTitle(string(selectedNode.use) || selected) : knowledgeMode ? "Knowledge" : "Recipe settings"}
+           <EditorInspector bodyRef={inspectorPage} title={selected ? definitionTitle(string(selectedNode.use) || selected, nodeValue.title) : knowledgeMode ? "Knowledge" : "Recipe settings"}
             actions={selected && !knowledgeMode ? <IconButton label="Remove node" icon={<TrashIcon />} disabled={!editable} onClick={removeSelected} /> : undefined}
            >
             {knowledgeMode ? <Stack>
@@ -466,9 +468,9 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                     }} />}
                 </Stack>)}
               </> : <>
-                {creation && <TextField label="Name" required disabled={!editable} value={string(draft.name)}
-                  error={highlight("name") ? true : undefined}
-                  onValueChange={(name) => update({ name })} description="Lowercase letters, digits and hyphens. Start with a letter." />}
+                <TextField label="Name" required disabled={!editable} value={typeof draft.title === "string" ? draft.title : templateTitle(string(draft.name))}
+                  error={highlight("name") || highlight("title") ? true : undefined}
+                  onValueChange={(title) => update(creation ? { title, name: title.trim() ? uniqueName(title, takenNames, "recipe") : "" } : { title })} />
                 <TextArea label="Description" required disabled={!editable} value={string(draft.description)}
                   onValueChange={(description) => update({ description })} />
                 <DefinitionIconField icons={icons.data} type="recipe" name={string(draft.name)} value={string(draft.icon)} disabled={!editable}
@@ -517,7 +519,7 @@ function useTemplates(section: "recipes" | "nodes", enabled: boolean) {
 function templateOptions(entries: DefinitionEntry[] | undefined): { value: string; label: string }[] {
   return (entries ?? []).flatMap(({ path, value, errors }) => {
     const name: string = string(object(value).name);
-    return path.endsWith(".json") && name && !errors.length ? [{ value: name, label: templateTitle(name) }] : [];
+    return path.endsWith(".json") && name && !errors.length ? [{ value: name, label: definitionTitle(name, object(value).title) }] : [];
   });
 }
 

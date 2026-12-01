@@ -9,6 +9,7 @@ import { ErrorText } from "../ds/feedback";
 import { Button } from "../ds/button";
 import { SearchTrigger } from "../ds/field";
 import { Dialog } from "../ds/overlay";
+import { definitionTitle } from "../components/templateTitle";
 import { definitionUrl, object, string } from "../screens/NodeEditor";
 import { Kbd } from "../ds/feedback";
 import { Inline } from "../ds/layout";
@@ -40,7 +41,7 @@ function PaletteContent({ close }: { close(): void }) {
     const definitions = await Promise.allSettled(scopes.flatMap((scope) => (["node", "recipe"] as const).map(async (kind) => {
       const items = await call("listDefinitions", { query: { dir: scope + "/" + kind + "s" } });
       return items.filter((item) => item.path.endsWith(".json")).map((item) => ({
-        path: definitionUrl(kind, item.path), name: string(object(item.value).name) || item.path.split("/").at(-1) || "",
+        path: definitionUrl(kind, item.path), name: definitionTitle(string(object(item.value).name) || item.path.split("/").at(-1) || "", object(item.value).title),
         scope, kind,
       }));
     })));

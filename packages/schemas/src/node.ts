@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ArtifactType, NodeOutputType } from "./artifacts";
-import { Argv, DefinitionName, JsonSchemaObject, Name, Outcome, TierName } from "./common";
+import { Argv, DefinitionName, DefinitionTitle, JsonSchemaObject, Name, Outcome, TierName } from "./common";
 
 const jobPlaceholders = ["job.id", "job.title", "job.branch", "job.base", "job.oldBase", "job.target", "job.commit"];
 const projectPlaceholders = ["project.repoDir", "project.repo.url", "project.repo.owner", "project.repo.name"];
@@ -54,6 +54,7 @@ export function isNodeKindTag(tag: string): boolean {
 
 const Base = {
   name: DefinitionName,
+  title: DefinitionTitle.optional(),
   description: z.string().min(1, "Enter a description."),
   icon: Name.optional(),
   tags: z.array(z.string().trim().min(1, "Enter a tag or clear the field.")).default([]).transform((tags) => tags.filter((tag) => !isNodeKindTag(tag))),

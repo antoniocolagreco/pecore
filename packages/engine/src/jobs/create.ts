@@ -1,5 +1,5 @@
 import { monotonicFactory } from "ulid";
-import { hasCommandAccount, isForgeOperation, templateTitle } from "@pecore/schemas";
+import { definitionTitle, hasCommandAccount, isForgeOperation } from "@pecore/schemas";
 import type { Artifact, JobDefinitions, JobRequest, Node, Recipe } from "@pecore/schemas";
 import { checkRecipe, hasCommitNode, recipeParameterIssues } from "../definitions/recipe-check";
 import { definitionHash, jobDefinitions, jobNodes, snapshotNode } from "../definitions/snapshot";
@@ -95,7 +95,7 @@ export async function prepareJob(ctx: ProjectContext, name: string): Promise<{ r
     }
   }
   const issues = [...checkRecipe(recipe, nodes, ctx.project.repo !== null), ...recipeParameterIssues(recipe, nodes)];
-  if (issues.length) throw new JobCreateError(`Check the ${templateTitle(name)} recipe. ${issues.map(({ message }) => message).join(" ")}`);
+  if (issues.length) throw new JobCreateError(`Check the ${definitionTitle(name, template.title)} recipe. ${issues.map(({ message }) => message).join(" ")}`);
   for (const use of new Set(Object.values(recipe.nodes).map(({ use }) => use))) {
     if (Object.hasOwn(entries, use)) continue;
     const node: Node = nodes.get(use)!;

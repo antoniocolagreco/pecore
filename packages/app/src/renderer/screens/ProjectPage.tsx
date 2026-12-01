@@ -8,6 +8,7 @@ import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { AccountLoginOutput, useForgeLogin } from "../components/HarnessLogin";
+import { definitionTitle } from "../components/templateTitle";
 import { useDefinitionIcons } from "../components/useDefinitionIcons";
 import { DefinitionIcon } from "../ds/definition-icon";
 import { PageActions, PageActionsSlot } from "../components/PageActions";
@@ -67,8 +68,9 @@ function Recipes({ id }: { id: string }) {
         files.length === 0 && !entries.error ? <EmptyState title="No recipes selected" /> : (
           <Card padded><ItemList label="Recipes">{files.slice(start, start + pageSize).map(({ path, value, errors }) => {
             const name: string = string(object(value).name);
+            const title: string = definitionTitle(name, object(value).title);
             return <Item key={path} leading={<DefinitionIcon icons={icons.data} type="recipe" name={name} selected={string(object(value).icon)} size="sm" />}
-              title={connected ? <Link to={`/edit/recipe/${path.split("/").map(encodeURIComponent).join("/")}?project=${encodeURIComponent(id)}`} state={{ recipesSearch }}>{name}</Link> : name}
+              title={connected ? <Link to={`/edit/recipe/${path.split("/").map(encodeURIComponent).join("/")}?project=${encodeURIComponent(id)}`} state={{ recipesSearch }}>{title}</Link> : title}
               badges={errors.length > 0 && <Badge tone="danger">Definition errors</Badge>}
               actions={path.startsWith("templates/") && <Button size="sm" variant="ghost" disabled={!connected || remove.busy} onClick={() => void remove.run(name)}>Remove</Button>} />;
           })}</ItemList></Card>
@@ -83,7 +85,10 @@ function Recipes({ id }: { id: string }) {
           value={name || null}
           disabled={!connected || add.busy || templates.length === 0}
           onValueChange={(v) => setName(v ?? "")}
-          options={templates.map(({ path }) => path.slice(templatesDir.length + 1, -5)).map((template) => ({ value: template, label: template }))}
+          options={templates.map(({ path, value }) => {
+            const template: string = path.slice(templatesDir.length + 1, -5);
+            return { value: template, label: definitionTitle(template, object(value).title) };
+          })}
           placeholder="Choose a template"
         />
       </FieldRow>
@@ -380,7 +385,9 @@ function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
   const connected: boolean = useConnected();
   const dir: string = `projects/${id}/recipes`;
   const recipes = useData(() => call("listDefinitions", { query: { dir } }), [dir], (m) => m.type === "project.updated" && m.projectId === id);
-  const names: string[] = (recipes.data ?? []).filter(({ path, errors }) => path.endsWith(".json") && errors.length === 0).map(({ value }) => string(object(value).name));
+  const recipeOptions: { value: string; label: string }[] = (recipes.data ?? []).filter(({ path, errors }) => path.endsWith(".json") && errors.length === 0)
+    .map(({ value }) => ({ value: string(object(value).name), label: definitionTitle(string(object(value).name), object(value).title) }));
+  const names: string[] = recipeOptions.map(({ value }) => value);
   const [title, setTitle] = useState<string>("");
   const [text, setText] = useState<string>("");
   const [chosen, setChosen] = useState<string | null>(null);
@@ -403,7 +410,7 @@ function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
         <TextArea label="What to do" required value={text} onValueChange={setText} disabled={disabled} placeholder="Describe the change, as in a ticket." />
         {recipes.data && names.length === 0
           ? <Alert tone="warning">This project has no recipes. Add one in the Recipes tab.</Alert>
-          : <Select label="Recipe" value={recipe} onValueChange={setChosen} disabled={disabled || names.length < 2} options={names.map((name) => ({ value: name, label: name }))} />}
+          : <Select label="Recipe" value={recipe} onValueChange={setChosen} disabled={disabled || names.length < 2} options={recipeOptions} />}
         <ErrorText error={recipes.error ?? create.error} />
         </Stack>
       </form>
