@@ -8,7 +8,6 @@ import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { pageWidth, pageStyles as ui } from "../ds/page";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
-import buttonCss from "../ds/button.module.css";
 import cardCss from "../ds/feedback.module.css";
 import dataCss from "../ds/data.module.css";
 import textCss from "../ds/text.module.css";
@@ -145,7 +144,7 @@ it("draws AI tools, Git hosting and Trackers as sections with a description and 
   }
 });
 
-it("puts the state next to the name, Edit before the switch and the switch last in every row", async () => {
+it("puts the state next to the name and the switch last in every row", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [
     { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
@@ -169,13 +168,6 @@ it("puts the state next to the name, Edit before the switch and the switch last 
   const jiraName: HTMLElement = within(jira).getByText("Jira");
   const jiraState: HTMLElement = await within(jira).findByText("Logged out");
   expect(jiraState.previousElementSibling).toBe(jiraName);
-
-  const edit: HTMLButtonElement = within(github).getByRole("button", { name: "Edit" });
-  expect(edit.className).toContain(buttonCss.ghost);
-  expect(edit.className).toContain(buttonCss.iconOnly);
-  expect(edit.querySelector("svg")).toBeTruthy();
-  expect(edit.textContent).toBe("");
-  expect(within(jira).queryByRole("button", { name: "Edit" })).toBeNull();
 
   for (const row of [github, jira]) {
     const actions: HTMLElement = row.firstElementChild!.lastElementChild as HTMLElement;
@@ -492,7 +484,6 @@ beforeEach(() => {
     if (route === "listLogins") return [];
     if (route === "getStatus") return { homeFindings: [], globalPause: false, notifications: 0, interrupted: 0, version: "test" };
     if (route === "putSettings") return { sha256: "settings-v2" };
-    if (route === "getForgeAccountDefaults") return { author: { name: "Local Author", email: "local@example.com" }, codeCommit: null };
     throw new Error(`Unexpected route ${route}`);
   });
 });
@@ -1561,39 +1552,4 @@ it("selects a bundled theme from Appearance", async () => {
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("putSettings", {
     body: { value: expect.objectContaining({ ui: { theme: "builtin:autumn" } }), baseSha256: "settings-v1" },
   }), { timeout: 1500 });
-});
-
-it("edits a discovered Git hosting account without the Add account dialog", async () => {
-  const fallback = api.call.getMockImplementation()!;
-  let accounts: Accounts = Accounts.parse({ accounts: [
-    { id: "gh-ada", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "ada", author: { name: "", email: "" } },
-  ] });
-  api.call.mockImplementation(async (route: string, input?: RouteInput<"putAccounts">) => {
-    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
-    if (route === "getAccountStates") return { "gh-ada": "logged_in" };
-    if (route === "getForgeAccountDefaults") return { author: { name: "Local Author", email: "local@example.com" }, codeCommit: null };
-    if (route === "putAccounts" && input?.body) {
-      accounts = Accounts.parse(input.body.value);
-      return { sha256: "accounts-v2" };
-    }
-    return fallback(route);
-  });
-  const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
-  expect(within(forge).queryByRole("button", { name: "Add account" })).toBeNull();
-  const row: HTMLElement = (await within(forge).findByText("GitHub")).closest("li")!;
-  await user.click(within(row).getByRole("button", { name: "Edit" }));
-  const edit = within(await screen.findByRole("dialog", { name: "Edit Git hosting account" }));
-  expect(edit.queryByRole("combobox", { name: "Service" })).toBeNull();
-  expect(edit.queryByRole("textbox", { name: "Server" })).toBeNull();
-  expect(edit.queryByRole("textbox", { name: "AWS profile" })).toBeNull();
-  const username: HTMLElement = edit.getByRole("textbox", { name: "Username" });
-  await user.clear(username);
-  await user.type(username, "grace");
-  const name: HTMLElement = edit.getByRole("textbox", { name: "Commit author name" });
-  await user.clear(name);
-  await user.type(name, "Grace");
-  await user.click(edit.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(accounts.accounts[0]).toMatchObject({ id: "gh-ada", user: "grace", author: { name: "Grace", email: "local@example.com" } }));
 });

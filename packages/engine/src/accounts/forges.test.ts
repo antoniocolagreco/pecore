@@ -332,7 +332,8 @@ it("keeps a pending account check out of the kept states", async () => {
   }
 });
 
-it("returns commit defaults and stores the CLI username after a successful login", async () => {  const home: string = await cliFixture({ gh: github, glab: gitlab, aws });
+it("stores the CLI username after a successful login", async () => {
+  const home: string = await cliFixture({ gh: github, glab: gitlab });
   const author: ForgeAccount["author"] = { name: "", email: "" };
   await setTestConfiguration(home, "accounts", { accounts: [
     { id: "github-new", kind: "forge", forge: "github", host: "github.com", user: "", tool: "gh", author },
@@ -342,11 +343,6 @@ it("returns commit defaults and stores the CLI username after a successful login
   const api = await startApi(engine, { handlers: handlers("t"), validateResponses: true });
   const call = apiClient({ port: api.port, token: api.token });
   try {
-    expect(await call("getForgeAccountDefaults", { query: {} })).toEqual({ author, codeCommit: null });
-    await writeFile(join(home, ".gitconfig"), "[user]\n name = Local Author\n email = local@example.com\n");
-    expect(await call("getForgeAccountDefaults", { query: { awsProfile: "work" } })).toEqual({
-      author: { name: "Local Author", email: "local@example.com" }, codeCommit: { host: "git-codecommit.eu-west-1.amazonaws.com", user: "ada" },
-    });
     for (const [id, username] of [["github-new", "grace"], ["gitlab-new", "lin"]] as const) {
       const done: Promise<void> = new Promise((resolve) => {
         const listener = (message: LiveMessage): void => {

@@ -16,13 +16,13 @@ import { AiLogo } from "../ds/ai-logo";
 import { harnessName } from "../ds/agent-fields";
 import { AccountLoginOutput, HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
 import type { AccountLoginProgress } from "../ds/harness-login";
-import { Button, IconButton } from "../ds/button";
+import { Button } from "../ds/button";
 import { Switch } from "../ds/choice";
 import { Alert, Badge, Card, Section, StatusDot, StatusIcon, StickyBar } from "../ds/feedback";
 import { Avatar, CodeBlock, Item, ItemList } from "../ds/data";
 import { FieldFrame, TextField } from "../ds/field";
 import { Columns, Inline, Stack } from "../ds/layout";
-import { EyeIcon, EyeOffIcon, PencilIcon, RefreshIcon } from "../ds/icons";
+import { EyeIcon, EyeOffIcon, RefreshIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
 import { NumberField, Segmented } from "../ds/values";
@@ -158,10 +158,10 @@ function MissingHarnessRow({ harness, detail, state, locked, canLogin, onChecked
   </AccountRow>;
 }
 
-function LoginControls({ id, title, description, actions, children, accounts, states = noStates, protectedMode = false, kind = "model", hideMissing = false, hideAccount, onEdit, extra, rowOverrides, refresh, onStateChange, onLoginComplete, pendingTracker, onPendingDismiss, onEnabledChange, toggleDisabled = false }: {
+function LoginControls({ id, title, description, actions, children, accounts, states = noStates, protectedMode = false, kind = "model", hideMissing = false, hideAccount, extra, rowOverrides, refresh, onStateChange, onLoginComplete, pendingTracker, onPendingDismiss, onEnabledChange, toggleDisabled = false }: {
   id: string; title: string; description?: ReactNode; actions?: ReactNode; children?: ReactNode;
   accounts: Account[]; states?: Record<string, string>; protectedMode?: boolean; kind?: "model" | "tool"; hideMissing?: boolean;
-  hideAccount?(account: Account): boolean; onEdit?(account: ForgeAccount): void; extra?: ExtraAccountRow[];
+  hideAccount?(account: Account): boolean; extra?: ExtraAccountRow[];
   rowOverrides?: Record<string, RowOverride>; refresh?(): Promise<unknown> | void; onStateChange?(id: string, state: string): void; onLoginComplete?(id: string): void;
   pendingTracker?: { account: ServiceAccount; loginId: string }; onPendingDismiss?(): void;
   onEnabledChange?(account: Account, enabled: boolean): void; toggleDisabled?: boolean;
@@ -320,7 +320,6 @@ function LoginControls({ id, title, description, actions, children, accounts, st
             {enabled && (account.tool === "gh" || account.tool === "glab" || account.tool === "atlassian" || account.tool === "linear") && canLogIn(state, isChecking) &&
               <Button size="sm" disabled={locked || busy} onClick={() => void start.run(account)}>Log in</Button>}
             {enabled && override?.actions}
-            {account.kind === "forge" && onEdit && <IconButton label="Edit" icon={<PencilIcon />} disabled={locked || busy} onClick={() => onEdit(account)} />}
           </>}>
           {id && <AccountLoginOutput id={id} progress={output} running={!output?.done && account.tool !== "atlassian" && account.tool !== "linear"} />}
         </AccountRow>;
@@ -347,41 +346,6 @@ function LoginControls({ id, title, description, actions, children, accounts, st
   return <Section id={id} title={title} description={description} plain><Card footer={<>{actions}{checkButton}</>}>{rows}</Card></Section>;
 }
 
-function ForgeAccountDialog({ account, onClose, onSave }: { account: ForgeAccount; onClose(): void; onSave(account: ForgeAccount): Promise<boolean> }) {
-  const [user, setUser] = useState(account.user);
-  const [name, setName] = useState<string | null>(account.author.name || null);
-  const [email, setEmail] = useState<string | null>(account.author.email || null);
-  const defaults = useData(() => call("getForgeAccountDefaults", { query: {} }), []);
-  const author: ForgeAccount["author"] = { name: (name ?? defaults.data?.author.name ?? "").trim(), email: (email ?? defaults.data?.author.email ?? "").trim() };
-  const valid: boolean = !author.email || /^[^@\s]+@[^@\s]+$/.test(author.email);
-  const save = useAction(async () => {
-    if (!await onSave(ForgeAccount.parse({ ...account, user: user.trim(), author }))) {
-      throw new Error("The account could not be saved. Review the account settings and try again.");
-    }
-    onClose();
-  });
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && !save.busy && onClose()}
-      title="Edit Git hosting account"
-      description={account.forge === "git" ? "Uses your configured Git credentials." : account.forge === "codecommit" ? "Uses the selected AWS CLI profile." : undefined}
-      width={480}
-      footer={<>
-        <Button disabled={save.busy} onClick={onClose}>Cancel</Button>
-        <Button variant="primary" loading={save.busy} disabled={!valid || save.busy || defaults.loading} onClick={() => void save.run()}>Save</Button>
-      </>}
-    >
-      {(account.tool === "gh" || account.tool === "glab") && <TextField label="Username" disabled={save.busy} value={user} onValueChange={setUser} />}
-      <Columns>
-        <TextField label="Commit author name" disabled={save.busy} value={name ?? defaults.data?.author.name ?? ""} onValueChange={setName} />
-        <TextField label="Commit author email" disabled={save.busy} value={email ?? defaults.data?.author.email ?? ""} onValueChange={setEmail} type="email" />
-      </Columns>
-      <ErrorText error={save.error ?? defaults.error} />
-    </Dialog>
-  );
-}
-
 function UnavailableButton({ shown, onToggle }: { shown: boolean; onToggle(): void }) {
   return <Button size="sm" icon={shown ? <EyeOffIcon /> : <EyeIcon />} aria-pressed={shown} onClick={onToggle}>
     {shown ? "Hide unavailable" : "Show unavailable"}
@@ -398,7 +362,6 @@ export function Settings() {
   const status = useData(() => call("getStatus"), []);
   const [checks, setChecks] = useViewState<RouteResult<"checkPrerequisites"> | undefined>("settings.checks", undefined);
   const [disableDialog, setDisableDialog] = useState(false);
-  const [forgeDialog, setForgeDialog] = useState<ForgeAccount>();
   const [trackerLogin, setTrackerLogin] = useState<{ account: ServiceAccount; loginId: string }>();
   const [trackerDone, setTrackerDone] = useState<string | null>(null);
   const [accountStates, setAccountStates] = useState<Record<string, string>>({});
@@ -531,7 +494,7 @@ export function Settings() {
               {showUnavailable && <ComingSoonTools />}
             </LoginControls>
             <LoginControls id="gitHosting" title="Git hosting" description="The accounts used to push branches and open pull requests." accounts={forgeAccounts} states={states} kind="tool"
-              hideAccount={hideForge} onEdit={setForgeDialog} rowOverrides={forgeRows}
+              hideAccount={hideForge} rowOverrides={forgeRows}
               onEnabledChange={toggleAccount} toggleDisabled={!connected || accounts.saving}
               onStateChange={(id, state) => setAccountStates((old) => ({ ...old, [id]: state }))}
               onLoginComplete={() => void call("discoverAccounts").catch(() => undefined)}
@@ -553,14 +516,6 @@ export function Settings() {
               {!visibleTrackers.length && !extras.length && accounts.value && !jira.loading &&
                 <Alert tone="accent">No tracker accounts yet. Log in to GitHub, GitLab, Jira or Linear on this computer; they show up here on their own. Use Show unavailable to see every provider.</Alert>}
             </LoginControls>
-        {forgeDialog && <ForgeAccountDialog account={forgeDialog} onClose={() => setForgeDialog(undefined)}
-          onSave={async (account) => {
-            if (!accounts.value) return false;
-            const next: Account[] = accounts.value.accounts.map((entry) => entry.id === account.id ? account : entry);
-            if (!await accounts.commit({ accounts: next })) return false;
-            accounts.reload();
-            return true;
-          }} />}
 
         <ErrorText error={settings.loadError} />
         {value && <>
