@@ -145,6 +145,39 @@ it("shows No provider instead of a green dot when a model login has no connected
   expect(within(opencode).getByRole("button", { name: "Log in" })).toBeTruthy();
 });
 
+it("offers Add provider on a logged-in login with a provider choice and logs in to the chosen provider", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" },
+    { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+  ] });
+  const logins: LoginView[] = [
+    { id: "opencode:pecore-agent", account: "opencode", osUser: "pecore-agent", connector: "opencode", loginCheck: "models", defaultDir: false, state: "logged_in", email: null, plan: null, providers: ["OpenCode Console"], loginProviders: true, running: false },
+    { id: "codex:pecore-agent", account: "codex", osUser: "pecore-agent", connector: "codex", loginCheck: "identity", defaultDir: false, state: "logged_in", email: "ada@example.test", plan: null, running: false },
+  ];
+  const settings: SettingsValue = SettingsSchema.parse({ protectedMode: true });
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getSettings") return { value: settings, sha256: "settings-v1" };
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins;
+    if (route === "loginProviders") return ["opencode", "opencode-go"];
+    if (route === "startHarnessLogin") return { loginId: "opencode:pecore-agent" };
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
+  const opencode: HTMLElement = (await within(aiTools).findByText("OpenCode")).closest("li")!;
+  expect(within(aiTools).getAllByRole("button", { name: "Add provider" })).toHaveLength(1);
+  expect(within(opencode).getByRole("img", { name: "Logged in" })).toBeTruthy();
+  expect(within(opencode).queryByRole("button", { name: "Log in" })).toBeNull();
+  await user.click(within(opencode).getByRole("button", { name: "Add provider" }));
+  await user.click(await within(opencode).findByRole("combobox", { name: "OpenCode provider" }));
+  await user.click(await screen.findByRole("option", { name: "opencode-go" }));
+  await user.click(within(opencode).getByRole("button", { name: "Log in" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "opencode" }, body: { loginId: "opencode:pecore-agent", provider: "opencode-go" } }));
+});
+
 it("draws AI tools, Git hosting and Trackers as sections with a description and a card with a footer", async () => {
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const panels = [

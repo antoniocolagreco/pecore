@@ -528,6 +528,7 @@ export class Engine extends EventEmitter {
       email: s.state === "logged_in" && s.email ? s.email : null,
       plan: s.state === "logged_in" ? (s.plan ?? null) : null,
       ...("providers" in s ? { providers: s.providers ?? [] } : {}),
+      ...(this.agents?.connector(l.connector)?.loginProviders ? { loginProviders: true } : {}),
       running: this.loginRunner.isActive(l.id),
     };
   }
