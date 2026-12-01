@@ -163,21 +163,55 @@ it("shows plain errors under node fields", async () => {
   };
   const description = await screen.findByRole("textbox", { name: "Description" });
   await user.clear(description);
+  expect(within(frame(description)).queryByText("Enter a description.")).toBeNull();
+  await user.tab();
   expect(await within(frame(description)).findByText("Enter a description.")).toBeTruthy();
   const tags = screen.getByRole("textbox", { name: "Tags (comma separated)" });
   await user.clear(tags);
   await user.type(tags, "lint,");
+  await user.tab();
   expect(await within(frame(tags)).findByText("Enter a tag or clear the field.")).toBeTruthy();
   const timeout = screen.getByRole("textbox", { name: "Timeout" });
   await user.clear(timeout);
+  expect(within(frame(timeout)).queryByText("Enter a number of minutes.")).toBeNull();
+  await user.tab();
   expect(await within(frame(timeout)).findByText("Enter a number of minutes.")).toBeTruthy();
   const interval = screen.getByRole("textbox", { name: "Every" });
   await user.clear(interval);
+  expect(within(frame(interval)).queryByText("Enter a check interval in seconds.")).toBeNull();
+  await user.tab();
   expect(await within(frame(interval)).findByText("Enter a check interval in seconds.")).toBeTruthy();
   const waitTimeout = screen.getByRole("textbox", { name: "Stop after" });
   await user.clear(waitTimeout);
+  expect(within(frame(waitTimeout)).queryByText("Enter a number of seconds.")).toBeNull();
+  await user.tab();
   expect(await within(frame(waitTimeout)).findByText("Enter a number of seconds.")).toBeTruthy();
   expect(screen.queryByText(/Too small|Invalid input/)).toBeNull();
+});
+
+it("does not show the Kind error while the Name is being typed", async () => {
+  api.call.mockImplementation(async (route: string, input?: ApiInput) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
+    if (route === "listDefinitions") return [];
+    if (route === "validateDefinition") {
+      const parsed = Node.safeParse(JSON.parse(input?.body?.content ?? ""));
+      return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
+    }
+    if (route === "getActiveNodeTest") return null;
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/templates/nodes/new", element: <NodeEditor newTemplate /> }], { initialEntries: ["/templates/nodes/new"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const name = await screen.findByRole("textbox", { name: "Name" });
+  await user.type(name, "Jack");
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("validateDefinition", expect.anything()));
+  expect(screen.queryByText("Choose Agent, Command or Human.")).toBeNull();
+  await user.tab();
+  expect(screen.queryByText("Choose Agent, Command or Human.")).toBeNull();
+  await user.click(screen.getByRole("combobox", { name: "Kind" }));
+  await user.click(await screen.findByRole("option", { name: "Command" }));
+  expect(screen.queryByText("Choose Agent, Command or Human.")).toBeNull();
 });
 
 it("renames a Command result and keeps every other field", async () => {

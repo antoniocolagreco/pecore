@@ -1,6 +1,6 @@
 import { Field } from "@base-ui/react/field";
-import { createContext, forwardRef, useContext, useEffect, useId, useRef, useState } from "react";
-import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
+import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import type { ComponentProps, FocusEvent as ReactFocusEvent, KeyboardEvent, ReactNode } from "react";
 import s from "./field.module.css";
 import { AlertIcon, EyeIcon, EyeOffIcon, SearchIcon, XIcon } from "./icons";
 
@@ -29,6 +29,48 @@ type TextProps = FieldProps & {
 
 function cx(...names: (string | false | undefined)[]): string {
   return names.filter(Boolean).join(" ");
+}
+
+const FieldEditContext = createContext<{ markEdited(): void } | null>(null);
+
+const markNothing = (): void => undefined;
+
+export function useMarkFieldEdited(): () => void {
+  const context = useContext(FieldEditContext);
+  return context?.markEdited ?? markNothing;
+}
+
+function useFieldError(error: ReactNode | true | undefined) {
+  const [edited, setEdited] = useState(false);
+  const [left, setLeft] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const markEdited = useCallback(() => setEdited(true), []);
+  useEffect(() => {
+    const form = root.current?.closest("form");
+    if (!form) return;
+    const onSubmit = (): void => setSubmitted(true);
+    form.addEventListener("submit", onSubmit);
+    return () => form.removeEventListener("submit", onSubmit);
+  }, []);
+  const onBlur = (event: ReactFocusEvent<HTMLDivElement>): void => {
+    const next: Node | null = event.relatedTarget instanceof globalThis.Node ? event.relatedTarget : null;
+    if (event.currentTarget.contains(next)) return;
+    setFocused(false);
+    setLeft(true);
+  };
+  return {
+    showError: Boolean(error) && (submitted || (edited && left && !focused)),
+    markEdited,
+    root,
+    handlers: {
+      onInputCapture: markEdited,
+      onChangeCapture: markEdited,
+      onFocusCapture: () => setFocused(true),
+      onBlurCapture: onBlur,
+    },
+  };
 }
 
 export const FieldRowContext = createContext(false);
@@ -60,22 +102,25 @@ export function FieldFrame({ label, labelAction, description, error, disabled, c
   const message: ReactNode = error === true ? null : error;
   const shown = useRef<ReactNode>(message);
   const inRow: boolean = useContext(FieldRowContext);
+  const state = useFieldError(error);
   if (message) shown.current = message;
   const title: ReactNode = label && <Field.Label className={s.label}>{label}</Field.Label>;
   return (
-    <Field.Root className={cx(s.field, inRow && s.subgrid, className)} disabled={disabled} invalid={Boolean(error)}>
-      {labelAction ? <div className={s.labelRow}>{title}{labelAction}</div> : title}
-      {children}
-      <Field.Error className={s.error} match={Boolean(message)}>
-        <AlertIcon />
-        <span>{shown.current}</span>
-      </Field.Error>
-      {(description || footer) && (
-        <div className={s.footer}>
-          {description && <Field.Description className={s.description}>{description}</Field.Description>}
-          {footer}
-        </div>
-      )}
+    <Field.Root ref={state.root} {...state.handlers} className={cx(s.field, inRow && s.subgrid, className)} disabled={disabled} invalid={state.showError}>
+      <FieldEditContext.Provider value={{ markEdited: state.markEdited }}>
+        {labelAction ? <div className={s.labelRow}>{title}{labelAction}</div> : title}
+        {children}
+        <Field.Error className={s.error} match={state.showError && Boolean(message)}>
+          <AlertIcon />
+          <span>{shown.current}</span>
+        </Field.Error>
+        {(description || footer) && (
+          <div className={s.footer}>
+            {description && <Field.Description className={s.description}>{description}</Field.Description>}
+            {footer}
+          </div>
+        )}
+      </FieldEditContext.Provider>
     </Field.Root>
   );
 }

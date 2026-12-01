@@ -5,6 +5,7 @@ import { Switch as BaseSwitch } from "@base-ui/react/switch";
 import { forwardRef, useId } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import s from "./choice.module.css";
+import { useMarkFieldEdited } from "./field";
 
 type Toggle = {
   checked?: boolean;
@@ -25,10 +26,15 @@ function Text({ label, detail }: { label?: ReactNode; detail?: ReactNode }) {
   );
 }
 
-export function Checkbox({ label, detail, ariaLabel, indeterminate, ...props }: Toggle & { ariaLabel?: string; indeterminate?: boolean }) {
+export function Checkbox({ label, detail, ariaLabel, indeterminate, onCheckedChange, ...props }: Toggle & { ariaLabel?: string; indeterminate?: boolean }) {
+  const markEdited = useMarkFieldEdited();
   return (
     <label className={s.option} data-disabled={props.disabled ? "" : undefined}>
-      <BaseCheckbox.Root className={s.box} aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)} indeterminate={indeterminate} {...props}>
+      <BaseCheckbox.Root className={s.box} aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)} indeterminate={indeterminate}
+        onCheckedChange={(checked) => {
+          markEdited();
+          onCheckedChange?.(checked);
+        }} {...props}>
         <BaseCheckbox.Indicator className={s.check} keepMounted>
           <svg width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d={indeterminate ? "M3 6h6" : "m2.5 6.25 2.25 2.25L9.5 3.5"} pathLength={16} />
@@ -51,13 +57,17 @@ export function RadioGroup({
   disabled?: boolean;
 }) {
   const id = useId();
+  const markEdited = useMarkFieldEdited();
   return (
     <BaseRadioGroup
       className={s.group}
       aria-labelledby={label ? id : undefined}
       value={value}
       defaultValue={defaultValue}
-      onValueChange={(next) => onValueChange?.(next as string)}
+      onValueChange={(next) => {
+        markEdited();
+        onValueChange?.(next as string);
+      }}
       disabled={disabled}
     >
       {label && <div id={id} className={s.groupLabel}>{label}</div>}
@@ -73,11 +83,16 @@ export function RadioGroup({
   );
 }
 
-export function Switch({ label, detail, ariaLabel, ...props }: Toggle & { ariaLabel?: string }) {
+export function Switch({ label, detail, ariaLabel, onCheckedChange, ...props }: Toggle & { ariaLabel?: string }) {
+  const markEdited = useMarkFieldEdited();
   return (
     <label className={s.switchRow}>
       <Text label={label} detail={detail} />
-      <BaseSwitch.Root className={s.switch} aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)} {...props}>
+      <BaseSwitch.Root className={s.switch} aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)}
+        onCheckedChange={(checked) => {
+          markEdited();
+          onCheckedChange?.(checked);
+        }} {...props}>
         <BaseSwitch.Thumb className={s.thumb} />
       </BaseSwitch.Root>
     </label>
@@ -88,7 +103,11 @@ export function Chips({ label, children }: { label: string; children: ReactNode 
   return <div className={s.chips} role="group" aria-label={label}>{children}</div>;
 }
 
-export const Chip = forwardRef<HTMLButtonElement, Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { pressed?: boolean }>(function Chip({ pressed, ...rest }, ref) {
-  return <button ref={ref} type="button" className={s.chip} aria-pressed={pressed} {...rest} />;
+export const Chip = forwardRef<HTMLButtonElement, Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { pressed?: boolean }>(function Chip({ pressed, onClick, ...rest }, ref) {
+  const markEdited = useMarkFieldEdited();
+  return <button ref={ref} type="button" className={s.chip} aria-pressed={pressed} onClick={(event) => {
+    markEdited();
+    onClick?.(event);
+  }} {...rest} />;
 });
 

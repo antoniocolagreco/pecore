@@ -14,7 +14,7 @@ import { ModelPicker } from "../components/AgentFields";
 import { AgentCard } from "../ds/agent-card";
 import { Button } from "../ds/button";
 import { Alert, Card, EmptyState, Skeleton, Spinner } from "../ds/feedback";
-import { FieldGroup, TextArea, TextField } from "../ds/field";
+import { FieldFrame, TextArea, TextField } from "../ds/field";
 import { CardGrid, Columns } from "../ds/layout";
 import { PlusIcon, SparkIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
@@ -220,9 +220,9 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
         </>}
         {project && <TextArea label="Custom context" rows={10} value={content} onValueChange={changeContent}
           disabled={!contextEditable} error={contextError} />}
-        {!project && <FieldGroup label="Custom context" error={contextError}>
+        {!project && <FieldFrame label="Custom context" error={contextError}>
           <Editor isMarkdown paper size="markdown" content={content} disabled={!contextEditable} change={changeContent} />
-        </FieldGroup>}
+        </FieldFrame>}
         <ErrorText error={save.error} />
     </Card>
   </form>;

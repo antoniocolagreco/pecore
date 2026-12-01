@@ -461,6 +461,7 @@ Every page follows these rules; an exception is written in that page's section.
     *   Label: a verb with its object when the object is not obvious ("Delete job", "Save and leave"), never "OK" or "Yes". Cancel closes without changes. A dialog title asks the question ("Save changes before leaving?") and needs no line repeating it.
     *   An action that cannot run is disabled with the reason next to it, not hidden.
 *   A label sits 8 px above its control, through the design system field layout. A screen never makes its own heading above a control.
+*   Validation errors appear only after the user has edited the field and left it, or after they try to save or submit the form. An untouched field never shows an error, and typing in one field never shows another field's error. Every form follows this rule through the design-system field components.
 *   A select and a combobox look the same: same arrow, no clear button. A focused field shows one focus ring.
 *   Engine or WebSocket disconnected: a toast says "Disconnected from the engine", every control disabled, data marked stale. On reconnect a toast says "Connected to the engine" and the GUI refetches every open view.
 

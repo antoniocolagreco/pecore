@@ -2,7 +2,7 @@ import { Combobox as BaseCombobox } from "@base-ui/react/combobox";
 import { Field } from "@base-ui/react/field";
 import { Select as BaseSelect } from "@base-ui/react/select";
 import type { ReactNode } from "react";
-import { FieldFrame } from "./field";
+import { FieldFrame, useMarkFieldEdited } from "./field";
 import type { FieldProps } from "./field";
 import f from "./field.module.css";
 import { CheckIcon, ChevronDownIcon, ChevronUpDownIcon, ChevronUpIcon, XIcon } from "./icons";
@@ -42,13 +42,17 @@ export function Select({
 }) {
   const flat: Option[] = isGroups(options) ? options.flatMap((g) => g.options) : options;
   const selected = flat.find((option) => option.value === (value ?? defaultValue));
+  const markEdited = useMarkFieldEdited();
   return (
     <FieldFrame label={label} labelAction={labelAction} description={description} error={error} disabled={disabled} className={className}>
       <BaseSelect.Root
         items={flat.map((o) => ({ value: o.value, label: o.label }))}
         value={value}
         defaultValue={defaultValue}
-        onValueChange={(next) => onValueChange?.(next as string | null)}
+        onValueChange={(next) => {
+          markEdited();
+          onValueChange?.(next as string | null);
+        }}
         disabled={disabled}
       >
         <BaseSelect.Trigger className={s.trigger} aria-label={ariaLabel}>
@@ -92,10 +96,15 @@ export function IconSelect({ label, labelAction, disabled, options, value, onVal
   onValueChange(value: string): void;
 }) {
   const selected: IconOption | undefined = options.find((o) => o.value === value);
+  const markEdited = useMarkFieldEdited();
   return (
     <FieldFrame label={label} labelAction={labelAction} disabled={disabled}>
       <BaseSelect.Root items={options.map((o) => ({ value: o.value, label: o.label }))} value={value}
-        onValueChange={(next) => { if (typeof next === "string") onValueChange(next); }} disabled={disabled}>
+        onValueChange={(next) => {
+          if (typeof next !== "string") return;
+          markEdited();
+          onValueChange(next);
+        }} disabled={disabled}>
         <BaseSelect.Trigger className={s.trigger}>
           <span className={s.iconValue}>{selected?.icon}<span className={s.value}>{selected?.label ?? value}</span></span>
           <BaseSelect.Icon className={s.chevron}>
@@ -165,6 +174,7 @@ export function Combobox({
 }) {
   const find = (v: string | null | undefined): Option | null | undefined => (v === undefined ? undefined : (options.find((o) => o.value === v) ?? null));
   const selected = find(value ?? defaultValue);
+  const markEdited = useMarkFieldEdited();
   return (
     <FieldFrame label={label} description={description} error={error} disabled={disabled} className={className}>
       <BaseCombobox.Root
@@ -172,7 +182,10 @@ export function Combobox({
         {...comboItems}
         value={find(value)}
         defaultValue={find(defaultValue)}
-        onValueChange={(next) => onValueChange?.((next as Option | null)?.value ?? null)}
+        onValueChange={(next) => {
+          markEdited();
+          onValueChange?.((next as Option | null)?.value ?? null);
+        }}
         disabled={disabled}
         autoHighlight
       >
@@ -205,6 +218,7 @@ export function MultiCombobox({
   empty?: ReactNode;
 }) {
   const find = (v: string[] | undefined): Option[] | undefined => v?.flatMap((x) => options.filter((o) => o.value === x));
+  const markEdited = useMarkFieldEdited();
   return (
     <FieldFrame label={label} labelAction={labelAction} description={description} error={error} disabled={disabled} className={className}>
       <BaseCombobox.Root
@@ -213,7 +227,10 @@ export function MultiCombobox({
         multiple
         value={find(value)}
         defaultValue={find(defaultValue)}
-        onValueChange={(next) => onValueChange?.((next as Option[]).map((o) => o.value))}
+        onValueChange={(next) => {
+          markEdited();
+          onValueChange?.((next as Option[]).map((o) => o.value));
+        }}
         disabled={disabled}
         autoHighlight
       >

@@ -7,7 +7,7 @@ import { agentColors, hueVar } from "@pecore/schemas";
 import type { Hue } from "@pecore/schemas";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { FieldFrame } from "./field";
+import { FieldFrame, useMarkFieldEdited } from "./field";
 import type { FieldProps } from "./field";
 import f from "./field.module.css";
 import { ChevronDownIcon, ChevronUpIcon } from "./icons";
@@ -26,12 +26,16 @@ export function NumberField({
   step?: number;
   unit?: string;
 }) {
+  const markEdited = useMarkFieldEdited();
   return (
     <FieldFrame description={description} error={error} disabled={disabled} className={className}>
       <BaseNumberField.Root
         value={value}
         defaultValue={defaultValue}
-        onValueChange={(next) => onValueChange?.(next)}
+        onValueChange={(next) => {
+          markEdited();
+          onValueChange?.(next);
+        }}
         min={min}
         max={max}
         step={step}
@@ -128,6 +132,7 @@ export function Segmented({
 }) {
   const [own, setOwn] = useState(defaultValue ?? options[0]?.value ?? "");
   const current = value ?? own;
+  const markEdited = useMarkFieldEdited();
   const root = useRef<HTMLDivElement>(null);
   const [pill, setPill] = useState<{ x: number; w: number } | null>(null);
   const [ready, setReady] = useState(false);
@@ -155,6 +160,7 @@ export function Segmented({
       onValueChange={(next) => {
         const picked = next[0];
         if (!picked) return;
+        markEdited();
         if (value === undefined) setOwn(picked);
         onValueChange?.(picked);
       }}
@@ -170,12 +176,16 @@ export function Segmented({
 }
 
 export function ColorPicker({ label, description, error, disabled, className, value, onValueChange }: FieldProps & { value: Hue; onValueChange(value: Hue): void }) {
+  const markEdited = useMarkFieldEdited();
   return (
     <FieldFrame label={label} description={description} error={error} disabled={disabled} className={className}>
       <div className={s.colors} role="radiogroup" aria-label={typeof label === "string" ? label : "Colour"}>
         {agentColors.map(({ hue, name }) => (
           <button key={hue} type="button" role="radio" aria-checked={hue === value} aria-label={name} disabled={disabled} className={s.swatch}
-            style={{ "--swatch": hueVar(hue) } as CSSProperties} onClick={() => onValueChange(hue)} />
+            style={{ "--swatch": hueVar(hue) } as CSSProperties} onClick={() => {
+              markEdited();
+              onValueChange(hue);
+            }} />
         ))}
       </div>
     </FieldFrame>
