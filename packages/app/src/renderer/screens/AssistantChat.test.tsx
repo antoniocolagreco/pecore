@@ -596,6 +596,18 @@ it.each([["failed", "Failed"], ["interrupted", "Interrupted"]] as const)("shows 
   expect(body.children[2]?.textContent).toBe(label);
 });
 
+it("shows a failed assistant message's error without a Failed badge", async () => {
+  projects = [shop];
+  const error: string = "The opencode account opencode does not offer opencode-go/deepseek-v4.1-flash. Log in in Settings > Accounts.";
+  const failed: ChatMessageView = {
+    id: "failed", role: "assistant", text: "", context: [{ project: "demo" }], createdAt: 2, state: "failed", error, replyTo: null,
+  };
+  chat = { ...chat, messages: [failed] };
+  render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
+  await screen.findByText(error);
+  expect(screen.queryByText("Failed")).toBeNull();
+});
+
 it("shows the Project Manager's initial in its colour in the chat header", async () => {
   projects = [shop];
   render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);

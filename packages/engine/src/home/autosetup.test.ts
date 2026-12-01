@@ -620,6 +620,16 @@ describe("auto-setup", () => {
     await app.close();
   });
 
+  it("lists only the models of the connected providers", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", { ...opencode, authList: "opencode-go  OpenCode Go                 stored\nopenrouter  API key                      stored\n" });
+    const app = await s.start();
+    expect(await app.call("accountOptions", { params: { id: "opencode" }, query: {} })).toMatchObject({
+      models: ["openrouter/qwen/qwen3-max", "openrouter/deepseek/deepseek-v4-flash"],
+    });
+    await app.close();
+  });
+
   it("reads an account's models once and again only when asked to refresh", async () => {
     const s = await setup();
     await s.harnesses.set("opencode", opencode);

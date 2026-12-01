@@ -839,6 +839,31 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
     }
   });
 
+  it("reports a saved model the account does not offer before the first message", async () => {
+    const t = await setup(() => [[
+      ...init(true),
+      { expect: "session/new" },
+      { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "probe", configOptions: [{ id: "model", category: "model", currentValue: "m1", options: [{ value: "m1" }] }] } } },
+    ]]);
+    try {
+      await setTestConfiguration(join(t.root, "home"), "agents", { agents: [{
+        id: "assistant", kind: "agent", name: "Assistant", color: "gray",
+        model: { account: "fake", model: "m-missing", effort: null }, compaction: { auto: 131_072, max: 262_144 },
+      }] });
+      await t.engine.reloadGlobal();
+      await t.engine.accountOptions("fake");
+      await t.call("sendChatMessage", { body: { text: "How many PMs are there?" } });
+      const message = await until(async () => {
+        const last = (await t.call("getChat")).messages.at(-1);
+        return last?.state === "failed" ? last : undefined;
+      });
+      expect(message.error).toContain("does not offer m-missing");
+      expect(message.error).toContain("Log in in Settings > Accounts");
+    } finally {
+      await t.close();
+    }
+  });
+
   it("shows the provider's message when the session cannot start", async () => {
     const t = await setup(() => [
       [...init(), { expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", error: { code: -32602, message: "Invalid params: model not found: opencode/qwen4-max-free", data: { providerId: "opencode", modelId: "opencode/qwen4-max-free" } } } }],

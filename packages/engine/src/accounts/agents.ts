@@ -70,6 +70,19 @@ async function writeFileAtomic(path: string, content: string): Promise<void> {
   }
 }
 
+function providerName(provider: string): string {
+  return provider.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+export function offeredModels(models: string[], providers: string[]): string[] {
+  const names: string[] = providers.map(providerName).filter(Boolean);
+  if (!names.length) return [];
+  return models.filter((model) => {
+    const prefix: string = (model.split("/")[0] ?? "").toLowerCase();
+    return names.includes(prefix);
+  });
+}
+
 async function writeFileAsAtomic(user: string, root: string, rel: string, content: string): Promise<void> {
   const current: string | null = await readFileAs(user, root, rel).catch((error: unknown) => {
     if (error instanceof FsAsError && error.reason === "missing") return null;

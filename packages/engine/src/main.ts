@@ -7,13 +7,13 @@ import { join, relative } from "node:path";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
 import { appName, assistantAgentId, BuiltInHarness, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, Hue, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
-import { listOptions, satisfies } from "@pecore/agents";
+import { connectedProviders, listOptions, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
 import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, WhyView } from "@pecore/schemas";
 import type { AccountDiscovery } from "@pecore/schemas";
 import { HttpError } from "./api/server";
 import type { CompleteProjectImportBody, ExportProjectBody, ExportProjectResult, ImportProjectBody, ImportProjectPreview, ImportProjectResult } from "@pecore/schemas";
-import { AgentServices, protectedUser, spawnFor } from "./accounts/agents";
+import { AgentServices, offeredModels, protectedUser, spawnFor } from "./accounts/agents";
 import type { AgentPaths, LoginInfo } from "./accounts/agents";
 import { atlassianSite, checkTrackerBridge, hasTrackerTokens, setMcpHome, TrackerMcpAuthError, TrackerMcpUnavailableError, trackerIdentity } from "./accounts/atlassian";
 import { activeJiraAccount } from "./accounts/jira";
@@ -916,6 +916,10 @@ export class Engine extends EventEmitter {
     });
   }
 
+  async cachedAccountOptions(id: string): Promise<AccountOptions | null> {
+    return this.options.get(id)?.catch(() => null) ?? null;
+  }
+
   private keptOptions(key: string, read: () => Promise<AccountOptions | null>): Promise<AccountOptions | null> {
     const kept: Promise<AccountOptions | null> | undefined = this.options.get(key);
     if (kept) return kept;
@@ -931,12 +935,18 @@ export class Engine extends EventEmitter {
       const connector = await this.agents!.resolve(l.connector);
       await this.agents!.ensureProbeDir(l);
       const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), allowUnknownIdentity: true }).catch(() => null);
-      if (options) return { models: options.models, efforts: options.efforts, ...(options.names ? { names: options.names } : {}) };
+      if (options) {
+        const providers: string[] = connector.providers === null ? [] : await connectedProviders({ connector, login: l, spawn: spawnFor(l.osUser) });
+        const models: string[] = connector.providers !== null && (providers.length > 0 || l.osUser === protectedUser)
+          ? offeredModels(options.models, providers) : options.models;
+        return { models, efforts: options.efforts, ...(options.names ? { names: options.names } : {}) };
+      }
     }
     return null;
   }
 
   private async readModelEfforts(id: string, model: string, models: string[]): Promise<string[] | null> {
+    if (!models.includes(model)) return null;
     for (const l of ((await this.agents?.logins()) ?? []).filter((x) => x.account === id)) {
       const connector = await this.agents!.resolve(l.connector);
       await this.agents!.ensureProbeDir(l);

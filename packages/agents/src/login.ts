@@ -3,7 +3,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Connector } from "@pecore/schemas";
 import { requestTimeoutMs, RpcError } from "./acp/client";
 import { connectorProcess, fill, forPlatform } from "./connectors";
-import { openConnection } from "./session";
+import { closeClient, closeTimeout, openConnection } from "./session";
+import { withLoginStart } from "./start-lock";
 import type { Login, ResolvedConnector, Spawn } from "./types";
 
 export function loginConfigFiles({ connector: c, login, protected: isProtected = false }: { connector: Connector; login: Login; protected?: boolean }): { path: string; content: string }[] {
@@ -86,7 +87,11 @@ type SessionOptions = { sessionId?: string; configOptions?: ConfigOption[]; mode
 type LoginProbeParams = { connector: ResolvedConnector; login: Login; spawn: Spawn };
 export type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean };
 
-export async function probeSession(p: LoginProbeParams & { model?: string }): Promise<SessionProbe> {
+export function probeSession(p: LoginProbeParams & { model?: string }): Promise<SessionProbe> {
+  return withLoginStart(p.login, () => probeSessionUnlocked(p));
+}
+
+async function probeSessionUnlocked(p: LoginProbeParams & { model?: string }): Promise<SessionProbe> {
   const cwd = join(p.login.configDir, "probe");
   const conn = await openConnection({ connector: p.connector, login: p.login, spawn: p.spawn, cwd });
   try {
@@ -125,9 +130,37 @@ export async function probeSession(p: LoginProbeParams & { model?: string }): Pr
     }
     return { state, options, models, defaultModel, modelAvailable };
   } finally {
-    conn.client.endInput();
-    await Promise.race([conn.client.exited, new Promise((r) => setTimeout(r, 2000))]);
-    await conn.client.proc.stop();
+    await closeClient(conn.client, closeTimeout(p.connector));
+  }
+}
+
+async function checkStatus(p: LoginProbeParams, command: string[], field: string): Promise<LoginState> {
+  const { env } = connectorProcess(p.connector, p.login);
+  const proc = await p.spawn({ argv: command.map((arg) => fill(arg, p.connector, { home: p.login.home })), env, cwd: join(p.login.configDir, "probe") });
+  let stdout = "";
+  proc.stdout.on("data", (chunk: Buffer | string) => (stdout += chunk));
+  proc.stderr.on("data", () => undefined);
+  proc.stdin.on("error", () => undefined);
+  proc.stdin.end();
+  const timeout: AbortController = new AbortController();
+  try {
+    const exit = await Promise.race([proc.exited, delay(requestTimeoutMs, null, { signal: timeout.signal })]);
+    if (exit === null) await proc.stop();
+    let value: unknown;
+    try {
+      value = JSON.parse(stdout);
+    } catch {
+      return { state: "unknown" };
+    }
+    if (!value || typeof value !== "object") return { state: "unknown" };
+    const record = value as Record<string, unknown>;
+    if (typeof record[field] !== "boolean") return { state: "unknown" };
+    if (!record[field]) return { state: "logged_out" };
+    const email: string = typeof record.email === "string" ? record.email : "";
+    const plan: string | undefined = typeof record.subscriptionType === "string" && record.subscriptionType ? record.subscriptionType : undefined;
+    return { state: "logged_in", email, ...(plan ? { plan } : {}) };
+  } finally {
+    timeout.abort();
   }
 }
 
@@ -201,7 +234,11 @@ async function checkModels(p: LoginProbeParams): Promise<LoginState> {
 
 export async function checkLogin(p: LoginProbeParams): Promise<LoginState> {
   if (p.connector.loginCheck.kind === "models") return checkModels(p);
-  const { identityCommand, identityLoggedOutText } = p.connector;
+  const { identityCommand, identityLoggedOutText, identityField } = p.connector;
+  if (identityCommand && identityField) {
+    const status: LoginState = await checkStatus(p, identityCommand, identityField).catch((): LoginState => ({ state: "unknown" }));
+    if (status.state !== "unknown") return status;
+  }
   if (!identityCommand || !identityLoggedOutText) return (await probeSession(p)).state;
   const state: LoginState = await probeSession(p).then((probe) => probe.state, () => ({ state: "unknown" }));
   if (state.state !== "unknown") return state;

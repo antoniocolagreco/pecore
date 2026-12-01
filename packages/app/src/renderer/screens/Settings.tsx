@@ -66,7 +66,7 @@ function Issues({ issues }: { issues: { path: PropertyKey[]; message: string }[]
   return <>{issues?.map((issue, index) => <ErrorText key={index} error={issue.path.join(".") + ": " + issue.message} />)}</>;
 }
 
-const stateText: Record<string, string> = { logged_out: "Logged out", not_installed: "Not installed", no_models: "No models", error: "Error", unknown: "Unknown", coming_soon: "Coming soon" };
+const stateText: Record<string, string> = { logged_out: "Logged out", not_installed: "Not installed", no_models: "No models", no_provider: "No provider", error: "Error", unknown: "Unknown", coming_soon: "Coming soon" };
 
 function details(parts: (string | null | undefined)[]): ReactNode {
   const shown: string[] = parts.filter((part): part is string => !!part);
@@ -91,7 +91,7 @@ function loginDetail(login: LoginView, name: string, state: string): ReactNode {
   const parts: (string | null | undefined)[] = [];
   if (login.email) parts.push(login.email, login.plan);
   else if (login.providers?.length) parts.push(login.providers.join(", "));
-  else if (state === "no_models") parts.push(`Open ${name} and set up a model provider, then check again.`);
+  else if (state === "no_models" || state === "no_provider") parts.push(`Open ${name} and set up a model provider, then check again.`);
   else if (state === "logged_out" && login.defaultDir) parts.push(`Log in with ${name} on this computer, then check again.`);
   return details(parts);
 }
@@ -101,12 +101,12 @@ function stateBadge(state: string): ReactNode {
   if (state === "unchecked" || state === "not_checked") return <Badge>Not checked</Badge>;
   if (state === "logged_in") return <StatusDot label="Logged in" />;
   const text: string = stateText[state] ?? state;
-  if (state === "logged_out" || state === "error" || state === "no_models") return <Badge tone="danger" dot>{text}</Badge>;
+  if (state === "logged_out" || state === "error" || state === "no_models" || state === "no_provider") return <Badge tone="danger" dot>{text}</Badge>;
   return <Badge>{text}</Badge>;
 }
 
 function canLogIn(state: string, checking: boolean): boolean {
-  return !checking && (state === "logged_out" || state === "no_models");
+  return !checking && (state === "logged_out" || state === "no_models" || state === "no_provider");
 }
 
 function initials(name: string): string {
@@ -294,7 +294,8 @@ function LoginControls({ id, title, description, actions, children, accounts, st
           if (!items.length) return <AccountRow key={account.id} name={name} logo={harnessLogo(account.connector)} detail={logins.loading ? "Loading…" : "No login found."} state={enabled ? "unknown" : "disabled"} actions={null}
             enabled={enabled} switchLabel={`Enable ${name}`} onEnabledChange={(next) => changeEnabled(account, next)} toggleDisabled={toggleDisabled} muted={!enabled} />;
           return items.map((login) => {
-            const state: string = login.loginCheck === "models" && login.state === "unknown" ? "no_models" : login.state;
+            const state: string = login.loginCheck === "models" && login.state === "logged_in" && Array.isArray(login.providers) && login.providers.length === 0
+              ? "no_provider" : login.loginCheck === "models" && login.state === "unknown" ? "no_models" : login.state;
             const detail: ReactNode = enabled ? loginDetail(login, name, state) : login.email ? details([login.email]) : "";
             return <ModelLoginRow key={login.id} login={login} name={name} detail={detail} state={state}
               checking={checking.has(login.id) || pendingModels.has(account.id)} locked={locked}

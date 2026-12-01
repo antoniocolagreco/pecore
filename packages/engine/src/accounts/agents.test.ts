@@ -10,7 +10,7 @@ import * as acl from "../osuser/acl";
 import { appUser } from "../runners/process";
 import * as processModule from "../runners/process";
 import * as fsAs from "../workdir/fs-as";
-import { AgentServices, protectedUser, spawnFor } from "./agents";
+import { AgentServices, offeredModels, protectedUser, spawnFor } from "./agents";
 import type { LoginInfo } from "./agents";
 
 const saved = process.env.XDG_CONFIG_HOME;
@@ -25,6 +25,13 @@ afterEach(() => {
 function services(home: string): AgentServices {
   return new AgentServices({ connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Settings.parse({}), () => Accounts.parse({ accounts: [] }));
 }
+
+it("offers only the models whose provider the login has connected", () => {
+  const models: string[] = ["opencode/beam-free", "opencode-go/deepseek-v4.1-flash", "openai/gpt-6", "openrouter/qwen/qwen3-max"];
+  expect(offeredModels(models, ["OpenCode Go", "OpenRouter"])).toEqual(["opencode-go/deepseek-v4.1-flash", "openrouter/qwen/qwen3-max"]);
+  expect(offeredModels(models, ["opencode"])).toEqual(["opencode/beam-free"]);
+  expect(offeredModels(models, [])).toEqual([]);
+});
 
 function protectedLogin(home: string): LoginInfo {
   const configDir: string = join(home, "harness", protectedUser, "codex-main");
