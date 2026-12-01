@@ -138,7 +138,7 @@ input.on("line", (line) => {
   if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: {} } });
   else send({ id: message.id, result: { sessionId: "s1", configOptions: [] } });
 });
-input.on("close", () => setTimeout(() => { fs.writeFileSync(${JSON.stringify(marker)}, ""); process.exit(0); }, 2500));
+input.on("close", () => setTimeout(() => { fs.writeFileSync(${JSON.stringify(marker)}, ""); process.exit(0); }, 1000));
 `);
     const connector = resolved({ name: "claude-code", command: [process.execPath, script], loginCheck: { kind: "identity" } });
     expect(await probeSession({ connector, login: probe, spawn: processSpawn() })).toMatchObject({ state: { state: "unknown" } });

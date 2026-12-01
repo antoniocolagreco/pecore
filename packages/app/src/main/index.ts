@@ -224,6 +224,9 @@ async function quit(): Promise<void> {
 		}
 	}
 	quitting = true;
+	for (const window of BrowserWindow.getAllWindows()) window.hide();
+	tray?.destroy();
+	tray = null;
 	await engine?.shutdown(30_000);
 	app.exit(0);
 }

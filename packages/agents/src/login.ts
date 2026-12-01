@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Connector } from "@pecore/schemas";
 import { requestTimeoutMs, RpcError } from "./acp/client";
 import { connectorProcess, fill, forPlatform } from "./connectors";
-import { closeClient, closeTimeout, openConnection, runBefore } from "./session";
+import { closeClient, openConnection, runBefore } from "./session";
 import { withLoginStart } from "./start-lock";
 import type { Login, ResolvedConnector, Spawn } from "./types";
 
@@ -137,7 +137,7 @@ async function probeSessionUnlocked(p: LoginProbeParams & { model?: string }): P
     }
     return { state, options, models, defaultModel, modelAvailable };
   } finally {
-    await closeClient(conn.client, closeTimeout(p.connector));
+    await closeClient(conn.client);
   }
 }
 

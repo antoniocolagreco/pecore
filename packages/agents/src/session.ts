@@ -1,4 +1,4 @@
-import { AcpClient, ExitError, RpcError, TimeoutError, requestTimeoutMs } from "./acp/client";
+import { AcpClient, ExitError, RpcError, TimeoutError } from "./acp/client";
 import type { JsonRpcError } from "./acp/client";
 import { connectorProcess, fill, fillSessionValue, forPlatform, modelVariant } from "./connectors";
 import { classify } from "./errors";
@@ -73,11 +73,9 @@ export async function openConnection(p: { connector: ResolvedConnector; login: L
   }
 }
 
-export function closeTimeout(connector: ResolvedConnector): number {
-  return connector.name === "claude-code" ? requestTimeoutMs : 2000;
-}
+export const closeTimeoutMs = 2000;
 
-export async function closeClient(client: AcpClient, timeoutMs: number = requestTimeoutMs): Promise<void> {
+export async function closeClient(client: AcpClient, timeoutMs: number = closeTimeoutMs): Promise<void> {
   client.endInput();
   const exited: boolean = await Promise.race([
     client.exited.then(() => true),
@@ -89,7 +87,7 @@ export async function closeClient(client: AcpClient, timeoutMs: number = request
 export async function probeImageSupport(p: Pick<StartParams, "connector" | "login" | "spawn" | "cwd">): Promise<boolean> {
   return withLoginStart(p.login, async () => {
     const { client, init } = await openConnection(p);
-    await closeClient(client, closeTimeout(p.connector));
+    await closeClient(client);
     return init.agentCapabilities?.promptCapabilities?.image === true;
   });
 }
