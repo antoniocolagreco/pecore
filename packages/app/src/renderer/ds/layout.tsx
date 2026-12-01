@@ -39,8 +39,8 @@ export function Columns({ children }: { children: ReactNode }) {
   return <div className={s.columns}>{children}</div>;
 }
 
-export function CardGrid({ label, hidden, narrow, children }: { label?: string; hidden?: boolean; narrow?: boolean; children: ReactNode }) {
-  return <ul className={cx(s.cardGrid, narrow && s.narrow)} aria-label={label} aria-hidden={hidden || undefined}>
+export function CardGrid({ label, hidden, narrow, dense, children }: { label?: string; hidden?: boolean; narrow?: boolean; dense?: boolean; children: ReactNode }) {
+  return <ul className={cx(s.cardGrid, narrow && s.narrow, dense && s.dense)} aria-label={label} aria-hidden={hidden || undefined}>
     {Children.map(children, (child) => child === null || child === false ? null : <li>{child}</li>)}
   </ul>;
 }

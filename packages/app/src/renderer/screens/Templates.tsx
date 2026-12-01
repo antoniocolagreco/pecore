@@ -56,7 +56,7 @@ function TemplateList({ type, icons }: { type: DefinitionType; icons: ReadonlyMa
       {templates.loading && !templates.data && <Spinner />}
       {!templates.loading && !templates.error && !entries.length &&
         <EmptyState title={query.length ? `No ${type}s match your search.` : `No ${type} templates.`} />}
-      {entries.length > 0 && <CardGrid label={type === "node" ? "Node templates" : "Recipe templates"}>
+      {entries.length > 0 && <CardGrid dense label={type === "node" ? "Node templates" : "Recipe templates"}>
         {entries.map(({ path, value, errors }) => {
           const definition = object(value);
           const name: string = string(definition.name) || path.slice(dir.length + 1, -5);

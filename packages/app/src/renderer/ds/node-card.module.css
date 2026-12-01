@@ -1,7 +1,7 @@
 .card {
   position: relative;
   display: grid;
-  grid-template-rows: 38px auto;
+  grid-template-rows: var(--control-h-lg) auto;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   align-content: start;
@@ -9,7 +9,7 @@
   box-sizing: border-box;
   width: 120px;
   height: 120px;
-  gap: var(--space-label);
+  gap: var(--space-1);
   padding: var(--space-inline);
   overflow: hidden;
   background: light-dark(var(--control-bg), var(--bg));

@@ -129,10 +129,15 @@ export function Layouts() {
           </LinkCard>
         </CardGrid>
       </Example>
-      <Example caption="Entry: a tile with a description">
-        <Entry link={<a href="#entry" />} media={<NodeCard icon={<SparkIcon size="md" />} title="Write the fix" kind="agent" />}>
-          Writes the change the request asks for.
-        </Entry>
+      <Example caption="Entry in a dense CardGrid: tiles with a description">
+        <CardGrid dense label="Node templates">
+          <Entry link={<a href="#entry" />} media={<NodeCard icon={<SparkIcon size="md" />} title="Write the fix" kind="agent" />}>
+            Writes the change the request asks for.
+          </Entry>
+          <Entry link={<a href="#entry-check" />} media={<NodeCard icon={<SparkIcon size="md" />} title="Cargo Check" kind="command" />}>
+            Type-checks a Rust project with cargo check.
+          </Entry>
+        </CardGrid>
       </Example>
     </Section>
   );

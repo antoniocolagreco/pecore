@@ -116,6 +116,10 @@
   --card-width: var(--card-width-narrow);
 }
 
+.dense {
+  gap: var(--space-gap);
+}
+
 .fieldRow {
   display: grid;
   grid-template-columns: repeat(var(--fields), minmax(0, 1fr)) auto;
