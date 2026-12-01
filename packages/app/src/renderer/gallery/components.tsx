@@ -17,7 +17,6 @@ import { HarnessLogin } from "../components/HarnessLogin";
 import type { HarnessLoginFlow } from "../ds/harness-login";
 import { JobControls } from "../components/JobControls";
 import { JobGraph } from "../ds/job-graph";
-import { SetupBanner } from "../shell/SetupBanner";
 import { Example, Section } from "./foundations";
 import g from "./gallery.module.css";
 
@@ -106,12 +105,6 @@ const flow: HarnessLoginFlow = {
   send: async () => false,
 };
 
-const setupPreview = {
-  harnesses: [{ connector: "claude-code" as const, installed: true }, { connector: "codex" as const, installed: true }, { connector: "opencode" as const, installed: false }],
-  disabled: [],
-  enabled: ["claude-code" as const, "codex" as const],
-};
-
 export function Artifacts() {
   return (
     <Section title="Artifacts and code" note="A diff with risky hunks first, a read-only code snapshot and the artifact viewer for specs, reviews and pull requests.">
@@ -162,7 +155,7 @@ export function Shell() {
   const [query, setQuery] = useState("");
   const [palette, setPalette] = useState(false);
   return (
-    <Section title="Search, setup and login" note="The command palette, the setup banner and the browser login panel.">
+    <Section title="Search and login" note="The command palette and the browser login panel.">
       <Example caption="Search trigger and command palette (click to open)">
         <>
           <SearchTrigger label="Search" shortcut="Ctrl K" onClick={() => setPalette(true)} />
@@ -178,9 +171,6 @@ export function Shell() {
             </CommandSurface>}
           </Dialog>
         </>
-      </Example>
-      <Example caption="Setup banner">
-        <SetupBanner preview={setupPreview} />
       </Example>
       <Example caption="Pi provider picker">
         <ProviderPicker name="Pi" providers={["anthropic", "openai-codex", "github-copilot"]} disabled={false} onPick={() => undefined} onCancel={() => undefined} />

@@ -458,7 +458,6 @@ function MoreComponents() {
         <Example caption="Alerts">
           <div className={g.stack}>
             <Alert tone="accent" title="Accounts were checked">Claude Code and Codex are working.</Alert>
-            <Alert tone="warning" title="Global pause is on" actions={<Button size="sm">Resume all</Button>}>Running jobs hold and queued jobs do not start.</Alert>
             <Alert tone="warning" title="Log in to github.com" actions={<Button size="sm" variant="primary">Log in</Button>}>The project's Git host has no login yet. Logging in adds the account.</Alert>
             <Alert tone="danger" title="Codex is logged out">Jobs that use it wait until you log in again.</Alert>
             <Alert tone="success">PE/CORE set up Claude Code and Codex: 8 profiles added.</Alert>
@@ -467,7 +466,7 @@ function MoreComponents() {
         </Example>
       </Section>
 
-      <Section title="Login panel" note="The Settings rows and the setup banner show this panel. Output stays under Details, Cancel stops the login, and the outcome is an alert.">
+      <Section title="Login panel" note="The Settings rows show this panel. Output stays under Details, Cancel stops the login, and the outcome is an alert.">
         <Example caption="Waiting for the browser">
           <LoginPanel
             show
