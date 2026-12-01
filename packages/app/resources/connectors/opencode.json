@@ -8,9 +8,14 @@
   "sessionConfig": [["mode", "build"], ["model", "{model}"], ["effort", "{effort}"]],
   "reader": "opencode",
   "errors": [{ "pattern": "Free usage limit reached", "in": "error", "kind": "quota" }],
-  "loginCommand": ["{harnessPath}", "auth", "login", "opencode", "--method", "device", "--standalone"],
+  "loginCommand": {
+    "linux": ["sh", "-c", "if [ \"$PECORE_LOGIN_PROVIDER\" = opencode ]; then exec \"$1\" auth login opencode --method device --standalone; fi; export OPENCODE_BIN=\"$1\"; exec script -qefc 'stty cols 200 rows 50; exec \"$OPENCODE_BIN\" auth login \"$PECORE_LOGIN_PROVIDER\" --method key --standalone' /dev/null", "sh", "{harnessPath}"],
+    "darwin": ["sh", "-c", "if [ \"$PECORE_LOGIN_PROVIDER\" = opencode ]; then exec \"$1\" auth login opencode --method device --standalone; fi; exec script -q /dev/null sh -c 'stty cols 200 rows 50; exec \"$0\" auth login \"$PECORE_LOGIN_PROVIDER\" --method key --standalone' \"$1\"", "sh", "{harnessPath}"]
+  },
   "loginUrlPattern": "https://\\S+",
-  "loginReadsCode": false,
+  "loginReadsCode": true,
+  "loginCodeEnd": "\r",
+  "loginProviders": { "command": ["echo", "Providers: opencode, opencode-go"], "pattern": "Providers: (.+)" },
   "providers": {
     "command": ["{harnessPath}", "auth", "list", "--standalone"],
     "pattern": "^(.+?)\\s{2,}\\S.*(?:stored|environment)\\s*$"
