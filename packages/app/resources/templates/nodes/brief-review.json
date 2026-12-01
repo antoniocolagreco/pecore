@@ -1,10 +1,10 @@
 {
-  "name": "approver",
+  "name": "brief-review",
   "tags": ["review"],
   "description": "Classifies each hunk of the job's diff as safe or risky, with a reason, so the human review shows risky hunks first",
   "kind": "agent",
   "agentSession": "new",
-  "prompt": "approver.md",
+  "prompt": "brief-review.md",
   "agent": { "tier": "standard" },
   "outcomes": ["success"],
   "outputs": { "success": "code_analysis" },

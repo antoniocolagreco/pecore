@@ -1,0 +1,16 @@
+{
+  "name": "ruff-check",
+  "tags": ["lint"],
+  "description": "Lint a Python project with Ruff",
+  "kind": "command",
+  "script": "ruff check .",
+  "outcomes": ["success", "failure"],
+  "failOutcomes": ["failure"],
+  "filesAccess": "read",
+  "scratchPaths": [".ruff_cache/**", "**/__pycache__/**"],
+  "outcomeRules": [
+    { "exitCode": 0, "outcome": "success" },
+    { "exitCode": "other", "outcome": "failure" }
+  ],
+  "timeoutSec": 600
+}

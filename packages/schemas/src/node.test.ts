@@ -23,11 +23,11 @@ const githubPr = {
   timeoutSec: 120,
 };
 
-const builder = {
-  name: "builder",
+const writeCode = {
+  name: "write-code",
   description: "Fills the stubs; never edits tests",
   kind: "agent",
-  prompt: "builder.md",
+  prompt: "write-code.md",
   agent: { tier: "strong" },
   outcomes: ["done", "tests_disputed"],
   outputs: { tests_disputed: "feedback" },
@@ -49,11 +49,11 @@ const issues = (value: unknown) => {
 
 describe("node schema", () => {
   it("validates Tracker permissions only on Agent nodes", () => {
-    expect(AgentNode.parse(builder).tracker).toBeUndefined();
-    expect(AgentNode.parse({ ...builder, tracker: { access: "read", account: "atlassian" } }).tracker)
+    expect(AgentNode.parse(writeCode).tracker).toBeUndefined();
+    expect(AgentNode.parse({ ...writeCode, tracker: { access: "read", account: "atlassian" } }).tracker)
       .toEqual({ access: "read", account: "atlassian" });
-    expect(AgentNode.safeParse({ ...builder, tracker: { access: "read-write" } }).success).toBe(false);
-    expect(AgentNode.safeParse({ ...builder, tracker: { access: "none", account: "atlassian" } }).success).toBe(false);
+    expect(AgentNode.safeParse({ ...writeCode, tracker: { access: "read-write" } }).success).toBe(false);
+    expect(AgentNode.safeParse({ ...writeCode, tracker: { access: "none", account: "atlassian" } }).success).toBe(false);
     expect(Node.safeParse({ ...githubPr, tracker: { access: "read", account: "atlassian" } }).success).toBe(false);
   });
 
@@ -64,36 +64,36 @@ describe("node schema", () => {
   });
 
   it("accepts an agent node and fills defaults", () => {
-    const n = Node.parse(builder);
+    const n = Node.parse(writeCode);
     expect(n.kind === "agent" && n.agentSession).toBe("job");
-    const empty: Node = Node.parse({ ...builder, outputs: undefined });
+    const empty: Node = Node.parse({ ...writeCode, outputs: undefined });
     expect(empty.kind === "agent" && empty.outputs).toEqual({});
   });
 
   it("validates agent session values", () => {
     for (const agentSession of ["job", "node", "new"]) {
-      expect(Node.parse({ ...builder, agentSession })).toMatchObject({ agentSession });
+      expect(Node.parse({ ...writeCode, agentSession })).toMatchObject({ agentSession });
     }
-    expect(Node.safeParse({ ...builder, agentSession: "shared" }).success).toBe(false);
+    expect(Node.safeParse({ ...writeCode, agentSession: "shared" }).success).toBe(false);
     expect(Node.safeParse({ ...githubPr, agentSession: "node" }).success).toBe(false);
     expect(Node.safeParse({ ...githubPr, agentContext: "isolated" }).success).toBe(false);
   });
 
   it("gives each outcome at most one output, of a known type, on a known outcome", () => {
-    expect(issues({ ...builder, outputs: { done: "feedback", tests_disputed: "code_review" } })).toEqual([]);
-    expect(issues({ ...builder, outputs: { merged: "feedback" } })).toContain("outputs.merged: merged is not in outcomes");
-    expect(issues({ ...builder, outputs: { done: "risk" } }).length).toBeGreaterThan(0);
-    expect(issues({ ...builder, outputs: { done: ["feedback", "spec"] } }).length).toBeGreaterThan(0);
+    expect(issues({ ...writeCode, outputs: { done: "feedback", tests_disputed: "code_review" } })).toEqual([]);
+    expect(issues({ ...writeCode, outputs: { merged: "feedback" } })).toContain("outputs.merged: merged is not in outcomes");
+    expect(issues({ ...writeCode, outputs: { done: "risk" } }).length).toBeGreaterThan(0);
+    expect(issues({ ...writeCode, outputs: { done: ["feedback", "spec"] } }).length).toBeGreaterThan(0);
   });
 
   it("declares inputs only on commands", () => {
-    expect(issues({ ...builder, inputs: ["spec"] }).length).toBeGreaterThan(0);
+    expect(issues({ ...writeCode, inputs: ["spec"] }).length).toBeGreaterThan(0);
     expect(issues({ ...review, inputs: ["diff"] }).length).toBeGreaterThan(0);
     expect(issues({ ...githubPr, optionalInputs: ["spec"] })).toContain("optionalInputs.0: spec is already a required input");
   });
 
   it("drops the agent output schema", () => {
-    expect(issues({ ...builder, outputSchema: { type: "object" } }).length).toBeGreaterThan(0);
+    expect(issues({ ...writeCode, outputSchema: { type: "object" } }).length).toBeGreaterThan(0);
   });
 
   it("allows repeat checks only with an account", () => {
@@ -137,15 +137,15 @@ describe("node schema", () => {
   });
 
   it("requires exactly one of tier and profiles on agent nodes", () => {
-    expect(issues({ ...builder, agent: {} })).toContain("agent: exactly one of tier and profiles");
+    expect(issues({ ...writeCode, agent: {} })).toContain("agent: exactly one of tier and profiles");
   });
 
   it("rejects unknown fields", () => {
-    expect(issues({ ...builder, colour: "red" }).length).toBeGreaterThan(0);
+    expect(issues({ ...writeCode, colour: "red" }).length).toBeGreaterThan(0);
   });
 
   it("lists the outputs the engine adds", () => {
-    expect(automaticOutputs(Node.parse(builder))).toEqual(["diff"]);
+    expect(automaticOutputs(Node.parse(writeCode))).toEqual(["diff"]);
     expect(automaticOutputs(Node.parse(githubPr))).toEqual([]);
     expect(automaticOutputs(Node.parse(review))).toEqual([]);
   });

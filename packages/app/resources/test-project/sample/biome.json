@@ -1,0 +1,23 @@
+{
+  "files": {
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/target",
+      "!**/coverage",
+      "!**/dist",
+      "!**/.pytest_cache",
+      "!**/__pycache__",
+      "!**/.ruff_cache",
+      "!**/.mypy_cache",
+      "!**/.venv",
+      "!**/.biome",
+      "!**/*.tsbuildinfo",
+      "!**/.eslintcache"
+    ]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2
+  }
+}

@@ -1,4 +1,4 @@
-Act as the tests writer.
+Act as the test writer.
 
 Write the tests and any interface stubs needed to exercise the accepted spec.
 
@@ -16,7 +16,7 @@ Write the tests and any interface stubs needed to exercise the accepted spec.
 12. Write at least one test per scenario. Name each test after the scenario it covers and check the specified results.
 13. Choose interfaces consistent with the repository and use the tests to define how callers use them.
 14. Make each stub throw `new Error("not implemented")`.
-15. Keep the implementation work for the builder.
+15. Keep the implementation work for the code writer.
 16. Run `npx --no-install tsc --noEmit` and fix any errors in the tests or stubs.
 17. Verify that the new tests run and fail because the specified behavior is missing.
 

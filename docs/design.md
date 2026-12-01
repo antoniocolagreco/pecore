@@ -71,7 +71,7 @@ What none of them offers together:
 *   **G3. Portable delivery.** Open PR and project setup select their implementation from forge definitions. The same recipe delivers to GitHub, GitLab, private Git and CodeCommit. A local-only recipe can end with a commit.
 *   **G4. Every operation is a node.** Agents, checks, human reviews, commit, rebase, push and PR/MR are nodes. A recipe can put a human review before the commit node. The engine handles only workdirs, job branches, and clone and fetch of the project's remote with the project's account: it creates workdirs and branches when a job needs them, removes workdirs when the job ends `succeeded` or `not_delivered` (or, for a failed or stopped job, when it is archived or deleted) and branches when the job is deleted.
 *   **G5. Shared templates.** Templates holds node and recipe definitions. A project saves its chosen recipe names, variables and account bindings. A job saves its JobRequest and its hash, the recipe, node definitions, prompt and script contents, and their hashes at creation. Saving a template affects jobs created after the save.
-*   **G6. Several providers at once.** One job can run agents from at least three different harnesses (for example Claude Code builder, Codex reviewer, opencode with a DeepSeek model for tests). Verified by an end-to-end test of the `feature` recipe with three harnesses.
+*   **G6. Several providers at once.** One job can run agents from at least three different harnesses (for example Claude Code for Write Code, Codex for Review Code, opencode with a DeepSeek model for Write Tests). Verified by an end-to-end test of the `feature` recipe with three harnesses.
 *   **G7. Parallel jobs with waits, not failures.** The number of parallel jobs and agents is configuration. A job that hits a quota, rate limit, concurrency limit, network outage or expired login enters a visible waiting state with a reason from a fixed list (4.3), and resumes when the cause clears. It does not fail for those reasons. Verified per built-in connector with recorded ACP traffic of quota, rate limit and auth errors (section 5).
 *   **G8. Self-contained projects.** A project directory holds definitions, knowledge and a database with job history, artifacts and logs. The GUI, Assistant and CLI can share a project without its clone or workdirs. History is optional. Only the CLI can explicitly include attempt logs (section 8). A project can link one remote and one account. The engine uses that account and the configured node to create a new remote.
 *   **G9. Stacked jobs.** An order larger than one ticket becomes a set of tickets with dependencies. A child starts from the SHA produced when the parent completes a node marked Unblock child jobs. The recipe's rebase path realigns the child when the parent provides a new SHA or merges.
@@ -177,8 +177,8 @@ Project Settings shows the fixed project ID and lets the user edit the name, bas
 *   **Then**:
     1.  The Assistant passes the order to progetto-1's Project Manager, which reads the issue, picks the recipe and starts a job.
     2.  The engine creates a workdir and branch.
-    3.  The spec reviewer checks the request's spec against the code and completes it; the tests node writes a failing test; the builder fixes the code.
-    4.  Checks pass on the workdir content; the code reviewer approves; the user approves in the human review node.
+    3.  Review Spec checks the request's spec against the code and completes it; Write Tests writes a failing test; Write Code fixes the code.
+    4.  Checks pass on the workdir content; Review Code approves; the user approves in the human review node.
     5.  Git Commit commits, Git Push pushes with `account-1`, Open PR opens the GitHub pull request and the ticket Agent posts its link.
     6.  The engine removes the workdir.
 
@@ -337,7 +337,7 @@ Fields by kind:
     *   `agent`: the tier or profiles and provider exclusions the template carries. The template uses Default Agent. The recipe can assign a different card to a step.
     *   The agent returns `{ "outcome": "<outcome>", "output": <value> }` in its final message. The prompt includes the schema. The outcome determines whether `output` is required and which type it holds (5.8).
     *   `knowledge`: names of the project's knowledge files the node receives, for example `["architecture.md", "naming.md"]`. Node templates are shared, so the node editor offers the knowledge file names found in all projects; each project gives its own file with that name, and a project without it gives nothing.
-    *   `agentSession` selects Job, Node or New (`job`, `node`, `new`). Job is the default. The shipped Code Reviewer and Approver use New.
+    *   `agentSession` selects Job, Node or New (`job`, `node`, `new`). Job is the default. The shipped Review Code and Brief Review use New.
 *   **`human`**
     *   `interface`: the component the person uses to respond, from a list the app can extend:
         *   `decision` asks a question in Notifications and shows what the node reads.
@@ -352,7 +352,7 @@ Fields by kind:
 
 One folder, `PECORE_HOME/test/repo/`, is shared by every test. `test/` belongs to the app user; the project user creates `repo/` inside it, like a job worktree, because Git refuses a repository owned by another user. The engine creates it on first use as a Git repository with the sample project shipped in `resources/test-project/sample/`, runs the node in it as the project user, and keeps its changes between runs. The engine's Git commands on that folder run as the project user too, so its metadata never executes as the app user. Switching protected mode stops a running test and resets the folder; a `repo/` owned by the other user is removed and created again by the new one. Reset stops a running test, removes the folder's contents except `node_modules/`, copies the sample again and makes its initial commit, so commits and deleted files are undone. A folder made from an older sample, without the `refs/pecore/sample` ref, is replaced on the next run.
 
-The sample is a small TypeScript and Rust project, so shipped nodes without external account access can be tested: Typecheck, ESLint, Vitest (with the `unit` project for the suite parameter), Tests Fail Check, Cargo Check, Cargo Clippy and Cargo Test pass on it and fail when its code breaks. After the initial commit, recorded as `refs/pecore/sample`, the engine commits `resources/test-project/upstream/` on a branch `upstream`, which changes the greeting line, and checks out `main` again. Each test uses that commit as `{job.base}` and the initial commit as `{job.oldBase}`, so Git Rebase succeeds on an untouched folder and returns `rebase_conflict` after an edit of the same line, which Resolve Conflicts can then fix. When the folder is created, the engine runs `npm ci --ignore-scripts` as the project user and records the lockfile hash in `node_modules/.pecore-sample`; Reset keeps `node_modules/` and installs again only when the lockfile changed. A failed install does not block tests: the panel shows why on each result, and Reset fails with the reason until an install succeeds. Rust needs no download. The panel shows the outcome, output artifacts, attempt log and the file changes of the run. Commands with an account keep the Test tab and explain that they can act on real remotes. The tab has no Run button. Agent nodes with tracker access cannot be tested: they fail with a clear message instead of running without their tracker tools. Tests never use a project's repository, workdir or database. A test has no remote repository and no ticket, so `{project.repo.url}`, `{project.repo.owner}`, `{project.repo.name}` and `{ticket.id}` have no value there. `{job.commit}` is the sample commit at the start of the test.
+The sample is a small TypeScript, Rust and Python project, so shipped nodes without external account access can be tested: Typecheck, ESLint, Biome Check, Prettier Check, Vitest, Cargo Check, Cargo Clippy, Cargo Fmt Check, Cargo Test, Ruff Check, Ruff Format Check, Mypy and Pytest pass on it and fail when its code breaks. Vitest Fails, Pytest Fails and Cargo Tests Fail run on the same sample and return `failure` while its tests pass; they return `success` only after a change makes at least one test fail. After the initial commit, recorded as `refs/pecore/sample`, the engine commits `resources/test-project/upstream/` on a branch `upstream`, which changes the greeting line, and checks out `main` again. Each test uses that commit as `{job.base}` and the initial commit as `{job.oldBase}`, so Git Rebase succeeds on an untouched folder and returns `rebase_conflict` after an edit of the same line, which Resolve Conflicts can then fix. When the folder is created, the engine runs `npm ci --ignore-scripts` as the project user and records the lockfile hash in `node_modules/.pecore-sample`; Reset keeps `node_modules/` and installs again only when the lockfile changed. A failed install does not block tests: the panel shows why on each result, and Reset fails with the reason until an install succeeds. Rust needs no download, and the Python nodes need `ruff`, `mypy` and `pytest` installed. The panel shows the outcome, output artifacts, attempt log and the file changes of the run. Commands with an account keep the Test tab and explain that they can act on real remotes. The tab has no Run button. Agent nodes with tracker access cannot be tested: they fail with a clear message instead of running without their tracker tools. Tests never use a project's repository, workdir or database. A test has no remote repository and no ticket, so `{project.repo.url}`, `{project.repo.owner}`, `{project.repo.name}` and `{ticket.id}` have no value there. `{job.commit}` is the sample commit at the start of the test.
 
 Placeholders in prompts and repeat and merge check argument arrays use plain substitution. Command scripts receive them only as environment variables (3.1). They include `{params.<name>}`, `{job.id}`, `{job.title}`, `{job.branch}`, `{job.base}` (the required base commit), `{job.oldBase}` (the previous base commit), `{job.target}` (the delivery branch, see 4.6), `{job.commit}` (the latest `sha`), `{ticket.id}` (the ticket ID at its source, if present), `{workdir}`, `{project.repoDir}`, `{project.repo.url}`, `{project.repo.owner}` and `{project.repo.name}`.
 
@@ -385,15 +385,15 @@ Use Write PR to draft the request and Open PR to publish it. To wait for CI, con
     { "from": "pr", "on": "failure", "result": "failed" }
   ],
   "nodes": {
-    "spec":    { "use": "spec-reviewer" },
-    "tests":   { "use": "tests-writer", "reads": ["spec", "tests-check", "code"] },
+    "spec":    { "use": "review-spec" },
+    "tests":   { "use": "write-tests", "reads": ["spec", "tests-check", "code"] },
     "tests-check": { "use": "typecheck" },
-    "code":    { "use": "builder", "reads": ["spec", "lint", "types", "test", "review", "human"] },
+    "code":    { "use": "write-code", "reads": ["spec", "lint", "types", "test", "review", "human"] },
     "lint":    { "use": "eslint" },
     "types":   { "use": "typecheck" },
     "test":    { "use": "vitest", "params": { "suite": "unit" } },
-    "review":  { "use": "code-reviewer", "reads": ["spec", "lint", "types", "test"], "agent": { "providerNot": ["code"] } },
-    "approve": { "use": "approver", "reads": ["spec", "review"] },
+    "review":  { "use": "review-code", "reads": ["spec", "lint", "types", "test"], "agent": { "providerNot": ["code"] } },
+    "approve": { "use": "brief-review", "reads": ["spec", "review"] },
     "human":   { "use": "human-code-review", "reads": ["approve"] },
     "commit":  { "use": "git-commit", "requires": ["lint", "types", "test", "human"] },
     "rebase":  { "use": "git-rebase" },
@@ -454,8 +454,8 @@ Notes on the example:
 
 *   `git-rebase` stashes uncommitted changes including untracked files, runs `git rebase --onto {job.base} {job.oldBase}` and restores the changes. `--onto` moves only the job's own commits, so after a squash merge of the parent its original commits are not replayed. A conflict at any step gives the outcome `rebase_conflict`.
 *   After a rebase the job runs again through `commit`, `push` and `pr`. `git-commit` with nothing new to commit ends with `success` on the current commit. `git-push` pushes `{job.commit}` with `--force-with-lease`; its probe compares the remote branch head with `{job.commit}`, so a rebased commit is always pushed. `github-pr` finds the existing PR through its probe and does not open a second one (4.8).
-*   Tests Writer writes tests named after the BDD scenarios and stubs for any new interfaces. TypeScript checks the tests and stubs. Builder fills the stubs and leaves the tests unchanged.
-*   `spec: rejected` means the spec reviewer found that the request cannot be implemented as specified; the job ends and the reason is the `feedback` output of `rejected`. `code: tests_disputed` means the builder reports a test as wrong; the job goes back to the tests node, which reads `code` and so receives the builder's `feedback` with the reason.
+*   Write Tests writes tests named after the BDD scenarios and stubs for any new interfaces. TypeScript checks the tests and stubs. Write Code fills the stubs and leaves the tests unchanged.
+*   `spec: rejected` means Review Spec found that the request cannot be implemented as specified; the job ends and the reason is the `feedback` output of `rejected`. `code: tests_disputed` means Write Code reports a test as wrong; the job goes back to the tests node, which reads `code` and so receives Write Code's `feedback` with the reason.
 *   The connections to End give `human:rejected` the result `not_delivered` and `pr:failure` the result `failed`.
 
 #### 3.3 Artifacts
@@ -470,20 +470,20 @@ Each artifact type has one purpose. The recipe connects a Command input only to 
 
 | Type | Structure | Examples in the default templates |
 |---|---|---|
-| `spec` | `feature`, `scenarios[]` with `name`, `given[]`, `when`, `then[]` and optional `examples[]` | Spec Reviewer |
+| `spec` | `feature`, `scenarios[]` with `name`, `given[]`, `when`, `then[]` and optional `examples[]` | Write Spec and Review Spec |
 | `diff` | Git patch | Engine after a node that can edit files |
-| `code_review` | `body` and `comments[]` with `file`, a `line` or `hunk`, and `text` | Code Reviewer and Human Code Review |
-| `code_analysis` | `summary` and `hunks[]` with `file`, `hunk`, `level` (risky or safe), and `text` | Approver |
+| `code_review` | `body` and `comments[]` with `file`, a `line` or `hunk`, and `text` | Review Code and Human Code Review |
+| `code_analysis` | `summary` and `hunks[]` with `file`, `hunk`, `level` (risky or safe), and `text` | Brief Review |
 | `sha` | Commit SHA | Git Commit |
 | `pull_request` | `title`, `body` and optional `url` | Write PR drafts it, GitHub PR and GitLab MR add the URL |
-| `feedback` | Text for whoever needs to revise work | Spec Reviewer rejection, disputed tests, conflict resolution |
+| `feedback` | Text for whoever needs to revise work | Review Spec rejection, disputed tests, conflict resolution |
 | `log` | Execution output | Commands and CI reports |
 
 Job attachments are stored separately from node outputs. Agents receive a workdir copy of each attachment with its path listed in the prompt.
 
 The engine uses the latest `sha` as the job commit. PR delivery uses the published `pull_request.url`. Branch delivery uses the job's branch.
 
-Tests Writer names at least one test after each BDD scenario. Builder implements the interfaces exercised by those tests. Code Reviewer checks that each scenario has a test and that the code meets the spec. Approver explains the behaviour of every hunk for the human reviewer.
+Write Tests names at least one test after each BDD scenario. Write Code implements the interfaces exercised by those tests. Review Code checks that each scenario has a test and that the code meets the spec. Brief Review explains the behaviour of every hunk for the human reviewer.
 
 A node follows its regular outcomes when reached.
 
@@ -575,7 +575,7 @@ Pause waits for the running node run to finish, then holds. Play moves a paused 
 
 #### 4.2 Graph rules
 
-*   **Start** receives the job's `JobRequest` as its document and runs nothing. The request holds the title, the complete body and the optional tracker ID. Job creation stores the request, its SHA-256 hash and the generated inputs. The job runs `start` first, which is Spec Reviewer in every shipped recipe. The tracker ID is used for tracker actions.
+*   **Start** receives the job's `JobRequest` as its document and runs nothing. The request holds the title, the complete body and the optional tracker ID. Job creation stores the request, its SHA-256 hash and the generated inputs. The job runs `start` first, which is Review Spec in every shipped recipe. The tracker ID is used for tracker actions.
 *   **One node at a time**: a job has one workdir and runs one node at a time (4.5).
 *   **Edges**: when a node run ends with an outcome, the edge `from` that node `on` that outcome starts its target. The validator rejects two edges with the same `from` and `on`.
 *   **End**: a step outcome either continues along an edge or reaches End with the result recorded in `ends`. The empty recipe goes directly from Start to End and succeeds. A recipe with steps needs at least one connection to End. An unrouted outcome in an explicit recipe is a validation error.
@@ -595,7 +595,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 
 Node run waiting reasons: `concurrency`, `quota`, `rate_limit`, `human`, `services`, `round_limit`, `network` (a probe or forge command could not reach the forge), `auth` (a harness or tool login expired or does not match the account; the user is notified and the run continues after a new login), `disk` (free disk below the threshold, Risks & Limits), `node_wait` (a periodic check returned `pending`). A `queued` job stores its own waiting reason on the job: `parent_job`, `parent_failed` (4.6), `concurrency`, `disk` (before its workdir is created), or `network` and `auth` (the fetch of its base branch at start failed; retried with the backoff of 4.7). An `auth` wait also records the account id, the OS user of the login (3.4), and whether the login belongs to a harness or to a forge or service tool. Failure reasons: `HARNESS_ERROR`, `TIMEOUT`, `INVALID_OUTPUT`, `READ_ONLY_VIOLATION`, `PROCESS_KILLED`, `COMMAND_NOT_FOUND`.
 
-Approver, Tests Writer and Write PR have one recipe outcome, `success`, because they have one usable result and no alternate branch. Harness errors and invalid results use the existing attempt, wait and failure rules.
+Brief Review, Write Tests, Write Spec and Write PR have one recipe outcome, `success`, because they have one usable result and no alternate branch. Harness errors and invalid results use the existing attempt, wait and failure rules.
 
 A job waiting for a human, a quota, a login or a periodic check releases its pool units (4.7) and takes them again when it runs.
 
@@ -777,7 +777,7 @@ Each built-in connector ships with recorded ACP traffic of these cases, used by 
 
 #### 5.8 Prompt and output
 
-*   The engine sends the prompt as the text of `session/prompt` and records it in the attempt log. The prompt includes the job request, current diff, read artifacts and knowledge documents under their own headings. It lists worktree paths for the selected original files, including images. Spec Reviewer uses these inputs without fetching the ticket or web pages again. The prompt includes the JSON Schema built from the node's `outcomes` and `outputs`.
+*   The engine sends the prompt as the text of `session/prompt` and records it in the attempt log. The prompt includes the job request, current diff, read artifacts and knowledge documents under their own headings. It lists worktree paths for the selected original files, including images. Review Spec uses these inputs without fetching the ticket or web pages again. The prompt includes the JSON Schema built from the node's `outcomes` and `outputs`.
 *   The agent ends its turn with a final message containing only its result or question. The engine reads the last ACP message, accepts a plain JSON object or one JSON code fence, and validates it with Zod. Missing or invalid JSON follows the correction flow in 5.4. Each correction includes the expected shape again.
 
 #### 5.9 Logins
@@ -833,7 +833,7 @@ Recipes can perform the external actions they define. In Project Manager chat, a
 *   GitHub uses `gh` and GitLab uses `glab`. Jira uses Atlassian Rovo MCP or the active Atlassian CLI login. Jira custom fields use Rovo. Linear uses its MCP server, with the read-only endpoint for reads. The app reaches both MCP servers with its own Streamable HTTP client and OAuth provider: an explicit Log in opens the browser, while status checks and tracker calls only use or refresh stored tokens and never start OAuth. A Jira call resolves a site host or URL to its Cloud ID; a link's site wins and an explicit site that does not match the link is refused. An unlinked call uses the account's saved site, the explicit site, or the only accessible site. When no MCP account can be used and the active CLI reaches the requested site, an automatic Jira call uses the CLI. A ticket read with its comments returns its linked tickets.
 *   Import accepts Agent, Command and Human nodes. An archive with another node kind is refused.
 *   Bug Fix to PR uses a final Agent to check for an existing delivery comment before posting the PR link and to move the ticket to In review when applicable. Without a ticket it finishes successfully.
-*   Post delivery (`post-delivery-to-ticket`) is an Agent node with tracker access. It is not a Command and has no Files Access or Account Access.
+*   Link PR on Ticket (`link-pr-on-ticket`) is an Agent node with tracker access. It is not a Command and has no Files Access or Account Access.
 
 ### 8. Security
 
@@ -1388,11 +1388,12 @@ Stored in the repository under `packages/app/resources/` and bundled with the ap
 
 | File | What and why |
 |---|---|
-| `templates/nodes/spec-reviewer.json` + `.md` | checks the request's spec against the code, completes its acceptance criteria, test cases and interfaces, asks when a decision is missing, or rejects with the reason |
-| `templates/nodes/tests-writer.json` + `.md` | writes tests and stubs that throw "not implemented" |
-| `templates/nodes/builder.json` + `.md` | fills the stubs; never edits tests |
-| `templates/nodes/code-reviewer.json` + `.md` | writes `code_review` |
-| `templates/nodes/approver.json` + `.md` | writes `code_analysis` with one item per hunk, level `safe` or `risky` |
+| `templates/nodes/write-spec.json` + `.md` | writes the spec from the job request, which carries the ticket content, and the code; acceptance criteria, test cases and interfaces go into the feature and its scenarios |
+| `templates/nodes/review-spec.json` + `.md` | checks the request's spec against the code, completes its acceptance criteria, test cases and interfaces, asks when a decision is missing, or rejects with the reason |
+| `templates/nodes/write-tests.json` + `.md` | writes tests and stubs that throw "not implemented" |
+| `templates/nodes/write-code.json` + `.md` | fills the stubs; never edits tests |
+| `templates/nodes/review-code.json` + `.md` | writes `code_review` |
+| `templates/nodes/brief-review.json` + `.md` | writes `code_analysis` with one item per hunk, level `safe` or `risky` |
 | `templates/nodes/human-code-review.json` | code review interface; outcomes `approved`, `changes_requested`, `rejected`, with a code review on `changes_requested` |
 | `templates/nodes/human-report-review.json` | report review interface; outcomes `approved`, `changes_requested`, `rejected`, with feedback on `changes_requested` |
 | `templates/nodes/git-commit.json` | Files Access Write: commit; `success` also when there is nothing to commit |
@@ -1401,16 +1402,17 @@ Stored in the repository under `packages/app/resources/` and bundled with the ap
 | `templates/nodes/open-pr.json` | portable Command using the project account |
 | `templates/nodes/check-ci.json` | checks the delivered commit using the project account and the node wait |
 | `templates/forges/nodes/` | internal GitHub, GitLab and branch implementations with retry and merge checks |
-| `templates/nodes/typecheck.json`, `eslint.json`, `vitest.json`, `tests-fail-check.json` | TypeScript project checks in the job's workdir |
-| `templates/nodes/cargo-check.json`, `cargo-clippy.json`, `cargo-test.json` | Rust project checks in the job's workdir (G2) |
-| `templates/nodes/post-delivery-to-ticket.json` | Agent that links the delivered pull request to the job's ticket |
+| `templates/nodes/typecheck.json`, `eslint.json`, `biome-check.json`, `prettier-check.json`, `vitest.json`, `vitest-fails.json` | TypeScript project checks in the job's workdir |
+| `templates/nodes/ruff-check.json`, `ruff-format-check.json`, `mypy.json`, `pytest.json`, `pytest-fails.json` | Python project checks in the job's workdir |
+| `templates/nodes/cargo-check.json`, `cargo-clippy.json`, `cargo-fmt-check.json`, `cargo-test.json`, `cargo-tests-fail.json` | Rust project checks in the job's workdir (G2) |
+| `templates/nodes/link-pr-on-ticket.json` | Agent that links the delivered pull request to the job's ticket |
 | `templates/recipes/feature-to-pr.json` | the recipe of 3.2 (shown as "Feature to PR") |
 | `templates/recipes/bugfix-to-pr.json` | shown as "Bug Fix to PR": runs the final ticket Agent after PR delivery and checks that the tests fail before the fix |
 | `templates/recipes/feature-to-local-commit.json` | shown as "Feature to Local Commit": the nodes of `feature-to-pr` up to `git-commit`, with End connections for `commit:success` and `commit:failure` (CUJ 4); its reviewer has no `providerNot`, so it runs with a single provider |
 | `connectors/claude-code.json` | Claude Code connector (Connector file above), the reference example; built in phase 3 |
 | `connectors/codex.json`, `opencode.json` | Codex and opencode connectors; built in phase 6, for G6 |
 | `connectors/pi.json` | pi connector through the `pi-acp` adapter; added after phase 6. `pi auth login` needs a pseudo-terminal, so its login command runs through `script`; pi reports no account identity and lists its models and thinking levels in the ACP session |
-| `test-project/` | `sample/`, the small TypeScript and Rust project copied into `PECORE_HOME/test/repo/` for node tests, and `upstream/`, the files of its newer base for Git Rebase (3.1) |
+| `test-project/` | `sample/`, the small TypeScript, Rust and Python project copied into `PECORE_HOME/test/repo/` for node tests, and `upstream/`, the files of its newer base for Git Rebase (3.1) |
 
 ### Docs
 
@@ -1461,7 +1463,7 @@ Each line closes one entry gate of phase 4 and overrides the earlier text it con
 8.  **Forge choices as data.** `templates/forges/<forge>.json` names, per forge, the clone credential helper, the delivery, comment, repo creation node templates. `projects/defaults.ts` reads it; the engine has no `if github`. A forge may have no credential helper, repo creation (`null`): `git`, a private Git server, uses the user's own Git credentials, delivers the pushed branch (`git-delivery`), skips the ticket comment (`git-no-comment`), and needs an existing repository.
 9.  **Slots while waiting.** A node run holds pool units only while its process runs. Waits for `network`, `auth`, `quota`, `rate_limit` and `human` hold none.
 10. **Stacked jobs.** A child's target while the parent is not merged is the parent's branch; after the merge, the parent's own target. The node completion event that gives the child its base is defined in 4.6. Merge detection runs, while the app runs, for every job that has a delivery (3.3) not yet merged, whatever the state of the job and of its children, using the `pull_request` URL or the branch’s saved commit; the API also runs it on demand for one job.
-11. **Bugfix proof.** `bugfix-to-pr` runs `tests-fail-check` after the tests node: a `vitest` variant whose outcome is `success` when the tests fail as expected and `failure` when they pass unexpectedly. The failure path goes back to the tests node.
+11. **Bugfix proof.** `bugfix-to-pr` runs `vitest-fails` after the tests node: a `vitest` variant whose outcome is `success` when the tests fail as expected and `failure` when they pass unexpectedly. The failure path goes back to the tests node.
 12. **Prerequisites by feature.** First run checks git, and on Linux sudo and setfacl only when protected mode is turned on. `gh`, `glab` and `aws` are checked when an account uses them, Compose when a project has `services` or a services runtime is set.
 13. **Project creation across a restart.** The `project_creation` table records the last finished step. At start, an unfinished creation is shown in Notifications with Retry (continue from the next step) and Cancel (undo the finished steps). The `createRepo` node run waits like any node run (`network`, `auth`).
 14. **Group before relogin.** The admin prompt that turns protected mode on also runs the group and ACL steps for every existing project as root. A project created later, while the app user's session does not have the group yet (`id -Gn`), gets its group step through an admin prompt too; the GUI suggests logging out and in to avoid it.

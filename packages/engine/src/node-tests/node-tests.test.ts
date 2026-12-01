@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import { cp, lstat, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { cp, lstat, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it, vi } from "vitest";
@@ -16,6 +16,8 @@ import * as acl from "../osuser/acl";
 const execFileP = promisify(execFile);
 const fakeAgent = fileURLToPath(new URL("../../../agents/test/fake-agent/agent.mjs", import.meta.url));
 const opencodeConnector = fileURLToPath(new URL("../../../app/resources/connectors/opencode.json", import.meta.url));
+const shippedProject = join(shippedTemplates, "..", "test-project");
+const generatedSampleEntries = new Set(["node_modules", "target", "coverage", "dist", ".pytest_cache", "__pycache__", ".ruff_cache", ".mypy_cache", ".venv", ".biome", ".eslintcache"]);
 
 const init = [{ expect: "initialize" }, { send: { jsonrpc: "2.0", id: "$id", result: { protocolVersion: 1, agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} } } } } }];
 const session = [{ expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "S1" } } }];
@@ -26,7 +28,7 @@ const answer = (value: object) => ({
 const usageAnswer = { send: { jsonrpc: "2.0", id: "$id", result: { stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 20, cachedReadTokens: 0, cachedWriteTokens: 0 } } } };
 
 async function setup(agent = false, opts: {
-  sampleLink?: boolean; existingLink?: boolean; missingSample?: boolean; upstream?: boolean; dependencies?: boolean;
+  sampleLink?: boolean; existingLink?: boolean; missingSample?: boolean; shippedSample?: boolean; upstream?: boolean; dependencies?: boolean;
   connector?: Record<string, unknown>; model?: string; models?: string[]; effort?: string | null; steps?: object[];
 } = {}) {
   const root = await tempDir();
@@ -38,17 +40,28 @@ async function setup(agent = false, opts: {
   await cp(shippedTemplates, templates, { recursive: true });
   if (!opts.missingSample) {
     await mkdir(source, { recursive: true });
-    await writeFile(join(source, "README.md"), "Sample project\n");
-    await writeFile(join(source, "hello.txt"), "hello\n");
-    if (opts.upstream) {
-      await writeFile(join(source, "greeting.txt"), "Hello\n");
-      await mkdir(join(project, "upstream"), { recursive: true });
-      await writeFile(join(project, "upstream", "greeting.txt"), "Hi\n");
-    }
-    if (opts.dependencies) {
-      await writeFile(join(source, ".gitignore"), "node_modules/\n");
-      await writeFile(join(source, "package.json"), "{\"name\":\"sample\",\"private\":true}\n");
-      await writeFile(join(source, "package-lock.json"), "{\"name\":\"sample\",\"lockfileVersion\":3}\n");
+    if (opts.shippedSample) {
+      await cp(join(shippedProject, "sample"), source, {
+        recursive: true, dereference: true,
+        filter: (path) => {
+          const name = basename(path);
+          return !generatedSampleEntries.has(name) && !name.endsWith(".tsbuildinfo");
+        },
+      });
+      if (opts.upstream) await cp(join(shippedProject, "upstream"), join(project, "upstream"), { recursive: true, dereference: true });
+    } else {
+      await writeFile(join(source, "README.md"), "Sample project\n");
+      await writeFile(join(source, "hello.txt"), "hello\n");
+      if (opts.upstream) {
+        await writeFile(join(source, "greeting.txt"), "Hello\n");
+        await mkdir(join(project, "upstream"), { recursive: true });
+        await writeFile(join(project, "upstream", "greeting.txt"), "Hi\n");
+      }
+      if (opts.dependencies) {
+        await writeFile(join(source, ".gitignore"), "node_modules/\n");
+        await writeFile(join(source, "package.json"), "{\"name\":\"sample\",\"private\":true}\n");
+        await writeFile(join(source, "package-lock.json"), "{\"name\":\"sample\",\"lockfileVersion\":3}\n");
+      }
     }
     if (opts.sampleLink) await symlink(project, sampleProject);
     if (opts.existingLink) {
@@ -120,11 +133,70 @@ async function shippedNode(name: string): Promise<Node> {
   return Node.parse(JSON.parse(await readFile(join(shippedTemplates, "nodes", `${name}.json`), "utf8")));
 }
 
-async function fakeNpm(root: string, body: string): Promise<void> {
+async function fakeTool(root: string, name: string, body: string): Promise<void> {
   const bin: string = join(root, "bin");
   await mkdir(bin, { recursive: true });
-  await writeFile(join(bin, "npm"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  await writeFile(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+}
+
+async function fakeNpm(root: string, body: string): Promise<void> {
+  await fakeTool(root, "npm", body);
+}
+
+async function shippedSampleSetup(): Promise<Awaited<ReturnType<typeof setup>>> {
+  const result = await setup(false, { shippedSample: true });
+  await fakeTool(result.root, "npm", "mkdir -p node_modules");
+  return result;
+}
+
+async function runShipped(call: ReturnType<typeof apiClient>, name: string): Promise<NodeTestView> {
+  const { id } = await call("runNodeTest", { body: { node: await shippedNode(name), inputs: {}, sidecars: {} } });
+  return finished(call, id);
+}
+
+async function expectShippedSample(home: string): Promise<void> {
+  const folder: string = join(home, "test", "repo");
+  expect(await readFile(join(folder, "src", "greeting.py"), "utf8")).toContain("def greeting");
+  expect(await readFile(join(folder, "src", "greeting_test.py"), "utf8")).toContain("class GreetingTest");
+  expect(await readFile(join(folder, "pyproject.toml"), "utf8")).toContain("[tool.mypy]");
+  expect(await readFile(join(folder, "pyproject.toml"), "utf8")).not.toContain("files =");
+  expect(await readFile(join(folder, "biome.json"), "utf8")).toContain("\"formatter\"");
+}
+
+function vitestStub(report: string, code: number): string {
+  return [
+    'case "$*" in *--version*) exit 0 ;; esac',
+    'report=""',
+    'for arg in "$@"; do',
+    '  case "$arg" in',
+    '    --outputFile=*) report="${arg#--outputFile=}" ;;',
+    '  esac',
+    'done',
+    '[ -n "$report" ] || exit 1',
+    `printf '%s\\n' '${report}' > "$report"`,
+    `exit ${code}`,
+  ].join("\n");
+}
+
+function pytestStub(xml: string, code: number): string {
+  return [
+    'case "$1" in --version) exit 0 ;; esac',
+    'report=""',
+    'for arg in "$@"; do case "$arg" in --junitxml=*) report="${arg#--junitxml=}" ;; esac; done',
+    '[ -n "$report" ] || exit 1',
+    `printf '%s\\n' '${xml}' > "$report"`,
+    `exit ${code}`,
+  ].join("\n");
+}
+
+function cargoStub(noRunCode: number, output: string, code: number): string {
+  return [
+    '[ "$1" = "test" ] || exit 0',
+    `[ "$2" = "--no-run" ] && exit ${noRunCode}`,
+    `printf '%s\\n' '${output}'`,
+    `exit ${code}`,
+  ].join("\n");
 }
 
 const command = (extra: object = {}) => Node.parse({
@@ -254,6 +326,123 @@ describe("node tests", () => {
       await close();
     }
   });
+
+  it.each([
+    ["biome-check", "npx"],
+    ["prettier-check", "npx"],
+    ["ruff-check", "ruff"],
+    ["ruff-format-check", "ruff"],
+    ["mypy", "mypy"],
+    ["pytest", "pytest"],
+    ["cargo-fmt-check", "cargo"],
+  ] as const)("runs %s on the shipped sample and reports its failure", async (name, tool) => {
+    const { root, home, call, close } = await shippedSampleSetup();
+    try {
+      await fakeTool(root, tool, "exit 0");
+      expect(await runShipped(call, name)).toMatchObject({ state: "completed", outcome: "success" });
+      await expectShippedSample(home);
+      await fakeTool(root, tool, "exit 1");
+      expect(await runShipped(call, name)).toMatchObject({ state: "completed", outcome: "failure" });
+    } finally {
+      vi.unstubAllEnvs();
+      await close();
+    }
+  }, 30_000);
+
+  it("runs Vitest Fails only when at least one test fails", async () => {
+    const { root, home, call, close } = await shippedSampleSetup();
+    const failed = JSON.stringify({ numTotalTests: 2, numFailedTests: 1, testResults: [{ status: "failed", assertionResults: [{ status: "failed", title: "fails when broken", ancestorTitles: ["greeting"], failureMessages: ["AssertionError: expected 1 to be 2"] }] }] });
+    const passed = JSON.stringify({ numTotalTests: 1, numFailedTests: 0, testResults: [{ status: "passed", assertionResults: [{ status: "passed" }] }] });
+    const none = JSON.stringify({ numTotalTests: 0, numFailedTests: 0, testResults: [] });
+    const transform = JSON.stringify({ numTotalTests: 1, numFailedTests: 0, testResults: [{ status: "failed", assertionResults: [] }] });
+    const both = JSON.stringify({ numTotalTests: 2, numFailedTests: 1, testResults: [{ status: "failed", assertionResults: [{ status: "failed" }] }, { status: "failed", assertionResults: [] }] });
+    try {
+      await fakeTool(root, "npx", vitestStub(failed, 1));
+      const failing = await runShipped(call, "vitest-fails");
+      expect(failing).toMatchObject({ state: "completed", outcome: "success" });
+      const log = JSON.stringify(await call("getLog", { params: { id: failing.id }, query: { view: "events" } }));
+      expect(log).toContain("FAIL greeting fails when broken");
+      expect(log).toContain("AssertionError: expected 1 to be 2");
+      await expectShippedSample(home);
+      await fakeTool(root, "npx", vitestStub(passed, 0));
+      const passing = await runShipped(call, "vitest-fails");
+      expect(passing).toMatchObject({ state: "completed", outcome: "failure" });
+      const passLog = JSON.stringify(await call("getLog", { params: { id: passing.id }, query: { view: "events" } }));
+      expect(passLog).toContain("Tests: 1 total, 0 failed");
+      await fakeTool(root, "npx", vitestStub(none, 1));
+      expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+      await fakeTool(root, "npx", vitestStub(transform, 1));
+      expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+      await fakeTool(root, "npx", vitestStub(both, 1));
+      expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+    } finally {
+      vi.unstubAllEnvs();
+      await close();
+    }
+  }, 30_000);
+
+  it("runs Pytest Fails only when at least one test fails", async () => {
+    const { root, home, call, close } = await shippedSampleSetup();
+    const failed = '<testsuites><testsuite failures="1"><testcase><failure message="assert False"/></testcase></testsuite></testsuites>';
+    const passed = '<testsuites><testsuite failures="0"><testcase/></testsuite></testsuites>';
+    const none = '<testsuites><testsuite failures="0" tests="0"/></testsuites>';
+    const broken = '<testsuites><testsuite errors="1"><testcase><error message="SyntaxError"/></testcase></testsuite></testsuites>';
+    try {
+      await fakeTool(root, "pytest", pytestStub(failed, 1));
+      expect(await runShipped(call, "pytest-fails")).toMatchObject({ state: "completed", outcome: "success" });
+      await expectShippedSample(home);
+      await fakeTool(root, "pytest", pytestStub(passed, 0));
+      expect(await runShipped(call, "pytest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+      await fakeTool(root, "pytest", pytestStub(none, 5));
+      expect(await runShipped(call, "pytest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+      await fakeTool(root, "pytest", pytestStub(broken, 2));
+      expect(await runShipped(call, "pytest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+    } finally {
+      vi.unstubAllEnvs();
+      await close();
+    }
+  }, 30_000);
+
+  it("runs Cargo Tests Fail only when at least one test fails", async () => {
+    const { root, home, call, close } = await shippedSampleSetup();
+    const failedOutput = "test tests::adds_two_numbers ... FAILED\nassertion `left == right` failed\n  left: 5\n right: 4\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out";
+    try {
+      await fakeTool(root, "cargo", cargoStub(0, failedOutput, 101));
+      const failing = await runShipped(call, "cargo-tests-fail");
+      expect(failing).toMatchObject({ state: "completed", outcome: "success" });
+      const log = JSON.stringify(await call("getLog", { params: { id: failing.id }, query: { view: "events" } }));
+      expect(log).toContain("test tests::adds_two_numbers ... FAILED");
+      expect(log).toContain("assertion `left == right` failed");
+      await expectShippedSample(home);
+      await fakeTool(root, "cargo", cargoStub(0, "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out", 0));
+      const passing = await runShipped(call, "cargo-tests-fail");
+      expect(passing).toMatchObject({ state: "completed", outcome: "failure" });
+      const passLog = JSON.stringify(await call("getLog", { params: { id: passing.id }, query: { view: "events" } }));
+      expect(passLog).toContain("test result: ok. 1 passed; 0 failed");
+      await fakeTool(root, "cargo", cargoStub(0, "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out", 0));
+      expect(await runShipped(call, "cargo-tests-fail")).toMatchObject({ state: "completed", outcome: "failure" });
+      await fakeTool(root, "cargo", cargoStub(101, "error: could not compile `pecore-sample`", 101));
+      expect(await runShipped(call, "cargo-tests-fail")).toMatchObject({ state: "completed", outcome: "failure" });
+      await fakeTool(root, "cargo", cargoStub(0, "error: could not execute process", 101));
+      expect(await runShipped(call, "cargo-tests-fail")).toMatchObject({ state: "completed", outcome: "failure" });
+    } finally {
+      vi.unstubAllEnvs();
+      await close();
+    }
+  }, 30_000);
+
+  it("runs Mypy with a path when the project has no mypy config", async () => {
+    const { root, home, call, close } = await shippedSampleSetup();
+    try {
+      await fakeTool(root, "mypy", '[ "$1" = "." ] || exit 2\nexit 0');
+      expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
+      await rm(join(home, "test", "repo", "pyproject.toml"));
+      expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
+    } finally {
+      vi.unstubAllEnvs();
+      await close();
+    }
+  }, 30_000);
 
   it("resets after a commit and a deleted file", async () => {
     const { call, close } = await setup();
@@ -845,7 +1034,7 @@ describe("node tests", () => {
     try {
       const first = await call("runNodeTest", { body: { node: command(), inputs: {}, sidecars: {} } });
       expect(await finished(call, first.id)).toMatchObject({
-        state: "completed", notice: expect.stringMatching(/could not be installed[\s\S]*network unreachable/),
+        state: "completed", notice: expect.stringMatching(/could not be installed[\s\S]*Vitest Fails[\s\S]*network unreachable/),
       });
       await expect(call("resetNodeTests")).rejects.toMatchObject({ status: 400, message: expect.stringContaining("network unreachable") });
       await fakeNpm(root, "mkdir -p node_modules");

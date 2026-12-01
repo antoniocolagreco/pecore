@@ -25,7 +25,7 @@ import { Example, Section } from "./foundations";
 import g from "./gallery.module.css";
 
 const paletteNodes: PaletteNode[] = [
-  { name: "spec-reviewer", title: "Spec Reviewer", tags: ["agent", "review"], icon: <SparkIcon size="md" />, kind: "agent" },
+  { name: "review-spec", title: "Review Spec", tags: ["agent", "review"], icon: <SparkIcon size="md" />, kind: "agent" },
   { name: "vitest", title: "Vitest", tags: ["command", "test"], icon: <SparkIcon size="md" />, kind: "command" },
   { name: "human-review", title: "Human Review", tags: ["human"], icon: <SparkIcon size="md" />, kind: "human" },
 ];
@@ -44,7 +44,7 @@ const review: ArchiveReview = {
   projectId: "shop",
   model: "complete",
   files: [{
-    path: "prompts/builder.md",
+    path: "prompts/write-code.md",
     bytes: 1200,
     content: "text",
     modelReviewed: true,
@@ -214,8 +214,8 @@ export function Domain() {
       <div className={g.wide}>
         <Example caption="Node run detail">
           <NodeRunDetail
-            summary={{ title: "builder · Round 1", duration: "2m 10s", state: "completed", outcome: "success", failure: null, waiting: null }}
-            nodeName="builder" icons={undefined} connected
+            summary={{ title: "write-code · Round 1", duration: "2m 10s", state: "completed", outcome: "success", failure: null, waiting: null }}
+            nodeName="write-code" icons={undefined} connected
             earlier={[{ id: "run-0", label: "Round 0 · stale" }]} hasEarlier earlierPages={null} onSelectRun={noop}
             attempts={[{ id: "attempt-1", label: "Attempt 1", profile: "Claude Code", model: "opus", tokens: "12,400 in · 1,830 out", cost: "$0.21", endReason: "success" }]}
             hasAttempts attemptPages={null}

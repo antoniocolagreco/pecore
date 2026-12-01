@@ -1,0 +1,16 @@
+{
+  "name": "pytest",
+  "tags": ["test"],
+  "description": "Run the Python tests with pytest",
+  "kind": "command",
+  "script": "pytest",
+  "outcomes": ["success", "failure"],
+  "failOutcomes": ["failure"],
+  "filesAccess": "read",
+  "scratchPaths": [".pytest_cache/**", "**/__pycache__/**"],
+  "outcomeRules": [
+    { "exitCode": 0, "outcome": "success" },
+    { "exitCode": "other", "outcome": "failure" }
+  ],
+  "timeoutSec": 1800
+}

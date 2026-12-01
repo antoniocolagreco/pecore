@@ -1,0 +1,15 @@
+{
+  "name": "cargo-tests-fail",
+  "tags": ["test"],
+  "description": "Run the Rust tests to check that they fail before the fix.",
+  "kind": "command",
+  "script": "set -e\ncargo test --no-run\nif output=$(cargo test 2>&1); then\n  printf '%s\\n' \"$output\"\n  exit 1\nfi\nprintf '%s\\n' \"$output\"\nprintf '%s\\n' \"$output\" | grep -Eq 'test result: FAILED\\. [0-9]+ passed; [1-9][0-9]* failed'\n",
+  "outcomes": ["success", "failure"],
+  "failOutcomes": ["failure"],
+  "filesAccess": "read",
+  "outcomeRules": [
+    { "exitCode": 0, "outcome": "success" },
+    { "exitCode": "other", "outcome": "failure" }
+  ],
+  "timeoutSec": 3600
+}

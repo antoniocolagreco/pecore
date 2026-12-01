@@ -1,0 +1,15 @@
+{
+  "name": "cargo-fmt-check",
+  "tags": ["rust", "format", "check"],
+  "description": "Check the Rust formatting with cargo fmt",
+  "kind": "command",
+  "script": "cargo fmt --all -- --check",
+  "outcomes": ["success", "failure"],
+  "failOutcomes": ["failure"],
+  "filesAccess": "read",
+  "outcomeRules": [
+    { "exitCode": 0, "outcome": "success" },
+    { "exitCode": "other", "outcome": "failure" }
+  ],
+  "timeoutSec": 1800
+}

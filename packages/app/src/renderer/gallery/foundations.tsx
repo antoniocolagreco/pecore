@@ -575,7 +575,7 @@ export function Surfaces() {
           </div>
         </Example>
         <Example caption="Definition icon field">
-          <DefinitionIconField icons={undefined} type="node" name="builder" value={icon} disabled={false} onChange={setIcon} />
+          <DefinitionIconField icons={undefined} type="node" name="write-code" value={icon} disabled={false} onChange={setIcon} />
         </Example>
       </div>
       <Example caption="Agent card">

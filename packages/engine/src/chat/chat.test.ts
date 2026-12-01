@@ -721,11 +721,11 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       await answer(cancelled, "cancel");
       await expect(answer(cancelled, "approve")).rejects.toThrow("no longer pending");
       const stale: string = await propose("Reviewer");
-      expect((await run("update_agent", { ...params, name: "Code Reviewer", color: "orange", compaction: { auto: 262_144, max: 524_288 } })).result?.isError).toBeUndefined();
+      expect((await run("update_agent", { ...params, name: "Review Code", color: "orange", compaction: { auto: 262_144, max: 524_288 } })).result?.isError).toBeUndefined();
       await answer(stale, "approve");
       expect((await t.call("getChat")).actions.find(({ id }) => id === stale)?.target).toMatchObject({ state: "failed" });
-      expect(await catalog()).toEqual([{ ...created, name: "Code Reviewer", color: "orange", compaction: { auto: 262_144, max: 524_288 } }]);
-      const approved: string = await propose("Code Reviewer");
+      expect(await catalog()).toEqual([{ ...created, name: "Review Code", color: "orange", compaction: { auto: 262_144, max: 524_288 } }]);
+      const approved: string = await propose("Review Code");
       expect(await catalog()).toHaveLength(1);
       await answer(approved, "approve");
       expect(await catalog()).toEqual([]);
@@ -1265,7 +1265,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       }));
       t.engine.catalog.saveRecipe(Recipe.parse({
         name: "check-request", description: "Write the spec and read the request again", start: "spec",
-        nodes: { spec: { use: "spec-reviewer" }, read: { use: "echo-request" } },
+        nodes: { spec: { use: "review-spec" }, read: { use: "echo-request" } },
         edges: [{ from: "spec", on: "success", to: "read" }],
         ends: [{ from: "read", on: "success", result: "succeeded" }, { from: "spec", on: "rejected", result: "failed" }],
       }));

@@ -1,0 +1,16 @@
+{
+  "name": "ruff-format-check",
+  "tags": ["format", "check"],
+  "description": "Check the Python formatting with Ruff",
+  "kind": "command",
+  "script": "ruff format --check .",
+  "outcomes": ["success", "failure"],
+  "failOutcomes": ["failure"],
+  "filesAccess": "read",
+  "scratchPaths": [".ruff_cache/**"],
+  "outcomeRules": [
+    { "exitCode": 0, "outcome": "success" },
+    { "exitCode": "other", "outcome": "failure" }
+  ],
+  "timeoutSec": 600
+}

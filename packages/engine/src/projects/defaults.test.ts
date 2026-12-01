@@ -76,7 +76,7 @@ describe("forge operations", () => {
       await engine.reloadProject("demo");
       const result = await call("instantiate", { body: { kind: "recipe", name: "bugfix-to-pr", project: "demo" } });
       expect(ctx.db.catalog.recipe("bugfix-to-pr")?.nodes.pr?.use).toBe("open-pr");
-      expect(ctx.db.catalog.recipe("bugfix-to-pr")?.nodes.comment?.use).toBe("post-delivery-to-ticket");
+      expect(ctx.db.catalog.recipe("bugfix-to-pr")?.nodes.comment?.use).toBe("link-pr-on-ticket");
       expect(result.created).toContain("projects/demo/nodes/open-pr.json");
       expect(result.created.some((path) => /github-|gitlab-/.test(path))).toBe(false);
     } finally {

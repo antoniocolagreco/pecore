@@ -1,0 +1,16 @@
+{
+  "name": "mypy",
+  "tags": ["check"],
+  "description": "Type-check a Python project with mypy",
+  "kind": "command",
+  "script": "mypy .",
+  "outcomes": ["success", "failure"],
+  "failOutcomes": ["failure"],
+  "filesAccess": "read",
+  "scratchPaths": [".mypy_cache/**", "**/__pycache__/**"],
+  "outcomeRules": [
+    { "exitCode": 0, "outcome": "success" },
+    { "exitCode": "other", "outcome": "failure" }
+  ],
+  "timeoutSec": 600
+}
