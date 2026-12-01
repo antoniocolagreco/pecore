@@ -553,7 +553,6 @@ export const LoginView = z.object({
   email: z.string().nullable(),
   plan: z.string().nullable(),
   providers: z.array(z.string()).optional(),
-  loginProviders: z.boolean().optional(),
   running: z.boolean(),
 });
 export type LoginView = z.infer<typeof LoginView>;

@@ -139,11 +139,10 @@ function ModelLoginRow({ login, name, detail, state, checking, locked, enabled, 
 }) {
   const flow = useHarnessLogin(login.id, onStarted, () => onChecked());
   const canLogin: boolean = enabled && !login.defaultDir && canLogIn(state, checking);
-  const canAddProvider: boolean = enabled && !login.defaultDir && !checking && state === "logged_in" && login.loginProviders === true;
   return <AccountRow name={name} logo={harnessLogo(login.connector)} detail={detail} state={enabled ? state : "disabled"} muted={!enabled}
     enabled={enabled} switchLabel={switchLabel} onEnabledChange={onEnabledChange} toggleDisabled={toggleDisabled} actions={
-    (canLogin || canAddProvider) && <Button size="sm" disabled={locked || login.running || flow.busy || flow.active}
-      onClick={() => flow.begin(login.connector, name, login.id)}>{canLogin ? "Log in" : "Add provider"}</Button>
+    canLogin && <Button size="sm" disabled={locked || login.running || flow.busy || flow.active}
+      onClick={() => flow.begin(login.connector, name, login.id)}>Log in</Button>
   }>
     <HarnessLogin flow={flow} state={login.state} name={name} running={login.running} disabled={locked} />
   </AccountRow>;
