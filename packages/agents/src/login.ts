@@ -23,7 +23,6 @@ export function prepareLogin({ connector: c, login, provider, protected: isProte
     command: { argv: loginCommand.map((a) => fill(a, c, extra)), env: provider ? { ...env, PECORE_LOGIN_PROVIDER: provider } : env },
     urlPattern: c.loginUrlPattern ?? "https://\\S+",
     readsCode: c.loginReadsCode,
-    codeEnd: c.loginCodeEnd,
   };
 }
 

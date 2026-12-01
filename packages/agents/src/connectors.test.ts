@@ -1,13 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseConnector } from "./connectors";
 import { fixturesDir, login, readFixture, replaySpawn, resolved } from "../test/helpers";
 import { classify, errorMessage } from "./errors";
-import { loginConfigFiles, parseLoginProviders, prepareLogin, prepareLoginProviders } from "./login";
+import { loginConfigFiles, prepareLogin } from "./login";
 import { claudeCodeReader } from "./readers/claude-code";
 import { startSession } from "./session";
 import type { AgentEvent, TurnResult } from "./types";
@@ -149,46 +147,13 @@ describe("codex and opencode connectors: recorded traffic through their readers"
     expect(loginConfigFiles({ connector: connector!, login })).toEqual([]);
   });
 
-  it("opencode login asks for OpenCode Zen or OpenCode Go: Zen with the device flow, Go with an API key typed in a pseudo-terminal, both on a private server", () => {
+  it("opencode login connects OpenCode's own service with the device flow and a private server, so it needs no terminal and no shared port", () => {
     const file = fileURLToPath(new URL("../../app/resources/connectors/opencode.json", import.meta.url));
     const { connector } = parseConnector(JSON.parse(readFileSync(file, "utf8")));
-    const linux = resolved(connector!);
-    expect(() => prepareLogin({ connector: linux, login })).toThrow("choose a OpenCode provider to log in");
-    const providers = prepareLoginProviders({ connector: linux, login })!;
-    expect(parseLoginProviders(execFileSync(providers.command.argv[0]!, providers.command.argv.slice(1), { encoding: "utf8" }), providers.pattern)).toEqual(["opencode", "opencode-go"]);
-    const plan = prepareLogin({ connector: linux, login, provider: "opencode-go" });
-    expect(plan.command.argv).toEqual([
-      "sh", "-c",
-      "if [ \"$PECORE_LOGIN_PROVIDER\" = opencode ]; then exec \"$1\" auth login opencode --method device --standalone; fi; export OPENCODE_BIN=\"$1\"; exec script -qefc 'stty cols 200 rows 50; exec \"$OPENCODE_BIN\" auth login \"$PECORE_LOGIN_PROVIDER\" --method key --standalone' /dev/null",
-      "sh", process.execPath,
-    ]);
-    expect(plan.command.env.PECORE_LOGIN_PROVIDER).toBe("opencode-go");
+    const plan = prepareLogin({ connector: resolved(connector!), login });
+    expect(plan.command.argv).toEqual([process.execPath, "auth", "login", "opencode", "--method", "device", "--standalone"]);
     expect(plan.urlPattern).toBe("https://\\S+");
-    expect(plan.readsCode).toBe(true);
-    expect(plan.codeEnd).toBe("\r");
-    expect(prepareLogin({ connector: { ...linux, platform: "darwin" }, login, provider: "opencode" }).command.argv).toEqual([
-      "sh", "-c",
-      "if [ \"$PECORE_LOGIN_PROVIDER\" = opencode ]; then exec \"$1\" auth login opencode --method device --standalone; fi; exec script -q /dev/null sh -c 'stty cols 200 rows 50; exec \"$0\" auth login \"$PECORE_LOGIN_PROVIDER\" --method key --standalone' \"$1\"",
-      "sh", process.execPath,
-    ]);
-  });
-
-  it("opencode login runs OpenCode Zen's device flow without a terminal and OpenCode Go's key prompt in one", () => {
-    const file = fileURLToPath(new URL("../../app/resources/connectors/opencode.json", import.meta.url));
-    const { connector } = parseConnector(JSON.parse(readFileSync(file, "utf8")));
-    const dir = mkdtempSync(join(tmpdir(), "pecore-opencode-login-"));
-    const harness = join(dir, "opencode");
-    writeFileSync(harness, "#!/bin/sh\nif [ -t 0 ]; then echo \"tty $*\"; else echo \"no tty $*\"; fi\n", { mode: 0o755 });
-    const run = (provider: string) => {
-      const plan = prepareLogin({ connector: { ...resolved(connector!), harnessPath: harness, platform: process.platform === "darwin" ? "darwin" : "linux" }, login, provider });
-      return execFileSync(plan.command.argv[0]!, plan.command.argv.slice(1), { encoding: "utf8", env: { PATH: process.env.PATH, ...plan.command.env }, input: "" }).replace(/\r/g, "").trim();
-    };
-    expect(run("opencode")).toBe("no tty auth login opencode --method device --standalone");
-    expect(run("opencode-go")).toBe("tty auth login opencode-go --method key --standalone");
-  });
-
-  it("other connectors end a typed login code with a line feed", () => {
-    expect(prepareLogin({ connector: resolved({ loginCommand: ["{harnessPath}", "login"] }), login }).codeEnd).toBe("\n");
+    expect(plan.readsCode).toBe(false);
   });
 
   it("opencode auth-missing: -32000 Authentication required is auth", async () => {

@@ -11,7 +11,7 @@ import type { AgentServices, LoginInfo } from "./agents";
 
 export type LoginProgress = { loginId: string; attempt: number; text: string; url: string | null; done: boolean; readsCode: boolean };
 
-type RunningLogin = { proc: Proc; attempt: number; release: () => void; codeEnd: string };
+type RunningLogin = { proc: Proc; attempt: number; release: () => void };
 type TrackerLogin = { stop: () => Promise<void>; attempt: number };
 
 const toolLogin: Partial<Record<ForgeAccount["tool"], (host: string) => string[]>> = {
@@ -100,7 +100,7 @@ export class LoginRunner {
         if (r.code !== 0) throw new Error(`${argv.join(" ")} failed: ${r.stderr.trim()}`);
       }
       const proc = await spawnAs({ user: l.osUser, argv: plan.command.argv, env, cwd: l.home });
-      this.stream(l.id, proc, new RegExp(plan.urlPattern), done, plan.readsCode, release, plan.codeEnd);
+      this.stream(l.id, proc, new RegExp(plan.urlPattern), done, plan.readsCode, release);
     } catch (error) {
       release();
       throw error;
@@ -151,9 +151,9 @@ export class LoginRunner {
   }
 
   sendCode(loginId: string, code: string): void {
-    const running = this.active.get(loginId);
-    if (!running) throw new Error(`login ${loginId} is not running`);
-    running.proc.stdin.write(`${code}${running.codeEnd}`);
+    const proc = this.active.get(loginId)?.proc;
+    if (!proc) throw new Error(`login ${loginId} is not running`);
+    proc.stdin.write(`${code}\n`);
   }
 
   async stop(loginId: string): Promise<void> {
@@ -179,9 +179,9 @@ export class LoginRunner {
     await Promise.all(trackers.map(({ stop }) => stop()));
   }
 
-  private stream(loginId: string, proc: Proc, pattern: RegExp, done: (code: number | null) => Promise<string>, readsCode: boolean, release?: () => void, codeEnd: string = "\n"): void {
+  private stream(loginId: string, proc: Proc, pattern: RegExp, done: (code: number | null) => Promise<string>, readsCode: boolean, release?: () => void): void {
     const attempt: number = this.begin(loginId);
-    this.active.set(loginId, { proc, attempt, release: release ?? (() => undefined), codeEnd });
+    this.active.set(loginId, { proc, attempt, release: release ?? (() => undefined) });
     let url: string | null = null;
     const onLine = (line: string) => {
       url ??= pattern.exec(line)?.[0] ?? null;

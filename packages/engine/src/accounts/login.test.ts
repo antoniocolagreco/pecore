@@ -98,50 +98,6 @@ it("strips ANSI escapes from login lines and the login URL", async () => {
   }));
 });
 
-it("ends a typed login code with the connector's key, a line feed by default", async () => {
-  const connector = {
-    name: "opencode",
-    title: "OpenCode",
-    kind: "native",
-    harness: { program: "opencode", versionArgs: [], versionRange: ">=0" },
-    command: [],
-    env: {},
-    loginCommand: ["opencode", "auth", "login", "{provider}"],
-    loginReadsCode: true,
-    loginCheck: { kind: "identity" },
-    harnessPath: "/usr/bin/opencode",
-    nodePath: "/usr/bin/node",
-    adaptersDir: "/adapters",
-    adapters: {},
-    platform: "linux",
-  } as unknown as ResolvedConnector;
-  const typed = async (codeEnd?: string): Promise<string> => {
-    const agents = { resolve: vi.fn().mockResolvedValue(codeEnd ? { ...connector, loginCodeEnd: codeEnd } : connector), ensureProbeDir: vi.fn().mockResolvedValue(undefined), writeLoginFiles: vi.fn().mockResolvedValue(undefined) } as unknown as AgentServices;
-    const stdin = new PassThrough();
-    let written = "";
-    stdin.on("data", (chunk: Buffer) => (written += chunk.toString()));
-    const proc: Proc = {
-      stdin,
-      stdout: new PassThrough(),
-      stderr: new PassThrough(),
-      pgid: 1,
-      user: "local",
-      exited: new Promise<never>(() => undefined),
-      stop: vi.fn().mockResolvedValue(undefined),
-    };
-    vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/home/app" });
-    vi.spyOn(process, "spawnAs").mockResolvedValue(proc);
-    const login: LoginInfo = { id: "opencode:local", account: "opencode", osUser: "local", connector: "opencode", configDir: "/home/app/.pecore/harness/local/opencode", defaultDir: true, home: "/home/app", state: { state: "unchecked" } };
-    const runner = new LoginRunner(() => undefined);
-    await runner.harness(agents, login, async () => "logged_in", "opencode-go");
-    runner.sendCode(login.id, "key");
-    await new Promise((resolve) => setImmediate(resolve));
-    return written;
-  };
-  expect(await typed("\r")).toBe("key\r");
-  expect(await typed()).toBe("key\n");
-});
-
 it("stops the login process", async () => {
   const connector = {
     name: "codex",
