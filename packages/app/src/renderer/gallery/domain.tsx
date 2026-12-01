@@ -7,7 +7,7 @@ import { PullRequestLink } from "../ds/artifacts";
 import { Button } from "../ds/button";
 import { ConfirmItemDetail } from "../ds/confirm-item";
 import { Item, ItemList } from "../ds/data";
-import { EditorCanvasPanel, EditorInspector, EditorSurface, EditorWorkspace } from "../ds/editor";
+import { Editor, EditorCanvasPanel, EditorInspector, EditorSurface, EditorWorkspace } from "../ds/editor";
 import { Badge, Card, EmptyState } from "../ds/feedback";
 import { SearchField } from "../ds/field";
 import { SparkIcon, BranchIcon } from "../ds/icons";
@@ -116,17 +116,19 @@ export function Domain() {
               }>
                 <KnowledgeContent>
                   <KnowledgeEditor title="architecture.md" actions={<Button size="sm">Save</Button>}>
-                    <EditorSurface>
-                      <Stack>
-                        <Text weight="strong">Architecture</Text>
-                        <Text tone="muted">The knowledge sheet uses the paper editor when it is ready.</Text>
-                      </Stack>
-                    </EditorSurface>
+                    <Editor isMarkdown paper size="markdown" content={"# Architecture\n\nThe engine runs jobs; the app shows them."} disabled={false} change={() => undefined} />
                   </KnowledgeEditor>
                 </KnowledgeContent>
               </KnowledgeLayout>
             </KnowledgePanel>
           </div>
+        </Example>
+        <Example caption="Knowledge base with no file selected">
+          <KnowledgeEditor>
+            <EditorSurface>
+              <EmptyState title="Select a file, create one, or upload or drop Markdown files here." />
+            </EditorSurface>
+          </KnowledgeEditor>
         </Example>
       </div>
       <div className={g.wide}>
