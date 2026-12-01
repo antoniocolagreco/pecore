@@ -1,56 +1,32 @@
 # Repository workflow
 
-## Shared branches
+## Branches
 
-- `prod` is the default branch and holds the code approved for release.
-- `dev` is the shared development branch. Start each task from the latest `origin/dev` and target `dev` in its pull request.
-- Promote a release through a pull request from `dev` to `prod`.
-
-## Task branches
-
-Create one branch per fix, improvement or new feature. Keep its commits and pull request focused on that task. When people or agents work in parallel, give each task its own Git worktree or checkout and coordinate before editing the same files.
-
-Use `<type>/<short-description>` with lowercase words separated by hyphens. Include the ticket ID before the description when there is one.
+- `dev` is the default and shared development branch. Start each task from the latest `dev` and merge back into it.
+- `prod` holds the code approved for release. A release is a pull request from `dev` to `prod`.
+- One branch per fix, improvement or feature, named `<type>/<short-description>` in lowercase with hyphens, with the issue number first when there is one (`fix/185-protected-logins`).
+- Parallel work uses its own Git worktree outside the repository folder (`../pecore-<name>`), because `pnpm dev` restarts the app when files inside the repository change.
 
 | Type | Use | Example |
 | --- | --- | --- |
-| `fix` | Fix a bug | `fix/chat-scroll-flicker` |
-| `feat` | Add or improve a feature | `feat/project-repository-settings` |
-| `refactor` | Change code structure while preserving behaviour | `refactor/project-settings-form` |
-| `docs` | Update documentation | `docs/repository-workflow` |
-| `test` | Change tests | `test/project-folder-rollback` |
-| `ci` | Update CI workflows | `ci/run-linux-checks` |
-| `chore` | Maintain dependencies or tooling | `chore/update-electron` |
+| `fix` | a bug | `fix/chat-scroll-flicker` |
+| `feat` | a new or improved feature | `feat/project-repository-settings` |
+| `refactor` | structure, same behaviour | `refactor/project-settings-form` |
+| `docs` | documentation | `docs/repository-workflow` |
+| `test` | tests | `test/project-folder-rollback` |
+| `ci` | CI workflows | `ci/run-linux-checks` |
+| `chore` | dependencies or tooling | `chore/update-electron` |
 
 ## Issues
 
-Write each issue in English. Use the template that matches its kind.
+Write issues in English, one fact per line, in short common words. Leave out causes, code paths and fixes unless the scope depends on them. To correct an issue, rewrite its body instead of adding a comment.
 
-### Fixes and bugs
-
-Use the labels `bug` and `flaky`. Three sections:
-
-- **Problem**: what the user sees or cannot do, with a concrete example.
-- **Solution**: numbered points describing the expected behaviour, not the implementation.
-- **Done when**: checks anyone can verify, including tests and docs to update.
-
-### Features
-
-Use `new feature` for a new capability. Six sections:
-
-- **Context**: why the feature exists, what the user does today and what is missing. Include one concrete user flow.
-- **Goal**: what the user can do after the change, in one or two sentences.
-- **Scope**: what is included.
-- **Out of scope**: what is deliberately excluded.
-- **Dependencies**: linked issues, or "None."
-- **Acceptance criteria**: checks anyone can verify.
-
-For a multi-step feature, create one issue per independently shippable step and list its prerequisites with `Depends on #...` in the Dependencies section. Mark preparatory work with `refactor`. Use `planner` only on the issues that implement the planner itself; preparatory, execution and integration issues do not carry it.
-
-Keep one fact per line and use short, common words. Leave out causes, code paths and proposed fixes unless the scope depends on them. Keep the issue as one clean text: to correct it, rewrite the body instead of adding a comment. Use the labels `bug`, `flaky`, `new feature`, `planner`, `refactor`, `ui`, `engine`, `documentation` and `idea` as they apply.
+- **Bugs** (`bug`, `flaky`): **Problem** (what the user sees, with an example), **Solution** (numbered expected behaviour, not implementation), **Done when** (checks anyone can verify, tests and docs included).
+- **Features** (`new feature`): **Context** (why, with one concrete user flow), **Goal**, **Scope**, **Out of scope**, **Dependencies** (`Depends on #...` or "None."), **Acceptance criteria**. A multi-step feature gets one issue per shippable step.
+- **Labels:** `bug`, `flaky`, `new feature`, `refactor`, `ui`, `engine`, `harness`, `test`, `documentation`, `high priority`, `low priority`, `blocked`, `planner` and `idea`, as they apply. `idea` marks an issue that needs analysis before work starts. `planner` marks only the issues that build the planner itself.
 
 ## Commits and pull requests
 
-Use `<type>(<scope>): <summary>` for commits. Use the types above. The scope is optional and names the area changed. Write the summary in English using the imperative, for example `fix(chat): keep confirmation cards visible` or `docs: document the repository workflow`.
-
-Open one pull request per task against `dev`. Describe what changed, link the ticket if there is one, and report the checks you ran and any failures or skips. Bring in the latest `dev` before merging if the pull request has conflicts.
+- Commits: `<type>(<scope>): <summary>`, in English and in the imperative, for example `fix(chat): keep confirmation cards visible`. The scope is optional.
+- Each task is a pull request or a merge into `dev`, described with what changed, the linked issue, and the checks run with any failures or skips. Bring in the latest `dev` before merging when there are conflicts.
+- `pnpm lint`, `pnpm typecheck` and `pnpm test` pass before a merge.
