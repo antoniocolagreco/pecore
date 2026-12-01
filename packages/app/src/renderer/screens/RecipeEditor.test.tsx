@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Recipe } from "@pecore/schemas";
 import type { DefinitionEntry, RecipeInput, RouteInput } from "@pecore/schemas";
 import type { ReactNode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -282,4 +283,61 @@ it("shows the wait clock and tooltip on the recipe canvas only for nodes that wa
   const user = userEvent.setup();
   await user.hover(clock);
   expect(await screen.findByText("Checks every 30 s, up to 30 min", {}, { timeout: 2000 })).toBeTruthy();
+});
+
+function stubRecipes(existing: DefinitionEntry[], recipe?: RecipeInput): void {
+  api.call.mockClear();
+  api.call.mockImplementation(async (route: string, input?: { query?: { dir: string }; body?: { content: string } }) => {
+    if (route === "listDefinitions") return input?.query?.dir === "templates/recipes" ? existing : [];
+    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "recipe-v1" };
+    if (route === "getAgents") return { value: { agents: [] } };
+    if (route === "validateDefinition") {
+      const parsed = Recipe.safeParse(JSON.parse(input?.body?.content ?? ""));
+      return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
+    }
+    if (route === "saveDefinition") return { sha256: "recipe-v2" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+}
+
+it("creates a recipe with a free-text name and a unique file name", async () => {
+  stubRecipes([{ path: "templates/recipes/ship-it.json", sha256: "a".repeat(64), value: { name: "ship-it" }, errors: [] }]);
+  const router = createMemoryRouter([
+    { path: "/templates/recipes/new", element: <RecipeEditor newTemplate /> },
+    { path: "/edit/recipe/*", element: <h1>Recipe saved</h1> },
+  ], { initialEntries: ["/templates/recipes/new"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/recipes" } }));
+  await user.type(name, "Ship it! 🚀");
+  expect(name.value).toBe("Ship it! 🚀");
+  expect(screen.queryByText(/Lowercase letters/)).toBeNull();
+  await user.type(screen.getByRole("textbox", { name: "Description" }), "Deliver the change");
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  await user.click(save);
+  await screen.findByRole("heading", { name: "Recipe saved" });
+  const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
+  expect(saved.params.path).toBe("templates/recipes/ship-it-2.json");
+  expect(Recipe.parse(JSON.parse(saved.body.content))).toMatchObject({ name: "ship-it-2", title: "Ship it! 🚀" });
+});
+
+it("renames a saved recipe and keeps its file name", async () => {
+  stubRecipes([], { name: "ship-it", description: "Deliver the change" });
+  const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/ship-it.json"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
+  expect(name.value).toBe("Ship It");
+  await user.clear(name);
+  await user.type(name, "Ship it (fast)");
+  expect(screen.getByRole("heading", { name: "Ship it (fast)" })).toBeTruthy();
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  await user.click(save);
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("saveDefinition", expect.anything()));
+  const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
+  expect(saved.params.path).toBe("templates/recipes/ship-it.json");
+  expect(Recipe.parse(JSON.parse(saved.body.content))).toMatchObject({ name: "ship-it", title: "Ship it (fast)" });
 });

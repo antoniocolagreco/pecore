@@ -300,7 +300,8 @@ Fields common to every node:
 
 | Field | Meaning |
 |---|---|
-| `name` | unique among the templates or in its project |
+| `name` | identifier and file name, unique among the templates or in its project; recipes, references and placeholders use it |
+| `title` | the name the user typed, free text (spaces, capitals, symbols, emoji), shown everywhere; without it the app shows a title made from `name` |
 | `description` | what the node does; the Assistant and the Project Manager read it to pick and build recipes |
 | `icon` | optional SVG icon name from `templates/icons/`, without the file extension |
 | `kind` | `agent`, `command` or `human` |
@@ -362,7 +363,9 @@ Open PR (`open-pr`) is a read-only recipe template. Project setup uses its own r
 
 #### 3.2 Recipe templates
 
-A recipe is a graph. Shared recipes refer to nodes in the global database. The project database stores the ordered list of selected recipes. A step can set parameters directly or use a value from the project's `variables` object, for example `"directory": "{project.vars.rust-path}"`. Each step can pass a different value to the same node. Job creation checks the resolved parameters and which inputs reach each step.
+A recipe is a graph. Shared recipes refer to nodes in the global database. Recipes have the same `name` and `title` fields as nodes.
+
+The user never types or sees an identifier. When a node or recipe is created, `name` comes from the typed name: lowercase, dashes, starting with a letter, at most 24 characters, with `-2`, `-3`, … when taken (`Jack !!! (v2)` becomes `jack-v2`). The only name error is an empty name. Renaming a saved node or recipe changes only `title`, so the recipes and projects that use it keep working. The project database stores the ordered list of selected recipes. A step can set parameters directly or use a value from the project's `variables` object, for example `"directory": "{project.vars.rust-path}"`. Each step can pass a different value to the same node. Job creation checks the resolved parameters and which inputs reach each step.
 
 A project export serializes its project definition, templates, and script and prompt bodies from SQLite. On import PE/CORE adds the project record and reuses matching local templates, adds missing ones and reports conflicts while keeping the local versions. Nodes outside Agent, Command and Human are refused.
 

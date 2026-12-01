@@ -1,1 +1,1 @@
-export { templateTitle } from "@pecore/schemas";
+export { definitionTitle, templateTitle } from "@pecore/schemas";

@@ -21,7 +21,7 @@ import { definitionUrl, object, string } from "./NodeEditor";
 import { useNodeAgents } from "../components/useNodeAgents";
 import { NodeCard, nodeKindLabels, nodeWait, recipeNodeKind } from "../ds/node-card";
 import type { RecipeNodeKind } from "../ds/node-card";
-import { templateTitle } from "../components/templateTitle";
+import { definitionTitle } from "../components/templateTitle";
 import { useViewState } from "../components/useViewState";
 
 function TemplateList({ type, icons }: { type: DefinitionType; icons: ReadonlyMap<string, string> | undefined }) {
@@ -39,7 +39,7 @@ function TemplateList({ type, icons }: { type: DefinitionType; icons: ReadonlyMa
     const name: string = string(definition.name) || path.slice(dir.length + 1, -5);
     const tags: string[] = Array.isArray(definition.tags) ? definition.tags.map(string) : [];
     const kind: RecipeNodeKind | undefined = type === "node" ? recipeNodeKind(definition.kind) : undefined;
-    const terms: string = [name, templateTitle(name), string(definition.description), type === "node" ? string(definition.kind) : "", kind && nodeKindLabels[kind], ...tags].join(" ").toLowerCase();
+    const terms: string = [name, definitionTitle(name, definition.title), string(definition.description), type === "node" ? string(definition.kind) : "", kind && nodeKindLabels[kind], ...tags].join(" ").toLowerCase();
     return query.every((term) => terms.includes(term));
   });
   return (
@@ -60,7 +60,7 @@ function TemplateList({ type, icons }: { type: DefinitionType; icons: ReadonlyMa
         {entries.map(({ path, value, errors }) => {
           const definition = object(value);
           const name: string = string(definition.name) || path.slice(dir.length + 1, -5);
-          const title: string = templateTitle(name);
+          const title: string = definitionTitle(name, definition.title);
           const description: string = string(definition.description);
           const kind: RecipeNodeKind | undefined = type === "node" ? recipeNodeKind(definition.kind) : undefined;
           const agentId: string = string(definition.agentId) || defaultAgentId;

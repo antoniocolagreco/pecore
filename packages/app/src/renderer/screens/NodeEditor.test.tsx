@@ -694,3 +694,101 @@ it("saves Stop after in seconds", async () => {
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
   expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({ wait: { intervalSec: 30, timeoutSec: 1800 } });
 });
+
+it("creates a node with a free-text name and a unique file name", async () => {
+  api.call.mockImplementation(async (route: string, input?: { query?: { dir: string }; body?: { content: string } }) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
+    if (route === "listDefinitions") {
+      return input?.query?.dir === "templates/nodes"
+        ? [{ path: "templates/nodes/jack-v2.json", sha256: "a".repeat(64), value: { name: "jack-v2" }, errors: [] }]
+        : [];
+    }
+    if (route === "validateDefinition") {
+      const parsed = Node.safeParse(JSON.parse(input?.body?.content ?? ""));
+      return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
+    }
+    if (route === "saveDefinition") return { sha256: "jack-v1" };
+    if (route === "getActiveNodeTest") return null;
+    if (route === "getAccounts") return { value: { accounts: [] } };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([
+    { path: "/templates/nodes/new", element: <NodeEditor newTemplate /> },
+    { path: "/edit/node/*", element: <span>Saved node</span> },
+  ], { initialEntries: ["/templates/nodes/new"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/nodes" } }));
+  await user.type(name, "Jack !!! (v2)");
+  expect(name.value).toBe("Jack !!! (v2)");
+  expect(screen.queryByText(/Lowercase letters/)).toBeNull();
+  await user.click(screen.getByRole("combobox", { name: "Kind" }));
+  await user.click(await screen.findByRole("option", { name: "Command" }));
+  expect(name.value).toBe("Jack !!! (v2)");
+  await user.type(screen.getByRole("textbox", { name: "Description" }), "Say hello");
+  await user.click(screen.getByRole("group", { name: "Script" }).querySelector<HTMLElement>(".cm-content")!);
+  await user.paste("echo hello");
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  expect(screen.queryByText(/Use lowercase letters/)).toBeNull();
+  await user.click(save);
+  await screen.findByText("Saved node");
+  const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
+  expect(saved.params.path).toBe("templates/nodes/jack-v2-2.json");
+  expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({ name: "jack-v2-2", title: "Jack !!! (v2)", kind: "command" });
+});
+
+it("asks for a name only when the new node's Name is empty", async () => {
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
+    if (route === "listDefinitions") return [];
+    if (route === "validateDefinition") return { errors: [], warnings: [] };
+    if (route === "getActiveNodeTest") return null;
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/new", element: <NodeEditor newTemplate /> }], { initialEntries: ["/new"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
+  expect(screen.queryByText("Enter a name.")).toBeNull();
+  await user.type(name, "Jack");
+  await user.click(screen.getByRole("combobox", { name: "Kind" }));
+  await user.click(await screen.findByRole("option", { name: "Human" }));
+  expect(screen.queryByText("Enter a name.")).toBeNull();
+  await user.clear(name);
+  expect(await screen.findByText("Enter a name.")).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+});
+
+it("renames a saved node and keeps its file name", async () => {
+  const path: string = "templates/nodes/check-ci.json";
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
+    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
+    if (route === "getDefinition") return { content: JSON.stringify(checkCi), sha256: "node-v1" };
+    if (route === "validateDefinition") {
+      const parsed = Node.safeParse(JSON.parse(input?.body.content ?? ""));
+      return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
+    }
+    if (route === "getAccounts") return { value: { accounts: [] } };
+    if (route === "listDefinitions" || route === "getNodeTemplateUsage") return [];
+    if (route === "getActiveNodeTest") return null;
+    if (route === "saveDefinition") return { sha256: "node-v2" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: ["/edit/node/" + path] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
+  expect(name.value).toBe("Check CI");
+  await user.clear(name);
+  expect(await screen.findByText("Enter a name.")).toBeTruthy();
+  await user.type(name, "CI ✅ checks");
+  expect(screen.getByRole("heading", { name: "CI ✅ checks" })).toBeTruthy();
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  await user.click(save);
+  const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
+  expect(saved.params.path).toBe(path);
+  expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({ name: "check-ci", title: "CI ✅ checks" });
+});

@@ -3,7 +3,7 @@ import { BaseEdge, MarkerType, Position, ReactFlow } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, ReactFlowInstance } from "@xyflow/react";
 import { defaultAgentId, Node as NodeDefinition, Recipe } from "@pecore/schemas";
 import type { NodeAgent, NodeRunView } from "@pecore/schemas";
-import { templateTitle } from "../components/templateTitle";
+import { definitionTitle, templateTitle } from "../components/templateTitle";
 import { DefinitionIcon } from "./definition-icon";
 import { BoundaryCard, NodeCard, recipeNodeKind } from "./node-card";
 import { nodeRunState, StateLabel, toneColor } from "./states";
@@ -95,7 +95,7 @@ export function JobGraph({ recipe, definitions, runs, selected, onSelect, connec
       position: recipe.layout?.[id] ?? positions.get(id)!,
       data: { label: <>
         <NodeCard icon={<DefinitionIcon icons={icons} type="node" name={definition.use} selected={node?.icon} size="lg" />}
-          title={templateTitle(definition.use)} kind={recipeNodeKind(node?.kind)} agent={agents?.find(({ id }) => id === (definition.agentId ?? defaultAgentId))} />
+          title={definitionTitle(definition.use, node?.title)} kind={recipeNodeKind(node?.kind)} agent={agents?.find(({ id }) => id === (definition.agentId ?? defaultAgentId))} />
         <div className={s.caption}>
           <StateLabel info={info} />
           {templateTitle(id) !== templateTitle(definition.use) && <small title={templateTitle(id)}>{templateTitle(id)}</small>}

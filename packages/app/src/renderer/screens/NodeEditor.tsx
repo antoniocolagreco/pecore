@@ -19,6 +19,7 @@ import {
 	Name,
 	Node,
 	NodeOutputType,
+	uniqueName,
 } from "@pecore/schemas";
 import type { ReactNode, Ref } from "react";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
@@ -32,7 +33,7 @@ import {
 } from "../components/artifactLabels";
 import { NodeTestPanel } from "../components/NodeTestPanel";
 import { Page } from "../components/Page";
-import { templateTitle } from "../components/templateTitle";
+import { definitionTitle, templateTitle } from "../components/templateTitle";
 import { useDefinitionIcons } from "../components/useDefinitionIcons";
 import { restorePageScroll } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
@@ -245,22 +246,9 @@ export function useDefinitionDraft(
 		save.clear();
 	});
 
-	const typedName: unknown =
-		creation && !path ? parseDraft(content)?.name : undefined;
-	const nameCheck =
-		typeof typedName === "string" && typedName !== ""
-			? Name.safeParse(typedName)
-			: undefined;
 	const errors: ValidationError[] | undefined =
-		nameCheck && !nameCheck.success
-			? [
-					{
-						file: "",
-						path: "name",
-						message:
-							nameCheck.error.issues[0]?.message ?? "Enter a valid name.",
-					},
-				]
+		creation && !path && dirty
+			? [{ file: "", path: "title", message: "Enter a name." }]
 			: validation?.content === content
 				? validation.result?.errors
 				: undefined;
@@ -365,6 +353,19 @@ export function useDefinitionDraft(
 			</Button>
 		),
 	};
+}
+
+export function useTakenNames(dir: string, enabled: boolean): string[] {
+	const entries = useData(
+		() =>
+			enabled ? call("listDefinitions", { query: { dir } }) : Promise.resolve([]),
+		[dir, enabled],
+		(event) =>
+			event.type === "definition.changed" && event.path.startsWith(dir + "/"),
+	);
+	return (entries.data ?? []).map(({ path }) =>
+		path.slice(dir.length + 1).replace(/\.json$/, ""),
+	);
 }
 
 export function DeleteTemplateButton({
@@ -1119,7 +1120,7 @@ function uniqueResultName(outcomes: string[], base: string): string {
 const newNodeTemplate: NewDefinition = {
 	content:
 		JSON.stringify(
-			{ name: "", description: "", icon: defaultDefinitionIcon.node },
+			{ name: "", title: "", description: "", icon: defaultDefinitionIcon.node },
 			null,
 			2,
 		) + "\n",
@@ -1141,6 +1142,7 @@ function NodeFile({
 		? newNodeTemplate
 		: undefined;
 	const file = useDefinitionDraft(path, false, creation);
+	const takenNames: string[] = useTakenNames("templates/nodes", !!creation);
 	const icons = useDefinitionIcons();
 	const [sidecarStatus, setSidecarStatus] = useState<SidecarStatus>();
 	const [sidecarName, setSidecarName] = useState("");
@@ -1379,7 +1381,7 @@ function NodeFile({
 			? [...new Set(list.map((error) => plainMessage(error.message)))].join(" ")
 			: undefined;
 	};
-	const nameError = creation ? errorText(exactErrors("name")) : undefined;
+	const nameError = errorText(exactErrors("name", "title"));
 	const kindError = errorText(exactErrors("kind"));
 	const descriptionError = errorText(prefixErrors("description"));
 	const tagsError = errorText(prefixErrors("tags"));
@@ -1722,13 +1724,14 @@ function NodeFile({
 	];
 	const kindLabel: string =
 		nodeKinds.find((option) => option.value === kind)?.label ?? kind;
-	const title: string = templateTitle(
+	const title: string = definitionTitle(
 		string(draft?.name) ||
 			path
 				.split("/")
 				.at(-1)
 				?.replace(/\.json$/, "") ||
 			"",
+		draft?.title,
 	);
 	return (
 		<Page
@@ -1874,21 +1877,33 @@ function NodeFile({
 										<Card padded>
 											{draft ? (
 												<Stack disabled={!editable}>
+													<TextField
+														label="Name"
+														required
+														value={
+															typeof draft.title === "string"
+																? draft.title
+																: templateTitle(string(draft.name))
+														}
+														disabled={!!creation && sidecarDirty}
+														error={nameError}
+														labelAction={help(
+															"Name",
+															"Shown on the node card, in recipes and in jobs.",
+														)}
+														onValueChange={(title) =>
+															creation
+																? updateFields({
+																		title,
+																		name: title.trim()
+																			? uniqueName(title, takenNames, "node")
+																			: "",
+																	})
+																: update("title", title)
+														}
+													/>
 													{creation ? (
 														<>
-															<TextField
-																label="Name"
-																required
-																value={string(draft.name)}
-																disabled={sidecarDirty}
-																error={nameError}
-																labelAction={help(
-																	"Name",
-																	"Recipes use this name to refer to the node template.",
-																)}
-																description="Lowercase letters, digits and dashes. Start with a letter."
-																onValueChange={(name) => update("name", name)}
-															/>
 															<Select
 																label="Kind"
 																error={kindError}
@@ -1905,10 +1920,16 @@ function NodeFile({
 																			(option) => option.value === value,
 																		)?.value;
 																	if (!next) return;
-																	const { name, description, icon, params } =
-																		draft;
+																	const {
+																		name,
+																		title,
+																		description,
+																		icon,
+																		params,
+																	} = draft;
 																	write({
 																		name,
+																		title,
 																		description,
 																		icon,
 																		tags: descriptiveTags,

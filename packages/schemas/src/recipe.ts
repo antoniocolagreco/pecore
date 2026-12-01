@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { assistantAgentId } from "./agent";
-import { DefinitionName, JsonSchemaObject, Name, Outcome, TierName } from "./common";
+import { DefinitionName, DefinitionTitle, JsonSchemaObject, Name, Outcome, TierName } from "./common";
 import { AgentSession } from "./node";
 import { templateTitle } from "./template-title";
 
@@ -52,6 +52,7 @@ export type RecipeEnd = z.infer<typeof RecipeEnd>;
 const RecipeDefinition = z
   .object({
     name: DefinitionName,
+    title: DefinitionTitle.optional(),
     description: z.string().min(1),
     icon: Name.optional(),
     start: NodeId.optional(),

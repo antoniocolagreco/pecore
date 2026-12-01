@@ -14,3 +14,7 @@ const nameWords: ReadonlyMap<string, string> = new Map<string, string>([
 export function templateTitle(name: string): string {
   return name.split("-").filter(Boolean).map((word) => nameWords.get(word) ?? word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
+
+export function definitionTitle(name: string, title: unknown): string {
+  return typeof title === "string" && title.trim() ? title.trim() : templateTitle(name);
+}

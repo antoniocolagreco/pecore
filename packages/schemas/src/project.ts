@@ -1,14 +1,12 @@
 import { z } from "zod";
 import { agentColors, Hue } from "./colors";
-import { JsonSchemaObject, KnowledgeFileName, Name } from "./common";
+import { JsonSchemaObject, KnowledgeFileName, Name, nameCandidate } from "./common";
 import { TrackerProvider } from "./node";
 
 export const ProjectId = z.string().regex(/^[a-z][a-z0-9-]{0,23}$/, "lower case letters, digits and dashes, starting with a letter, at most 24");
 
 export function projectIdCandidate(name: string, index: number): string {
-  const base: string = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+/, "").replace(/-+$/, "") || "project";
-  const suffix: string = index === 1 ? "" : `-${index}`;
-  return base.slice(0, 24 - suffix.length).replace(/-+$/, "") + suffix;
+  return nameCandidate(name, index, "project");
 }
 
 export const ProjectManagerIdentity = z.strictObject({
