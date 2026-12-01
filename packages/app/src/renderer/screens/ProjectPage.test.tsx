@@ -204,6 +204,43 @@ it("hides the Saved alert three seconds after saving project settings", async ()
   timeout.mockRestore();
 });
 
+it("shows a field's error after Save, never while the field is untouched", async () => {
+  const project = Project.parse({ id: "garden", name: "Garden", folder: "/home/alice/garden", repo: null });
+  const view = { id: "garden", project, creating: false, errors: [] };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
+    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
+    if (route === "getActiveJira") return null;
+    if (route === "saveDefinition") return { sha256: "project-saved" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  window.pecore = {
+    ...window.pecore,
+    pickFile: vi.fn().mockResolvedValue("/elsewhere/compose.yml"),
+  };
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+  ], { initialEntries: ["/projects/garden"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "Settings" }));
+  const paths = await screen.findByRole("region", { name: "Paths & Runtime" });
+  await user.click(within(paths).getAllByRole("button", { name: "Choose…" })[1]!);
+  const message: string = "Choose a file inside /home/alice/garden.";
+  await waitFor(() => expect(window.pecore.pickFile).toHaveBeenCalled());
+  expect(screen.queryByText(message)).toBeNull();
+  const name = within(await screen.findByRole("region", { name: "General" })).getByRole("textbox", { name: "Name" });
+  await user.clear(name);
+  await user.type(name, "Garden 2");
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  await user.click(save);
+  expect(await screen.findByText("Choose a file inside /home/alice/garden.")).toBeTruthy();
+});
+
 it("centers fixed-width tab content and keeps the project header and tabs full width", async () => {
   const project = Project.parse({ id: "garden", name: "Garden", repo: null });
   const view = { id: "garden", project, creating: false, errors: [] };

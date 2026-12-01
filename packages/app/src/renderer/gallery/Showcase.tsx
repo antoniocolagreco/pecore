@@ -167,15 +167,18 @@ export function Showcase() {
       <Lists />
       <Chat />
 
-      <Section title="Text fields" note="Focus ring, hover, live validation with animated error, prefix, suffix and icon.">
+      <Section title="Text fields" note="Focus ring, hover, validation after leaving the field or saving the form, prefix, suffix and icon.">
         <Example caption="Default">
           <TextField label="Title" placeholder="What should be done?" />
         </Example>
         <Example caption="Description">
           <TextField label="Repository" placeholder="owner/name" description="The GitHub repository the jobs push to." />
         </Example>
-        <Example caption="Live validation">
-          <TextField label="Project name" value={name} onValueChange={setName} error={projectNameError(name)} description="Used for the folder and the branch prefix." />
+        <Example caption="Validation after leaving or saving">
+          <form className={g.stack} onSubmit={(event) => event.preventDefault()}>
+            <TextField label="Project name" value={name} onValueChange={setName} error={projectNameError(name)} description="Used for the folder and the branch prefix." />
+            <Button type="submit" size="sm">Save</Button>
+          </form>
         </Example>
         <Example caption="Disabled">
           <TextField label="Home folder" defaultValue="~/.pecore" disabled />

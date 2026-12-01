@@ -425,6 +425,8 @@ it("checks a test input against its artifact type", async () => {
   const run: HTMLButtonElement = screen.getByRole<HTMLButtonElement>("button", { name: "Run" });
   expect(run.disabled).toBe(true);
   await user.type(input, "not json");
+  expect(screen.queryByText(/Invalid JSON/)).toBeNull();
+  await user.tab();
   expect(await screen.findByText(/Invalid JSON/)).toBeTruthy();
   expect(run.disabled).toBe(true);
   await user.clear(input);
@@ -757,6 +759,8 @@ it("asks for a name only when the new node's Name is empty", async () => {
   await user.click(await screen.findByRole("option", { name: "Human" }));
   expect(screen.queryByText("Enter a name.")).toBeNull();
   await user.clear(name);
+  expect(screen.queryByText("Enter a name.")).toBeNull();
+  await user.tab();
   expect(await screen.findByText("Enter a name.")).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
 });
@@ -782,6 +786,8 @@ it("renames a saved node and keeps its file name", async () => {
   const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
   expect(name.value).toBe("Check CI");
   await user.clear(name);
+  expect(screen.queryByText("Enter a name.")).toBeNull();
+  await user.tab();
   expect(await screen.findByText("Enter a name.")).toBeTruthy();
   await user.type(name, "CI ✅ checks");
   expect(screen.getByRole("heading", { name: "CI ✅ checks" })).toBeTruthy();
