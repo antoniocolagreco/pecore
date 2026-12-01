@@ -142,7 +142,7 @@ function ModelLoginRow({ login, name, detail, state, checking, locked, enabled, 
   const canLogin: boolean = enabled && !login.defaultDir && canLogIn(state, checking);
   return <AccountRow name={name} logo={harnessLogo(login.connector)} detail={detail} state={enabled ? state : "disabled"} muted={!enabled}
     enabled={enabled} switchLabel={switchLabel} onEnabledChange={onEnabledChange} toggleDisabled={toggleDisabled} actions={
-    canLogin && <Button size="sm" variant="primary" disabled={locked || login.running || flow.busy || flow.active}
+    canLogin && <Button size="sm" disabled={locked || login.running || flow.busy || flow.active}
       onClick={() => flow.begin(login.connector, name, login.id)}>Log in</Button>
   }>
     <HarnessLogin flow={flow} state={login.state} name={name} running={login.running} disabled={locked} />
@@ -152,7 +152,7 @@ function ModelLoginRow({ login, name, detail, state, checking, locked, enabled, 
 function MissingHarnessRow({ harness, detail, state, locked, canLogin, onChecked }: { harness: HarnessInfo; detail: string; state: string; locked: boolean; canLogin: boolean; onChecked(): void }) {
   const flow = useHarnessLogin(undefined, undefined, () => onChecked());
   return <AccountRow name={harness.name} logo={harnessLogo(harness.id)} detail={detail} state={state} actions={
-    canLogin && <Button size="sm" variant="primary" disabled={locked || flow.busy || flow.active} onClick={() => flow.begin(harness.id, harness.name)}>Log in</Button>
+    canLogin && <Button size="sm" disabled={locked || flow.busy || flow.active} onClick={() => flow.begin(harness.id, harness.name)}>Log in</Button>
   }>
     <HarnessLogin flow={flow} state={state} name={harness.name} disabled={locked} />
   </AccountRow>;
@@ -318,7 +318,7 @@ function LoginControls({ id, title, description, actions, children, accounts, st
           enabled={enabled} switchLabel={`Enable ${switchName}`} onEnabledChange={(next) => changeEnabled(account, next)} toggleDisabled={toggleDisabled}
           actions={<>
             {enabled && (account.tool === "gh" || account.tool === "glab" || account.tool === "atlassian" || account.tool === "linear") && canLogIn(state, isChecking) &&
-              <Button size="sm" variant="primary" disabled={locked || busy} onClick={() => void start.run(account)}>Log in</Button>}
+              <Button size="sm" disabled={locked || busy} onClick={() => void start.run(account)}>Log in</Button>}
             {enabled && override?.actions}
             {account.kind === "forge" && onEdit && <IconButton label="Edit" icon={<PencilIcon />} disabled={locked || busy} onClick={() => onEdit(account)} />}
           </>}>
@@ -442,24 +442,24 @@ export function Settings() {
       ...(states[account.id] ? { state: states[account.id] } : {}),
       ...(states[account.id] === "logged_in" ? { badge: <Badge tone="accent">MCP</Badge> } : {}),
       ...(account.tool === "atlassian" && jiraFallback && account.id === jiraAccount?.id
-        ? { actions: <Button size="sm" variant="primary" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("atlassian")}>Connect MCP</Button> }
+        ? { actions: <Button size="sm" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("atlassian")}>Connect MCP</Button> }
         : {}),
     }]),
   ]);
   const forgeRows: Record<string, RowOverride> = Object.fromEntries(trackerForges.flatMap((account) => states[account.id] ? [[account.id, { state: states[account.id] }]] : []));
   const jiraCli = jira.data
     ? { key: "jira-cli", name: "Jira", logo: "jira" as const, detail: details([jira.data.account.user, jira.data.site]), state: "logged_in",
-      actions: <Button size="sm" variant="primary" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("atlassian")}>Connect MCP</Button> }
+      actions: <Button size="sm" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("atlassian")}>Connect MCP</Button> }
     : undefined;
   const extras: ExtraAccountRow[] = [
     ...(!jiraAccount && jira.data ? (jiraCli ? [jiraCli] : []) : []),
     ...(!jiraAccount && !jira.data && trackerShowUnavailable ? [{
       key: "jira-unavailable", name: "Jira", logo: "jira" as const, detail: "Log in with Jira or connect Atlassian MCP.", state: "logged_out",
-      actions: <Button size="sm" variant="primary" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("atlassian")}>Log in</Button>,
+      actions: <Button size="sm" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("atlassian")}>Log in</Button>,
     }] : []),
     ...(!linearTracker && trackerShowUnavailable ? [{
       key: "linear-unavailable", name: "Linear", logo: "linear" as const, detail: "Log in with Linear to search and read issues.", state: "logged_out",
-      actions: <Button size="sm" variant="primary" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("linear")}>Log in</Button>,
+      actions: <Button size="sm" disabled={!connected || startTracker.busy || !!trackerLogin} onClick={() => void startTracker.run("linear")}>Log in</Button>,
     }] : []),
     ...(!trackerForges.some(({ forge }) => forge === "github") && trackerShowUnavailable ? [{
       key: "github-unavailable", name: "GitHub", logo: "github" as const, detail: "Log in to GitHub from a project that uses it.", state: "logged_out",
@@ -514,8 +514,8 @@ export function Settings() {
           </Section>
           <Dialog open={disableDialog} onOpenChange={(o) => { if (!o && !protect.busy) setDisableDialog(false); }} title="Turn off protected mode" description="Also remove the pecore-agent user?" width={420}
             footer={<>
+              <Button variant="danger" disabled={!connected || protect.busy} onClick={() => void protect.run(false, true)}>Remove user</Button>
               <Button disabled={!connected || protect.busy} onClick={() => void protect.run(false)}>Keep user</Button>
-              <Button variant="dangerSolid" disabled={!connected || protect.busy} onClick={() => void protect.run(false, true)}>Remove user</Button>
             </>}>
             <ErrorText error={protect.error} />
           </Dialog>

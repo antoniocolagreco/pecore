@@ -339,8 +339,8 @@ function FormCard({ action, form, connected }: { action: ChatActionView; form: C
     <CodeBlock>{string(target.details)}</CodeBlock>
     <ErrorText error={submit.error} />
     <Inline>
-      <Button variant="primary" size="sm" disabled={!connected || submit.busy} onClick={() => void submit.run("Approve")}>Approve</Button>
       <Button variant="secondary" size="sm" disabled={!connected || submit.busy} onClick={() => void submit.run("Reject")}>Reject</Button>
+      <Button variant="primary" size="sm" disabled={!connected || submit.busy} onClick={() => void submit.run("Approve")}>Approve</Button>
     </Inline>
   </ChatActionCard>;
   const problem: string | null = chatFormProblem(form, answers);

@@ -207,8 +207,8 @@ export function KnowledgeBase({ id }: { id: string }) {
     <Dialog open={!!pendingUpload} onOpenChange={(value) => { if (!value && !busy) setPendingUpload(undefined); }}
       title={`Save changes to ${selected?.name ?? "the current file"}?`}
       footer={<>
+        <Button variant="danger" disabled={!connected || busy} onClick={() => void confirmUpload.run(false)}>Discard and open</Button>
         <Button disabled={busy} onClick={() => setPendingUpload(undefined)}>Cancel</Button>
-        <Button disabled={!connected || busy} onClick={() => void confirmUpload.run(false)}>Discard and open</Button>
         <Button variant="primary" disabled={!connected || busy || (dirty && !canSave)} onClick={() => void confirmUpload.run(true)}>Save and open</Button>
       </>}>
       {(confirmUpload.error || upload.error) && <Alert tone="danger" title="Could not open files" onClose={() => {
@@ -232,7 +232,7 @@ export function KnowledgeBase({ id }: { id: string }) {
     </Dialog>
     <Dialog open={removedLinks.length > 0} onOpenChange={(value) => { if (!value) setRemovedLinks([]); }} title="Links removed"
       description="These files linked to files that are not in this project. The links were removed and their text kept."
-      footer={<Button variant="primary" onClick={() => setRemovedLinks([])}>OK</Button>}>
+      footer={<Button variant="primary" onClick={() => setRemovedLinks([])}>Close</Button>}>
       <BulletList>
         {[...new Set(removedLinks.map(({ file }) => file))].map((file) => <li key={file}>
           <strong>{file}</strong>: {removedLinks.filter((link) => link.file === file).map(({ link }) => link).join(", ")}
@@ -242,8 +242,8 @@ export function KnowledgeBase({ id }: { id: string }) {
     <Dialog open={dialog === "delete"} onOpenChange={(value) => { if (!value && !remove.busy) setDialog(null); }} title={`Delete ${selected?.name ?? ""}?`}
       description={dirty ? "This also discards your unsaved changes." : undefined}
       footer={<>
+        <Button variant="danger" loading={remove.busy} disabled={!connected} onClick={() => void remove.run()}>Delete file</Button>
         <Button disabled={remove.busy} onClick={() => setDialog(null)}>Cancel</Button>
-        <Button variant="dangerSolid" loading={remove.busy} disabled={!connected} onClick={() => void remove.run()}>Delete file</Button>
       </>}>
       {linking.length > 0 && <Alert tone="warning">These files link to it, and their links will break: {linking.join(", ")}.</Alert>}
       <ErrorText error={remove.error} />

@@ -238,8 +238,8 @@ export function DeleteTemplateButton({ path, sha256, title, disabled }: {
     {reason ? <span title={reason}>{trigger}</span> : trigger}
     <Dialog open={deleting} onOpenChange={(open) => { if (!open && !remove.busy) setDeleting(false); }}
       title={`Delete ${title}?`} footer={<>
+        <Button variant="danger" loading={remove.busy} disabled={unavailable} onClick={() => void remove.run()}>{label}</Button>
         <Button disabled={remove.busy} onClick={() => setDeleting(false)}>Cancel</Button>
-        <Button variant="dangerSolid" loading={remove.busy} disabled={unavailable} onClick={() => void remove.run()}>{label}</Button>
       </>}>
       <ErrorText error={remove.error} />
     </Dialog>
@@ -262,8 +262,8 @@ export function useUnsaved(dirty: boolean): ReactNode {
     description="Leave this editor and discard your changes?"
     width={400}
     footer={<>
+      <Button variant="danger" disabled={!connected} onClick={() => blocker.proceed?.()}>Discard and leave</Button>
       <Button disabled={!connected} onClick={() => blocker.reset?.()}>Stay</Button>
-      <Button variant="dangerSolid" disabled={!connected} onClick={() => blocker.proceed?.()}>Discard and leave</Button>
     </>}
   />;
 }
@@ -878,7 +878,7 @@ function NodeFile({ path, newTemplate }: { path: string; newTemplate: boolean })
     back={newTemplate || path.startsWith("templates/") ? { to: "/templates", label: "Back to templates" } : undefined} actions={<>
     {!creation && !builtin && path.startsWith("templates/nodes/") && <DeleteTemplateButton path={path} sha256={file.sha256} title={title}
       disabled={!editable || file.dirty || sidecarDirty} />}
-    {!builtin && <Button variant="primary" loading={save.busy} disabled={!canSave} onClick={() => void save.run()}>Save</Button>}
+    {!builtin && <Button variant={tab === "test" ? "secondary" : "primary"} loading={save.busy} disabled={!canSave} onClick={() => void save.run()}>Save</Button>}
   </>}>
     {file.feedback}
     {remote && approval && !approval.approved && approvedHash !== approval.hash && <Alert tone="warning" title="To approve"

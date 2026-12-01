@@ -10,7 +10,7 @@ export function ProviderPicker({ name, providers, disabled, onPick, onCancel }: 
       <Combobox label={`${name} provider`} options={providers.map((value) => ({ value, label: value }))} value={provider} onValueChange={setProvider}
         placeholder="Find a provider" empty="No provider with that name" disabled={disabled} />
       <Button type="submit" size="sm" variant="primary" disabled={disabled || !provider}>Log in</Button>
-      <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+      <Button size="sm" onClick={onCancel}>Cancel</Button>
     </Inline>
   </form>;
 }

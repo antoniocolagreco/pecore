@@ -235,8 +235,8 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
     <ErrorText error={configurationError} />
     {form}
     {removing && <Dialog open onOpenChange={(open) => { if (!open && !destroy.busy) setRemoving(false); }} title={`Delete ${initial.name}?`} footer={<>
+      <Button variant="danger" loading={destroy.busy} disabled={disabled} onClick={() => void destroy.run()}>Delete agent</Button>
       <Button disabled={destroy.busy} onClick={() => setRemoving(false)}>Cancel</Button>
-      <Button variant="dangerSolid" loading={destroy.busy} disabled={disabled} onClick={() => void destroy.run()}>Delete agent</Button>
     </>}>
       <ErrorText error={destroy.error} />
     </Dialog>}

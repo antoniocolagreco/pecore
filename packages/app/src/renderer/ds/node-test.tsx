@@ -94,7 +94,7 @@ export function NodeTestPanel({ connected, accountCommand, nodePresent, inputs, 
       {missingError && <ErrorText error={missingError} />}
       {!sidecarReady && <ErrorText error="Write the node's prompt before running a test." />}
       <Inline>
-        <Button variant="primary" disabled={!canRun || startBusy} loading={startBusy} onClick={onRun}>Run</Button>
+        <Button variant={result?.state === "waiting" ? "secondary" : "primary"} disabled={!canRun || startBusy} loading={startBusy} onClick={onRun}>Run</Button>
         {running && <Button disabled={!connected || stopBusy} loading={stopBusy} onClick={onStop}>Stop</Button>}
       </Inline>
       <ErrorText error={actionError} />
