@@ -39,7 +39,10 @@ export function connectorProcess(c: ResolvedConnector, login: { configDir: strin
   const argv = c.command.map((a) => fill(a, c, extra));
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(c.env)) env[k] = fill(v, c, extra);
-  if (c.configDirEnv && !login.defaultDir) env[c.configDirEnv] = login.configDir;
+  if (c.configDirEnv && !login.defaultDir) {
+    env[c.configDirEnv] = login.configDir;
+    env.PECORE_HARNESS_CONFIG_DIR = login.configDir;
+  }
   return { argv, env };
 }
 

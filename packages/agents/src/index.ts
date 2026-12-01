@@ -1,11 +1,12 @@
-export { checkLogin, connectedProviders, loginConfigFiles, parseLoginProviders, prepareLogin, prepareLoginProviders } from "./login";
-export type { LoginState } from "./login";
-export { listOptions } from "./options";
+export { checkLogin, connectedProviders, connectedProvidersResult, loginConfigFiles, parseLoginProviders, prepareLogin, prepareLoginProviders } from "./login";
+export type { LoginState, ProvidersResult } from "./login";
+export { listOptions, offeredModels } from "./options";
 export { checkPrerequisites, harnessVersion, satisfies } from "./prerequisites";
 export { probeImageSupport, startSession } from "./session";
 export type { StartParams } from "./session";
 export { mergeConnectors, parseConnector } from "./connectors";
 export { classify, errorMessage } from "./errors";
 export { readerFor } from "./readers";
+export { acquireLoginStart, withLoginStart } from "./start-lock";
 export * from "./types";
 export { AcpClient, RpcError } from "./acp/client";

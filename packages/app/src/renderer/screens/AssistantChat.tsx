@@ -553,7 +553,7 @@ function Message({ message, attachments, actions, connected, reload, working = f
     : sender === "assistant" ? { name: "Assistant", detail: null }
     : sender === "job" ? { name: "Agent question", detail: null }
     : null;
-  const state: StateInfo | null = !message || (message.role === "user" && message.state === "running") ? null : messageStates[message.state];
+  const state: StateInfo | null = !message || (message.role === "user" && message.state === "running") || (message.state === "failed" && !!message.error) ? null : messageStates[message.state];
   const text: string = message?.text ?? "";
   const long: boolean = Boolean(sender) && text.length > previewLength;
   const cut: number = text.lastIndexOf(" ", previewLength);

@@ -1,10 +1,11 @@
-import { AcpClient, ExitError, RpcError, TimeoutError } from "./acp/client";
+import { AcpClient, ExitError, RpcError, TimeoutError, requestTimeoutMs } from "./acp/client";
 import type { JsonRpcError } from "./acp/client";
 import { connectorProcess, fill, fillSessionValue, forPlatform, modelVariant } from "./connectors";
 import { classify } from "./errors";
 import { AsyncQueue } from "./queue";
 import { readerFor } from "./readers";
 import type { Account } from "./readers/claude-code";
+import { withLoginStart } from "./start-lock";
 import { StartError } from "./types";
 import type { AgentEvent, Login, McpServer, PromptContent, Quota, ResolvedConnector, Session, Spawn, TurnResult } from "./types";
 
@@ -72,13 +73,32 @@ export async function openConnection(p: { connector: ResolvedConnector; login: L
   }
 }
 
+export function closeTimeout(connector: ResolvedConnector): number {
+  return connector.name === "claude-code" ? requestTimeoutMs : 2000;
+}
+
+export async function closeClient(client: AcpClient, timeoutMs: number = requestTimeoutMs): Promise<void> {
+  client.endInput();
+  const exited: boolean = await Promise.race([
+    client.exited.then(() => true),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), timeoutMs)),
+  ]);
+  if (!exited) await client.proc.stop();
+}
+
 export async function probeImageSupport(p: Pick<StartParams, "connector" | "login" | "spawn" | "cwd">): Promise<boolean> {
-  const { client, init } = await openConnection(p);
-  await client.proc.stop();
-  return init.agentCapabilities?.promptCapabilities?.image === true;
+  return withLoginStart(p.login, async () => {
+    const { client, init } = await openConnection(p);
+    await closeClient(client, closeTimeout(p.connector));
+    return init.agentCapabilities?.promptCapabilities?.image === true;
+  });
 }
 
 export async function startSession(p: StartParams): Promise<Session> {
+  return withLoginStart(p.login, () => startSessionUnlocked(p));
+}
+
+async function startSessionUnlocked(p: StartParams): Promise<Session> {
   const c = p.connector;
   const suppliedModel: ReturnType<typeof modelVariant> = c.reader === "codex" ? modelVariant(p.model) : null;
   const vars: { model: string; effort: string | null } = { model: suppliedModel?.model ?? p.model, effort: p.effort || suppliedModel?.effort || null };

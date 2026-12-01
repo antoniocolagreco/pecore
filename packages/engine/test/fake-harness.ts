@@ -34,7 +34,8 @@ if (args[0] === "models") {
 if (args[0] === "login" && args[1] === "status") { process.stdout.write(c.email ? "Logged in\n" : "Not logged in\n"); process.exit(c.email ? 0 : 1); }
 if (args[0] === "auth" && args[1] === "list") {
   if (c.authListLog) fs.appendFileSync(c.authListLog, "auth\n");
-  process.stdout.write((c.authList ?? "") + "\n");
+  const list = c.authList !== undefined ? c.authList : [...new Set((c.cliModels ?? Object.keys(c.models)).map((model) => model.split("/")[0]).filter(Boolean))].map((id) => id + "  " + id + "  stored").join("\n");
+  process.stdout.write(list + "\n");
   process.exit(0);
 }
 if (args[0] === "auth" && args[2] === "?") {

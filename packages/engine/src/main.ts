@@ -7,7 +7,7 @@ import { join, relative } from "node:path";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
 import { appName, assistantAgentId, BuiltInHarness, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, Hue, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
-import { listOptions, satisfies } from "@pecore/agents";
+import { connectedProvidersResult, listOptions, offeredModels, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
 import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, WhyView } from "@pecore/schemas";
 import type { AccountDiscovery } from "@pecore/schemas";
@@ -95,6 +95,7 @@ export class Engine extends EventEmitter {
   private globalFilesPending: Promise<unknown> = Promise.resolve();
   private shuttingDown: boolean = false;
   private readonly options = new Map<string, Promise<AccountOptions | null>>();
+  private readonly optionCompleteness = new Map<string, boolean>();
   private startupReads: Promise<void> = Promise.resolve();
   private runtimeDetection: Promise<void> = Promise.resolve();
   setupDone: Promise<void> = Promise.resolve();
@@ -338,7 +339,7 @@ export class Engine extends EventEmitter {
         return undefined;
       })
       : this.discoverAccount(provider, async () => {
-        const result = await findHarness(agents, provider);
+        const result = await findHarness(agents, provider, { providers: true });
         this.setupHarnesses = this.setupHarnesses.map((harness) => harness.connector === provider ? result.harness : harness);
         if (!this.shuttingDown) await this.withConfiguration(async () => {
           if (!registerHarnessAccount(this.configuration, result)) return;
@@ -526,7 +527,7 @@ export class Engine extends EventEmitter {
       state: s.state,
       email: s.state === "logged_in" && s.email ? s.email : null,
       plan: s.state === "logged_in" ? (s.plan ?? null) : null,
-      providers: "providers" in s ? (s.providers ?? []) : [],
+      ...("providers" in s ? { providers: s.providers ?? [] } : {}),
       running: this.loginRunner.isActive(l.id),
     };
   }
@@ -907,13 +908,26 @@ export class Engine extends EventEmitter {
 
   async accountOptions(id: string, model: string | null = null, refresh: boolean = false): Promise<AccountOptions | null> {
     if (!accountEnabled(this.account(id))) return null;
-    if (refresh) for (const key of [...this.options.keys()]) if (key === id || key.startsWith(id + "\n")) this.options.delete(key);
+    if (refresh) {
+      for (const key of [...this.options.keys()]) if (key === id || key.startsWith(id + "\n")) this.options.delete(key);
+      this.optionCompleteness.delete(id);
+    }
     const account: AccountOptions | null = await this.keptOptions(id, () => this.readAccountOptions(id));
     if (!account || model === null) return account;
     return this.keptOptions(id + "\n" + model, async () => {
       const efforts: string[] | null = await this.readModelEfforts(id, model, account.models);
       return efforts && { ...account, efforts };
     });
+  }
+
+  async cachedAccountOptions(id: string): Promise<AccountOptions | null> {
+    return this.options.get(id)?.catch(() => null) ?? null;
+  }
+
+  async chatAccountOptions(id: string): Promise<{ options: AccountOptions | null; complete: boolean }> {
+    let options: AccountOptions | null = await this.cachedAccountOptions(id);
+    if (!options && this.opts.checkLogins !== false) options = await this.accountOptions(id).catch(() => null);
+    return { options, complete: this.optionCompleteness.get(id) === true };
   }
 
   private keptOptions(key: string, read: () => Promise<AccountOptions | null>): Promise<AccountOptions | null> {
@@ -931,12 +945,22 @@ export class Engine extends EventEmitter {
       const connector = await this.agents!.resolve(l.connector);
       await this.agents!.ensureProbeDir(l);
       const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), allowUnknownIdentity: true }).catch(() => null);
-      if (options) return { models: options.models, efforts: options.efforts, ...(options.names ? { names: options.names } : {}) };
+      if (options) {
+        const providerModels: boolean = connector.loginCheck.kind === "models" && connector.loginCheck.source === "command" && connector.providers !== null;
+        const read = providerModels ? await connectedProvidersResult({ connector, login: l, spawn: spawnFor(l.osUser) }) : null;
+        const complete: boolean = !providerModels || read !== null;
+        const providers: string[] = read?.providers ?? [];
+        const models: string[] = providerModels && read !== null && (providers.length > 0 || l.osUser === protectedUser)
+          ? offeredModels(options.models, providers) : options.models;
+        this.optionCompleteness.set(id, complete);
+        return { models, efforts: options.efforts, ...(options.names ? { names: options.names } : {}) };
+      }
     }
     return null;
   }
 
   private async readModelEfforts(id: string, model: string, models: string[]): Promise<string[] | null> {
+    if (!models.includes(model)) return null;
     for (const l of ((await this.agents?.logins()) ?? []).filter((x) => x.account === id)) {
       const connector = await this.agents!.resolve(l.connector);
       await this.agents!.ensureProbeDir(l);

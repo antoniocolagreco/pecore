@@ -780,6 +780,10 @@ export class AgentChats {
       const { tokenPath, cwd } = await this.location(chatId);
       const connector = await agents.resolve(account.connector);
       const login = await agents.login(account.id);
+      const { options, complete } = await this.engine.chatAccountOptions(account.id);
+      if (complete && options && !options.models.includes(profile.model)) {
+        throw new Error(`The ${account.connector} account ${account.id} does not offer ${profile.model} to ${user}. Log in in Settings > Accounts, or choose a model that account offers.`);
+      }
       const saved = this.db.session(chatId);
       const mcpServers: McpServer[] = [{ name: "pecore", command: connector.nodePath, args: [join(connector.adaptersDir, "chat-mcp.mjs"), tokenPath], env: [] }];
       session = await startSession({

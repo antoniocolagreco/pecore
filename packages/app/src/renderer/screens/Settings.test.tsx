@@ -124,6 +124,27 @@ it("shows the connected providers in the OpenCode and Pi rows", async () => {
   expect(within(pi).getByRole("img", { name: "Logged in" })).toBeTruthy();
 });
 
+it("shows No provider instead of a green dot when a model login has no connected provider", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" },
+  ] });
+  const logins: LoginView[] = [
+    { id: "opencode:local", account: "opencode", osUser: "local", connector: "opencode", loginCheck: "models", defaultDir: false, state: "logged_in", email: null, plan: null, providers: [], running: false },
+  ];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins;
+    return fallback(route);
+  });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
+  const opencode: HTMLElement = (await within(aiTools).findByText("OpenCode")).closest("li")!;
+  expect(within(opencode).getByText("No provider")).toBeTruthy();
+  expect(within(opencode).queryByRole("img", { name: "Logged in" })).toBeNull();
+  expect(within(opencode).getByRole("button", { name: "Log in" })).toBeTruthy();
+});
+
 it("draws AI tools, Git hosting and Trackers as sections with a description and a card with a footer", async () => {
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   const panels = [

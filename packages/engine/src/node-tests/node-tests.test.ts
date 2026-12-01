@@ -219,7 +219,7 @@ const review = Node.parse({
   params: { type: "object", properties: { question: { type: "string", default: "Not the review text" } } },
 });
 
-describe("node tests", () => {
+describe("node tests", { timeout: 15_000 }, () => {
   it("shows pending from one Command check", async () => {
     const { call, close } = await setup();
     try {

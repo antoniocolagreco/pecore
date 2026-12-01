@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { checkLogin, connectedProviders, listOptions } from "./index";
+import { checkLogin, connectedProviders, connectedProvidersResult, listOptions } from "./index";
+import { probeSession } from "./login";
 import type { Spawn } from "./types";
 import { login, processSpawn, resolved } from "../test/helpers";
 
@@ -13,6 +14,10 @@ const args = process.argv.slice(2);
 if (args[0] === "models") {
   process.stdout.write((process.env.FAKE_COMMAND_MODELS ?? "") + "\n");
   process.exit(0);
+}
+if (args[0] === "auth" && args[1] === "status") {
+  process.stdout.write((process.env.FAKE_STATUS ?? "") + "\n");
+  process.exit(Number(process.env.FAKE_STATUS_EXIT ?? 0));
 }
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
@@ -51,6 +56,94 @@ describe("connector login checks", () => {
     const spawn = processSpawn({ FAKE_ACCOUNT: "ada@example.test" });
     expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "logged_in", email: "ada@example.test" });
   });
+
+  it("identity: reads a JSON status command before starting a session", async () => {
+    const probe = setup();
+    const connector = resolved({
+      command: probe.command,
+      loginCheck: { kind: "identity" },
+      identityCommand: [...probe.command, "auth", "status", "--json"],
+      identityField: "loggedIn",
+    });
+    const spawn = processSpawn({
+      FAKE_ACCOUNT: "session@example.test",
+      FAKE_STATUS: JSON.stringify({ loggedIn: true, email: "ada@example.test", subscriptionType: "pro" }),
+    });
+    expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "logged_in", email: "ada@example.test", plan: "pro" });
+  });
+
+  it("identity: reads a logged-out JSON status command", async () => {
+    const probe = setup();
+    const connector = resolved({
+      command: probe.command,
+      loginCheck: { kind: "identity" },
+      identityCommand: [...probe.command, "auth", "status", "--json"],
+      identityField: "loggedIn",
+    });
+    const spawn = processSpawn({
+      FAKE_ACCOUNT: "session@example.test",
+      FAKE_STATUS: JSON.stringify({ loggedIn: false, email: "ada@example.test" }),
+      FAKE_STATUS_EXIT: "1",
+    });
+    expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "logged_out" });
+  });
+
+  it("identity: runs the connector's before-start commands before reading the status", async () => {
+    const probe = setup();
+    const marker: string = join(probe.home, "before-start");
+    const connector = resolved({
+      command: probe.command,
+      loginCheck: { kind: "identity" },
+      identityCommand: [...probe.command, "auth", "status", "--json"],
+      identityField: "loggedIn",
+      beforeStart: [["/bin/sh", "-c", "printf before > before-start"]],
+    });
+    const spawn = processSpawn({ FAKE_STATUS: JSON.stringify({ loggedIn: true, email: "ada@example.test" }) });
+    expect(await checkLogin({ connector, login: { ...probe, defaultDir: false }, spawn })).toEqual({ state: "logged_in", email: "ada@example.test" });
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  it("starts one probe at a time for a login", async () => {
+    const probe = setup();
+    const connector = resolved({ command: probe.command, loginCheck: { kind: "identity" } });
+    const base: Spawn = processSpawn({ FAKE_ACCOUNT: "ada@example.test", FAKE_MODELS: "fake/one" });
+    let active: number = 0;
+    let most: number = 0;
+    const spawn: Spawn = async (p) => {
+      active++;
+      most = Math.max(most, active);
+      const proc = await base(p);
+      void proc.exited.then(() => { active--; });
+      return proc;
+    };
+    await Promise.all([
+      probeSession({ connector, login: probe, spawn }),
+      probeSession({ connector, login: probe, spawn }),
+    ]);
+    expect(most).toBe(1);
+  });
+
+  it("lets a probe exit before stopping it", async () => {
+    const probe = setup();
+    const marker: string = join(probe.home, "exited");
+    const script: string = join(probe.home, "slow-harness.js");
+    writeFileSync(script, String.raw`#!/usr/bin/env node
+const fs = require("node:fs");
+const readline = require("node:readline");
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+const input = readline.createInterface({ input: process.stdin });
+input.on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.id === undefined) return;
+  if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+  else send({ id: message.id, result: { sessionId: "s1", configOptions: [] } });
+});
+input.on("close", () => setTimeout(() => { fs.writeFileSync(${JSON.stringify(marker)}, ""); process.exit(0); }, 2500));
+`);
+    const connector = resolved({ name: "claude-code", command: [process.execPath, script], loginCheck: { kind: "identity" } });
+    expect(await probeSession({ connector, login: probe, spawn: processSpawn() })).toMatchObject({ state: { state: "unknown" } });
+    expect(existsSync(marker)).toBe(true);
+  }, 10_000);
 
   it("models from a command: a non-empty model list means logged in and supplies the choices", async () => {
     const probe = setup();
@@ -189,6 +282,13 @@ describe("connected providers", () => {
     for (const output of ["No authenticated integrations\n", "", "● old-format api_key\n"]) {
       expect(await connectedProviders({ connector, login: probe, spawn: outputSpawn(output).spawn })).toEqual([]);
     }
+  });
+
+  it("keeps a successful empty provider list apart from a failed read", async () => {
+    const probe = setup();
+    const connector = resolved({ name: "opencode", providers: opencodeProviders });
+    expect(await connectedProvidersResult({ connector, login: probe, spawn: outputSpawn("No authenticated integrations\n").spawn })).toEqual({ providers: [] });
+    expect(await connectedProvidersResult({ connector, login: probe, spawn: outputSpawn("", 1).spawn })).toBeNull();
   });
 
   it("runs a keys-only extractor for pi's auth file and never receives its values", async () => {

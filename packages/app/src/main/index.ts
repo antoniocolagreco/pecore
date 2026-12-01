@@ -224,7 +224,7 @@ async function quit(): Promise<void> {
 		}
 	}
 	quitting = true;
-	await engine?.shutdown(15_000);
+	await engine?.shutdown(30_000);
 	app.exit(0);
 }
 

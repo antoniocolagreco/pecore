@@ -26,6 +26,6 @@
   "beforeStart": {
     "darwin": [["security", "unlock-keychain", "-p", "", "{home}/Library/Keychains/pecore.keychain-db"]]
   },
-  "identityCommand": null,
-  "identityField": null
+  "identityCommand": ["{harnessPath}", "auth", "status", "--json"],
+  "identityField": "loggedIn"
 }
