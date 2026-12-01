@@ -1358,7 +1358,7 @@ it("keeps the AI tools in Accounts when protected mode changes", async () => {
   expect(within(protectedSection()).queryByText("Claude Code")).toBeNull();
 
   await user.click(toggle);
-  await user.click(await screen.findByRole("button", { name: "Keep user" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
   await waitFor(() => expect(within(aiTools()).queryByText(/as the pecore-agent user/)).toBeNull());
   expect(within(aiTools()).getByText("Claude Code")).toBeTruthy();
   expect(within(protectedSection()).queryByText("Claude Code")).toBeNull();

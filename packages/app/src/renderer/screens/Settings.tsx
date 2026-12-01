@@ -23,7 +23,6 @@ import { Avatar, CodeBlock, Item, ItemList } from "../ds/data";
 import { FieldFrame, TextField } from "../ds/field";
 import { Columns, Inline, Stack } from "../ds/layout";
 import { EyeIcon, EyeOffIcon, RefreshIcon } from "../ds/icons";
-import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
 import { NumberField, Segmented } from "../ds/values";
 import { SidebarItem, SidebarSection } from "../shell/sidebar";
@@ -362,7 +361,6 @@ export function Settings() {
   const jira = useData(() => call("getActiveJira"), []);
   const status = useData(() => call("getStatus"), []);
   const [checks, setChecks] = useViewState<RouteResult<"checkPrerequisites"> | undefined>("settings.checks", undefined);
-  const [disableDialog, setDisableDialog] = useState(false);
   const [trackerLogin, setTrackerLogin] = useState<{ account: ServiceAccount; loginId: string }>();
   const [trackerDone, setTrackerDone] = useState<string | null>(null);
   const [accountStates, setAccountStates] = useState<Record<string, string>>({});
@@ -442,9 +440,8 @@ export function Settings() {
   const toggleAccount = (account: Account, enabled: boolean): void => {
     accounts.update((value) => ({ accounts: value.accounts.map((entry) => entry.id === account.id ? { ...entry, enabled } : entry) }));
   };
-  const protect = useAction(async (on: boolean, removeUser: boolean = false) => {
-    await call("setProtectedMode", { body: { on, removeUser } });
-    setDisableDialog(false);
+  const protect = useAction(async (on: boolean) => {
+    await call("setProtectedMode", { body: { on, removeUser: false } });
     settings.reload();
     status.reload();
   });
@@ -473,18 +470,10 @@ export function Settings() {
         {value && <>
           <Section id="protectedMode" title="Protected mode" description="Agents run as a separate user, so they cannot read your files or your logins.">
             <Switch label="Protected mode" detail="You log in once per AI account in Accounts, as pecore-agent." checked={actualProtected} disabled={!connected || protect.busy || settings.saving || !settings.current}
-              onCheckedChange={(checked) => { if (checked) void protect.run(true); else setDisableDialog(true); }} />
-            {protect.busy && !disableDialog && <Alert tone="accent">Setting up protected mode… Your system may ask for your password.</Alert>}
+              onCheckedChange={(checked) => void protect.run(checked)} />
+            {protect.busy && <Alert tone="accent">{actualProtected ? "Turning off protected mode…" : "Setting up protected mode…"} Your system may ask for your password.</Alert>}
             <ErrorText error={protect.error} />
           </Section>
-          <Dialog open={disableDialog} onOpenChange={(o) => { if (!o && !protect.busy) setDisableDialog(false); }} title="Turn off protected mode" description="Also remove the pecore-agent user?" width={420}
-            footer={<>
-              <Button variant="danger" disabled={!connected || protect.busy} onClick={() => void protect.run(false, true)}>Remove user</Button>
-              <Button disabled={!connected || protect.busy} onClick={() => void protect.run(false)}>Keep user</Button>
-            </>}>
-            {protect.busy && <Alert tone="accent">Turning off protected mode… Your system may ask for your password.</Alert>}
-            <ErrorText error={protect.error} />
-          </Dialog>
         </>}
         <ErrorText error={accounts.error ?? accounts.loadError ?? storedStates.error} />
             <LoginControls id="accounts" title="AI tools" description={actualProtected ? "The accounts that run agents and chats, as the pecore-agent user." : "The accounts that run agents and chats."} accounts={accounts.value?.accounts ?? []} states={states} protectedMode={actualProtected} hideMissing={!showUnavailable}
