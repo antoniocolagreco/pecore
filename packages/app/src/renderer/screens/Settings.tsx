@@ -510,6 +510,7 @@ export function Settings() {
           <Section id="protectedMode" title="Protected mode" description="Agents run as a separate user, so they cannot read your files or your logins.">
             <Switch label="Protected mode" detail="You log in once per AI account in Accounts, as pecore-agent." checked={actualProtected} disabled={!connected || protect.busy || settings.saving || !settings.current}
               onCheckedChange={(checked) => { if (checked) void protect.run(true); else setDisableDialog(true); }} />
+            {protect.busy && !disableDialog && <Alert tone="accent">Setting up protected mode… Your system may ask for your password.</Alert>}
             <ErrorText error={protect.error} />
           </Section>
           <Dialog open={disableDialog} onOpenChange={(o) => { if (!o && !protect.busy) setDisableDialog(false); }} title="Turn off protected mode" description="Also remove the pecore-agent user?" width={420}
@@ -517,6 +518,7 @@ export function Settings() {
               <Button variant="danger" disabled={!connected || protect.busy} onClick={() => void protect.run(false, true)}>Remove user</Button>
               <Button disabled={!connected || protect.busy} onClick={() => void protect.run(false)}>Keep user</Button>
             </>}>
+            {protect.busy && <Alert tone="accent">Turning off protected mode… Your system may ask for your password.</Alert>}
             <ErrorText error={protect.error} />
           </Dialog>
         </>}

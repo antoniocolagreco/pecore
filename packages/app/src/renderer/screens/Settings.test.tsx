@@ -1352,6 +1352,23 @@ it("keeps the AI tools in Accounts when protected mode changes", async () => {
   expect(within(protectedSection()).queryByText("Claude Code")).toBeNull();
 });
 
+it("tells the user protected mode is being set up while the change runs", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  let finish: () => void = () => undefined;
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "setProtectedMode") return new Promise((resolve) => { finish = () => resolve({ ok: true }); });
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const toggle: HTMLButtonElement = await screen.findByRole("switch", { name: /Protected mode/ });
+  await waitFor(() => expect(toggle.hasAttribute("data-disabled")).toBe(false));
+  await user.click(toggle);
+  expect(await screen.findByText(/Setting up protected mode/)).toBeTruthy();
+  finish();
+  await waitFor(() => expect(screen.queryByText(/Setting up protected mode/)).toBeNull());
+});
+
 it("keeps AI tool colours fixed and puts the state next to the name", async () => {
   const fallback = api.call.getMockImplementation()!;
   api.call.mockImplementation(async (route: string) => {
