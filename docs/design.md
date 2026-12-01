@@ -132,7 +132,7 @@ Keep friction low. Use defaults and show only what the user needs to understand,
 
 The app fits a 1024×720 window. The sidebar stays on the left, the page in the centre and the Assistant on the right. The sidebar lists Factory, Projects, Jobs, Notifications, Templates, Agents and Settings. It collapses to an icon rail with tooltips. The list has no group headings. Page sub-navigation sits below the main items. Drag the chat's left edge or use the arrow keys on that edge to resize it.
 
-Pages use one of two layouts. **Full width:** tables, lists and graphs fill the available space. **Centred:** standalone forms and reading pages have a maximum width and are centred. A full-width page with fixed-width tab content keeps its title, actions and tabs full width and centres only that content. The top bar has global search and pause or play. Project filtering belongs on the pages that support it. The sidebar has no engine status line. The disconnected banner tells the user when the engine is unavailable.
+Pages use one of two layouts. **Full width:** tables, lists and graphs fill the available space. **Centred:** standalone forms and reading pages have a maximum width and are centred. A full-width page with fixed-width tab content keeps its title, actions and tabs full width and centres only that content. The top bar has global search and pause or play. Project filtering belongs on the pages that support it. The sidebar has no engine status line. A toast tells the user when the engine is unavailable and when it reconnects.
 
 Back and Forward restore how the user left each visit: filters, search, selected tab, expanded sections and scroll. Both work from the keyboard and mouse side buttons. Opening the same page again starts a separate visit.
 
@@ -1357,7 +1357,7 @@ The screens below come from G16. Their layout is designed in [ui-design.md](ui-d
 | `src/renderer/main.tsx` | React root and routes |
 | `src/renderer/api/client.ts` | typed HTTP client from `@pecore/schemas` |
 | `src/renderer/api/live.ts` | WebSocket subscription |
-| `src/renderer/shell/` | navigation with the page's sub-navigation, top bar (command palette, global pause and play), command palette (`cmdk`), disconnected banner ([ui-design.md](ui-design.md) Proposed Design, Cross-cutting behaviour) |
+| `src/renderer/shell/` | navigation with the page's sub-navigation, top bar (command palette, global pause and play), command palette (`cmdk`), connection toasts ([ui-design.md](ui-design.md) Proposed Design, Cross-cutting behaviour) |
 | `src/renderer/theme/` | selects the bundled palette and resolves mode from settings (UI4, UI16) |
 | `src/renderer/screens/Factory.tsx` | home: counters, unfinished jobs, "Play interrupted jobs" |
 | `src/renderer/screens/Jobs.tsx` | every job, filters, stacked jobs as a tree, controls by state |

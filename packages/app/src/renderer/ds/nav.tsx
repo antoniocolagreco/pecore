@@ -46,10 +46,6 @@ export function AppToolbar({ children, ref }: { children: ReactNode; ref?: Ref<H
   return <header ref={ref} className={s.toolbar}>{children}</header>;
 }
 
-export function AppAlerts({ children }: { children: ReactNode }) {
-  return <div className={s.alerts}>{children}</div>;
-}
-
 export function AppContent({ disabled, children }: { disabled?: boolean; children: ReactNode }) {
   return <main className={s.content} aria-disabled={disabled}>{children}</main>;
 }

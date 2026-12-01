@@ -56,7 +56,7 @@ PE/CORE runs many jobs at once, each through a recipe graph of agents, checks, r
 | IA1 | Global pause and play | G17 |
 | IA2 | Notifications counter | 4.3, 8 |
 | IA3 | Notifications: job finished, needs the user, login expired, parent failed, auto-setup changes, what the Project Manager did on a ticket (jobs created, question waiting for approval). Assistant replies only as a system notification | 6, 7, 9 |
-| IA4 | Withdrawn: engine status line; only the disconnected banner stays | 1, "Fixed implementation choices" |
+| IA4 | Withdrawn: engine status line; connection changes are toasts | 1, "Fixed implementation choices" |
 | IA5 | Withdrawn: global project filter | [Shell and navigation](design.md#shell-and-navigation) |
 | IA6 | Tray icon | "Engine and main process messages" |
 | IA7 | Command palette | added by this document |
@@ -169,8 +169,7 @@ Project Manager and Assistant avatars use one shared style in the sidebar, the p
 
 ### Top bar
 
-*   Command palette button, global pause and play (IA1). No notification bell: notifications are a page of the menu.
-*   While the global pause is on, a banner says so, with Play.
+*   Command palette button, global pause and play (IA1). No notification bell: notifications are a page of the menu. The pause and play button shows the global pause state.
 *   A system notification is shown only when the PE/CORE window is not focused.
 
 ### Tray (IA6)
@@ -443,7 +442,8 @@ Every page follows these rules; an exception is written in that page's section.
 
 ### Messages
 
-*   Every message for the user is an `Alert` with its tone: `accent` for information, `success` for success, `warning` for warnings, `danger` for errors, `neutral` for neutral statuses, in every screen and component.
+*   No alerts appear at the top of the app. App-level messages are toasts: a lost and restored engine connection, login files other users can read, and a failed global pause or play.
+*   Every page-level message for the user is an `Alert` with its tone: `accent` for information, `success` for success, `warning` for warnings, `danger` for errors, `neutral` for neutral statuses, in every screen and component.
 *   A healthy, lasting state is a row, an icon or a badge, never an `Alert`. An `Alert` marks a problem or the result of an action the user just took.
 *   A save confirmation ("Saved") disappears three seconds after the save.
 *   `ErrorText` (`ds/feedback.tsx`) renders the danger `Alert`. An error shows its message, never a raw JSON object or an `Error` object; a JSON-RPC error shows its `message` field.
@@ -462,7 +462,7 @@ Every page follows these rules; an exception is written in that page's section.
     *   An action that cannot run is disabled with the reason next to it, not hidden.
 *   A label sits 8 px above its control, through the design system field layout. A screen never makes its own heading above a control.
 *   A select and a combobox look the same: same arrow, no clear button. A focused field shows one focus ring.
-*   Engine or WebSocket disconnected: a banner "Disconnected, reconnecting", every control disabled, data marked stale. On reconnect the GUI refetches every open view.
+*   Engine or WebSocket disconnected: a toast says "Disconnected from the engine", every control disabled, data marked stale. On reconnect a toast says "Connected to the engine" and the GUI refetches every open view.
 
 ### Spacing
 
@@ -619,7 +619,7 @@ Every size lives in `ds/tokens.css`; components use only these variables, never 
 | Risk | Impact | Mitigation | Where |
 |---|---|---|---|
 | Untrusted text (tickets, agent output, logs) rendered in the GUI | script injection in the renderer | Markdown rendered without raw HTML; logs as text; no `dangerouslySetInnerHTML` | Job view, Notifications |
-| Engine crash or WebSocket drop | stale states look live | disconnected banner, controls disabled, refetch on reconnect | Cross-cutting behaviour |
+| Engine crash or WebSocket drop | stale states look live | disconnect toast, controls disabled, refetch on reconnect | Cross-cutting behaviour |
 | Many running agents streaming logs | renderer overload | log streaming only for the open attempt; updates once per frame; virtual lists | Job view, Updates |
 | Very large diffs (thousands of lines) | slow diff view | files rendered 30 at a time, each collapsible, risky hunks first | Notifications ID1, artifact viewer |
 | Editor and Assistant write the same file | one change silently lost | save with the file hash; changed-elsewhere banner | Concurrent edits |

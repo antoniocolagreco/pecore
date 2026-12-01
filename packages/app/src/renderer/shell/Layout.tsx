@@ -5,12 +5,10 @@ import { Outlet } from "react-router";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { ErrorText } from "../ds/feedback";
-import { Button, IconButton } from "../ds/button";
-import { CodeBlock } from "../ds/data";
-import { Alert } from "../ds/feedback";
+import { IconButton } from "../ds/button";
 import { BellIcon, BookIcon, BoxIcon, FactoryIcon, FolderIcon, GearIcon, ListIcon, PauseIcon, PlayIcon, SidebarIcon, SparkIcon } from "../ds/icons";
-import { AppAlerts, AppContent, AppMain, AppToolbar, PanelResizer, Sidebar, SidebarBrand, SidebarExtra, SidebarGroup, SidebarLink } from "../ds/nav";
+import { AppContent, AppMain, AppToolbar, PanelResizer, Sidebar, SidebarBrand, SidebarExtra, SidebarGroup, SidebarLink } from "../ds/nav";
+import { useToasts } from "../ds/overlay";
 import { ChatPanel } from "../screens/AssistantChat";
 import { CommandPalette } from "./CommandPalette";
 import { SidebarSlot } from "./sidebar";
@@ -56,6 +54,44 @@ export function Layout() {
   const counts: Record<Badge, { value: number; label: string }> = {
     notifications: { value: st?.notifications ?? 0, label: `${st?.notifications ?? 0} new` },
   };
+  const toasts = useToasts();
+  const lastConnected = useRef(connected);
+  const wasDisconnected = useRef(false);
+  useEffect(() => {
+    const previous: boolean = lastConnected.current;
+    lastConnected.current = connected;
+    if (previous === connected) return;
+    if (!connected) {
+      wasDisconnected.current = true;
+      toasts.add({ title: "Disconnected from the engine", description: "Reconnecting… Controls are disabled and data may be stale." });
+    } else if (wasDisconnected.current) {
+      wasDisconnected.current = false;
+      toasts.add({ title: "Connected to the engine", description: "Controls are enabled and data is up to date." });
+    }
+  }, [connected, toasts]);
+  const findings = st?.homeFindings ?? [];
+  const findingsKey: string = findings.map((finding) => `${finding.path}\n${finding.fix.join(" ")}`).join("\n");
+  const findingsDescription: string = findings.map((finding) => `${finding.path}: ${finding.fix.join(" ")}`).join("\n");
+  const lastFindings = useRef<string>("");
+  useEffect(() => {
+    if (!findingsKey) {
+      lastFindings.current = "";
+      return;
+    }
+    if (lastFindings.current === findingsKey) return;
+    lastFindings.current = findingsKey;
+    toasts.add({ title: "Login files can be read by other users", description: findingsDescription });
+  }, [findingsKey, findingsDescription, toasts]);
+  const lastPauseError = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pause.error) {
+      lastPauseError.current = null;
+      return;
+    }
+    if (lastPauseError.current === pause.error) return;
+    lastPauseError.current = pause.error;
+    toasts.add({ title: "Could not change the global pause", description: pause.error });
+  }, [pause.error, toasts]);
 
   return (
     <div className={s.shell} data-menu-collapsed={menu ? undefined : ""} style={chatWidth === undefined ? undefined : { "--chat-width": `${chatWidth}px` } as CSSProperties}>
@@ -84,21 +120,6 @@ export function Layout() {
             disabled={!connected || pause.busy}
           />
         </AppToolbar>
-        <AppAlerts>
-          {!connected && <Alert tone="danger" title="Disconnected from the engine">Reconnecting… Controls are disabled and data may be stale.</Alert>}
-          {st?.globalPause && (
-            <Alert tone="warning" title="Global pause is on" actions={<Button size="sm" onClick={() => void pause.run()} disabled={!connected}>Play</Button>}>
-              Running jobs hold and queued jobs do not start.
-            </Alert>
-          )}
-          {pause.error && <ErrorText error={pause.error} />}
-          {st && st.homeFindings.length > 0 && (
-            <Alert tone="warning" title="Login files can be read by other users">
-              {st.homeFindings.map((f) => f.path).join(", ")}
-              <CodeBlock>{st.homeFindings.map((f) => f.fix.join(" ")).join("\n")}</CodeBlock>
-            </Alert>
-          )}
-        </AppAlerts>
         <AppContent disabled={!connected}>
           <SidebarSlot.Provider value={slot}>
             <Outlet />
