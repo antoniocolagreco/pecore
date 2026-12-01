@@ -783,7 +783,7 @@ Each built-in connector ships with recorded ACP traffic of these cases, used by 
 
 #### 5.8 Prompt and output
 
-*   The engine sends the prompt as the text of `session/prompt` and records it in the attempt log. The prompt includes the job request, current diff, read artifacts and knowledge documents under their own headings. It lists worktree paths for the selected original files, including images. Review Spec uses these inputs without fetching the ticket or web pages again. The prompt includes the JSON Schema built from the node's `outcomes` and `outputs`.
+*   The engine sends the prompt as the text of `session/prompt` and records it in the attempt log. The prompt includes the job request, current diff, read artifacts and knowledge documents under their own headings. It lists worktree paths for the selected original files, including images. Review Spec uses these inputs without fetching the ticket or web pages again. The prompt includes the JSON Schema built from the node's `outcomes` and `outputs`. An input longer than 200,000 characters is cut at that limit and the prompt says to read the workdir for the rest.
 *   The agent ends its turn with a final message containing only its result or question. The engine reads the last ACP message, accepts a plain JSON object or one JSON code fence, and validates it with Zod. Missing or invalid JSON follows the correction flow in 5.4. Each correction includes the expected shape again.
 
 #### 5.9 Logins

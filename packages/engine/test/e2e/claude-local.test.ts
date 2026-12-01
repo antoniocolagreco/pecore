@@ -44,11 +44,14 @@ describe.skipIf(!real)("phase 3 gate: local-only job with Claude Code, normal mo
     }
     const j = p.executor.job(id);
     console.log("FINAL", j.state, j.failure_reason, j.waiting_reason);
+    if (j.state !== "succeeded") console.log("WHY", JSON.stringify(engine.why(id), null, 2));
     console.log(p.ctx.db.db.prepare("SELECT n.node, n.outcome, n.failure_reason, a.profile, a.model, a.tokens_in, a.tokens_out, a.cache_read, a.cache_write, a.cost FROM node_runs n LEFT JOIN attempts a ON a.node_run_id = n.id ORDER BY n.rowid").all());
     expect(j.state).toBe("succeeded");
-    const files = await gitApp(join(p.ctx.dir, "repo.git"), ["ls-tree", "-r", "--name-only", `factory/${id}`]);
+    const files: string[] = (await gitApp(join(p.ctx.dir, "repo.git"), ["ls-tree", "-r", "--name-only", `factory/${id}`])).split("\n").filter(Boolean);
     console.log(files);
     expect(files).toContain("src/math.ts");
+    expect(files).toContain(".gitignore");
+    expect(files.filter((file) => file.startsWith("node_modules/"))).toEqual([]);
     await engine.shutdown();
   }, 3_600_000);
 });
