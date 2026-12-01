@@ -105,6 +105,7 @@ What none of them offers together:
 *   **A message broker.** Events live in SQLite.
 *   **Parallel work inside one job.** The rule is in 4.5; several workdirs per job is a possible later evolution.
 *   **Storing credentials.** Every login stays in the tool that owns it.
+*   **JavaScript package managers other than npm and pnpm.** The shipped TypeScript nodes run tools from `node_modules/.bin` through `npx`; Yarn Plug'n'Play and other managers are not supported.
 
 ## Open Questions
 
