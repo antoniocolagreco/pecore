@@ -365,7 +365,10 @@ describe("node tests", () => {
       expect(log).toContain("AssertionError: expected 1 to be 2");
       await expectShippedSample(home);
       await fakeTool(root, "npx", vitestStub(passed, 0));
-      expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+      const passing = await runShipped(call, "vitest-fails");
+      expect(passing).toMatchObject({ state: "completed", outcome: "failure" });
+      const passLog = JSON.stringify(await call("getLog", { params: { id: passing.id }, query: { view: "events" } }));
+      expect(passLog).toContain("Tests: 1 total, 0 failed");
       await fakeTool(root, "npx", vitestStub(none, 1));
       expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
       await fakeTool(root, "npx", vitestStub(transform, 1));
@@ -412,7 +415,10 @@ describe("node tests", () => {
       expect(log).toContain("assertion `left == right` failed");
       await expectShippedSample(home);
       await fakeTool(root, "cargo", cargoStub(0, "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out", 0));
-      expect(await runShipped(call, "cargo-tests-fail")).toMatchObject({ state: "completed", outcome: "failure" });
+      const passing = await runShipped(call, "cargo-tests-fail");
+      expect(passing).toMatchObject({ state: "completed", outcome: "failure" });
+      const passLog = JSON.stringify(await call("getLog", { params: { id: passing.id }, query: { view: "events" } }));
+      expect(passLog).toContain("test result: ok. 1 passed; 0 failed");
       await fakeTool(root, "cargo", cargoStub(0, "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out", 0));
       expect(await runShipped(call, "cargo-tests-fail")).toMatchObject({ state: "completed", outcome: "failure" });
       await fakeTool(root, "cargo", cargoStub(101, "error: could not compile `pecore-sample`", 101));
