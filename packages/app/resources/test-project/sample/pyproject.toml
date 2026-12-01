@@ -5,7 +5,6 @@ requires-python = ">=3.10"
 
 [tool.mypy]
 strict = true
-files = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["src"]

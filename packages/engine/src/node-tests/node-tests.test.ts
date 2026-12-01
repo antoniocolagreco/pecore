@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cp, lstat, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -160,6 +160,7 @@ async function expectShippedSample(home: string): Promise<void> {
   expect(await readFile(join(folder, "src", "greeting.py"), "utf8")).toContain("def greeting");
   expect(await readFile(join(folder, "src", "greeting_test.py"), "utf8")).toContain("class GreetingTest");
   expect(await readFile(join(folder, "pyproject.toml"), "utf8")).toContain("[tool.mypy]");
+  expect(await readFile(join(folder, "pyproject.toml"), "utf8")).not.toContain("files =");
   expect(await readFile(join(folder, "biome.json"), "utf8")).toContain("\"formatter\"");
 }
 
@@ -350,14 +351,18 @@ describe("node tests", () => {
 
   it("runs Vitest Fails only when at least one test fails", async () => {
     const { root, home, call, close } = await shippedSampleSetup();
-    const failed = JSON.stringify({ numTotalTests: 2, numFailedTests: 1, testResults: [{ status: "failed", assertionResults: [{ status: "failed" }] }] });
+    const failed = JSON.stringify({ numTotalTests: 2, numFailedTests: 1, testResults: [{ status: "failed", assertionResults: [{ status: "failed", title: "fails when broken", ancestorTitles: ["greeting"], failureMessages: ["AssertionError: expected 1 to be 2"] }] }] });
     const passed = JSON.stringify({ numTotalTests: 1, numFailedTests: 0, testResults: [{ status: "passed", assertionResults: [{ status: "passed" }] }] });
     const none = JSON.stringify({ numTotalTests: 0, numFailedTests: 0, testResults: [] });
     const transform = JSON.stringify({ numTotalTests: 1, numFailedTests: 0, testResults: [{ status: "failed", assertionResults: [] }] });
     const both = JSON.stringify({ numTotalTests: 2, numFailedTests: 1, testResults: [{ status: "failed", assertionResults: [{ status: "failed" }] }, { status: "failed", assertionResults: [] }] });
     try {
       await fakeTool(root, "npx", vitestStub(failed, 1));
-      expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "success" });
+      const failing = await runShipped(call, "vitest-fails");
+      expect(failing).toMatchObject({ state: "completed", outcome: "success" });
+      const log = JSON.stringify(await call("getLog", { params: { id: failing.id }, query: { view: "events" } }));
+      expect(log).toContain("FAIL greeting fails when broken");
+      expect(log).toContain("AssertionError: expected 1 to be 2");
       await expectShippedSample(home);
       await fakeTool(root, "npx", vitestStub(passed, 0));
       expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
@@ -397,9 +402,14 @@ describe("node tests", () => {
 
   it("runs Cargo Tests Fail only when at least one test fails", async () => {
     const { root, home, call, close } = await shippedSampleSetup();
+    const failedOutput = "test tests::adds_two_numbers ... FAILED\nassertion `left == right` failed\n  left: 5\n right: 4\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out";
     try {
-      await fakeTool(root, "cargo", cargoStub(0, "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out", 101));
-      expect(await runShipped(call, "cargo-tests-fail")).toMatchObject({ state: "completed", outcome: "success" });
+      await fakeTool(root, "cargo", cargoStub(0, failedOutput, 101));
+      const failing = await runShipped(call, "cargo-tests-fail");
+      expect(failing).toMatchObject({ state: "completed", outcome: "success" });
+      const log = JSON.stringify(await call("getLog", { params: { id: failing.id }, query: { view: "events" } }));
+      expect(log).toContain("test tests::adds_two_numbers ... FAILED");
+      expect(log).toContain("assertion `left == right` failed");
       await expectShippedSample(home);
       await fakeTool(root, "cargo", cargoStub(0, "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out", 0));
       expect(await runShipped(call, "cargo-tests-fail")).toMatchObject({ state: "completed", outcome: "failure" });
@@ -409,6 +419,19 @@ describe("node tests", () => {
       expect(await runShipped(call, "cargo-tests-fail")).toMatchObject({ state: "completed", outcome: "failure" });
       await fakeTool(root, "cargo", cargoStub(0, "error: could not execute process", 101));
       expect(await runShipped(call, "cargo-tests-fail")).toMatchObject({ state: "completed", outcome: "failure" });
+    } finally {
+      vi.unstubAllEnvs();
+      await close();
+    }
+  }, 30_000);
+
+  it("runs Mypy with a path when the project has no mypy config", async () => {
+    const { root, home, call, close } = await shippedSampleSetup();
+    try {
+      await fakeTool(root, "mypy", '[ "$1" = "." ] || exit 2\nexit 0');
+      expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
+      await rm(join(home, "test", "repo", "pyproject.toml"));
+      expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
     } finally {
       vi.unstubAllEnvs();
       await close();
