@@ -487,7 +487,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     <Dialog open={!!connection} onOpenChange={(open) => { if (!open) setConnection(undefined); }} title={connection?.reconnect ? "Reconnect nodes" : "Connect nodes"}
       description={connection && `${graphTitle(connection.from)} → ${graphTitle(connection.to)}`}
       footer={<>
-        <Button variant="ghost" onClick={() => setConnection(undefined)}>Cancel</Button>
+        <Button onClick={() => setConnection(undefined)}>Cancel</Button>
         <Button variant="primary" type="submit" form="recipe-connection"
           disabled={!connection || !editable || !Outcome.safeParse(connection.on).success || (connectionEnd && !selectedEndResult)}>{connection?.reconnect ? "Reconnect" : "Connect"}</Button>
       </>}>

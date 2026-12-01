@@ -70,7 +70,7 @@ export function JobControls({ job, compact, connected, busy, enabled, error, has
     >
       {shown.map((route) => compact
         ? <IconButton key={route} size="sm" label={controls[route].label} icon={controls[route].icon} disabled={disabled} onClick={() => run(route)} />
-        : <Button key={route} variant={route === "stopJob" ? "danger" : "secondary"} icon={controls[route].icon} disabled={disabled} title={controls[route].effect} onClick={() => run(route)}>{controls[route].label}</Button>)}
+        : <Button key={route} icon={controls[route].icon} disabled={disabled} title={controls[route].effect} onClick={() => run(route)}>{controls[route].label}</Button>)}
       <Menu
         align="end"
         trigger={<Button variant="ghost" size={compact ? "sm" : "md"} icon={<MoreIcon />} aria-label="More actions" disabled={!connected} />}
@@ -90,12 +90,13 @@ export function JobControls({ job, compact, connected, busy, enabled, error, has
         title={dialog === "deleteJob" ? `Delete “${job.title}”?` : "Realign job"}
         description={dialog === "deleteJob" ? controls.deleteJob.effect : controls.realignJob.effect}
         width={440}
-        footer={dialog && <>
+        footer={dialog && (dialog === "deleteJob" ? <>
+          <Button variant="danger" loading={busy} disabled={!connected || !enabled[dialog]} onClick={() => void confirm()}>Delete</Button>
           <Button onClick={() => setDialog(null)} disabled={busy}>Cancel</Button>
-          <Button variant={dialog === "deleteJob" ? "dangerSolid" : "primary"} loading={busy} disabled={!connected || !enabled[dialog]} onClick={() => void confirm()}>
-            {dialog === "deleteJob" ? "Delete" : "Realign"}
-          </Button>
-        </>}
+        </> : <>
+          <Button onClick={() => setDialog(null)} disabled={busy}>Cancel</Button>
+          <Button variant="primary" loading={busy} disabled={!connected || !enabled[dialog]} onClick={() => void confirm()}>Realign</Button>
+        </>)}
       >
         {dialog === "realignJob" && <TextField label={`Target branch (leave blank to keep ${job.target})`} value={target} onValueChange={setTarget} disabled={disabled} mono autoFocus />}
         {dialog && <ErrorText error={error} />}

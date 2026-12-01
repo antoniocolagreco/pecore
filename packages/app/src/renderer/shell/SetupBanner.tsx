@@ -35,6 +35,7 @@ export function SetupBanner({ preview }: { preview?: SetupPreview }) {
   const disabled: Set<string> = new Set(preview ? preview.disabled : modelAccounts.filter((account) => !accountEnabled(account)).map(({ connector }) => connector));
   const enabled: Set<string> = new Set(preview ? preview.enabled : modelAccounts.filter(accountEnabled).map(({ connector }) => connector));
   const harnesses = preview ? preview.harnesses : setup.data?.harnesses ?? [];
+  const loginHarnesses = harnesses.filter(({ connector, installed }) => installed && !(disabled.has(connector) && !enabled.has(connector)));
   const live: boolean = preview ? true : connected;
   return <aside aria-label="Harness setup">
     <Stack>
@@ -45,7 +46,7 @@ export function SetupBanner({ preview }: { preview?: SetupPreview }) {
             {harnesses.map(({ connector, installed }) => disabled.has(connector) && !enabled.has(connector)
               ? <Link key={connector} to="/settings?section=accounts">Enable {install[connector].name} in Accounts</Link>
               : installed
-                ? <Button key={connector} size="sm" variant="primary" icon={<AiLogo logo={harnessLogo(connector)} />} disabled={!live || running || login.busy}
+                ? <Button key={connector} size="sm" variant={loginHarnesses.length === 1 ? "primary" : undefined} icon={<AiLogo logo={harnessLogo(connector)} />} disabled={!live || running || login.busy}
                   onClick={() => { if (!preview) login.begin(connector, install[connector].name); }}>Log in to {install[connector].name}</Button>
                 : live
                   ? <a key={connector} href={install[connector].url} target="_blank" rel="noreferrer">Install {install[connector].name}</a>

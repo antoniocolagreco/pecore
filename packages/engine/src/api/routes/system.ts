@@ -1,7 +1,4 @@
 import type { PrerequisiteView } from "@pecore/schemas";
-import { CommitAuthor } from "@pecore/schemas";
-import { codeCommitIdentity } from "../../accounts/forges";
-import { readGitAuthor } from "../../workdir/git-as";
 import { checkPrerequisites } from "../../home/prerequisites";
 import type { Prerequisite } from "../../home/prerequisites";
 import type { Engine } from "../../main";
@@ -34,10 +31,6 @@ export function systemHandlers(engine: Engine) {
     },
     listLogins: async () => engine.loginViews(),
     getActiveJira: async () => engine.activeJira(),
-    getForgeAccountDefaults: async ({ query }) => {
-      const [git, codeCommit] = await Promise.all([readGitAuthor(), query.awsProfile ? codeCommitIdentity(query.awsProfile) : null]);
-      return { author: CommitAuthor.safeParse(git).data ?? { name: git.name, email: "" }, codeCommit };
-    },
     startHarnessLogin: async ({ params, body }) => ({ loginId: await conflictOn(() => engine.startHarnessLogin(params.connector, body.provider, body.loginId)) }),
     startTrackerLogin: async ({ params }) => ({ loginId: await conflictOn(() => engine.startTrackerLogin(params.server)) }),
     loginCode: async ({ params, body }) => {

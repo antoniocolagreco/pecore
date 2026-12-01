@@ -229,7 +229,7 @@ export function NewProjectWizard() {
                 placeholder={account ? `https://${account.host}/owner/name.git` : "https://github.com/owner/name.git"} onValueChange={(url) => update({ url })} />
               <ErrorText error={accounts.error} />
               {!!loginHosts.length && <Alert tone="warning" title={loginHosts.length === 1 ? `Log in to ${loginHosts[0]}` : "Log in to a Git host"} actions={<>
-                {loginHosts.map((loginHost) => <Button key={loginHost} size="sm" variant="primary" loading={forgeLogin.busy}
+                {loginHosts.map((loginHost) => <Button key={loginHost} size="sm" loading={forgeLogin.busy}
                   disabled={!connected || (!!forgeLogin.loginId && loginRunning)} onClick={() => forgeLogin.start(loginHost)}>{loginHost}</Button>)}
               </>}>
                 <Stack>

@@ -89,7 +89,7 @@ export function ProjectExportDialog({ id, onClose }: { id: string; onClose(): vo
   const disabled: boolean = !connected || run.busy;
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !run.busy) onClose(); }} title="Export project" width={520}
-      footer={written ? <Button variant="primary" onClick={onClose}>Done</Button> : <>
+      footer={written ? <Button variant="primary" onClick={onClose}>Close</Button> : <>
         <Button disabled={run.busy} onClick={onClose}>Cancel</Button>
         {findings.length > 0 && run.error && <Button disabled={disabled} onClick={() => void run.run("choose")}>Choose another location</Button>}
         <Button variant="primary" disabled={disabled} loading={run.busy} onClick={() => void run.run(findings.length > 0 ? "approve" : "choose")}>

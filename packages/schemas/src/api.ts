@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Accounts, CommitAuthor, ForgeKind, ServiceAccount } from "./accounts";
+import { Accounts, ForgeKind, ServiceAccount } from "./accounts";
 import { LoginCheckKind } from "./connector";
 import { Artifact, ArtifactType } from "./artifacts";
 import { Profiles } from "./profiles";
@@ -717,7 +717,6 @@ export const routes = {
   getAccounts: accountsFile.get,
   putAccounts: accountsFile.put,
   getActiveJira: { method: "GET", path: "/accounts/jira/active", response: z.strictObject({ account: ServiceAccount, site: z.string() }).nullable() },
-  getForgeAccountDefaults: { method: "GET", path: "/forge-account-defaults", query: z.object({ awsProfile: z.string().trim().min(1).optional() }), response: z.object({ author: CommitAuthor, codeCommit: z.object({ host: z.string(), user: z.string() }).nullable() }) },
   getProfiles: profilesFile.get,
   putProfiles: profilesFile.put,
   getTiers: tiersFile.get,

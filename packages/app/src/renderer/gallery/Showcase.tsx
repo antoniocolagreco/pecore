@@ -17,6 +17,7 @@ import { Dialog, Menu, Tooltip, useToasts } from "../ds/overlay";
 import { Combobox, IconSelect, MultiCombobox, Select } from "../ds/select";
 import { ColorPicker, NumberField, Segmented, Slider } from "../ds/values";
 import { Editor } from "../ds/editor";
+import { Text } from "../ds/text";
 import { Colors, Example, Icons, Rules, Section, Sizes, Spacing, Surfaces, Typography, slug } from "./foundations";
 import { Layouts, Lists } from "./patterns";
 import { Chat } from "./chat";
@@ -368,21 +369,43 @@ function MoreComponents() {
   return (
     <>
       <Section title="Buttons" note="Press any button: it gives a little under the finger. Hover the icon buttons for tooltips.">
-        <Example caption="Variants">
-          <div className={g.row}>
+        <Example caption="Variants" double>
+          <div className={g.guide}>
             <Button variant="primary" icon={<PlusIcon />}>New job</Button>
+            <Text tone="muted">Primary: the one main action of a page or dialog. At most one per view.</Text>
             <Button>Cancel</Button>
+            <Text tone="muted">Secondary: the default for every other action, such as Cancel, Edit or Retry.</Text>
             <Button variant="ghost">Skip</Button>
+            <Text tone="muted">Ghost: minor actions inside lists, rows and toolbars, where a frame would add noise.</Text>
             <Button variant="danger" icon={<TrashIcon />}>Delete</Button>
+            <Text tone="muted">Danger: actions that destroy or cannot be undone. Ask for confirmation first.</Text>
             <Button variant="link">Open parent job</Button>
+            <Text tone="muted">Link: navigation to another page, inline with text or details.</Text>
+          </div>
+        </Example>
+        <Example caption="Order in a dialog or form footer" double>
+          <div className={g.guide}>
+            <div className={g.row}>
+              <Button variant="danger">Discard</Button>
+              <Button>Cancel</Button>
+              <Button variant="primary">Save and leave</Button>
+            </div>
+            <Text tone="muted">Right aligned: danger first, Cancel, then the one primary last. Labels are verbs, never OK or Yes.</Text>
+            <div className={g.row}>
+              <Button>Request changes</Button>
+              <Button>Reject</Button>
+              <Button variant="primary">Approve</Button>
+            </div>
+            <Text tone="muted">Negative decisions are secondary, not danger: rejecting is a normal choice and destroys nothing.</Text>
           </div>
         </Example>
         <Example caption="Sizes and states">
           <div className={g.row}>
             <Button size="sm">Small</Button>
-            <Button size="lg" variant="primary">Large</Button>
+            <Button>Medium (default)</Button>
+            <Button size="lg">Large</Button>
             <Button disabled>Disabled</Button>
-            <Button variant="primary" loading={busy} onClick={() => { setBusy(true); setTimeout(() => setBusy(false), 1600); }}>Save</Button>
+            <Button variant="primary" loading={busy} onClick={() => { setBusy(true); setTimeout(() => setBusy(false), 1600); }}>Click to load</Button>
           </div>
         </Example>
         <Example caption="Icon buttons with tooltip">
@@ -621,7 +644,7 @@ function MoreComponents() {
         title="Delete “Upgrade to React 19”?"
         description="Its branch, logs and artifacts are removed. This cannot be undone."
         width={400}
-        footer={<><Button onClick={() => setConfirm(false)}>Cancel</Button><Button variant="dangerSolid" onClick={() => setConfirm(false)}>Delete</Button></>}
+        footer={<><Button variant="danger" onClick={() => setConfirm(false)}>Delete</Button><Button onClick={() => setConfirm(false)}>Cancel</Button></>}
       />
     </>
   );

@@ -70,7 +70,7 @@ function Recipes({ id }: { id: string }) {
             return <Item key={path} leading={<DefinitionIcon icons={icons.data} type="recipe" name={name} selected={string(object(value).icon)} size="sm" />}
               title={connected ? <Link to={`/edit/recipe/${path.split("/").map(encodeURIComponent).join("/")}?project=${encodeURIComponent(id)}`} state={{ recipesSearch }}>{name}</Link> : name}
               badges={errors.length > 0 && <Badge tone="danger">Definition errors</Badge>}
-              actions={path.startsWith("templates/") && <Button size="sm" disabled={!connected || remove.busy} onClick={() => void remove.run(name)}>Remove</Button>} />;
+              actions={path.startsWith("templates/") && <Button size="sm" variant="ghost" disabled={!connected || remove.busy} onClick={() => void remove.run(name)}>Remove</Button>} />;
           })}</ItemList></Card>
         )}
       {files.length > pageSize && <Inline>
@@ -233,8 +233,8 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
       <ErrorText error={save.error} />
       {savedAt && !dirty && <Alert tone="success">Saved</Alert>}
       <PageActions>
+        <Button variant="danger" disabled={!dirty || disabled} onClick={() => setDraft(null)}>Discard</Button>
         {headerActions}
-        <Button disabled={!dirty || disabled} onClick={() => setDraft(null)}>Discard</Button>
         <Button type="submit" form="project-settings" variant="primary" disabled={!dirty || !valid || disabled} loading={save.busy}>Save</Button>
       </PageActions>
       </Stack>
@@ -368,7 +368,7 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
       <Inline><Button icon={<PlusIcon />} disabled={disabled} onClick={() => set([...rows, newVariable()])}>Add variable</Button></Inline>
       {saved && <Alert tone="success">Saved</Alert>}
       <PageActions>
-        <Button disabled={!dirty || disabled} onClick={() => { setDraft(null); save.clear(); }}>Discard</Button>
+        <Button variant="danger" disabled={!dirty || disabled} onClick={() => { setDraft(null); save.clear(); }}>Discard</Button>
         <Button type="submit" form="project-variables" variant="primary" disabled={!dirty || disabled} loading={save.busy}>Save</Button>
       </PageActions>
       </Stack>
@@ -418,7 +418,7 @@ function ForgeLoginNotice({ forge, onLoggedIn }: { forge: ProjectForgeView; onLo
   const running: boolean = !!login.loginId && !progress?.done;
   if (!forge.login && !(login.loginId && forge.state !== "logged_in")) return null;
   return <Alert tone="warning" title={`Log in to ${forge.host}`} actions={
-    <Button size="sm" variant="primary" loading={login.busy} disabled={!connected || running} onClick={() => login.start(forge.host)}>Log in</Button>
+    <Button size="sm" loading={login.busy} disabled={!connected || running} onClick={() => login.start(forge.host)}>Log in</Button>
   }>
     <Stack>
       <span>The project's Git host has no login yet. Logging in adds the account and lets jobs push branches and open pull requests there.</span>
@@ -511,8 +511,8 @@ function ProjectDetails({ id }: { id: string }) {
             description={`${appName}'s copy of the repository, work folders, artifacts, logs, database, definitions and service containers${folder ? " and the project folder" : ""} are removed. The remote repository and its pull requests stay.`}
             width={460}
             footer={<>
+              <Button variant="danger" loading={remove.busy} disabled={deleteDisabled || !deleteReady} onClick={() => void remove.run()}>Delete project</Button>
               <Button disabled={!connected || remove.busy} onClick={() => setDeleting(false)}>Cancel</Button>
-              <Button variant="dangerSolid" loading={remove.busy} disabled={deleteDisabled || !deleteReady} onClick={() => void remove.run()}>Delete project</Button>
             </>}
           >
             <Stack>

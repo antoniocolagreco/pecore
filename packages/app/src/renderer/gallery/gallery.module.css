@@ -52,6 +52,14 @@
   gap: var(--space-gap);
 }
 
+.guide {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: var(--space-field) var(--space-panel);
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;

@@ -33,7 +33,7 @@ export function LoginPanel({ show, active, checking, failure, lines, readsCode, 
           <div className={s.stepBody}>
             <p className={s.stepText}>Sign in in your browser.</p>
             <Inline>
-              <Button size="sm" variant="primary" disabled={!connected || !url} onClick={onOpen}>Open login page</Button>
+              <Button size="sm" variant={readsCode ? undefined : "primary"} disabled={!connected || !url} onClick={onOpen}>Open login page</Button>
               <IconButton size="sm" label="Copy login link" icon={<LinkIcon />} disabled={!connected || !url} onClick={onCopy} />
             </Inline>
           </div>
@@ -58,7 +58,7 @@ export function LoginPanel({ show, active, checking, failure, lines, readsCode, 
         </Details>
       </details>}
       <div className={s.actions}>
-        <Button variant="ghost" disabled={!connected || busy} onClick={onCancel}>Cancel</Button>
+        <Button disabled={!connected || busy} onClick={onCancel}>Cancel</Button>
       </div>
     </div>}
   </>;

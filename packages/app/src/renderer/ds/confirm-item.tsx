@@ -12,7 +12,6 @@ import { Dialog } from "./overlay";
 import { Text } from "./text";
 
 const positive: ReadonlySet<string> = new Set(["approved", "approve", "confirm", "accept", "yes", "continue", "retry", "allow", "start", "post"]);
-const negative: ReadonlySet<string> = new Set(["rejected", "reject", "deny", "stop", "no", "abort", "cancel", "fail"]);
 
 export type ReviewLine = { file: string; line: number };
 
@@ -157,13 +156,13 @@ export function ConfirmItemDetail({ item, replacement, connected, locked, submit
           </Dialog>}
           {comments.length > 0 && <ItemList label="Comments">{comments.map(({ file, line, text }, index) => <Item key={index}
             title={<Text mono size="sm">{file}:{line}</Text>} detail={text}
-            actions={<Button size="sm" disabled={busy} onClick={() => onRemoveComment(index)}>Remove</Button>} />)}</ItemList>}
+            actions={<Button size="sm" variant="ghost" disabled={busy} onClick={() => onRemoveComment(index)}>Remove</Button>} />)}</ItemList>}
           {acceptsNote && <TextArea label="Note" description={noteDescription} value={note} onValueChange={onNoteChange} disabled={!connected || busy} placeholder="Optional: what should change, or why" />}
           <Inline>
-            {item.choices.map((choice) => (
+            {[...item.choices].sort((first, second) => Number(positive.has(first)) - Number(positive.has(second))).map((choice) => (
               <Button
                 key={choice}
-                variant={positive.has(choice) ? "primary" : negative.has(choice) ? "danger" : "secondary"}
+                variant={positive.has(choice) ? "primary" : "secondary"}
                 disabled={!connected || busy}
                 onClick={() => onAnswer(choice)}
               >
