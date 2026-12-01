@@ -478,6 +478,7 @@ describe("auto-setup", () => {
     const app = await s.start();
     try {
       const selected = (await app.engine.loginViews()).find((login) => login.account === "work2")!;
+      expect(selected.loginProviders).toBe(true);
       expect(await app.call("loginProviders", { params: { connector: "pi" }, query: { loginId: selected.id } })).toEqual(["openai-codex", "anthropic", "selected-login"]);
       expect(await app.call("loginProviders", { params: { connector: "pi" }, query: {} })).toEqual(["openai-codex", "anthropic"]);
     } finally {
@@ -492,8 +493,7 @@ describe("auto-setup", () => {
     const app = await s.start();
     try {
       expect(await app.call("loginProviders", { params: { connector: "pi" }, query: {} })).toEqual(["openai-codex", "anthropic"]);
-      expect(await app.call("loginProviders", { params: { connector: "claude-code" }, query: {} })).toEqual([]);
-      await expect(app.call("startHarnessLogin", { params: { connector: "pi" }, body: {} })).rejects.toMatchObject({ status: 409 });
+      expect(await app.call("loginProviders", { params: { connector: "claude-code" }, query: {} })).toEqual([]);      await expect(app.call("startHarnessLogin", { params: { connector: "pi" }, body: {} })).rejects.toMatchObject({ status: 409 });
       await expect(app.call("startHarnessLogin", { params: { connector: "pi" }, body: { provider: "x; touch y" } })).rejects.toMatchObject({ status: 400 });
 
       const messages: LiveMessage[] = [];
