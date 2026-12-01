@@ -467,7 +467,7 @@ function MoreComponents() {
         </Example>
       </Section>
 
-      <Section title="Login panel" note="The Settings rows and the setup banner show this panel. Output stays under Details, Cancel stops the login, and the outcome is an alert.">
+      <Section title="Login panel" note="The Settings rows show this panel. Output stays under Details, Cancel stops the login, and the outcome is an alert.">
         <Example caption="Waiting for the browser">
           <LoginPanel
             show

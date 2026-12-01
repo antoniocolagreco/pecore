@@ -13,7 +13,6 @@ import { BellIcon, BookIcon, BoxIcon, FactoryIcon, FolderIcon, GearIcon, ListIco
 import { AppAlerts, AppContent, AppMain, AppToolbar, PanelResizer, Sidebar, SidebarBrand, SidebarExtra, SidebarGroup, SidebarLink } from "../ds/nav";
 import { ChatPanel } from "../screens/AssistantChat";
 import { CommandPalette } from "./CommandPalette";
-import { SetupBanner } from "./SetupBanner";
 import { SidebarSlot } from "./sidebar";
 import { useHistoryShortcuts } from "./useHistoryShortcuts";
 import s from "./Layout.module.css";
@@ -87,7 +86,6 @@ export function Layout() {
         </AppToolbar>
         <AppAlerts>
           {!connected && <Alert tone="danger" title="Disconnected from the engine">Reconnecting… Controls are disabled and data may be stale.</Alert>}
-          <SetupBanner />
           {st?.globalPause && (
             <Alert tone="warning" title="Global pause is on" actions={<Button size="sm" onClick={() => void pause.run()} disabled={!connected}>Play</Button>}>
               Running jobs hold and queued jobs do not start.
