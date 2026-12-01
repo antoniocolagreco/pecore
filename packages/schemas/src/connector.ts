@@ -98,6 +98,7 @@ export const Connector = z
     loginCommand: platformValue(Argv).nullable().default(null),
     loginUrlPattern: z.string().nullable().default(null),
     loginReadsCode: z.boolean().default(false),
+    loginCodeEnd: z.enum(["\n", "\r"]).default("\n"),
     loginProviders: z.object({ command: platformValue(Argv), pattern: z.string().min(1) }).strict().nullable().default(null),
     providers: ProviderSource.nullable().default(null),
     loginCheck: LoginCheck.default({ kind: "identity" }),
