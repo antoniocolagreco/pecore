@@ -84,6 +84,35 @@ sleep 30`;
     expect(await readFile(log, "utf8")).toBe("term");
   });
 
+  it("waits for a Claude Code config write before stopping a harness process", async () => {
+    const dir: string = await tempDir();
+    const log: string = join(dir, "stop.log");
+    const script: string = `trap 'printf term >> "$2"; exit 0' TERM
+: > "$1/.claude.json.tmp.1.abc"
+sleep 1
+rm -f "$1/.claude.json.tmp.1.abc"
+sleep 30`;
+    const p = await spawnAs({ user: u, argv: ["/bin/sh", "-c", script, "sh", dir, log], env: { PATH: "/usr/bin:/bin", PECORE_HARNESS_CONFIG_DIR: dir }, cwd: "/" });
+    await new Promise((r) => setTimeout(r, 100));
+    const started: number = Date.now();
+    await p.stop();
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_200);
+    expect(await readFile(log, "utf8")).toBe("term");
+  });
+
+  it("still waits for the harness login after the group leader has exited", async () => {
+    const dir: string = await tempDir();
+    const log: string = join(dir, "stop.log");
+    const script: string = `(trap 'printf term >> "$2"; exit 0' TERM; : > "$1/.oauth_refresh.lock"; sleep 1; rm -f "$1/.oauth_refresh.lock"; sleep 30) </dev/null >/dev/null 2>&1 &
+exit 0`;
+    const p = await spawnAs({ user: u, argv: ["/bin/sh", "-c", script, "sh", dir, log], env: { PATH: "/usr/bin:/bin", PECORE_HARNESS_CONFIG_DIR: dir }, cwd: "/" });
+    await p.exited;
+    const started: number = Date.now();
+    await proc.stopGroup(u, p.pgid);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(700);
+    expect(await readFile(log, "utf8")).toBe("term");
+  });
+
   it("times out", async () => {
     const r = await run({ user: u, argv: ["sleep", "10"], env: { PATH: "/usr/bin:/bin" }, cwd: "/", timeoutMs: 100 });
     expect(r.timedOut).toBe(true);
