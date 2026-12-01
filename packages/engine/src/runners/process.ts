@@ -74,6 +74,7 @@ export async function stopGroup(user: string, pgid: number): Promise<void> {
   while (Date.now() < end && (await groupAlive(user, pgid))) await sleep(100);
   await waitForHarnessIdle(user, pgid);
   await signalGroup(user, pgid, "KILL");
+  harnessDirs.delete(pgid);
 }
 
 const harnessDirs = new Map<number, string>();
@@ -136,10 +137,13 @@ function makeStop(user: string, pgid: number, exited: Promise<Exit>): () => Prom
   };
 }
 
-function track(pgid: number, configDir: string | undefined, exited: Promise<Exit>): void {
+function track(user: string, pgid: number, configDir: string | undefined, exited: Promise<Exit>): void {
   if (!configDir) return;
   harnessDirs.set(pgid, configDir);
-  void exited.then(() => setTimeout(() => harnessDirs.delete(pgid), stopGraceMs * 3));
+  void exited.then(async function forget(): Promise<void> {
+    while (harnessDirs.get(pgid) === configDir && (await groupAlive(user, pgid))) await sleep(stopGraceMs * 6);
+    if (harnessDirs.get(pgid) === configDir) harnessDirs.delete(pgid);
+  });
 }
 
 export async function spawnAs(p: SpawnParams): Promise<Proc> {
@@ -157,7 +161,7 @@ export async function spawnAs(p: SpawnParams): Promise<Proc> {
   if (!sudo) {
     await Promise.race([new Promise<void>((r) => child.once("spawn", () => r())), failed]);
     const pgid = child.pid!;
-    track(pgid, configDir, exited);
+    track(p.user, pgid, configDir, exited);
     return { stdin: child.stdin, stdout: child.stdout, stderr: child.stderr, pgid, user: p.user, exited, stop: makeStop(p.user, pgid, exited) };
   }
   const stderr = new PassThrough();
@@ -187,7 +191,7 @@ export async function spawnAs(p: SpawnParams): Promise<Proc> {
     child.kill("SIGKILL");
     throw e;
   });
-  track(pid, configDir, exited);
+  track(p.user, pid, configDir, exited);
   return { stdin: child.stdin, stdout: child.stdout, stderr, pgid: pid, user: p.user, exited, stop: makeStop(p.user, pid, exited) };
 }
 
