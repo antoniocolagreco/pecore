@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { checkLogin, connectedProviders, listOptions } from "./index";
+import { checkLogin, connectedProviders, connectedProvidersResult, listOptions } from "./index";
 import { probeSession } from "./login";
 import type { Spawn } from "./types";
 import { login, processSpawn, resolved } from "../test/helpers";
@@ -86,6 +86,21 @@ describe("connector login checks", () => {
       FAKE_STATUS_EXIT: "1",
     });
     expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "logged_out" });
+  });
+
+  it("identity: runs the connector's before-start commands before reading the status", async () => {
+    const probe = setup();
+    const marker: string = join(probe.home, "before-start");
+    const connector = resolved({
+      command: probe.command,
+      loginCheck: { kind: "identity" },
+      identityCommand: [...probe.command, "auth", "status", "--json"],
+      identityField: "loggedIn",
+      beforeStart: [["/bin/sh", "-c", "printf before > before-start"]],
+    });
+    const spawn = processSpawn({ FAKE_STATUS: JSON.stringify({ loggedIn: true, email: "ada@example.test" }) });
+    expect(await checkLogin({ connector, login: { ...probe, defaultDir: false }, spawn })).toEqual({ state: "logged_in", email: "ada@example.test" });
+    expect(existsSync(marker)).toBe(true);
   });
 
   it("starts one probe at a time for a login", async () => {
@@ -267,6 +282,13 @@ describe("connected providers", () => {
     for (const output of ["No authenticated integrations\n", "", "● old-format api_key\n"]) {
       expect(await connectedProviders({ connector, login: probe, spawn: outputSpawn(output).spawn })).toEqual([]);
     }
+  });
+
+  it("keeps a successful empty provider list apart from a failed read", async () => {
+    const probe = setup();
+    const connector = resolved({ name: "opencode", providers: opencodeProviders });
+    expect(await connectedProvidersResult({ connector, login: probe, spawn: outputSpawn("No authenticated integrations\n").spawn })).toEqual({ providers: [] });
+    expect(await connectedProvidersResult({ connector, login: probe, spawn: outputSpawn("", 1).spawn })).toBeNull();
   });
 
   it("runs a keys-only extractor for pi's auth file and never receives its values", async () => {

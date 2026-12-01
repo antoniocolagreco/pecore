@@ -10,7 +10,8 @@ import * as acl from "../osuser/acl";
 import { appUser } from "../runners/process";
 import * as processModule from "../runners/process";
 import * as fsAs from "../workdir/fs-as";
-import { AgentServices, offeredModels, protectedUser, spawnFor } from "./agents";
+import { offeredModels } from "@pecore/agents";
+import { AgentServices, protectedUser, spawnFor } from "./agents";
 import type { LoginInfo } from "./agents";
 
 const saved = process.env.XDG_CONFIG_HOME;

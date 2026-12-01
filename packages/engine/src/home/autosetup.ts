@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
-import { harnessVersion, listOptions, satisfies } from "@pecore/agents";
+import { connectedProvidersResult, harnessVersion, listOptions, offeredModels, satisfies } from "@pecore/agents";
 import type { ResolvedConnector, Spawn } from "@pecore/agents";
 import { Compaction, ModelAccount, TierName, accountEnabled, agentKindColor, builtInAgentNames, defaultAgentColor, defaultAgentId } from "@pecore/schemas";
 import type { AgentDefinition, BuiltInHarness, NodeAgent, Profile, Profiles, SetupView, Tiers } from "@pecore/schemas";
@@ -27,7 +27,7 @@ function modelRank(model: string): number {
 }
 
 async function profileOffer(options: Options, base: Options | null, probe: EffortProbe | null): Promise<ProfileOffer | null> {
-  if (options.defaultModel === null) return null;
+  if (!options.models.length || options.defaultModel === null) return null;
   let frontier: string = options.defaultModel;
   let cheap: string = options.defaultModel;
   let highest: number = 0;
@@ -72,7 +72,7 @@ export async function detectHarness(agents: AgentServices, name: BuiltInHarness)
   return harness;
 }
 
-export async function findHarness(agents: AgentServices, name: BuiltInHarness): Promise<Finding> {
+export async function findHarness(agents: AgentServices, name: BuiltInHarness, settings: { providers?: boolean } = {}): Promise<Finding> {
   const harness: Harness = { connector: name, installed: false, version: null, loggedIn: false, loginCheck: "identity" };
   const finding: Finding = { harness, title: name, provider: name === "claude-code" ? "anthropic" : name === "codex" ? "openai" : name, offer: null };
   const connector: ResolvedConnector | null = await agents.resolve(name).catch(() => null);
@@ -89,11 +89,16 @@ export async function findHarness(agents: AgentServices, name: BuiltInHarness): 
   const state: LoginInfo["state"] | null = await agents.check(login).catch(() => null);
   const modelsOnly: boolean = connector.loginCheck.kind === "models";
   const listed: string[] | undefined = state?.state === "logged_in" ? state.models : undefined;
-  const options: Options | null = state?.state === "logged_in" || (state?.state === "unknown" && modelsOnly)
+  let options: Options | null = state?.state === "logged_in" || (state?.state === "unknown" && modelsOnly)
     ? await listOptions({ connector, login, spawn, allowUnknownIdentity: modelsOnly, normalizeModelVariants: true, ...(listed?.length ? { models: listed } : {}) }).catch(() => null)
     : null;
-  harness.loggedIn = state?.state === "logged_in" || (modelsOnly && (options?.models.length ?? 0) > 0);
-  if (options) finding.offer = await profileOffer(options, options, { connector, login, spawn, ...(modelsOnly ? { allowUnknownIdentity: true } : {}) });
+  const providerModels: boolean = connector.loginCheck.kind === "models" && connector.loginCheck.source === "command" && connector.providers !== null;
+  if (options && settings.providers && providerModels) {
+    const read = await connectedProvidersResult({ connector, login, spawn });
+    if (read !== null) options = { ...options, models: offeredModels(options.models, read.providers) };
+  }
+  harness.loggedIn = modelsOnly ? (options?.models.length ?? 0) > 0 : state?.state === "logged_in";
+  if (options && options.models.length) finding.offer = await profileOffer(options, options, { connector, login, spawn, ...(modelsOnly ? { allowUnknownIdentity: true } : {}) });
   return finding;
 }
 

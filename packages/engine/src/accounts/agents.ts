@@ -6,7 +6,7 @@ import { basename, delimiter, dirname, join, relative } from "node:path";
 import { privateDirectory } from "../osuser/acl";
 import { FsAsError, mkdirAs, readFileAs, writeFileAs } from "../workdir/fs-as";
 import { promisify } from "node:util";
-import { checkLogin, connectedProviders, loginConfigFiles, parseConnector } from "@pecore/agents";
+import { checkLogin, connectedProvidersResult, loginConfigFiles, parseConnector } from "@pecore/agents";
 import type { Login, LoginState, ResolvedConnector, Spawn } from "@pecore/agents";
 import type { Accounts, Connector, ModelAccount, Settings } from "@pecore/schemas";
 import { accountEnabled } from "@pecore/schemas";
@@ -68,19 +68,6 @@ async function writeFileAtomic(path: string, content: string): Promise<void> {
     await rm(tmp, { force: true }).catch(() => undefined);
     throw error;
   }
-}
-
-function providerName(provider: string): string {
-  return provider.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-}
-
-export function offeredModels(models: string[], providers: string[]): string[] {
-  const names: string[] = providers.map(providerName).filter(Boolean);
-  if (!names.length) return [];
-  return models.filter((model) => {
-    const prefix: string = (model.split("/")[0] ?? "").toLowerCase();
-    return names.includes(prefix);
-  });
 }
 
 async function writeFileAsAtomic(user: string, root: string, rel: string, content: string): Promise<void> {
@@ -211,12 +198,13 @@ export class AgentServices {
     const state = await checkLogin({ connector, login: l, spawn: spawnFor(l.osUser) }).catch((): LoginState => ({ state: "unknown" }));
     const expected = this.account(l.account)?.email;
     let final: LoginState = state.state === "logged_in" && expected && state.email && state.email.toLowerCase() !== expected.toLowerCase() ? { state: "logged_out" } : state;
+    const cached = this.loginStates.get(l.id);
     if (options.providers) {
-      const providers: string[] = await connectedProviders({ connector, login: l, spawn: spawnFor(l.osUser) });
-      if (providers.length) final = { ...final, providers };
-    } else {
-      const cached = this.loginStates.get(l.id);
-      if (cached && "providers" in cached && cached.providers?.length) final = { ...final, providers: cached.providers };
+      const read = await connectedProvidersResult({ connector, login: l, spawn: spawnFor(l.osUser) });
+      if (read !== null) final = { ...final, providers: read.providers };
+      else if (cached && "providers" in cached && cached.providers) final = { ...final, providers: cached.providers };
+    } else if (cached && "providers" in cached && cached.providers) {
+      final = { ...final, providers: cached.providers };
     }
     this.loginStates.set(l.id, final);
     return final;

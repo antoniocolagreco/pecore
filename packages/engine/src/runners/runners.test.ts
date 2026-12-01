@@ -67,6 +67,23 @@ describe("process", () => {
     expect(left.stdout.trim()).toBe("");
   });
 
+  it("waits for an OAuth refresh lock before stopping a harness process", async () => {
+    const dir: string = await tempDir();
+    const log: string = join(dir, "stop.log");
+    const script: string = `trap 'printf term >> "$2"; exit 0' TERM
+mkdir -p "$1"
+: > "$1/.oauth_refresh.lock"
+sleep 1
+rm -f "$1/.oauth_refresh.lock"
+sleep 30`;
+    const p = await spawnAs({ user: u, argv: ["/bin/sh", "-c", script, "sh", dir, log], env: { PATH: "/usr/bin:/bin", PECORE_HARNESS_CONFIG_DIR: dir }, cwd: "/" });
+    await new Promise((r) => setTimeout(r, 100));
+    const started: number = Date.now();
+    await p.stop();
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_200);
+    expect(await readFile(log, "utf8")).toBe("term");
+  });
+
   it("times out", async () => {
     const r = await run({ user: u, argv: ["sleep", "10"], env: { PATH: "/usr/bin:/bin" }, cwd: "/", timeoutMs: 100 });
     expect(r.timedOut).toBe(true);

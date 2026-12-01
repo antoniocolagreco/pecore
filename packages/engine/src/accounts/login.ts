@@ -1,6 +1,6 @@
 import type { Readable } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
-import { parseLoginProviders, prepareLogin, prepareLoginProviders } from "@pecore/agents";
+import { parseLoginProviders, prepareLogin, prepareLoginProviders, acquireLoginStart } from "@pecore/agents";
 import type { ForgeAccount } from "@pecore/schemas";
 import { appUser, baseEnv, run, spawnAs } from "../runners/process";
 import type { Proc } from "../runners/process";
@@ -11,7 +11,7 @@ import type { AgentServices, LoginInfo } from "./agents";
 
 export type LoginProgress = { loginId: string; attempt: number; text: string; url: string | null; done: boolean; readsCode: boolean };
 
-type RunningLogin = { proc: Proc; attempt: number };
+type RunningLogin = { proc: Proc; attempt: number; release: () => void };
 type TrackerLogin = { stop: () => Promise<void>; attempt: number };
 
 const toolLogin: Partial<Record<ForgeAccount["tool"], (host: string) => string[]>> = {
@@ -74,6 +74,7 @@ export class LoginRunner {
     if (!running) return;
     this.active.delete(loginId);
     await running.proc.stop();
+    running.release();
   }
 
   async providers(agents: AgentServices, l: LoginInfo): Promise<string[]> {
@@ -89,15 +90,21 @@ export class LoginRunner {
     const connector = await agents.resolve(l.connector);
     const plan = prepareLogin({ connector, login: l, provider, protected: l.osUser === protectedUser });
     await this.stopProcess(l.id);
-    if (l.osUser !== appUser) await agents.ensureProbeDir(l);
-    await agents.writeLoginFiles(l, plan.files);
-    const env = { ...(await baseEnv(l.osUser)), ...plan.command.env };
-    for (const argv of plan.before) {
-      const r = await run({ user: l.osUser, argv, env, cwd: l.home, timeoutMs: 60_000 });
-      if (r.code !== 0) throw new Error(`${argv.join(" ")} failed: ${r.stderr.trim()}`);
+    const release: () => void = l.defaultDir ? () => undefined : await acquireLoginStart(l);
+    try {
+      if (l.osUser !== appUser) await agents.ensureProbeDir(l);
+      await agents.writeLoginFiles(l, plan.files);
+      const env = { ...(await baseEnv(l.osUser)), ...plan.command.env };
+      for (const argv of plan.before) {
+        const r = await run({ user: l.osUser, argv, env, cwd: l.home, timeoutMs: 60_000 });
+        if (r.code !== 0) throw new Error(`${argv.join(" ")} failed: ${r.stderr.trim()}`);
+      }
+      const proc = await spawnAs({ user: l.osUser, argv: plan.command.argv, env, cwd: l.home });
+      this.stream(l.id, proc, new RegExp(plan.urlPattern), done, plan.readsCode, release);
+    } catch (error) {
+      release();
+      throw error;
     }
-    const proc = await spawnAs({ user: l.osUser, argv: plan.command.argv, env, cwd: l.home });
-    this.stream(l.id, proc, new RegExp(plan.urlPattern), done, plan.readsCode);
   }
 
   async tool(loginId: string, account: ForgeAccount, done: () => Promise<string>): Promise<void> {
@@ -164,15 +171,17 @@ export class LoginRunner {
     const active: RunningLogin[] = [...this.active.values()];
     const trackers: TrackerLogin[] = [...this.trackerLogins.values()];
     for (const loginId of this.active.keys()) this.currentAttempts.delete(loginId);
+    const releases: (() => void)[] = active.map(({ release }) => release);
     this.active.clear();
     this.trackerLogins.clear();
     await Promise.all(active.map(({ proc }) => proc.stop()));
+    for (const release of releases) release();
     await Promise.all(trackers.map(({ stop }) => stop()));
   }
 
-  private stream(loginId: string, proc: Proc, pattern: RegExp, done: (code: number | null) => Promise<string>, readsCode: boolean): void {
+  private stream(loginId: string, proc: Proc, pattern: RegExp, done: (code: number | null) => Promise<string>, readsCode: boolean, release?: () => void): void {
     const attempt: number = this.begin(loginId);
-    this.active.set(loginId, { proc, attempt });
+    this.active.set(loginId, { proc, attempt, release: release ?? (() => undefined) });
     let url: string | null = null;
     const onLine = (line: string) => {
       url ??= pattern.exec(line)?.[0] ?? null;
@@ -181,6 +190,7 @@ export class LoginRunner {
     readLines(proc.stdout, onLine);
     readLines(proc.stderr, onLine);
     void proc.exited.then(async (exit) => {
+      release?.();
       if (this.active.get(loginId)?.attempt !== attempt) return;
       this.active.delete(loginId);
       const state = await done(exit.code).catch((e: unknown) => `check failed: ${(e as Error).message}`);

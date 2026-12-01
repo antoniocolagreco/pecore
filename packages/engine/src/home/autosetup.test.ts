@@ -538,6 +538,20 @@ describe("auto-setup", () => {
     await app.close();
   });
 
+  it("does not set up an OpenCode account whose models are only free models and has no connected provider", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", { ...opencode, cliModels: ["opencode/beam-free"], models: { "opencode/beam-free": [] }, authList: "" });
+    const app = await s.start();
+    try {
+      expect((await s.records()).accounts.accounts).toEqual([]);
+      expect((await app.call("getSetup")).harnesses.find(({ connector }) => connector === "opencode")).toMatchObject({ installed: true, loggedIn: false });
+      expect((await app.call("getSetup")).workingAccounts).toEqual([]);
+      expect((await app.call("getAgents")).value.agents).toMatchObject([{ name: "Assistant", model: null }, { name: "Default Agent", model: null }]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("shows OpenCode as logged in when it lists models, since it reports no account, and as unknown when it lists none", async () => {
     const s = await setup();
     await s.harnesses.set("opencode", opencode);

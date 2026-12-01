@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Connector } from "@pecore/schemas";
 import { requestTimeoutMs, RpcError } from "./acp/client";
 import { connectorProcess, fill, forPlatform } from "./connectors";
-import { closeClient, closeTimeout, openConnection } from "./session";
+import { closeClient, closeTimeout, openConnection, runBefore } from "./session";
 import { withLoginStart } from "./start-lock";
 import type { Login, ResolvedConnector, Spawn } from "./types";
 
@@ -57,10 +57,12 @@ function providerCommand({ connector: c, login }: { connector: ResolvedConnector
   return { argv: command.map((arg) => fill(arg, c, { home: login.home, ...(file === null ? {} : { path: file }) })), env };
 }
 
-export async function connectedProviders(p: LoginProbeParams): Promise<string[]> {
+export type ProvidersResult = { providers: string[] } | null;
+
+export async function connectedProvidersResult(p: LoginProbeParams): Promise<ProvidersResult> {
   try {
     const plan = providerCommand(p);
-    if (!plan) return [];
+    if (!plan) return null;
     const proc = await p.spawn({ argv: plan.argv, env: plan.env, cwd: p.login.home });
     let stdout = "";
     proc.stdout.on("data", (chunk: Buffer | string) => (stdout += chunk));
@@ -71,13 +73,18 @@ export async function connectedProviders(p: LoginProbeParams): Promise<string[]>
     try {
       const exit = await Promise.race([proc.exited, delay(requestTimeoutMs, null, { signal: timeout.signal })]);
       if (exit === null) await proc.stop();
-      return exit?.code === 0 ? parseProviderNames(stdout, p.connector.providers?.pattern ?? null) : [];
+      if (exit?.code !== 0) return null;
+      return { providers: parseProviderNames(stdout, p.connector.providers?.pattern ?? null) };
     } finally {
       timeout.abort();
     }
   } catch {
-    return [];
+    return null;
   }
+}
+
+export async function connectedProviders(p: LoginProbeParams): Promise<string[]> {
+  return (await connectedProvidersResult(p))?.providers ?? [];
 }
 
 export type LoginState = { state: "logged_in"; email: string; plan?: string; models?: string[]; providers?: string[] } | { state: "logged_out"; providers?: string[] } | { state: "unknown"; providers?: string[] };
@@ -134,7 +141,12 @@ async function probeSessionUnlocked(p: LoginProbeParams & { model?: string }): P
   }
 }
 
-async function checkStatus(p: LoginProbeParams, command: string[], field: string): Promise<LoginState> {
+function checkStatus(p: LoginProbeParams, command: string[], field: string): Promise<LoginState> {
+  return withLoginStart(p.login, () => checkStatusUnlocked(p, command, field));
+}
+
+async function checkStatusUnlocked(p: LoginProbeParams, command: string[], field: string): Promise<LoginState> {
+  if (!p.login.defaultDir) await runBefore(p.spawn, forPlatform(p.connector.beforeStart, p.connector.platform), p.connector, p.login);
   const { env } = connectorProcess(p.connector, p.login);
   const proc = await p.spawn({ argv: command.map((arg) => fill(arg, p.connector, { home: p.login.home })), env, cwd: join(p.login.configDir, "probe") });
   let stdout = "";
@@ -164,7 +176,11 @@ async function checkStatus(p: LoginProbeParams, command: string[], field: string
   }
 }
 
-async function checkLoggedOut(p: LoginProbeParams, command: string[], loggedOutText: string): Promise<LoginState> {
+function checkLoggedOut(p: LoginProbeParams, command: string[], loggedOutText: string): Promise<LoginState> {
+  return withLoginStart(p.login, () => checkLoggedOutUnlocked(p, command, loggedOutText));
+}
+
+async function checkLoggedOutUnlocked(p: LoginProbeParams, command: string[], loggedOutText: string): Promise<LoginState> {
   const { env } = connectorProcess(p.connector, p.login);
   const proc = await p.spawn({ argv: command.map((arg) => fill(arg, p.connector, { home: p.login.home })), env, cwd: join(p.login.configDir, "probe") });
   let stdout = "";
@@ -190,7 +206,11 @@ export function modelsFromSession(probe: SessionProbe): string[] {
   return probe.defaultModel && !listed.includes(probe.defaultModel) ? [probe.defaultModel, ...listed] : listed;
 }
 
-export async function listLoginModels(p: LoginProbeParams): Promise<string[] | null> {
+export function listLoginModels(p: LoginProbeParams): Promise<string[] | null> {
+  return withLoginStart(p.login, () => listLoginModelsUnlocked(p));
+}
+
+async function listLoginModelsUnlocked(p: LoginProbeParams): Promise<string[] | null> {
   const check = p.connector.loginCheck;
   if (check.kind !== "models" || check.source !== "command" || !check.command || !check.pattern) return null;
   const command = forPlatform(check.command, p.connector.platform);

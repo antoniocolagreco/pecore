@@ -780,8 +780,8 @@ export class AgentChats {
       const { tokenPath, cwd } = await this.location(chatId);
       const connector = await agents.resolve(account.connector);
       const login = await agents.login(account.id);
-      const options = await this.engine.cachedAccountOptions(account.id);
-      if (options && options.models.length > 0 && !options.models.includes(profile.model)) {
+      const { options, complete } = await this.engine.chatAccountOptions(account.id);
+      if (complete && options && !options.models.includes(profile.model)) {
         throw new Error(`The ${account.connector} account ${account.id} does not offer ${profile.model} to ${user}. Log in in Settings > Accounts, or choose a model that account offers.`);
       }
       const saved = this.db.session(chatId);

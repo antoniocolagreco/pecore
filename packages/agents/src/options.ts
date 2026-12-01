@@ -4,6 +4,19 @@ import type { Login, ResolvedConnector, Spawn } from "./types";
 
 type Options = { models: string[]; efforts: string[]; defaultModel: string | null; names?: Record<string, string> };
 
+function providerName(provider: string): string {
+  return provider.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+export function offeredModels(models: string[], providers: string[]): string[] {
+  const names: string[] = providers.map(providerName).filter(Boolean);
+  if (!names.length) return [];
+  return models.filter((model) => {
+    const prefix: string = (model.split("/")[0] ?? "").toLowerCase();
+    return names.includes(prefix);
+  });
+}
+
 export async function listOptions(p: { connector: ResolvedConnector; login: Login; spawn: Spawn; model?: string; models?: string[]; allowUnknownIdentity?: boolean; normalizeModelVariants?: boolean }): Promise<Options | null> {
   const check = p.connector.loginCheck;
   const command: boolean = check.kind === "models" && check.source === "command";

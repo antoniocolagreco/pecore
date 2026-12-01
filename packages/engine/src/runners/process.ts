@@ -68,14 +68,47 @@ async function groupAlive(user: string, pgid: number): Promise<boolean> {
 }
 
 export async function stopGroup(user: string, pgid: number): Promise<void> {
+  await waitForHarnessIdle(user, pgid);
   await signalGroup(user, pgid, "TERM");
   const end = Date.now() + stopGraceMs;
   while (Date.now() < end && (await groupAlive(user, pgid))) await sleep(100);
+  await waitForHarnessIdle(user, pgid);
   await signalGroup(user, pgid, "KILL");
 }
 
+const idleScript = `p="$1"
+[ -r "/proc/$p/environ" ] || exit 0
+dir=$(tr '\\0' '\\n' < "/proc/$p/environ" | sed -n 's/^PECORE_HARNESS_CONFIG_DIR=//p' | tail -n 1)
+[ -n "$dir" ] && [ -d "$dir" ] || exit 0
+i=0
+quiet=0
+while [ "$i" -lt 120 ]; do
+  if find "$dir" -maxdepth 1 -name '.oauth_refresh.lock*' -mmin -1 -print -quit 2>/dev/null | grep -q .; then quiet=0; else quiet=$((quiet+1)); fi
+  [ "$quiet" -ge 2 ] && exit 0
+  i=$((i+1))
+  sleep 0.25
+done
+exit 0`;
+
+export async function waitForHarnessIdle(user: string, pgid: number): Promise<void> {
+  await run({ user, argv: ["/bin/sh", "-c", idleScript, "sh", String(pgid)], env: await baseEnv(user), cwd: "/", timeoutMs: 40_000 }).catch(() => undefined);
+}
+
 const killJobScript = `for p in /proc/[0-9]*; do
-  tr '\\0' '\\n' < "$p/environ" 2>/dev/null | grep -qx "PECORE_JOB_ID=$1" && kill -KILL "\${p#/proc/}" 2>/dev/null
+  env=$(tr '\\0' '\\n' < "$p/environ" 2>/dev/null) || continue
+  printf '%s\\n' "$env" | grep -qx "PECORE_JOB_ID=$1" || continue
+  dir=$(printf '%s\\n' "$env" | sed -n 's/^PECORE_HARNESS_CONFIG_DIR=//p' | tail -n 1)
+  if [ -n "$dir" ] && [ -d "$dir" ]; then
+    i=0
+    quiet=0
+    while [ "$i" -lt 120 ]; do
+      if find "$dir" -maxdepth 1 -name '.oauth_refresh.lock*' -mmin -1 -print -quit 2>/dev/null | grep -q .; then quiet=0; else quiet=$((quiet+1)); fi
+      [ "$quiet" -ge 2 ] && break
+      i=$((i+1))
+      sleep 0.25
+    done
+  fi
+  kill -KILL "\${p#/proc/}" 2>/dev/null
 done
 exit 0`;
 
@@ -88,8 +121,10 @@ function makeStop(user: string, pgid: number, exited: Promise<Exit>): () => Prom
   let stopping: Promise<void> | null = null;
   return () => {
     stopping ??= (async () => {
+      await waitForHarnessIdle(user, pgid);
       await signalGroup(user, pgid, "TERM");
       await Promise.race([exited, sleep(stopGraceMs)]);
+      await waitForHarnessIdle(user, pgid);
       await signalGroup(user, pgid, "KILL");
       await exited;
     })();

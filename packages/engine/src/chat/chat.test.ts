@@ -89,7 +89,7 @@ async function until<T>(fn: () => T | undefined | false | Promise<T | undefined 
   }
 }
 
-async function setup(build: (root: string) => object[][], extra: { tracker?: boolean; pm?: (root: string) => object[][]; compaction?: { auto: number; max: number }; forge?: boolean; development?: boolean } = {}) {
+async function setup(build: (root: string) => object[][], extra: { tracker?: boolean; pm?: (root: string) => object[][]; compaction?: { auto: number; max: number }; forge?: boolean; development?: boolean; checkLogins?: boolean; agentModel?: string } = {}) {
   const root = await tempDir();
   const scripts: object[][] = build(root);
   const pmScripts: object[][] = extra.pm?.(root) ?? [];
@@ -137,11 +137,15 @@ async function setup(build: (root: string) => object[][], extra: { tracker?: boo
   } else {
     await setTestConfiguration(home, "accounts", { accounts: [{ id: "fake", kind: "model", provider: "fakeco", connector: "fake", login: "subscription" }, ...(forge ? [forgeAccount] : []), ...(trackerForge ? [trackerForge] : [])] });
     await setTestConfiguration(home, "profiles", { profiles: [{ id: "p1", account: "fake", model: "m1" }] });
+    if (extra.agentModel) await setTestConfiguration(home, "agents", { agents: [{
+      id: "assistant", kind: "agent", name: "Assistant", color: "gray",
+      model: { account: "fake", model: extra.agentModel, effort: null }, compaction: extra.compaction ?? { auto: 131_072, max: 262_144 },
+    }] });
   }
   await setTestConfiguration(home, "tiers", { tiers: { strong: ["p1"], standard: ["p1"] } });
   const agents = { connectorsDir: connectors, adaptersDir: join(root, "adapters"), adapters: {} };
   const open = async () => {
-    const engine = await Engine.start({ home, templates, agents, checkLogins: false, development: extra.development ?? false });
+    const engine = await Engine.start({ home, templates, agents, checkLogins: extra.checkLogins ?? false, development: extra.development ?? false });
     const api = await startApi(engine, { handlers: handlers("0.0.0-test"), validateResponses: true });
     return { engine, api, call: apiClient({ port: api.port, token: api.token }), close: async () => { await api.close(); await engine.shutdown(); } };
   };
@@ -844,6 +848,50 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       ...init(true),
       { expect: "session/new" },
       { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "probe", configOptions: [{ id: "model", category: "model", currentValue: "m1", options: [{ value: "m1" }] }] } } },
+    ]]);
+    try {
+      await setTestConfiguration(join(t.root, "home"), "agents", { agents: [{
+        id: "assistant", kind: "agent", name: "Assistant", color: "gray",
+        model: { account: "fake", model: "m-missing", effort: null }, compaction: { auto: 131_072, max: 262_144 },
+      }] });
+      await t.engine.reloadGlobal();
+      await t.engine.accountOptions("fake");
+      await t.call("sendChatMessage", { body: { text: "How many PMs are there?" } });
+      const message = await until(async () => {
+        const last = (await t.call("getChat")).messages.at(-1);
+        return last?.state === "failed" ? last : undefined;
+      });
+      expect(message.error).toContain("does not offer m-missing");
+      expect(message.error).toContain("Log in in Settings > Accounts");
+    } finally {
+      await t.close();
+    }
+  });
+
+  it("loads account options before rejecting a saved model on the first message", async () => {
+    const t = await setup(() => [[
+      ...init(true),
+      { expect: "session/new" },
+      { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "probe", configOptions: [{ id: "model", category: "model", currentValue: "m1", options: [{ value: "m1" }] }] } } },
+    ]], { checkLogins: true, agentModel: "m-missing" });
+    try {
+      await t.call("sendChatMessage", { body: { text: "How many PMs are there?" } });
+      const message = await until(async () => {
+        const last = (await t.call("getChat")).messages.at(-1);
+        return last?.state === "failed" ? last : undefined;
+      });
+      expect(message.error).toContain("does not offer m-missing");
+      expect(message.error).toContain("Log in in Settings > Accounts");
+    } finally {
+      await t.close();
+    }
+  });
+
+  it("rejects a saved model when the account's known model list is empty", async () => {
+    const t = await setup(() => [[
+      ...init(true),
+      { expect: "session/new" },
+      { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "probe", configOptions: [{ id: "model", category: "model", currentValue: "m1", options: [] }] } } },
     ]]);
     try {
       await setTestConfiguration(join(t.root, "home"), "agents", { agents: [{
