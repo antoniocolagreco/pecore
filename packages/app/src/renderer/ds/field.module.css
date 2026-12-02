@@ -157,7 +157,7 @@
 }
 
 .input::placeholder {
-  color: var(--text-2);
+  color: color-mix(in srgb, var(--text-2) 70%, var(--text));
 }
 
 .input:disabled {
@@ -315,7 +315,7 @@
   margin-right: 2px;
   border-radius: 4px;
   font-size: var(--text-size-sm);
-  color: var(--text-3);
+  color: var(--text-2);
   background: var(--fill);
   transition: opacity var(--fast) ease;
   user-select: none;

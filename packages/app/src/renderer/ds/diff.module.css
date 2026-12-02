@@ -54,7 +54,7 @@
 }
 
 .dels {
-  color: var(--danger);
+  color: color-mix(in srgb, var(--danger) 65%, var(--text));
   font-family: var(--mono);
 }
 
@@ -107,7 +107,7 @@
 
 .hunkRow td {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-  color: var(--text-2);
+  color: var(--text);
   padding-top: var(--space-1);
   padding-bottom: var(--space-1);
 }
