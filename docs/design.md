@@ -621,6 +621,7 @@ The engine decides in order:
 #### 5.8 Prompt and output
 
 *   The prompt holds the job request, current diff, read artifacts and knowledge documents under their own headings, worktree paths of the attached files, and the JSON Schema built from the node's outcomes and outputs. It is recorded in the attempt log. Review Spec does not fetch the ticket again.
+*   Each prompt input is limited to 200,000 characters. If truncated, the prompt tells the agent to read the worktree for the rest.
 *   The agent's final message holds only its result or question. The engine accepts a plain JSON object or one JSON code fence and validates it with Zod; corrections repeat the expected shape (5.4).
 
 #### 5.9 Logins

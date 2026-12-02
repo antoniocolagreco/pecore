@@ -94,6 +94,7 @@ export class Engine extends EventEmitter {
   private wakeNodeWaitWatch: () => void = () => undefined;
   private globalFilesPending: Promise<unknown> = Promise.resolve();
   private shuttingDown: boolean = false;
+  private ready: boolean = false;
   private readonly options = new Map<string, Promise<AccountOptions | null>>();
   private readonly optionCompleteness = new Map<string, boolean>();
   private startupReads: Promise<void> = Promise.resolve();
@@ -190,7 +191,10 @@ export class Engine extends EventEmitter {
       const live = (jobId: string) => [...this.projects.values()].some(({ executor }) => executor.jobs().some((j) => j.id === jobId && !isFinal(j.state)));
       await new ServicesRuntimeController(this.settings.servicesRuntime).sweep((jobId) => !live(jobId)).catch((e: unknown) => console.error("services sweep:", e));
     }
-    void this.setupDone.then(() => this.kick());
+    void this.setupDone.then(() => {
+      this.ready = true;
+      this.kick();
+    });
     this.stopMergeWatch = startWatch(
       () => this.settings.mergeCheckSec * 1000,
       async () => {
@@ -1131,6 +1135,7 @@ export class Engine extends EventEmitter {
   }
 
   private kick(): void {
+    if (!this.ready) return;
     for (const { executor } of this.projects.values()) void executor.kick();
   }
 
@@ -1414,7 +1419,7 @@ export class Engine extends EventEmitter {
   async createJob(projectId: string, req: CreateJob): Promise<string> {
     const p = this.project(projectId);
     const id = await createJob(p.ctx, req);
-    void p.executor.tick(id);
+    if (this.ready) void p.executor.tick(id);
     return id;
   }
 

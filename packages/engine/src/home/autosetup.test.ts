@@ -8,6 +8,7 @@ import { setTestConfiguration, testConfiguration } from "../../test/configuratio
 import { fakeHarnesses } from "../../test/fake-harness";
 import type { FakeHarness } from "../../test/fake-harness";
 import { until } from "../../test/forge-project";
+import { createProjectWithRecipes } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
@@ -106,6 +107,31 @@ describe("auto-setup", () => {
       expect(await app.call("getAccountDiscovery")).toContain("opencode");
       expect((await app.call("getAccounts")).value.accounts).toContainEqual(expect.objectContaining({ id: "claude-code" }));
       expect((await app.call("getSettings")).value).toHaveProperty("projectsFolder");
+    } finally {
+      await writeFile(gate, "");
+      await app.close();
+    }
+  });
+
+  it("holds a job created during setup until the agent cards have a model", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", claude);
+    const gate: string = join(await tempDir(), "release");
+    await writeFile(join(s.harnesses.connectorsDir, "..", "bin", "opencode"),
+      `#!/bin/sh\nwhile [ ! -f "${gate}" ]; do /bin/sleep 0.05; done\nexit 1\n`, { mode: 0o700 });
+    const app = await s.start(false);
+    try {
+      await createProjectWithRecipes(app.engine, { id: "demo", name: "Demo", repo: null }, ["feature-to-local-commit"]);
+      const id: string = await app.engine.createJob("demo", { title: "Wait for setup", request: "Wait" });
+      const p = app.engine.project("demo");
+      const runs = (): number => (p.ctx.db.db.prepare("SELECT count(*) AS n FROM node_runs WHERE job_id = ?").get(id) as { n: number }).n;
+      await new Promise((r) => setTimeout(r, 150));
+      expect(p.executor.job(id).state).toBe("queued");
+      expect(runs()).toBe(0);
+      await writeFile(gate, "");
+      await app.engine.setupDone;
+      await until(() => runs() > 0, 5000);
+      expect(p.executor.job(id).failure_reason).not.toBe("AGENT_UNAVAILABLE");
     } finally {
       await writeFile(gate, "");
       await app.close();

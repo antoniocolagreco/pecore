@@ -13,12 +13,13 @@ Write the tests and any interface stubs needed to exercise the accepted spec.
 9. Reuse the project's TypeScript setup and test conventions where they exist.
 10. If the repository has no TypeScript project, set up `package.json` with `typescript`, `vitest`, and `eslint` as dev dependencies.
 11. For that setup, add `tsconfig.json` and an ESLint config that covers TypeScript, then run `npm install`.
-12. Write at least one test per scenario. Name each test after the scenario it covers and check the specified results.
-13. Choose interfaces consistent with the repository and use the tests to define how callers use them.
-14. Make each stub throw `new Error("not implemented")`.
-15. Keep the implementation work for the code writer.
-16. Run `npx --no-install tsc --noEmit` and fix any errors in the tests or stubs.
-17. Verify that the new tests run and fail because the specified behavior is missing.
+12. Add a `.gitignore` that ignores `node_modules/` and build output, so installed dependencies never enter the job's diff or commit.
+13. Write at least one test per scenario. Name each test after the scenario it covers and check the specified results.
+14. Choose interfaces consistent with the repository and use the tests to define how callers use them.
+15. Make each stub throw `new Error("not implemented")`.
+16. Keep the implementation work for the code writer.
+17. Run `npx --no-install tsc --noEmit` and fix any errors in the tests or stubs.
+18. Verify that the new tests run and fail because the specified behavior is missing.
 
 ## Outcomes
 

@@ -81,11 +81,16 @@ function outputSchema(node: AgentNode, outcomes: string[]): Record<string, unkno
 
 export const developmentNote: string = "You are running inside an app that is still under active development. Many requests you receive are made to test the app's features. Do the task as asked; if something in the app looks broken, say so plainly.";
 
+const maxInputChars: number = 200_000;
+
 function appendInput(lines: string[], label: string, content: string): void {
+  const bounded: string = content.length > maxInputChars
+    ? `${content.slice(0, maxInputChars)}\n\n[Truncated after ${maxInputChars} of ${content.length} characters. Read the workdir files for the rest.]`
+    : content;
   let length: number = 3;
-  for (const match of content.matchAll(/`+/g)) length = Math.max(length, match[0].length + 1);
+  for (const match of bounded.matchAll(/`+/g)) length = Math.max(length, match[0].length + 1);
   const fence: string = "`".repeat(length);
-  lines.push(`### ${label}`, "", fence, content, fence, "");
+  lines.push(`### ${label}`, "", fence, bounded, fence, "");
 }
 
 function outputInstructions(node: AgentNode): string[] {
