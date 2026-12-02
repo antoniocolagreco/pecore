@@ -6,12 +6,12 @@ import { NotFoundError } from "../../main";
 import { HttpError } from "../server";
 import type { Handlers } from "../server";
 
-const prerequisiteSetting: Record<string, string> = { compose: "servicesRuntime", gh: "accounts", glab: "accounts", aws: "accounts", sudo: "protectedMode", setfacl: "protectedMode" };
+const prerequisiteSetting: Record<string, string> = { compose: "servicesRuntime", gh: "accounts", glab: "accounts", aws: "accounts" };
 
 async function prerequisites(engine: Engine): Promise<Prerequisite[]> {
   const { settings, accounts } = engine.global();
   const services = settings.servicesRuntime !== null || [...engine.projects.values()].some(({ ctx }) => ctx.project.services !== null);
-  return checkPrerequisites({ accounts: accounts.accounts, protectedMode: settings.protectedMode, services, servicesRuntime: settings.servicesRuntime });
+  return checkPrerequisites({ accounts: accounts.accounts, services, servicesRuntime: settings.servicesRuntime });
 }
 
 async function conflictOn<T>(fn: () => Promise<T>): Promise<T> {
@@ -26,7 +26,7 @@ async function conflictOn<T>(fn: () => Promise<T>): Promise<T> {
 export function systemHandlers(engine: Engine) {
   return {
     setProtectedMode: async ({ body }) => {
-      await conflictOn(() => engine.setProtectedMode(body.on, body.removeUser));
+      await conflictOn(() => engine.setProtectedMode(body.on));
       return { ok: true };
     },
     listLogins: async () => engine.loginViews(),

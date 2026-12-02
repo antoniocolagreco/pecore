@@ -20,6 +20,7 @@ const instructions: string = [
 ].join("\n");
 
 export async function reviewWithModel(engine: Engine, files: ReviewInput[]): Promise<ModelReview> {
+  if (engine.global().settings.protectedMode) return { status: "unavailable" };
   const agents = engine.agents;
   const profile = engine.chatAgent()?.model;
   const account = profile && agents?.account(profile.account);
@@ -41,7 +42,7 @@ export async function reviewWithModel(engine: Engine, files: ReviewInput[]): Pro
         permissionMode: "dontAsk", allowDangerouslySkipPermissions: false, systemPrompt: instructions,
       } } },
     };
-    session = await startSession({ connector, login, spawn: engine.agentChats.spawnSession(login.osUser), cwd, model: profile.model, effort: profile.effort, denyPermissions: true, requestTimeoutMs: 10_000 });
+    session = await startSession({ connector, login, spawn: engine.agentChats.spawnSession(login), cwd, model: profile.model, effort: profile.effort, denyPermissions: true, requestTimeoutMs: 10_000 });
     const active: Session = session;
     let attemptedTool: boolean = false;
     const events: Promise<void> = (async () => {

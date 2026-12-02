@@ -41,7 +41,6 @@ type NodeRunDbRow = {
   reset_at: number | null;
   queue_item_id: string | null;
   auth_account: string | null;
-  auth_os_user: string | null;
   auth_kind: "harness" | "tool" | null;
   failure_reason: string | null;
   started_at: number | null;
@@ -58,7 +57,7 @@ function nodeRunView(r: NodeRunDbRow): NodeRunView {
     waitingReason: r.waiting_reason,
     resetAt: r.reset_at,
     queueItemId: r.queue_item_id,
-    auth: r.auth_account !== null && r.auth_os_user !== null && r.auth_kind !== null ? { account: r.auth_account, osUser: r.auth_os_user, kind: r.auth_kind } : null,
+    auth: r.auth_account !== null && r.auth_kind !== null ? { account: r.auth_account, kind: r.auth_kind } : null,
     failureReason: r.failure_reason,
     startedAt: r.started_at,
     endedAt: r.ended_at,

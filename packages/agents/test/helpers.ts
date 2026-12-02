@@ -110,4 +110,4 @@ export function resolved(overrides: Partial<Connector> = {}): ResolvedConnector 
   return { ...c, harnessPath: process.execPath, nodePath: process.execPath, adaptersDir: "/nonexistent", adapters: {}, platform: "linux" };
 }
 
-export const login = { account: "claude", osUser: "me", configDir: "/tmp/pecore-config", defaultDir: true, home: "/tmp" };
+export const login = { account: "claude", configDir: "/tmp/pecore-config", defaultDir: true, home: "/tmp" };

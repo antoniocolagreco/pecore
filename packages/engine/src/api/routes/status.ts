@@ -3,7 +3,7 @@ import type { Engine } from "../../main";
 import { NotFoundError } from "../../main";
 import { logEvents } from "../../observability/log-events";
 import type { LogLine } from "../../observability/logs";
-import { checkHome } from "../../osuser/home-check";
+import { checkHome } from "../../home/home-check";
 import { HttpError } from "../server";
 import type { Handlers } from "../server";
 

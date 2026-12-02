@@ -87,6 +87,31 @@ it("fails an account command that changes files with Files Access Read", async (
   }
 }, 20_000);
 
+it("fails an agent node in protected mode without starting a session", async () => {
+  const t = await apiProject();
+  try {
+    const { ctx, executor } = t.engine.project("demo");
+    t.engine.catalog.saveContent("sandbox-agent.md", "Return a result.\n");
+    t.engine.catalog.saveNode(Node.parse({
+      name: "sandbox-agent", description: "Run an agent", kind: "agent", prompt: "sandbox-agent.md",
+      outcomes: ["success"], timeoutSec: 30, agent: { tier: "standard" }, changesFiles: false,
+    }));
+    t.engine.catalog.saveRecipe(Recipe.parse({
+      name: "sandbox-agent", description: "Run an agent", start: "run",
+      nodes: { run: { use: "sandbox-agent" } }, ends: [{ from: "run", on: "success", result: "succeeded" }],
+    }));
+    ctx.db.definition.write({ ...ctx.project, recipes: ["sandbox-agent"] });
+    expect(await t.engine.reloadProject("demo")).toEqual([]);
+    await t.engine.setProtectedMode(true);
+    const job = await t.engine.createJob("demo", { title: "Sandbox", request: "Run the agent", recipe: "sandbox-agent" });
+    await expect.poll(() => executor.job(job).state, { timeout: 10_000 }).toBe("failed");
+    expect(executor.job(job)).toMatchObject({ failure_reason: "SANDBOX_UNAVAILABLE" });
+    expect(ctx.db.events(job).some((event) => event.type === "attempt.started")).toBe(false);
+  } finally {
+    await t.close();
+  }
+}, 20_000);
+
 it("refuses an account command that reads the job files in protected mode", async () => {
   const t = await setup("read");
   try {

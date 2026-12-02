@@ -79,8 +79,8 @@ describe("claude-code connector: recorded traffic through the reader and the cla
     expect(r.turns.flatMap((t) => t.events).find((e) => e.type === "permission")).toEqual({ type: "permission", toolCallId: "toolu_01681edTgGwPLsBixP95wrsu", optionId: "allow-once" });
   });
 
-  it("protected-resume: resumed in a new process, no cost reported", async () => {
-    const r = await replay(join(fixturesDir, "claude-code", "protected-resume.jsonl"));
+  it("resume-session: resumed in a new process, no cost reported", async () => {
+    const r = await replay(join(fixturesDir, "claude-code", "resume-session.jsonl"));
     expect(r.resumed).toBe(true);
     expect(r.turns[0]!.result.text).toBe("Alfa.");
     expect(r.turns[0]!.result.costUsd).toBeUndefined();
@@ -132,18 +132,15 @@ describe("codex and opencode connectors: recorded traffic through their readers"
     expect(errorMessage("stopReason max_tokens")).toBe("stopReason max_tokens");
   });
 
-  it("codex writes its config only for a managed login; only the protected one drops the project root markers", () => {
+  it("codex writes its config only for a managed login", () => {
     const file = fileURLToPath(new URL("../../app/resources/connectors/codex.json", import.meta.url));
     const { connector } = parseConnector(JSON.parse(readFileSync(file, "utf8")));
-    const configDir = "/home/agent/.pecore/harness/pecore-agent/codex-main";
+    const configDir = "/home/agent/.pecore/harness/local/codex-main";
     const managed = { ...login, configDir, defaultDir: false };
     const credentials = 'cli_auth_credentials_store = "file"\n';
-    const protectedCredentials = `${credentials}project_root_markers = []\n`;
     const codex = { ...resolved(connector!), adapters: { "@agentclientprotocol/codex-acp": { version: "1.0.0", entry: "index.js" } } };
     expect(loginConfigFiles({ connector: connector!, login: managed })).toEqual([{ path: join(configDir, "config.toml"), content: credentials }]);
-    expect(loginConfigFiles({ connector: connector!, login: managed, protected: true })).toEqual([{ path: join(configDir, "config.toml"), content: protectedCredentials }]);
     expect(prepareLogin({ connector: codex, login: managed }).files).toEqual([{ path: join(configDir, "config.toml"), content: credentials }]);
-    expect(prepareLogin({ connector: codex, login: managed, protected: true }).files).toEqual([{ path: join(configDir, "config.toml"), content: protectedCredentials }]);
     expect(loginConfigFiles({ connector: connector!, login })).toEqual([]);
   });
 

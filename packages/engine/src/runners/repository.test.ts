@@ -12,7 +12,6 @@ import { createLocalRepo } from "../workdir/repo";
 import { outcomeOutputs, runCommandNode } from "./command";
 import type { CommandRun } from "./command";
 import { credentialHelper } from "./forge-env";
-import { appUser } from "./process";
 import { repositoryDefinition } from "./repository";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -32,7 +31,7 @@ it("verifies branch delivery against the actual remote job commit", async () => 
     const { definition, sidecars } = await repositoryDefinition(ctx, template, { ...forgeAccount, forge: "git", tool: "git", host: "git.example.com" });
     const run: CommandRun = {
       node: definition, outputs: outcomeOutputs(definition), inlineScript: definition.script, sidecars,
-      nodeDir: ctx.defs.nodeDir, remote: true, user: appUser, workdir: root, params: {}, inputs: [],
+      nodeDir: ctx.defs.nodeDir, remote: true, workdir: root, params: {}, inputs: [],
       context: {
         job: { id: "job", title: "Change", request: "Make a change", branch: "factory/job", target: "main", base: commit, oldBase: commit, commit: "f".repeat(40) },
         project: { repoDir, repoUrl: remote, baseBranch: "main" }, ticketId: null,
@@ -102,7 +101,7 @@ it("passes credentials only to a Command with an account and runs it in an empty
     const resolved = await repositoryDefinition(ctx, publish, forgeAccount);
     await expect(runCommandNode({
       node: resolved.definition, outputs: outcomeOutputs(resolved.definition), nodeDir: ctx.defs.nodeDir,
-      params: {}, user: "pecore-agent", workdir: ctx.dir, inputs: [], remote: true, inlineScript: resolved.definition.script,
+      params: {}, workdir: ctx.dir, inputs: [], remote: true, inlineScript: resolved.definition.script,
       context: { project: { repoDir: join(ctx.dir, "repo.git"), repoUrl: null, baseBranch: "main" }, ticketId: null },
       extraEnv: { GH_TOKEN: "fixture-token", GH_HOST: "github.com" },
     })).resolves.toMatchObject({ outcome: "done", outputs: [{ type: "log", content: "[redacted]" }] });

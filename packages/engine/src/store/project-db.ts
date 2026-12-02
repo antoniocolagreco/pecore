@@ -140,8 +140,8 @@ export class ProjectDb {
         const p = e.payload;
         run(
           `UPDATE node_runs SET state = @state, waiting_reason = @reason, reset_at = @resetAt, queue_item_id = @queue,
-             auth_account = @authAccount, auth_os_user = @authUser, auth_kind = @authKind,
-             pgid = CASE WHEN @state = 'running' THEN coalesce(@pgid, pgid) ELSE NULL END, os_user = coalesce(@osUser, os_user),
+             auth_account = @authAccount, auth_kind = @authKind,
+             pgid = CASE WHEN @state = 'running' THEN coalesce(@pgid, pgid) ELSE NULL END,
              started_at = CASE WHEN @state = 'running' AND started_at IS NULL THEN @at ELSE started_at END,
              ended_at = CASE WHEN @state = 'interrupted' THEN @at ELSE ended_at END
            WHERE id = @id`,
@@ -152,10 +152,8 @@ export class ProjectDb {
             resetAt: p.resetAt ?? null,
             queue: p.queueItemId ?? null,
             authAccount: p.auth?.account ?? null,
-            authUser: p.auth?.osUser ?? null,
             authKind: p.auth?.kind ?? null,
             pgid: p.pgid ?? null,
-            osUser: p.osUser ?? null,
             at,
           },
         );
@@ -183,8 +181,8 @@ export class ProjectDb {
       case "attempt.started": {
         const p = e.payload;
         run(
-          `INSERT INTO attempts (id, node_run_id, profile, connector, harness_version, connector_version, account, os_user, agent_id, agent_session, started_at)
-           VALUES (@id, @nodeRun, @profile, @connector, @harness, @connectorVersion, @account, @osUser, @agentId, @agentSession, @at)`,
+          `INSERT INTO attempts (id, node_run_id, profile, connector, harness_version, connector_version, account, agent_id, agent_session, started_at)
+           VALUES (@id, @nodeRun, @profile, @connector, @harness, @connectorVersion, @account, @agentId, @agentSession, @at)`,
           {
             id: p.attemptId,
             nodeRun: p.nodeRunId,
@@ -193,7 +191,6 @@ export class ProjectDb {
             harness: p.harnessVersion,
             connectorVersion: p.connectorVersion,
             account: p.account,
-            osUser: p.osUser,
             agentId: p.agentId ?? null,
             agentSession: p.agentSession ?? null,
             at,

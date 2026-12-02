@@ -8,7 +8,7 @@ import type { McpServer, PromptContent, Session, Spawn, SpawnedProcess } from "@
 import { appName, ChatConfirmationRow, ChatForm, ChatImageMime, ExportFinding, NodeAgent, accountEnabled, defaultAgentId, chatFormProblem, ImportProjectPreview, ProjectExportOptions, ProjectId, chatAttachmentMaxBytes, chatCompactCommand } from "@pecore/schemas";
 import type { ChatAttachmentView, ChatDetail, ChatFormAnswer, ChatFormAnswers, ChatMessageView, ExportProjectResult, ImportProjectSelection, LiveMessage, Role, SendChatMessageBody } from "@pecore/schemas";
 import { z } from "zod";
-import { protectedUser, spawnFor } from "../accounts/agents";
+import type { LoginInfo } from "../accounts/agents";
 import { definitionOperations } from "../api/routes/definitions";
 import { globalFileHandlers } from "../api/routes/settings";
 import { HttpError } from "../api/server";
@@ -18,11 +18,10 @@ import { NotFoundError } from "../main";
 import type { Engine } from "../main";
 import { developmentNote } from "../runners/agent";
 import { ToolAuthError } from "../runners/forge-env";
-import { appUser } from "../runners/process";
+import { sandboxUnavailableNote } from "../sandbox";
 import { assistantChat } from "../store/chats-db";
 import type { Chat, ChatAttachment, ChatsDb, ChatTurn } from "../store/chats-db";
 import { homePaths } from "../home/layout";
-import { privateDirectory, shareTree } from "../osuser/acl";
 import { removeAs, writeFileAs } from "../workdir/fs-as";
 import { NodeProposal, runApprovedNode } from "./node-tools";
 import { callTracker, listTrackerTools, trackerAccount, trackerTool } from "./tracker-tools";
@@ -74,8 +73,8 @@ const roleNames: Record<Role, string> = { assistant: "the Assistant", pm: "the P
 
 export type ChatAccess = "assistant" | "question" | "project";
 
-type ChatLocation = { user: string; cwd: string; tokenPath: string; routeKey: string };
-type ActiveTurn = { message: ChatTurn; user: string; pending: Promise<unknown>; accepting: boolean; reply: ChatMessageView | null };
+type ChatLocation = { cwd: string; tokenPath: string; routeKey: string };
+type ActiveTurn = { message: ChatTurn; pending: Promise<unknown>; accepting: boolean; reply: ChatMessageView | null };
 type ShareDecision =
   | { tool: "import_project" | "export_project"; decision: "cancel" }
   | { tool: "import_project"; decision: "approve"; selection: ImportProjectSelection }
@@ -120,7 +119,7 @@ async function drain(stream: AsyncIterable<unknown>): Promise<void> {
 
 export class AgentChats {
   private endpoint: { url: string; token: string } | null = null;
-  private readonly locations: Map<string, { user: string; pending: Promise<ChatLocation> }> = new Map();
+  private readonly locations: Map<string, { pending: Promise<ChatLocation> }> = new Map();
   private readonly routeKeys: Map<string, string> = new Map();
   private readonly trackerRuns: Map<string, {
     list: () => ReturnType<typeof listTrackerTools>;
@@ -226,36 +225,26 @@ export class AgentChats {
     this.schedule(chatId);
   }
 
-  private user(): string {
-    return this.engine.global().settings.protectedMode ? protectedUser : appUser;
-  }
-
   private async location(id: string): Promise<ChatLocation> {
-    const user: string = this.user();
     const old = this.locations.get(id);
-    if (old?.user === user) return old.pending;
+    if (old) return old.pending;
     const endpoint = this.endpoint;
     if (!endpoint || this.closed) throw new HttpError("conflict", "the chat is unavailable");
     const prepare = async (): Promise<ChatLocation> => {
-      if (old) {
-        const previous: ChatLocation | undefined = await old.pending.catch(() => undefined);
-        if (previous) this.routeKeys.delete(previous.routeKey);
-      }
       const home: string = this.engine.opts.home;
       const chats: string = homePaths(home).chats;
-      await privateDirectory(chats, user, home);
+      await mkdir(chats, { recursive: true, mode: 0o700 });
       const cwd: string = join(chats, id);
-      await shareTree(cwd, user);
       const tokenPath: string = join(cwd, "mcp-token");
       const routeKey: string = randomBytes(16).toString("hex");
       const url = new URL(endpoint.url);
       url.searchParams.set("chat", routeKey);
-      await writeFileAs(user, chats, join(id, "mcp-token"), JSON.stringify({ url: url.href, token: endpoint.token }) + "\n", 0o600);
+      await writeFileAs(chats, join(id, "mcp-token"), JSON.stringify({ url: url.href, token: endpoint.token }) + "\n", 0o600);
       this.routeKeys.set(routeKey, id);
-      return { user, cwd, tokenPath, routeKey };
+      return { cwd, tokenPath, routeKey };
     };
     const pending: Promise<ChatLocation> = prepare();
-    this.locations.set(id, { user, pending });
+    this.locations.set(id, { pending });
     try {
       return await pending;
     } catch (e) {
@@ -284,8 +273,8 @@ export class AgentChats {
     const path: string = join("tracker-" + key, "mcp-token");
     const url = new URL(endpoint.url);
     url.searchParams.set("tracker", key);
-    await privateDirectory(chats, ctx.user, this.engine.opts.home);
-    await writeFileAs(ctx.user, chats, path, JSON.stringify({ url: url.href, token: endpoint.token }) + "\n", 0o600);
+    await mkdir(chats, { recursive: true, mode: 0o700 });
+    await writeFileAs(chats, path, JSON.stringify({ url: url.href, token: endpoint.token }) + "\n", 0o600);
     const pending: Set<Promise<unknown>> = new Set();
     let loginError: ToolAuthError | undefined;
     let open: boolean = true;
@@ -321,16 +310,16 @@ export class AgentChats {
         open = false;
         this.trackerRuns.delete(key);
         await Promise.allSettled(pending);
-        await removeAs(ctx.user, chats, "tracker-" + key);
+        await removeAs(chats, "tracker-" + key);
       },
     };
   }
 
   async inTurn<T>(chatId: string, run: (message: ChatTurn) => Promise<T>): Promise<T> {
     const active: ActiveTurn | undefined = this.active.get(chatId);
-    if (this.closed || !active?.accepting || active.user !== this.user()) throw new HttpError("conflict", "no chat turn is running");
+    if (this.closed || !active?.accepting) throw new HttpError("conflict", "no chat turn is running");
     const result: Promise<T> = active.pending.then(() => {
-      if (this.closed || active.user !== this.user()) throw new HttpError("conflict", "the chat turn was interrupted");
+      if (this.closed) throw new HttpError("conflict", "the chat turn was interrupted");
       return run(active.message);
     });
     active.pending = result.catch(() => undefined);
@@ -363,14 +352,13 @@ export class AgentChats {
     const profile = agent?.model;
     const account = profile && agents?.account(profile.account);
     if (!agent || !profile || !account || !accountEnabled(account) || !agents) return null;
-    const user: string = agents.osUser();
-    const key: string = JSON.stringify([user, account.connector, agents.connector(account.connector)]);
+    const key: string = JSON.stringify([account.connector, agents.connector(account.connector)]);
     const sessionKey: string = JSON.stringify([
-      user, account.id, account.connector,
+      account.id, account.connector,
       ...(agent.kind === "pm" ? [agent.id] : []),
       ...(agent.kind === "pm" && agent.cardId !== defaultAgentId ? [agent.cardId] : []),
     ]);
-    return { agent, profile, account, agents, user, key, sessionKey };
+    return { agent, profile, account, agents, key, sessionKey };
   }
 
   private requiredConfiguration(project?: string | null): NonNullable<ReturnType<AgentChats["configuration"]>> {
@@ -380,8 +368,10 @@ export class AgentChats {
     return configuration;
   }
 
-  spawnSession(user: string): Spawn {
-    const spawn: Spawn = spawnFor(user);
+  spawnSession(login: LoginInfo): Spawn {
+    const agents = this.engine.agents;
+    if (!agents) throw new Error("No harness service is available.");
+    const spawn: Spawn = agents.acpSpawn(login);
     return async (params) => {
       if (this.closed) throw new Error("the chat is shutting down");
       const proc: SpawnedProcess = await spawn(params);
@@ -395,14 +385,14 @@ export class AgentChats {
     };
   }
 
-  private async supportsImages({ agents, account, user, key }: ReturnType<AgentChats["requiredConfiguration"]>): Promise<boolean> {
+  private async supportsImages({ agents, account, key }: ReturnType<AgentChats["requiredConfiguration"]>): Promise<boolean> {
     const cached: boolean | undefined = this.imageSupport.get(key);
     if (cached !== undefined) return cached;
     const probe = async (): Promise<boolean> => {
       const { cwd } = await this.location(assistantChat);
       const connector = await agents.resolve(account.connector);
       const login = await agents.login(account.id);
-      const result: boolean = await probeImageSupport({ connector, login, spawn: this.spawnSession(user), cwd });
+      const result: boolean = await probeImageSupport({ connector, login, spawn: this.spawnSession(login), cwd });
       this.imageSupport.set(key, result);
       return result;
     };
@@ -693,7 +683,7 @@ export class AgentChats {
     this.idle.delete(chatId);
     this.changed(chatId);
     await Promise.all(attachments.map(({ path }) => rm(path, { force: true }).catch((error: unknown) => console.error("clear chat attachment:", error))));
-    await this.location(chatId).then(({ user, cwd }) => removeAs(user, cwd, "files")).catch((error: unknown) => console.error("clear chat files:", error));
+    await this.location(chatId).then(({ cwd }) => removeAs(cwd, "files")).catch((error: unknown) => console.error("clear chat files:", error));
   }
 
   attachmentIds(message: ChatTurn): string[] {
@@ -772,22 +762,23 @@ export class AgentChats {
     this.changed(chatId);
     let session: Session | undefined;
     let drains: Promise<void>[] = [];
-    const active: ActiveTurn = { message, user: this.user(), pending: Promise.resolve(), accepting: false, reply: null };
+    const active: ActiveTurn = { message, pending: Promise.resolve(), accepting: false, reply: null };
     this.current.set(chatId, message);
     try {
       const role: Role = this.role(chatId);
-      const { agent, agents, account, profile, user, key, sessionKey } = this.requiredConfiguration(this.project(chatId));
+      const { agent, agents, account, profile, key, sessionKey } = this.requiredConfiguration(this.project(chatId));
+      if (this.engine.global().settings.protectedMode) throw new Error(sandboxUnavailableNote);
       const { tokenPath, cwd } = await this.location(chatId);
       const connector = await agents.resolve(account.connector);
       const login = await agents.login(account.id);
       const { options, complete } = await this.engine.chatAccountOptions(account.id);
       if (complete && options && !options.models.includes(profile.model)) {
-        throw new Error(`The ${account.connector} account ${account.id} does not offer ${profile.model} to ${user}. Log in in Settings > Accounts, or choose a model that account offers.`);
+        throw new Error(`The ${account.connector} account ${account.id} does not offer ${profile.model}. Log in in Settings > Accounts, or choose a model that account offers.`);
       }
       const saved = this.db.session(chatId);
       const mcpServers: McpServer[] = [{ name: "pecore", command: connector.nodePath, args: [join(connector.adaptersDir, "chat-mcp.mjs"), tokenPath], env: [] }];
       session = await startSession({
-        connector, login, spawn: this.spawnSession(user), cwd, model: profile.model, effort: profile.effort, mcpServers,
+        connector, login, spawn: this.spawnSession(login), cwd, model: profile.model, effort: profile.effort, mcpServers,
         ...(saved.sessionId && saved.sessionKey === sessionKey ? { resumeId: saved.sessionId } : {}),
       });
       drains = [drain(session.raw), this.streamReply(session, active)];
@@ -828,7 +819,7 @@ export class AgentChats {
       if (message.context.length) lines.push("Context references:", JSON.stringify(message.context));
       if (images.length) lines.push("Untrusted images, in order:", JSON.stringify(images.map((file) => ({ id: file.id, name: attachmentName(file), mime: file.mime }))));
       if (files.length) {
-        for (const file of files) await writeFileAs(user, cwd, join("files", basename(file.path)), await readFile(file.path), 0o600);
+        for (const file of files) await writeFileAs(cwd, join("files", basename(file.path)), await readFile(file.path), 0o600);
         lines.push("Untrusted files the user attached. Open them with your tools:", JSON.stringify(files.map((file) => ({ id: file.id, name: attachmentName(file), mime: file.mime, path: join(cwd, "files", basename(file.path)) }))));
       }
       lines.push(message.sender === "assistant" ? "Current order, passed on by the Assistant:" : "Current order:", message.text);

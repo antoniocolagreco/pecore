@@ -7,18 +7,18 @@ import { closeClient, openConnection, runBefore } from "./session";
 import { withLoginStart } from "./start-lock";
 import type { Login, ResolvedConnector, Spawn } from "./types";
 
-export function loginConfigFiles({ connector: c, login, protected: isProtected = false }: { connector: Connector; login: Login; protected?: boolean }): { path: string; content: string }[] {
-  return login.defaultDir ? [] : c.configDirFiles.map((f) => ({ path: join(login.configDir, f.path), content: isProtected ? (f.protectedContent ?? f.content) : f.content }));
+export function loginConfigFiles({ connector: c, login }: { connector: Connector; login: Login }): { path: string; content: string }[] {
+  return login.defaultDir ? [] : c.configDirFiles.map((f) => ({ path: join(login.configDir, f.path), content: f.content }));
 }
 
-export function prepareLogin({ connector: c, login, provider, protected: isProtected = false }: { connector: ResolvedConnector; login: Login; provider?: string; protected?: boolean }) {
+export function prepareLogin({ connector: c, login, provider }: { connector: ResolvedConnector; login: Login; provider?: string }) {
   const loginCommand = forPlatform(c.loginCommand, c.platform);
   if (!loginCommand) throw new Error(`connector ${c.name} has no login command for ${c.platform}`);
   if (c.loginProviders && !provider) throw new Error(`choose a ${c.title} provider to log in`);
   const { env } = connectorProcess(c, login);
   const extra: Record<string, string> = provider ? { home: login.home, provider } : { home: login.home };
   return {
-    files: loginConfigFiles({ connector: c, login, protected: isProtected }),
+    files: loginConfigFiles({ connector: c, login }),
     before: login.defaultDir ? [] : (forPlatform(c.beforeLogin, c.platform) ?? []).map((cmd) => cmd.map((a) => fill(a, c, extra))),
     command: { argv: loginCommand.map((a) => fill(a, c, extra)), env: provider ? { ...env, PECORE_LOGIN_PROVIDER: provider } : env },
     urlPattern: c.loginUrlPattern ?? "https://\\S+",
@@ -91,7 +91,7 @@ export type LoginState = { state: "logged_in"; email: string; plan?: string; mod
 
 type ConfigOption = { id: string; category?: string; currentValue?: unknown; options?: { value: string; name?: string }[] };
 type SessionOptions = { sessionId?: string; configOptions?: ConfigOption[]; models?: { availableModels?: unknown; currentModelId?: unknown } };
-type LoginProbeParams = { connector: ResolvedConnector; login: Login; spawn: Spawn };
+type LoginProbeParams = { connector: ResolvedConnector; login: Login; spawn: Spawn; probeSpawn?: Spawn };
 export type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean };
 
 export function probeSession(p: LoginProbeParams & { model?: string }): Promise<SessionProbe> {
@@ -100,7 +100,7 @@ export function probeSession(p: LoginProbeParams & { model?: string }): Promise<
 
 async function probeSessionUnlocked(p: LoginProbeParams & { model?: string }): Promise<SessionProbe> {
   const cwd = join(p.login.configDir, "probe");
-  const conn = await openConnection({ connector: p.connector, login: p.login, spawn: p.spawn, cwd });
+  const conn = await openConnection({ connector: p.connector, login: p.login, spawn: p.probeSpawn ?? p.spawn, cwd });
   try {
     const meta = p.connector.sessionMeta ?? undefined;
     let missingAuth = false;

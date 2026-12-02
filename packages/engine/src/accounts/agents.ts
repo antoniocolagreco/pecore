@@ -1,20 +1,17 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { access, constants } from "node:fs/promises";
-import { basename, delimiter, dirname, join, relative } from "node:path";
-import { privateDirectory } from "../osuser/acl";
-import { FsAsError, mkdirAs, readFileAs, writeFileAs } from "../workdir/fs-as";
+import { basename, delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { checkLogin, connectedProvidersResult, loginConfigFiles, parseConnector } from "@pecore/agents";
+import { checkLogin, connectedProvidersResult, listOptions, parseConnector } from "@pecore/agents";
 import type { Login, LoginState, ResolvedConnector, Spawn } from "@pecore/agents";
-import type { Accounts, Connector, ModelAccount, Settings } from "@pecore/schemas";
+import type { Accounts, Connector, ModelAccount } from "@pecore/schemas";
 import { accountEnabled } from "@pecore/schemas";
 import { appUser, baseEnv, spawnAs } from "../runners/process";
+import { assertSandboxAvailable } from "../sandbox";
 
 const execFileP = promisify(execFile);
-
-export const protectedUser = "pecore-agent";
 
 export type AgentPaths = { connectorsDir: string; adaptersDir: string; adapters: Record<string, { version: string; entry: string }> };
 
@@ -44,17 +41,47 @@ export async function resolveProgram(program: string): Promise<string | null> {
   return null;
 }
 
-export function spawnFor(user: string, extraEnv: Record<string, string> = {}): Spawn {
-  const config: Record<string, string> = user === appUser && process.env.XDG_CONFIG_HOME ? { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME } : {};
+export function spawnFor(extraEnv: Record<string, string> = {}): Spawn {
+  const config: Record<string, string> = process.env.XDG_CONFIG_HOME ? { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME } : {};
   return async (p) => {
-    const env = { ...(await baseEnv(user)), ...config, ...extraEnv, ...p.env };
-    return spawnAs({ user, argv: p.argv, env, cwd: p.cwd });
+    const env = { ...baseEnv(), ...config, ...extraEnv, ...p.env };
+    return spawnAs({ argv: p.argv, env, cwd: p.cwd });
   };
+}
+
+async function pathInfo(path: string) {
+  return lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+}
+
+async function assertNoSymlink(path: string): Promise<void> {
+  let current: string = path;
+  for (;;) {
+    if ((await pathInfo(current))?.isSymbolicLink()) throw new Error(`symlink: ${current}`);
+    const parent: string = dirname(current);
+    if (parent === current) return;
+    current = parent;
+  }
+}
+
+async function ensurePrivateDir(path: string): Promise<void> {
+  const parent: string = dirname(path);
+  if (parent !== path) await ensurePrivateDir(parent);
+  const info = await pathInfo(path);
+  if (info?.isSymbolicLink()) throw new Error(`symlink: ${path}`);
+  if (info) {
+    if (!info.isDirectory()) throw new Error(`not a directory: ${path}`);
+    return;
+  }
+  await mkdir(path, { mode: 0o700 });
 }
 
 async function writeFileAtomic(path: string, content: string): Promise<void> {
   const dir: string = dirname(path);
-  await mkdir(dir, { recursive: true });
+  await ensurePrivateDir(dir);
+  await assertNoSymlink(path);
   const current: string | null = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -70,15 +97,6 @@ async function writeFileAtomic(path: string, content: string): Promise<void> {
   }
 }
 
-async function writeFileAsAtomic(user: string, root: string, rel: string, content: string): Promise<void> {
-  const current: string | null = await readFileAs(user, root, rel).catch((error: unknown) => {
-    if (error instanceof FsAsError && error.reason === "missing") return null;
-    throw error;
-  });
-  if (current === content) return;
-  await writeFileAs(user, root, rel, content, 0o600);
-}
-
 export class AgentServices {
   private connectors = new Map<string, Connector>();
   readonly loginStates = new Map<string, LoginState | { state: "unchecked" }>();
@@ -87,8 +105,8 @@ export class AgentServices {
   constructor(
     readonly paths: AgentPaths,
     private readonly home: string,
-    private settings: () => Settings,
     private accounts: () => Accounts,
+    private readonly protectedMode: () => boolean,
   ) {}
 
   async loadConnectors(): Promise<string[]> {
@@ -124,21 +142,15 @@ export class AgentServices {
     };
   }
 
-  osUser(): string {
-    return this.settings().protectedMode ? protectedUser : appUser;
-  }
-
   async logins(): Promise<LoginInfo[]> {
-    const user = this.osUser();
-    const home = (await baseEnv(user)).HOME!;
+    const home = baseEnv().HOME!;
     const seen = new Set<string>();
     const out: LoginInfo[] = [];
     for (const a of this.accounts().accounts) {
       if (a.kind !== "model") continue;
       const first = !seen.has(a.connector);
       seen.add(a.connector);
-      const defaultDir = !this.settings().protectedMode && first;
-      out.push(this.loginTarget(a.connector, a.id, user, home, defaultDir));
+      out.push(this.loginTarget(a.connector, a.id, home, first));
     }
     return out;
   }
@@ -149,18 +161,16 @@ export class AgentServices {
       return login.connector === connector && account !== undefined && accountEnabled(account);
     });
     if (existing) return existing;
-    const user: string = this.osUser();
-    const home: string = (await baseEnv(user)).HOME!;
-    return this.loginTarget(connector, connector, user, home, !this.settings().protectedMode);
+    return this.loginTarget(connector, connector, baseEnv().HOME!, true);
   }
 
-  private loginTarget(connector: string, account: string, osUser: string, home: string, defaultDir: boolean): LoginInfo {
-    const id: string = `${account}:${osUser}`;
-    return { id, account, osUser, connector, configDir: join(this.harnessDir(osUser), account), defaultDir, home, state: this.loginStates.get(id) ?? { state: "unchecked" } };
+  private loginTarget(connector: string, account: string, home: string, defaultDir: boolean): LoginInfo {
+    const id: string = `${account}:${appUser}`;
+    return { id, account, connector, configDir: join(this.harnessDir(), account), defaultDir, home, state: this.loginStates.get(id) ?? { state: "unchecked" } };
   }
 
-  private harnessDir(osUser: string): string {
-    return join(this.home, "harness", osUser);
+  private harnessDir(): string {
+    return join(this.home, "harness", appUser);
   }
 
   async login(accountId: string): Promise<LoginInfo> {
@@ -171,20 +181,11 @@ export class AgentServices {
   }
 
   async ensureProbeDir(l: LoginInfo): Promise<void> {
-    const base: string = this.harnessDir(l.osUser);
-    await privateDirectory(base, l.osUser, this.home);
-    if (l.osUser === appUser) await mkdir(join(l.configDir, "probe"), { recursive: true, mode: 0o700 });
-    else await mkdirAs(l.osUser, base, relative(base, join(l.configDir, "probe")));
-    if (l.osUser !== protectedUser) return;
-    const connector: Connector | undefined = this.connector(l.connector);
-    if (connector) await this.writeLoginFiles(l, loginConfigFiles({ connector, login: l, protected: true }));
+    await ensurePrivateDir(join(l.configDir, "probe"));
   }
 
-  async writeLoginFiles(l: LoginInfo, files: { path: string; content: string }[]): Promise<void> {
-    for (const f of files) {
-      if (l.osUser === appUser) await writeFileAtomic(f.path, f.content);
-      else await writeFileAsAtomic(l.osUser, l.configDir, relative(l.configDir, f.path), f.content);
-    }
+  async writeLoginFiles(files: { path: string; content: string }[]): Promise<void> {
+    for (const f of files) await writeFileAtomic(f.path, f.content);
   }
 
   account(id: string): ModelAccount | undefined {
@@ -192,15 +193,51 @@ export class AgentServices {
     return a?.kind === "model" ? a : undefined;
   }
 
+  acpSpawn(l: LoginInfo, extraEnv: Record<string, string> = {}): Spawn {
+    const spawn: Spawn = spawnFor({ ...this.watchEnv(l), ...extraEnv });
+    return async (params) => {
+      assertSandboxAvailable(this.protectedMode());
+      return spawn(params);
+    };
+  }
+
+  async options(l: LoginInfo, options: { model?: string; models?: string[]; allowUnknownIdentity?: boolean; normalizeModelVariants?: boolean } = {}): Promise<Awaited<ReturnType<typeof listOptions>>> {
+    const connector = await this.resolve(l.connector);
+    if (connector.loginCheck.kind !== "models" || connector.loginCheck.source !== "command") assertSandboxAvailable(this.protectedMode());
+    return listOptions({ connector, login: l, spawn: spawnFor(), probeSpawn: this.acpSpawn(l), ...options });
+  }
+
+  private watchDir(l: LoginInfo): string | null {
+    if (!l.defaultDir) return l.configDir;
+    const connector = this.connector(l.connector);
+    const defaults: Record<string, string> = {
+      CLAUDE_CONFIG_DIR: join(l.home, ".claude"),
+      CODEX_HOME: join(l.home, ".codex"),
+      PI_CODING_AGENT_DIR: join(l.home, ".pi", "agent"),
+    };
+    if (connector?.configDirEnv && defaults[connector.configDirEnv]) return defaults[connector.configDirEnv]!;
+    if (connector?.name === "opencode") return join(l.home, ".local", "share", "opencode");
+    return null;
+  }
+
+  private watchEnv(l: LoginInfo): Record<string, string> {
+    const dir: string | null = this.watchDir(l);
+    if (!dir) return {};
+    return {
+      PECORE_HARNESS_WATCH_DIR: dir,
+      ...(l.defaultDir && l.connector === "claude-code" ? { PECORE_HARNESS_WATCH_HOME: l.home } : {}),
+    };
+  }
+
   async check(l: LoginInfo, options: { providers?: boolean } = {}): Promise<LoginState> {
     await this.ensureProbeDir(l);
     const connector = await this.resolve(l.connector);
-    const state = await checkLogin({ connector, login: l, spawn: spawnFor(l.osUser) }).catch((): LoginState => ({ state: "unknown" }));
+    const state = await checkLogin({ connector, login: l, spawn: spawnFor(), probeSpawn: this.acpSpawn(l) }).catch((): LoginState => ({ state: "unknown" }));
     const expected = this.account(l.account)?.email;
     let final: LoginState = state.state === "logged_in" && expected && state.email && state.email.toLowerCase() !== expected.toLowerCase() ? { state: "logged_out" } : state;
     const cached = this.loginStates.get(l.id);
     if (options.providers) {
-      const read = await connectedProvidersResult({ connector, login: l, spawn: spawnFor(l.osUser) });
+      const read = await connectedProvidersResult({ connector, login: l, spawn: spawnFor() });
       if (read !== null) final = { ...final, providers: read.providers };
       else if (cached && "providers" in cached && cached.providers) final = { ...final, providers: cached.providers };
     } else if (cached && "providers" in cached && cached.providers) {

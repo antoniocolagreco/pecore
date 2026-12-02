@@ -14,7 +14,7 @@ import type { Configuration } from "../store/configuration";
 type Harness = SetupView["harnesses"][number];
 type Options = NonNullable<Awaited<ReturnType<typeof listOptions>>>;
 type ProfileOffer = Record<TierName, { model: string; effort: string | null | undefined }>;
-type EffortProbe = Pick<Parameters<typeof listOptions>[0], "connector" | "login" | "spawn" | "allowUnknownIdentity">;
+type EffortProbe = Pick<Parameters<typeof listOptions>[0], "connector" | "login" | "spawn" | "probeSpawn" | "allowUnknownIdentity">;
 type Finding = { harness: Harness; title: string; provider: string; offer: ProfileOffer | null };
 type Changes = { message: string; changed: (keyof Global)[] };
 
@@ -68,7 +68,7 @@ export async function detectHarness(agents: AgentServices, name: BuiltInHarness)
   harness.loginCheck = connector.loginCheck.kind;
   harness.installed = await access(connector.harnessPath, constants.X_OK).then(() => true, () => false);
   if (!harness.installed) return harness;
-  harness.version = await harnessVersion(connector, spawnFor(agents.osUser())).catch(() => null);
+  harness.version = await harnessVersion(connector, spawnFor()).catch(() => null);
   return harness;
 }
 
@@ -83,14 +83,14 @@ export async function findHarness(agents: AgentServices, name: BuiltInHarness, s
   if (!harness.installed) return finding;
   const login: LoginInfo | null = await agents.setupLogin(name).catch(() => null);
   if (!login) return finding;
-  const spawn: Spawn = spawnFor(login.osUser);
+  const spawn: Spawn = spawnFor();
   harness.version = await harnessVersion(connector, spawn);
   if (harness.version === null || !satisfies(harness.version, connector.harness.versionRange)) return finding;
   const state: LoginInfo["state"] | null = await agents.check(login).catch(() => null);
   const modelsOnly: boolean = connector.loginCheck.kind === "models";
   const listed: string[] | undefined = state?.state === "logged_in" ? state.models : undefined;
   let options: Options | null = state?.state === "logged_in" || (state?.state === "unknown" && modelsOnly)
-    ? await listOptions({ connector, login, spawn, allowUnknownIdentity: modelsOnly, normalizeModelVariants: true, ...(listed?.length ? { models: listed } : {}) }).catch(() => null)
+    ? await agents.options(login, { allowUnknownIdentity: modelsOnly, normalizeModelVariants: true, ...(listed?.length ? { models: listed } : {}) }).catch(() => null)
     : null;
   const providerModels: boolean = connector.loginCheck.kind === "models" && connector.loginCheck.source === "command" && connector.providers !== null;
   if (options && settings.providers && providerModels) {
@@ -98,7 +98,7 @@ export async function findHarness(agents: AgentServices, name: BuiltInHarness, s
     if (read !== null) options = { ...options, models: offeredModels(options.models, read.providers) };
   }
   harness.loggedIn = modelsOnly ? (options?.models.length ?? 0) > 0 : state?.state === "logged_in";
-  if (options && options.models.length) finding.offer = await profileOffer(options, options, { connector, login, spawn, ...(modelsOnly ? { allowUnknownIdentity: true } : {}) });
+  if (options && options.models.length) finding.offer = await profileOffer(options, options, { connector, login, spawn, probeSpawn: agents.acpSpawn(login), ...(modelsOnly ? { allowUnknownIdentity: true } : {}) });
   return finding;
 }
 

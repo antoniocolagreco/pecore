@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Settings } from "@pecore/schemas";
 import { z } from "zod";
-import { appUser, baseEnv, run } from "../runners/process";
+import { baseEnv, run } from "../runners/process";
 import type { ComposeFile } from "./compose-file";
 
 type ServicesRuntime = Settings["servicesRuntime"];
@@ -22,7 +22,7 @@ export function composeBinary(runtime: NonNullable<ServicesRuntime>): "docker" |
 }
 
 async function runtimeEnv(): Promise<Record<string, string>> {
-  const env: Record<string, string> = { ...(await baseEnv(appUser)), COMPOSE_DISABLE_ENV_FILE: "1" };
+  const env: Record<string, string> = { ...baseEnv(), COMPOSE_DISABLE_ENV_FILE: "1" };
   for (const key of ["DOCKER_CONFIG", "DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "CONTAINER_HOST", "CONTAINER_CONNECTION"]) {
     const value = process.env[key];
     if (value !== undefined) env[key] = value;
@@ -33,7 +33,7 @@ async function runtimeEnv(): Promise<Record<string, string>> {
 export async function detectServicesRuntime(): Promise<NonNullable<ServicesRuntime> | null> {
   const env: Record<string, string> = await runtimeEnv();
   const output = async (argv: string[]): Promise<string | null> => {
-    const result = await run({ user: appUser, cwd: "/", env, argv, timeoutMs: 10_000 }).catch(() => null);
+    const result = await run({ cwd: "/", env, argv, timeoutMs: 10_000 }).catch(() => null);
     return result && result.code === 0 && !result.timedOut ? result.stdout.trim() : null;
   };
   if (await output(["docker", "compose", "version", "--short"]) !== null && await output(["docker", "info", "--format", "{{.ServerVersion}}"])) {
@@ -59,7 +59,7 @@ export async function withComposeDirectory<T>(
     const cwd = join(directory, "project");
     await mkdir(cwd);
     return await action(directory, async (args, timeoutMs = healthTimeoutMs, input) => {
-      const result = await run({ user: appUser, cwd, env, argv: [binary, "compose", "--project-directory", cwd, ...args], timeoutMs, ...(input === undefined ? {} : { input }) });
+      const result = await run({ cwd, env, argv: [binary, "compose", "--project-directory", cwd, ...args], timeoutMs, ...(input === undefined ? {} : { input }) });
       if (result.timedOut) throw new Error(`${binary} compose timed out`);
       if (result.code !== 0) throw new Error(`${binary} compose ${args.join(" ")} failed: ${result.stderr.trim() || result.code}`);
       return result.stdout;

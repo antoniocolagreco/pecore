@@ -1,7 +1,7 @@
 import type { Readable, Writable } from "node:stream";
 import type { Connector } from "@pecore/schemas";
 
-export type Login = { account: string; osUser: string; configDir: string; defaultDir: boolean; home: string };
+export type Login = { account: string; configDir: string; defaultDir: boolean; home: string };
 
 export type SpawnedProcess = {
   stdin: Writable;

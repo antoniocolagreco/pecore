@@ -8,7 +8,7 @@ import { FsAsError, readFileAs } from "../workdir/fs-as";
 import { gitIdentityEnv } from "../workdir/git-as";
 import { placeholderEnv, placeholderValues, substituteArgv } from "./placeholders";
 import type { PlaceholderContext } from "./placeholders";
-import { appUser, baseEnv, run, SpawnError } from "./process";
+import { baseEnv, run, SpawnError } from "./process";
 import type { RunResult } from "./process";
 import { readJsonField, runProbe } from "./probe";
 import type { ProbeResult } from "./probe";
@@ -21,7 +21,6 @@ export type CommandRun<Output extends string = ArtifactType> = {
   nodeDir: string;
   sidecars?: Readonly<Record<string, string>> | undefined;
   params: Record<string, unknown>;
-  user: string;
   workdir: string;
   context: Omit<PlaceholderContext, "params" | "workdir">;
   inputs: CommandInput[];
@@ -31,7 +30,7 @@ export type CommandRun<Output extends string = ArtifactType> = {
   repeatCheck?: boolean;
   waitDeadline?: number | undefined;
   extraEnv?: Record<string, string>;
-  onStart?: (pgid: number, user: string) => void;
+  onStart?: (pgid: number) => void;
   stopping?: () => boolean;
   effect?: { requested(hash: string): void; done(ok: boolean, result: unknown): void };
 };
@@ -111,23 +110,8 @@ export function redactText(content: string, secrets: readonly string[]): string 
   return secrets.reduce((text, secret) => text.replaceAll(secret, "[redacted]"), content);
 }
 
-async function temporaryDirectory(user: string): Promise<string> {
-  const env = await baseEnv(user);
-  const prefix: string = join(user === appUser ? tmpdir() : env.HOME ?? tmpdir(), "pecore-remote-");
-  if (user === appUser) return mkdtemp(prefix);
-  const result: RunResult = await run({ user, argv: ["mktemp", "-d", `${prefix}XXXXXX`], env, cwd: "/" });
-  const directory: string = result.stdout.trim();
-  if (result.code !== 0 || !directory) throw new Error("The temporary folder could not be created.");
-  return directory;
-}
-
-async function removeTemporaryDirectory(user: string, directory: string): Promise<void> {
-  if (user === appUser) {
-    await rm(directory, { recursive: true, force: true });
-    return;
-  }
-  const result: RunResult = await run({ user, argv: ["rm", "-rf", "--", directory], env: await baseEnv(user), cwd: "/" });
-  if (result.code !== 0) throw new Error("The temporary folder could not be removed.");
+async function temporaryDirectory(): Promise<string> {
+  return mkdtemp(join(tmpdir(), "pecore-remote-"));
 }
 
 function repositoryWait(stderr: string): "network" | "auth" | null {
@@ -140,9 +124,9 @@ export async function runMergedCheck(c: Pick<CommandRun, "node" | "nodeDir" | "s
   const cwd = await mkdtemp(join(tmpdir(), "pecore-remote-"));
   try {
     const values = placeholderValues({ ...c.context, params: c.params, workdir: cwd });
-    const env = { ...(await baseEnv(appUser)), ...placeholderEnv(values), ...c.extraEnv };
+    const env = { ...baseEnv(), ...placeholderEnv(values), ...c.extraEnv };
     const argv = await argvOf(c.node.mergedCheck, c, `${c.node.name}-merged`, values);
-    return (await runProbe({ argv, user: appUser, cwd, env, input: commandInput(c.inputs, c.context.job), timeoutMs: c.node.timeoutSec * 1000 }, c.node.mergedCheckRules)).result;
+    return (await runProbe({ argv, cwd, env, input: commandInput(c.inputs, c.context.job), timeoutMs: c.node.timeoutSec * 1000 }, c.node.mergedCheckRules)).result;
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -151,17 +135,16 @@ export async function runMergedCheck(c: Pick<CommandRun, "node" | "nodeDir" | "s
 export async function runCommandNode<Output extends string = ArtifactType>(c: CommandRun<Output>): Promise<CommandOutcome<Output>> {
   const remote: boolean = c.remote === true;
   const isolated: boolean = c.isolated ?? remote;
-  const user = remote ? appUser : c.user;
   const temp: string[] = [];
   let cwd = c.workdir;
   try {
     if (isolated) {
-      cwd = await temporaryDirectory(user);
+      cwd = await temporaryDirectory();
       temp.push(cwd);
     }
     const input: string = commandInput(c.inputs, c.context.job);
     const values = placeholderValues({ ...c.context, params: c.params, workdir: cwd });
-    const env = { ...(await baseEnv(user)), ...(await gitIdentityEnv()), ...placeholderEnv(values), ...c.extraEnv };
+    const env = { ...baseEnv(), ...(await gitIdentityEnv()), ...placeholderEnv(values), ...c.extraEnv };
     const secrets: string[] = commandSecrets(c);
     const redact = (content: string): string => redactText(content, secrets);
     const timeoutMs = c.node.timeoutSec * 1000;
@@ -170,7 +153,7 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
     if (c.node.probe || c.repeatCheck) {
       const label: string = `${c.node.name}-probe`;
       const argv: string[] = c.repeatCheck ? ["/bin/sh", "-c", c.inlineScript!, label] : await argvOf(c.node.probe, c, label, values);
-      const p = await runProbe({ argv, user, cwd, env, input, timeoutMs, onStart: (pgid) => c.onStart?.(pgid, user) }, c.node.probeRules);
+      const p = await runProbe({ argv, cwd, env, input, timeoutMs, onStart: (pgid) => c.onStart?.(pgid) }, c.node.probeRules);
       env.PECORE_PROBE_STDOUT = p.stdout;
       const check: string = "Repeat check";
       log += `$ ${check}\n${redact(p.stdout + p.stderr)}${check}: ${p.result}\n`;
@@ -201,7 +184,7 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
     try {
       const limit: number = c.waitDeadline === undefined ? timeoutMs : Math.min(timeoutMs, c.waitDeadline - Date.now());
       if (limit <= 0) return { kind: "failed", reason: "TIMEOUT", log };
-      r = await run({ user, argv, cwd, env, input, timeoutMs: limit, onStart: (pgid) => c.onStart?.(pgid, user) });
+      r = await run({ argv, cwd, env, input, timeoutMs: limit, onStart: (pgid) => c.onStart?.(pgid) });
     } catch (e) {
       if (remote) c.effect?.done(false, { error: redact(String(e)) });
       if (e instanceof SpawnError && e.code === "not_found") return { kind: "failed", reason: "COMMAND_NOT_FOUND", log: log + `${argv[0]}: not found\n` };
@@ -220,7 +203,7 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
     const outputs = [];
     for (const [type, rule] of c.outputs(outcome)) {
       try {
-        outputs.push({ type, content: redact(await readOutput(type, rule, r.stdout, (rel) => readFileAs(user, cwd, rel))) });
+        outputs.push({ type, content: redact(await readOutput(type, rule, r.stdout, (rel) => readFileAs(cwd, rel))) });
       } catch (e) {
         if (e instanceof FsAsError) return { kind: "failed", reason: "HARNESS_ERROR", log: log + `output ${type}: ${e.message}\n` };
         throw e;
@@ -228,6 +211,6 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
     }
     return { kind: "completed", outcome, outputs, log, fromProbe: false };
   } finally {
-    for (const d of temp) await removeTemporaryDirectory(user, d);
+    for (const d of temp) await rm(d, { recursive: true, force: true });
   }
 }

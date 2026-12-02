@@ -2,18 +2,15 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/tmp";
-import { appUser } from "../runners/process";
 import { gitApp, gitWork } from "./git-as";
 import { createLocalRepo } from "./repo";
 import { addWorktree } from "./worktrees";
-
-const u = appUser;
 
 async function setup() {
   const project = await tempDir();
   const repo = join(project, "repo.git");
   const base = await createLocalRepo(repo, "main");
-  const wd = await addWorktree(u, project, "J1", base);
+  const wd = await addWorktree(project, "J1", base);
   const marker = join(await tempDir(), "ran");
   const evil = `#!/bin/sh\necho ran >> ${marker}\n`;
   return { project, repo, base, wd, marker, evil };
@@ -34,8 +31,8 @@ describe("git-as", () => {
       await chmod(join(repo, "hooks", hook), 0o755);
     }
     await writeFile(join(wd, "a.txt"), "a");
-    await gitWork(u, wd, ["add", "-A"]);
-    await gitWork(u, wd, ["commit", "-q", "-m", "x"]);
+    await gitWork(wd, ["add", "-A"]);
+    await gitWork(wd, ["commit", "-q", "-m", "x"]);
     await gitApp(repo, ["update-ref", "refs/heads/other", "refs/heads/main"]);
     expect(await ran(marker)).toBe(false);
   });
@@ -46,7 +43,7 @@ describe("git-as", () => {
     await writeFile(fsmonitor, evil);
     await chmod(fsmonitor, 0o755);
     await gitApp(repo, ["config", "core.fsmonitor", fsmonitor]);
-    await gitWork(u, wd, ["status", "--porcelain"]);
+    await gitWork(wd, ["status", "--porcelain"]);
     await gitApp(repo, ["log", "-1"]);
     expect(await ran(marker)).toBe(false);
   });

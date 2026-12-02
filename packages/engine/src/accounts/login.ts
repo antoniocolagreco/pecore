@@ -2,11 +2,10 @@ import type { Readable } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 import { parseLoginProviders, prepareLogin, prepareLoginProviders, acquireLoginStart } from "@pecore/agents";
 import type { ForgeAccount } from "@pecore/schemas";
-import { appUser, baseEnv, run, spawnAs } from "../runners/process";
+import { baseEnv, run, spawnAs } from "../runners/process";
 import type { Proc } from "../runners/process";
 import { checkTrackerBridge } from "./atlassian";
 import type { TrackerBridge } from "./atlassian";
-import { protectedUser } from "./agents";
 import type { AgentServices, LoginInfo } from "./agents";
 
 export type LoginProgress = { loginId: string; attempt: number; text: string; url: string | null; done: boolean; readsCode: boolean };
@@ -80,7 +79,7 @@ export class LoginRunner {
   async providers(agents: AgentServices, l: LoginInfo): Promise<string[]> {
     const plan = prepareLoginProviders({ connector: await agents.resolve(l.connector), login: l });
     if (!plan) return [];
-    const r = await run({ user: l.osUser, argv: plan.command.argv, env: { ...(await baseEnv(l.osUser)), ...plan.command.env }, cwd: l.home, timeoutMs: 30_000 });
+    const r = await run({ argv: plan.command.argv, env: { ...baseEnv(), ...plan.command.env }, cwd: l.home, timeoutMs: 30_000 });
     const providers: string[] = parseLoginProviders(`${r.stdout}\n${r.stderr}`, plan.pattern);
     if (!providers.length) throw new Error(`could not read the ${l.connector} providers: ${(r.stderr || r.stdout).trim() || `exit ${r.code ?? r.signal}`}`);
     return providers;
@@ -88,18 +87,18 @@ export class LoginRunner {
 
   async harness(agents: AgentServices, l: LoginInfo, done: () => Promise<string>, provider?: string): Promise<void> {
     const connector = await agents.resolve(l.connector);
-    const plan = prepareLogin({ connector, login: l, provider, protected: l.osUser === protectedUser });
+    const plan = prepareLogin({ connector, login: l, provider });
     await this.stopProcess(l.id);
     const release: () => void = l.defaultDir ? () => undefined : await acquireLoginStart(l);
     try {
-      if (l.osUser !== appUser) await agents.ensureProbeDir(l);
-      await agents.writeLoginFiles(l, plan.files);
-      const env = { ...(await baseEnv(l.osUser)), ...plan.command.env };
+      await agents.ensureProbeDir(l);
+      await agents.writeLoginFiles(plan.files);
+      const env = { ...baseEnv(), ...plan.command.env };
       for (const argv of plan.before) {
-        const r = await run({ user: l.osUser, argv, env, cwd: l.home, timeoutMs: 60_000 });
+        const r = await run({ argv, env, cwd: l.home, timeoutMs: 60_000 });
         if (r.code !== 0) throw new Error(`${argv.join(" ")} failed: ${r.stderr.trim()}`);
       }
-      const proc = await spawnAs({ user: l.osUser, argv: plan.command.argv, env, cwd: l.home });
+      const proc = await spawnAs({ argv: plan.command.argv, env, cwd: l.home });
       this.stream(l.id, proc, new RegExp(plan.urlPattern), done, plan.readsCode, release);
     } catch (error) {
       release();
@@ -111,7 +110,8 @@ export class LoginRunner {
     const argv = toolLogin[account.tool]?.(account.host);
     if (!argv) throw new Error(`no login command for ${account.tool}; log in with it in a terminal, then recheck`);
     await this.stopProcess(loginId);
-    const proc = await spawnAs({ user: appUser, argv, env: { ...(await baseEnv(appUser)), GH_PROMPT_DISABLED: "1" }, cwd: (await baseEnv(appUser)).HOME! });
+    const base = baseEnv();
+    const proc = await spawnAs({ argv, env: { ...base, GH_PROMPT_DISABLED: "1" }, cwd: base.HOME! });
     proc.stdin.on("error", () => undefined);
     if (account.tool === "gh") proc.stdin.write("\n");
     this.stream(loginId, proc, /https:\/\/\S+/, (code) => code === 0 ? done() : Promise.resolve("logged_out"), false);

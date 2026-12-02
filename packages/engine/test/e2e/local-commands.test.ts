@@ -127,7 +127,7 @@ async function setup(recipe: string) {
   return { home, lib, engine, project: engine.project("demo") };
 }
 
-describe("phase 2 gate: command-only recipe on a local-only project, app user as project user", () => {
+describe("phase 2 gate: command-only recipe on a local-only project", () => {
   it("runs write, check, human review and commit to the end", async () => {
     const { engine, project } = await setup("cmd-only");
     const id = await engine.createJob("demo", { title: "Add hello", request: "Please add hello.txt" });

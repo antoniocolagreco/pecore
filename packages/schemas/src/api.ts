@@ -115,10 +115,7 @@ export const QueueChoiceBody = z
   .strict();
 export type QueueChoiceBody = z.infer<typeof QueueChoiceBody>;
 
-export const ProtectedModeBody = z
-  .object({ on: z.boolean(), removeUser: z.boolean().default(false) })
-  .strict()
-  .refine((b) => !(b.on && b.removeUser), { message: "removeUser only with on: false", path: ["removeUser"] });
+export const ProtectedModeBody = z.object({ on: z.boolean() }).strict();
 export type ProtectedModeBody = z.infer<typeof ProtectedModeBody>;
 
 export const LoginProvider = z.string().regex(/^[A-Za-z0-9._-]+$/);
@@ -357,7 +354,7 @@ export const NodeRunView = z.object({
   waitingReason: z.string().nullable(),
   resetAt: z.number().nullable(),
   queueItemId: z.string().nullable(),
-  auth: z.object({ account: z.string(), osUser: z.string(), kind: AuthKind }).nullable(),
+  auth: z.object({ account: z.string(), kind: AuthKind }).nullable(),
   failureReason: z.string().nullable(),
   startedAt: z.number().nullable(),
   endedAt: z.number().nullable(),
@@ -545,7 +542,6 @@ const tiersFile = globalFile("tiers", Tiers);
 export const LoginView = z.object({
   id: z.string(),
   account: z.string(),
-  osUser: z.string(),
   connector: z.string(),
   defaultDir: z.boolean(),
   loginCheck: LoginCheckKind,

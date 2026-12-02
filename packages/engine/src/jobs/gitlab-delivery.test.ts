@@ -7,7 +7,6 @@ import { tempDir } from "../../test/tmp";
 import { loadNodeFile } from "../definitions/load";
 import { outcomeOutputs, runCommandNode, runMergedCheck } from "../runners/command";
 import type { CommandRun } from "../runners/command";
-import { appUser } from "../runners/process";
 import { repositoryDefinition } from "../runners/repository";
 
 it("resolves Open PR for GitLab, skips an identical update and detects the merge", async () => {
@@ -43,7 +42,7 @@ esac`;
     const { definition, sidecars } = await repositoryDefinition(ctx, { ...template, account: template.account }, account);
     const run: CommandRun = {
       node: definition, outputs: outcomeOutputs(definition), inlineScript: definition.script, sidecars, nodeDir, remote: true,
-      user: appUser, workdir: dir, params: {},
+      workdir: dir, params: {},
       context: {
         job: { id: "job", title: "Example", request: "Fix the validator", branch: "factory/job", base: "a".repeat(40), oldBase: "a".repeat(40), target: "main", commit: "b".repeat(40) },
         project: { repoDir: dir, repoUrl: "https://gitlab.example.com/team/app.git", baseBranch: "main" }, ticketId: null,

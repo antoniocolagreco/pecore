@@ -199,7 +199,7 @@ async function prepare(engine: Engine, invocation: Invocation) {
   };
   if (input.ticketId) context.ticketId = input.ticketId;
   const options: Omit<CommandRun, "node" | "outputs"> = {
-    params, inputs, context, sidecars: checks, nodeDir: ctx.defs.nodeDir, user: ctx.user,
+    params, inputs, context, sidecars: checks, nodeDir: ctx.defs.nodeDir,
     workdir: job ? workdirOf(ctx.dir, job.id) : ctx.dir, isolated: node.filesAccess === "none",
   };
   return { node, forge, options, catalog, hash, direct: node.readOnly === true && !nodeChangesFiles(node),
@@ -214,7 +214,7 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
     throw new Error("The node changed or needs approval. Review the saved node before trying again.");
   }
   const shared: boolean = node.filesAccess !== "none";
-  const before: WorkdirState | null = shared ? await workdirState(ctx.user, options.workdir) : null;
+  const before: WorkdirState | null = shared ? await workdirState(options.workdir) : null;
   let env: Record<string, string>;
   let result: Awaited<ReturnType<typeof runCommandNode>>;
   try {
@@ -223,7 +223,7 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
       ...options, node, outputs: outcomeOutputs(node), inlineScript: node.script, remote: true, extraEnv: env,
     });
   } catch {
-    if (before !== null) await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
+    if (before !== null) await restoreWorkdir(options.workdir, before).catch(() => undefined);
     throw new Error(node.name + " could not run. Check the account and node settings.");
   }
   let after: WorkdirState;
@@ -231,14 +231,14 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
   let diffTruncated: boolean = false;
   if (before !== null) {
     try {
-      await deleteScratch(ctx.user, options.workdir, node.scratchPaths, before.tree);
-      after = await workdirState(ctx.user, options.workdir);
+      await deleteScratch(options.workdir, node.scratchPaths, before.tree);
+      after = await workdirState(options.workdir);
     } catch (error) {
-      await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
+      await restoreWorkdir(options.workdir, before).catch(() => undefined);
       throw new Error(`READ_ONLY_VIOLATION: ${node.name} files could not be checked; its changes were not confirmed as restored. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     if (!nodeChangesFiles(node) && workdirStateChanged(before, after)) {
-      await restoreWorkdir(ctx.user, options.workdir, before).catch((error: unknown) => {
+      await restoreWorkdir(options.workdir, before).catch((error: unknown) => {
         throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; restoring them failed. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       });
       throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; its changes were restored.`);
@@ -246,17 +246,17 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
     if (nodeChangesFiles(node) && options.context.job) {
       try {
         const secrets: string[] = commandSecrets({ remote: true, extraEnv: env });
-        const bounded = boundedText(redactText(await gitWork(ctx.user, options.workdir, ["diff", options.context.job.base, after.tree]), secrets));
+        const bounded = boundedText(redactText(await gitWork(options.workdir, ["diff", options.context.job.base, after.tree]), secrets));
         diff = bounded.text;
         diffTruncated = bounded.truncated;
       } catch (error) {
-        await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
+        await restoreWorkdir(options.workdir, before).catch(() => undefined);
         throw new Error(`The diff could not be read; ${node.name} changes were restored. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }
     }
   }
   const failed = async (message: string): Promise<never> => {
-    if (before !== null) await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
+    if (before !== null) await restoreWorkdir(options.workdir, before).catch(() => undefined);
     const error = new Error(message + (diff !== undefined ? `\n\n${diff}` : ""));
     throw Object.assign(error, { diffTruncated });
   };

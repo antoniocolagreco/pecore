@@ -3,7 +3,7 @@ import type { Login } from "./types";
 const locks = new Map<string, Promise<void>>();
 
 function key(login: Login): string {
-  return `${login.osUser}\0${login.configDir}`;
+  return login.configDir;
 }
 
 export async function acquireLoginStart(login: Login): Promise<() => void> {
