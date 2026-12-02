@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cp, lstat, readdir, readFile, rm, stat, unlink } from "node:fs/promises";
+import { cp, lstat, mkdir, readdir, readFile, rm, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { errorMessage as harnessErrorMessage } from "@pecore/agents";
 import { monotonicFactory } from "ulid";
@@ -7,21 +7,19 @@ import { accountEnabled, artifactContentProblem, defaultAgentId, nodeChangesFile
 import type { AccountOptions, AgentNode, ArtifactType, CommandNode, FailureReason, LiveMessage, Node, NodeAgent, NodeTestAnswerBody, NodeTestFile, NodeTestOutput, NodeTestRunBody, NodeTestView } from "@pecore/schemas";
 import type { AgentQuestion } from "../runners/agent";
 import type { AgentServices } from "../accounts/agents";
-import { spawnFor } from "../accounts/agents";
 import { nodeSidecars } from "../definitions/load";
 import { homePaths } from "../home/layout";
 import { logEvents } from "../observability/log-events";
 import type { LogLine } from "../observability/logs";
-import { privateDirectory, shareTree } from "../osuser/acl";
 import { runAgentNode } from "../runners/agent";
 import { outcomeOutputs, runCommandNode } from "../runners/command";
 import type { CommandInput } from "../runners/command";
 import { humanItem, humanResult } from "../runners/human";
 import { paramsWithDefaults } from "../runners/placeholders";
-import { appUser, baseEnv, killJobProcesses, run, stopGroup } from "../runners/process";
+import { baseEnv, killJobProcesses, run, stopGroup } from "../runners/process";
 import { deleteScratch, restoreWorkdir, workdirState, workdirStateChanged } from "../workdir/files-hash";
 import type { WorkdirState } from "../workdir/files-hash";
-import { mkdirAs, readFileAs, writeFileAs } from "../workdir/fs-as";
+import { readFileAs, writeFileAs } from "../workdir/fs-as";
 import { gitWork, gitWorkResult } from "../workdir/git-as";
 
 const ulid = monotonicFactory();
@@ -47,7 +45,6 @@ export type NodeTestManagerOptions = {
   accountOptions: (id: string) => Promise<AccountOptions | null>;
   agentCard: (id: string) => NodeAgent | undefined;
   agentContext: (id: string) => string;
-  user: () => string;
   development: boolean;
   live: (message: LiveMessage) => void;
 };
@@ -58,7 +55,6 @@ type TestState = {
   sidecars: Record<string, string>;
   inputs: CommandInput[];
   params: Record<string, unknown>;
-  user: string;
   folder: string;
   head: string;
   base: string;
@@ -122,7 +118,6 @@ export class NodeTestManager {
       const sidecars = await this.sidecars(node, body.sidecars);
       const id = `node-test-${ulid()}`;
       this.active = id;
-      const user = this.opts.user();
       let folder: string;
       let head: string;
       let base: string;
@@ -131,11 +126,11 @@ export class NodeTestManager {
       let beforeState: WorkdirState | undefined;
       try {
         folder = await this.ensureFolder();
-        head = (await gitWork(user, folder, ["rev-parse", "HEAD"])).trim();
-        base = await this.commitOf(folder, user, "refs/heads/upstream") ?? head;
-        oldBase = await this.commitOf(folder, user, sampleRef) ?? head;
-        beforeTree = await this.treeOf(folder, user);
-        if (!nodeChangesFiles(node)) beforeState = await workdirState(user, folder);
+        head = (await gitWork(folder, ["rev-parse", "HEAD"])).trim();
+        base = await this.commitOf(folder, "refs/heads/upstream") ?? head;
+        oldBase = await this.commitOf(folder, sampleRef) ?? head;
+        beforeTree = await this.treeOf(folder);
+        if (!nodeChangesFiles(node)) beforeState = await workdirState(folder);
       } catch (error) {
         this.active = null;
         throw error;
@@ -146,7 +141,6 @@ export class NodeTestManager {
         sidecars,
         inputs,
         params: paramsWithDefaults(node.params, undefined),
-        user,
         folder,
         head,
         base,
@@ -220,15 +214,15 @@ export class NodeTestManager {
   }
 
   private async killAllProcesses(): Promise<void> {
-    for (const test of this.tests.values()) await killJobProcesses(test.user, test.id).catch(() => undefined);
+    for (const test of this.tests.values()) await killJobProcesses(test.id).catch(() => undefined);
   }
 
   private async stopTest(id: string): Promise<void> {
     const test = this.test(id);
     if (test.state === "completed" || test.state === "failed" || test.state === "stopped") return;
     test.stopRequested = true;
-    if (test.pgid !== null) await stopGroup(test.user, test.pgid);
-    await killJobProcesses(test.user, test.id).catch(() => undefined);
+    if (test.pgid !== null) await stopGroup(test.pgid);
+    await killJobProcesses(test.id).catch(() => undefined);
     if (test.state === "waiting") {
       await this.finish(test, "stopped");
       return;
@@ -329,7 +323,6 @@ export class NodeTestManager {
       nodeDir: this.opts.nodeDir,
       sidecars: test.sidecars,
       params: test.params,
-      user: test.user,
       workdir: test.folder,
       isolated: node.filesAccess === "none",
       context: this.context(test),
@@ -337,7 +330,7 @@ export class NodeTestManager {
       extraEnv: { PECORE_JOB_ID: test.id },
       onStart: (pgid) => {
         test.pgid = pgid;
-        if (test.stopRequested) void stopGroup(test.user, pgid);
+        if (test.stopRequested) void stopGroup(pgid);
       },
       stopping: () => test.stopRequested,
     });
@@ -372,18 +365,16 @@ export class NodeTestManager {
       return this.fail(test, "AGENT_UNAVAILABLE", `${account.connector}: ${errorMessage(error)}`);
     }
     const login = await agents.login(account.id);
-    test.user = login.osUser;
     test.pgid = null;
     const options = await this.opts.accountOptions(account.id).catch(() => null);
     if (!options?.models.includes(model.model)) {
-      return this.fail(test, "AGENT_UNAVAILABLE", `The ${account.connector} account ${account.id} does not offer ${model.model} to ${login.osUser}. Log in to ${account.connector} for ${login.osUser} in Settings > Accounts, or choose a model that account offers.`);
+      return this.fail(test, "AGENT_UNAVAILABLE", `The ${account.connector} account ${account.id} does not offer ${model.model}. Log in to ${account.connector} in Settings > Accounts, or choose a model that account offers.`);
     }
     const result = await runAgentNode({
       node,
       nodeDir: this.opts.nodeDir,
       sidecars: test.sidecars,
       params: test.params,
-      user: login.osUser,
       workdir: test.folder,
       context: this.context(test),
       inputs: test.inputs.map(({ type, content }) => ({ type, content, from: "the test inputs" })),
@@ -393,7 +384,7 @@ export class NodeTestManager {
       agentContext: this.opts.agentContext(card.id),
       connector,
       login,
-      spawn: spawnFor(login.osUser, { PECORE_JOB_ID: test.id }),
+      spawn: agents.acpSpawn(login, { PECORE_JOB_ID: test.id }),
       model: model.model,
       effort: model.effort,
       resumeId: null,
@@ -401,7 +392,7 @@ export class NodeTestManager {
       timeoutMs: node.timeoutSec * 1000,
       onStart: (pgid) => {
         test.pgid = pgid;
-        if (test.stopRequested) void stopGroup(login.osUser, pgid);
+        if (test.stopRequested) void stopGroup(pgid);
       },
       onRaw: (line) => {
         this.log(test, line);
@@ -436,17 +427,17 @@ export class NodeTestManager {
     let finalState = state;
     if (test.node.kind !== "human") {
       try {
-        await deleteScratch(test.user, test.folder, test.node.scratchPaths, test.beforeTree);
+        await deleteScratch(test.folder, test.node.scratchPaths, test.beforeTree);
         if (!nodeChangesFiles(test.node) && test.beforeState) {
           let afterState: WorkdirState;
           try {
-            afterState = await workdirState(test.user, test.folder);
+            afterState = await workdirState(test.folder);
           } catch (error) {
-            await restoreWorkdir(test.user, test.folder, test.beforeState).catch(() => undefined);
+            await restoreWorkdir(test.folder, test.beforeState).catch(() => undefined);
             throw error;
           }
           if (workdirStateChanged(test.beforeState, afterState)) {
-            await restoreWorkdir(test.user, test.folder, test.beforeState);
+            await restoreWorkdir(test.folder, test.beforeState);
             if (state === "completed") {
               test.failureReason = "READ_ONLY_VIOLATION";
               test.error = "The node changed files but is marked read-only.";
@@ -498,10 +489,10 @@ export class NodeTestManager {
 
   private async recordChanges(test: TestState): Promise<void> {
     try {
-      const after = await this.treeOf(test.folder, test.user);
+      const after = await this.treeOf(test.folder);
       if (after === test.beforeTree) return;
-      test.diff = await gitWork(test.user, test.folder, ["diff", "--binary", "--no-color", test.beforeTree, after]);
-      const names = await gitWork(test.user, test.folder, ["diff", "--name-status", "--no-renames", test.beforeTree, after]);
+      test.diff = await gitWork(test.folder, ["diff", "--binary", "--no-color", test.beforeTree, after]);
+      const names = await gitWork(test.folder, ["diff", "--name-status", "--no-renames", test.beforeTree, after]);
       test.files = names.split("\n").flatMap((line) => {
         const [status, ...path] = line.split("\t");
         return status && path.length ? [{ status, path: path.join("\t") }] : [];
@@ -558,49 +549,46 @@ export class NodeTestManager {
 
   private async ensureFolder(): Promise<string> {
     const { container, folder } = this.paths();
-    const user = this.opts.user();
     const outer = await lstat(container).catch(() => null);
-    if (outer?.isDirectory() && await this.ownedBy(folder, user) && await asyncExists(join(folder, ".git")) && await this.commitOf(folder, user, sampleRef)) return folder;
+    if (outer?.isDirectory() && await this.ownedBy(folder) && await asyncExists(join(folder, ".git")) && await this.commitOf(folder, sampleRef)) return folder;
     await this.removeFolder();
-    await privateDirectory(container, user, this.opts.home);
-    await mkdirAs(user, container, "repo");
+    await mkdir(container, { recursive: true, mode: 0o700 });
+    await mkdir(folder, { recursive: true });
     try {
       await cp(join(this.opts.sampleProject, "sample"), folder, { recursive: true, dereference: true });
     } catch (error) {
       throw new NodeTestError("bad_request", `The sample project could not be copied: ${errorMessage(error)}`);
     }
     await rm(join(folder, ".git"), { recursive: true, force: true });
-    await shareTree(folder, user);
-    await gitWork(user, folder, ["init", "-q", "-b", "main"]);
-    await gitWork(user, folder, ["add", "-A"]);
-    await gitWork(user, folder, ["commit", "-q", "-m", "Sample project"]);
-    await gitWork(user, folder, ["update-ref", sampleRef, "HEAD"]);
-    await this.commitUpstream(folder, user);
-    await this.install(folder, user);
+    await gitWork(folder, ["init", "-q", "-b", "main"]);
+    await gitWork(folder, ["add", "-A"]);
+    await gitWork(folder, ["commit", "-q", "-m", "Sample project"]);
+    await gitWork(folder, ["update-ref", sampleRef, "HEAD"]);
+    await this.commitUpstream(folder);
+    await this.install(folder);
     return folder;
   }
 
-  private async commitUpstream(folder: string, user: string): Promise<void> {
+  private async commitUpstream(folder: string): Promise<void> {
     const upstream: string = join(this.opts.sampleProject, "upstream");
     if (!await asyncExists(upstream)) return;
-    await gitWork(user, folder, ["checkout", "-q", "-b", "upstream"]);
+    await gitWork(folder, ["checkout", "-q", "-b", "upstream"]);
     await cp(upstream, folder, { recursive: true, dereference: true });
-    await gitWork(user, folder, ["add", "-A"]);
-    await gitWork(user, folder, ["commit", "-q", "-m", "Newer base"]);
-    await gitWork(user, folder, ["checkout", "-q", "main"]);
+    await gitWork(folder, ["add", "-A"]);
+    await gitWork(folder, ["commit", "-q", "-m", "Newer base"]);
+    await gitWork(folder, ["checkout", "-q", "main"]);
   }
 
-  private async install(folder: string, user: string): Promise<void> {
+  private async install(folder: string): Promise<void> {
     this.installProblem = null;
     if (!await asyncExists(join(folder, "package-lock.json"))) return;
-    const stamp: string = createHash("sha256").update(await readFileAs(user, folder, "package-lock.json")).digest("hex");
-    if (await readFileAs(user, folder, installStamp).catch(() => null) === stamp) return;
+    const stamp: string = createHash("sha256").update(await readFileAs(folder, "package-lock.json")).digest("hex");
+    if (await readFileAs(folder, installStamp).catch(() => null) === stamp) return;
     const problem = (detail: string): string => `The sample's TypeScript tools could not be installed, so Typecheck, ESLint, Biome Check, Prettier Check, Vitest and Vitest Fails cannot run. Reset the test folder to try again. ${detail}`.trim();
     try {
       const result = await run({
-        user,
         argv: ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
-        env: await baseEnv(user),
+        env: baseEnv(),
         cwd: folder,
         timeoutMs: installTimeoutMs,
       });
@@ -609,16 +597,16 @@ export class NodeTestManager {
     } catch (error) {
       this.installProblem = problem(`npm could not start: ${errorMessage(error)}`);
     }
-    if (!this.installProblem) await writeFileAs(user, folder, installStamp, stamp);
+    if (!this.installProblem) await writeFileAs(folder, installStamp, stamp);
   }
 
-  private async commitOf(folder: string, user: string, ref: string): Promise<string | null> {
-    const result = await gitWorkResult(user, folder, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]);
+  private async commitOf(folder: string, ref: string): Promise<string | null> {
+    const result = await gitWorkResult(folder, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]);
     return result.code === 0 ? result.stdout.trim() : null;
   }
 
-  private async ownedBy(folder: string, user: string): Promise<boolean> {
-    const result = await run({ user, argv: ["/bin/sh", "-c", '[ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]', "sh", folder], env: await baseEnv(user), cwd: "/" });
+  private async ownedBy(folder: string): Promise<boolean> {
+    const result = await run({ argv: ["/bin/sh", "-c", '[ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]', "sh", folder], env: baseEnv(), cwd: "/" });
     return result.code === 0;
   }
 
@@ -630,45 +618,28 @@ export class NodeTestManager {
       await unlink(container);
       return;
     }
-    const user = this.opts.user();
-    const keep: boolean = await this.ownedBy(folder, user);
-    try {
-      for (const name of await readdir(container)) {
-        if (name !== "repo" || !keep) await rm(join(container, name), { recursive: true, force: true });
-      }
-      if (keep) {
-        for (const name of await readdir(folder)) {
-          const entry = await lstat(join(folder, name));
-          if (name !== dependencies || !entry.isDirectory()) await rm(join(folder, name), { recursive: true, force: true });
-        }
-      }
-      return;
-    } catch (error) {
-      if (user === appUser) throw error;
+    const keep: boolean = await this.ownedBy(folder);
+    for (const name of await readdir(container)) {
+      if (name !== "repo" || !keep) await rm(join(container, name), { recursive: true, force: true });
     }
-    const result = await run({
-      user,
-      argv: ["/bin/sh", "-c", [
-        'chmod -R u+rwX -- "$1" 2>/dev/null',
-        'find "$1" -mindepth 1 -maxdepth 1 \\( ! -name repo -o "$3" = no \\) -exec rm -rf -- {} +',
-        '[ "$3" = no ] || find "$1/repo" -mindepth 1 -maxdepth 1 \\( ! -name "$2" -o ! -type d \\) -exec rm -rf -- {} +',
-      ].join("; "), "sh", container, dependencies, keep ? "yes" : "no"],
-      env: await baseEnv(user),
-      cwd: "/",
-    });
-    if (result.code !== 0) throw new Error(`the test folder's contents could not be removed: ${result.stderr.trim()}`);
+    if (keep) {
+      for (const name of await readdir(folder)) {
+        const entry = await lstat(join(folder, name));
+        if (name !== dependencies || !entry.isDirectory()) await rm(join(folder, name), { recursive: true, force: true });
+      }
+    }
   }
 
 
-  private async treeOf(folder: string, user: string): Promise<string> {
-    const path = (await gitWork(user, folder, ["rev-parse", "--path-format=absolute", "--git-path", "pecore-node-test.index"])).trim();
+  private async treeOf(folder: string): Promise<string> {
+    const path = (await gitWork(folder, ["rev-parse", "--path-format=absolute", "--git-path", "pecore-node-test.index"])).trim();
     const env = { GIT_INDEX_FILE: path };
     try {
-      await gitWork(user, folder, ["read-tree", "HEAD"], { env });
-      await gitWork(user, folder, ["add", "-A"], { env });
-      return (await gitWork(user, folder, ["write-tree"], { env })).trim();
+      await gitWork(folder, ["read-tree", "HEAD"], { env });
+      await gitWork(folder, ["add", "-A"], { env });
+      return (await gitWork(folder, ["write-tree"], { env })).trim();
     } finally {
-      await run({ user, argv: ["rm", "-f", "--", path], env: await baseEnv(user), cwd: "/" }).catch(() => undefined);
+      await run({ argv: ["rm", "-f", "--", path], env: baseEnv(), cwd: "/" }).catch(() => undefined);
     }
   }
 }

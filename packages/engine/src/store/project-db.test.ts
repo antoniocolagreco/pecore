@@ -67,7 +67,7 @@ describe("pecore.db", () => {
     db.append(
       [
         { jobId: job, type: "node_run.created", payload: { nodeRunId: `${job}/lint#0`, node: "lint", round: 0 } },
-        { jobId: job, type: "node_run.state_changed", payload: { nodeRunId: `${job}/lint#0`, state: "running", waitingReason: null, pgid: 42, osUser: "ac" } },
+        { jobId: job, type: "node_run.state_changed", payload: { nodeRunId: `${job}/lint#0`, state: "running", waitingReason: null, pgid: 42 } },
       ],
       3000,
     );
@@ -80,11 +80,10 @@ describe("pecore.db", () => {
       created_at: 1000,
       updated_at: 5000,
     });
-    expect(db.db.prepare("SELECT state, outcome, pgid, os_user, started_at, ended_at FROM node_runs").get()).toEqual({
+    expect(db.db.prepare("SELECT state, outcome, pgid, started_at, ended_at FROM node_runs").get()).toEqual({
       state: "completed",
       outcome: "passed",
       pgid: 42,
-      os_user: "ac",
       started_at: 3000,
       ended_at: 4000,
     });
@@ -98,7 +97,7 @@ describe("pecore.db", () => {
     db.append([created]);
     for (const id of ["A1", "A2"]) {
       db.append([
-        { jobId: job, type: "attempt.started", payload: { attemptId: id, nodeRunId: `${job}/code#0`, profile: "opus", connector: "claude-code", harnessVersion: "2.1.327", connectorVersion: "0.108.0", account: "claude", osUser: "ac", agentId: "agent-default", agentSession: "job" } },
+        { jobId: job, type: "attempt.started", payload: { attemptId: id, nodeRunId: `${job}/code#0`, profile: "opus", connector: "claude-code", harnessVersion: "2.1.327", connectorVersion: "0.108.0", account: "claude", agentId: "agent-default", agentSession: "job" } },
       ], 10);
     }
     db.logs.write("A1", { dir: "out", msg: { id: 1 }, at: 13 });

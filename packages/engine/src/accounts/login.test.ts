@@ -10,11 +10,10 @@ import type { LoginProgress } from "./login";
 
 afterEach(() => vi.restoreAllMocks());
 
-it("writes login config files as the OS user inside the login config directory", async () => {
-  const home = "/home/pecore-agent";
-  const configDir = "/home/app/.pecore/harness/pecore-agent/codex-main";
+it("writes login config files inside the login config directory", async () => {
+  const home = "/home/app";
+  const configDir = "/home/app/.pecore/harness/local/codex-main";
   const content = 'cli_auth_credentials_store = "file"\n';
-  const protectedContent = `${content}project_root_markers = []\n`;
   const connector = {
     name: "codex",
     title: "Codex",
@@ -22,7 +21,7 @@ it("writes login config files as the OS user inside the login config directory",
     harness: { program: "codex", versionArgs: [], versionRange: ">=0" },
     command: [],
     env: {},
-    configDirFiles: [{ path: "config.toml", content, protectedContent }],
+    configDirFiles: [{ path: "config.toml", content }],
     loginCommand: ["codex", "login"],
     loginCheck: { kind: "identity" },
     harnessPath: "/usr/bin/codex",
@@ -34,21 +33,20 @@ it("writes login config files as the OS user inside the login config directory",
   const ensureProbeDir = vi.fn().mockResolvedValue(undefined);
   const writeLoginFiles = vi.fn().mockResolvedValue(undefined);
   const agents = { resolve: vi.fn().mockResolvedValue(connector), ensureProbeDir, writeLoginFiles } as unknown as AgentServices;
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: home });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: home, PATH: "/usr/bin:/bin", LANG: "C.UTF-8" });
   const proc: Proc = {
     stdin: new PassThrough(),
     stdout: new PassThrough(),
     stderr: new PassThrough(),
     pgid: 1,
-    user: "pecore-agent",
     exited: new Promise<never>(() => undefined),
     stop: vi.fn().mockResolvedValue(undefined),
   };
   vi.spyOn(process, "spawnAs").mockResolvedValue(proc);
-  const login: LoginInfo = { id: "codex-main:pecore-agent", account: "codex-main", osUser: "pecore-agent", connector: "codex", configDir, defaultDir: false, home, state: { state: "unchecked" } };
+  const login: LoginInfo = { id: "codex-main:local", account: "codex-main", connector: "codex", configDir, defaultDir: false, home, state: { state: "unchecked" } };
   await new LoginRunner(() => undefined).harness(agents, login, async () => "logged_in");
   expect(ensureProbeDir).toHaveBeenCalledWith(login);
-  expect(writeLoginFiles).toHaveBeenCalledWith(login, [{ path: join(configDir, "config.toml"), content: protectedContent }]);
+  expect(writeLoginFiles).toHaveBeenCalledWith([{ path: join(configDir, "config.toml"), content }]);
   expect(ensureProbeDir.mock.invocationCallOrder[0]).toBeLessThan(writeLoginFiles.mock.invocationCallOrder[0]!);
 });
 
@@ -78,13 +76,12 @@ it("strips ANSI escapes from login lines and the login URL", async () => {
     stdout,
     stderr: new PassThrough(),
     pgid: 1,
-    user: "local",
     exited: new Promise<never>(() => undefined),
     stop: vi.fn().mockResolvedValue(undefined),
   };
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: home });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: home, PATH: "/usr/bin:/bin", LANG: "C.UTF-8" });
   vi.spyOn(process, "spawnAs").mockResolvedValue(proc);
-  const login: LoginInfo = { id: "codex:local", account: "codex", osUser: "local", connector: "codex", configDir: "/home/app/.pecore/harness/local/codex", defaultDir: true, home, state: { state: "unchecked" } };
+  const login: LoginInfo = { id: "codex:local", account: "codex", connector: "codex", configDir: "/home/app/.pecore/harness/local/codex", defaultDir: true, home, state: { state: "unchecked" } };
   const progress: LoginProgress[] = [];
   await new LoginRunner((p) => progress.push(p)).harness(agents, login, async () => "logged_in");
   stdout.write("\x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\n");
@@ -120,13 +117,12 @@ it("stops the login process", async () => {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
     pgid: 1,
-    user: "local",
     exited: new Promise<never>(() => undefined),
     stop: vi.fn().mockResolvedValue(undefined),
   };
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/home/app" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/home/app", PATH: "/usr/bin:/bin", LANG: "C.UTF-8" });
   vi.spyOn(process, "spawnAs").mockResolvedValue(proc);
-  const login: LoginInfo = { id: "codex:local", account: "codex", osUser: "local", connector: "codex", configDir: "/home/app/.pecore/harness/local/codex", defaultDir: true, home: "/home/app", state: { state: "unchecked" } };
+  const login: LoginInfo = { id: "codex:local", account: "codex", connector: "codex", configDir: "/home/app/.pecore/harness/local/codex", defaultDir: true, home: "/home/app", state: { state: "unchecked" } };
   const runner = new LoginRunner(() => undefined);
   await runner.harness(agents, login, async () => "logged_in");
   expect(runner.isActive(login.id)).toBe(true);
@@ -162,11 +158,11 @@ it("ignores a stopped attempt's completion after the next attempt starts", async
   const secondExit = exit();
   const firstOut = new PassThrough();
   const secondOut = new PassThrough();
-  const first: Proc = { stdin: new PassThrough(), stdout: firstOut, stderr: new PassThrough(), pgid: 1, user: "local", exited: firstExit.promise, stop: vi.fn().mockResolvedValue(undefined) };
-  const second: Proc = { stdin: new PassThrough(), stdout: secondOut, stderr: new PassThrough(), pgid: 2, user: "local", exited: secondExit.promise, stop: vi.fn().mockResolvedValue(undefined) };
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/home/app" });
+  const first: Proc = { stdin: new PassThrough(), stdout: firstOut, stderr: new PassThrough(), pgid: 1, exited: firstExit.promise, stop: vi.fn().mockResolvedValue(undefined) };
+  const second: Proc = { stdin: new PassThrough(), stdout: secondOut, stderr: new PassThrough(), pgid: 2, exited: secondExit.promise, stop: vi.fn().mockResolvedValue(undefined) };
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/home/app", PATH: "/usr/bin:/bin", LANG: "C.UTF-8" });
   vi.spyOn(process, "spawnAs").mockResolvedValueOnce(first).mockResolvedValueOnce(second);
-  const login: LoginInfo = { id: "codex:local", account: "codex", osUser: "local", connector: "codex", configDir: "/home/app/.pecore/harness/local/codex", defaultDir: true, home: "/home/app", state: { state: "unchecked" } };
+  const login: LoginInfo = { id: "codex:local", account: "codex", connector: "codex", configDir: "/home/app/.pecore/harness/local/codex", defaultDir: true, home: "/home/app", state: { state: "unchecked" } };
   const progress: LoginProgress[] = [];
   const finished = vi.fn(async () => "logged_in");
   const runner = new LoginRunner((p) => progress.push(p));
@@ -208,10 +204,10 @@ it("does not complete a login stopped while its account check runs", async () =>
   const agents = { resolve: vi.fn().mockResolvedValue(connector), ensureProbeDir: vi.fn().mockResolvedValue(undefined), writeLoginFiles: vi.fn().mockResolvedValue(undefined) } as unknown as AgentServices;
   let exit!: (value: { code: number | null; signal: string | null }) => void;
   const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) => { exit = resolve; });
-  const proc: Proc = { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), pgid: 1, user: "local", exited, stop: vi.fn().mockResolvedValue(undefined) };
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/home/app" });
+  const proc: Proc = { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), pgid: 1, exited, stop: vi.fn().mockResolvedValue(undefined) };
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/home/app", PATH: "/usr/bin:/bin", LANG: "C.UTF-8" });
   vi.spyOn(process, "spawnAs").mockResolvedValue(proc);
-  const login: LoginInfo = { id: "codex:local", account: "codex", osUser: "local", connector: "codex", configDir: "/home/app/.pecore/harness/local/codex", defaultDir: true, home: "/home/app", state: { state: "unchecked" } };
+  const login: LoginInfo = { id: "codex:local", account: "codex", connector: "codex", configDir: "/home/app/.pecore/harness/local/codex", defaultDir: true, home: "/home/app", state: { state: "unchecked" } };
   const progress: LoginProgress[] = [];
   let finish!: (state: string) => void;
   const checking = new Promise<string>((resolve) => { finish = resolve; });

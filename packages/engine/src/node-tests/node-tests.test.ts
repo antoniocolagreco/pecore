@@ -11,7 +11,6 @@ import { shippedTemplates, tempDir } from "../../test/tmp";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
 import { Engine } from "../main";
-import * as acl from "../osuser/acl";
 
 const execFileP = promisify(execFile);
 const fakeAgent = fileURLToPath(new URL("../../../agents/test/fake-agent/agent.mjs", import.meta.url));
@@ -561,24 +560,6 @@ describe("node tests", { timeout: 15_000 }, () => {
       expect((await call("getNodeTest", { params: { id: second.id } })).state).toBe("stopped");
       expect((await call("getLog", { params: { id: second.id }, query: { view: "events" } })).view).toBe("events");
     } finally {
-      await close();
-    }
-  });
-
-  it("applies the test folder access only when it creates or resets the folder", async () => {
-    const { call, close } = await setup();
-    const accessible = vi.spyOn(acl, "privateDirectory");
-    try {
-      const first = await call("runNodeTest", { body: { node: command(), inputs: {}, sidecars: {} } });
-      await finished(call, first.id);
-      expect(accessible).toHaveBeenCalledTimes(1);
-      const second = await call("runNodeTest", { body: { node: command(), inputs: {}, sidecars: {} } });
-      await finished(call, second.id);
-      expect(accessible).toHaveBeenCalledTimes(1);
-      await call("resetNodeTests");
-      expect(accessible).toHaveBeenCalledTimes(2);
-    } finally {
-      accessible.mockRestore();
       await close();
     }
   });

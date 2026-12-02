@@ -9,10 +9,8 @@ import { outcomeOutputs, pickOutcome, runCommandNode } from "./command";
 import type { CommandRun } from "./command";
 import { placeholderValues, repoOwnerAndName, substituteArgv } from "./placeholders";
 import { readProbe } from "./probe";
-import { appUser, baseEnv, killJobProcesses, run, spawnAs } from "./process";
+import { killJobProcesses, run, spawnAs } from "./process";
 import * as proc from "./process";
-
-const u = appUser;
 
 const node = (extra: object) =>
   CommandNode.parse({
@@ -33,7 +31,7 @@ const node = (extra: object) =>
 async function setup() {
   const project = await tempDir();
   const base = await createLocalRepo(join(project, "repo.git"), "main");
-  const wd = await addWorktree(u, project, "J1", base);
+  const wd = await addWorktree(project, "J1", base);
   const nodeDir = join(project, "nodes");
   await mkdir(nodeDir);
   const ctx = (n: CommandRun["node"] & Pick<CommandNode, "outputs" | "outputRules">, extra: Partial<CommandRun> = {}): CommandRun => ({
@@ -41,7 +39,6 @@ async function setup() {
     outputs: outcomeOutputs(n),
     nodeDir,
     params: {},
-    user: u,
     workdir: wd,
     context: { job: { id: "J1", title: "Fix it", request: "Verify the job", branch: "factory/J1", base, oldBase: base, target: "main", commit: null }, ticketId: null, project: { repoDir: join(project, "repo.git"), repoUrl: null, baseBranch: "main" } },
     inputs: [],
@@ -52,7 +49,7 @@ async function setup() {
 
 describe("process", () => {
   it("runs a command in its own process group and reads its output", async () => {
-    const p = await spawnAs({ user: u, argv: ["/bin/sh", "-c", "ps -o pgid= -p $$; echo err >&2"], env: { PATH: "/usr/bin:/bin" }, cwd: "/" });
+    const p = await spawnAs({ argv: ["/bin/sh", "-c", "ps -o pgid= -p $$; echo err >&2"], env: { PATH: "/usr/bin:/bin" }, cwd: "/" });
     let out = "";
     p.stdout.on("data", (d) => (out += d));
     await p.exited;
@@ -60,10 +57,10 @@ describe("process", () => {
   });
 
   it("stops the whole group, children included", async () => {
-    const p = await spawnAs({ user: u, argv: ["/bin/sh", "-c", "sleep 30 & sleep 30; wait"], env: { PATH: "/usr/bin:/bin" }, cwd: "/" });
+    const p = await spawnAs({ argv: ["/bin/sh", "-c", "sleep 30 & sleep 30; wait"], env: { PATH: "/usr/bin:/bin" }, cwd: "/" });
     await new Promise((r) => setTimeout(r, 100));
     await p.stop();
-    const left = await run({ user: u, argv: ["/bin/sh", "-c", `ps -o pid= -g ${p.pgid} || true`], env: { PATH: "/usr/bin:/bin" }, cwd: "/" });
+    const left = await run({ argv: ["/bin/sh", "-c", `ps -o pid= -g ${p.pgid} || true`], env: { PATH: "/usr/bin:/bin" }, cwd: "/" });
     expect(left.stdout.trim()).toBe("");
   });
 
@@ -76,7 +73,7 @@ mkdir -p "$1"
 sleep 1
 rm -f "$1/.oauth_refresh.lock"
 sleep 30`;
-    const p = await spawnAs({ user: u, argv: ["/bin/sh", "-c", script, "sh", dir, log], env: { PATH: "/usr/bin:/bin", PECORE_HARNESS_CONFIG_DIR: dir }, cwd: "/" });
+    const p = await spawnAs({ argv: ["/bin/sh", "-c", script, "sh", dir, log], env: { PATH: "/usr/bin:/bin", PECORE_HARNESS_CONFIG_DIR: dir }, cwd: "/" });
     await new Promise((r) => setTimeout(r, 100));
     const started: number = Date.now();
     await p.stop();
@@ -92,7 +89,7 @@ sleep 30`;
 sleep 1
 rm -f "$1/.claude.json.tmp.1.abc"
 sleep 30`;
-    const p = await spawnAs({ user: u, argv: ["/bin/sh", "-c", script, "sh", dir, log], env: { PATH: "/usr/bin:/bin", PECORE_HARNESS_CONFIG_DIR: dir }, cwd: "/" });
+    const p = await spawnAs({ argv: ["/bin/sh", "-c", script, "sh", dir, log], env: { PATH: "/usr/bin:/bin", PECORE_HARNESS_CONFIG_DIR: dir }, cwd: "/" });
     await new Promise((r) => setTimeout(r, 100));
     const started: number = Date.now();
     await p.stop();
@@ -105,21 +102,21 @@ sleep 30`;
     const log: string = join(dir, "stop.log");
     const script: string = `(trap 'printf term >> "$2"; exit 0' TERM; : > "$1/.oauth_refresh.lock"; sleep 1; rm -f "$1/.oauth_refresh.lock"; sleep 30) </dev/null >/dev/null 2>&1 &
 exit 0`;
-    const p = await spawnAs({ user: u, argv: ["/bin/sh", "-c", script, "sh", dir, log], env: { PATH: "/usr/bin:/bin", PECORE_HARNESS_CONFIG_DIR: dir }, cwd: "/" });
+    const p = await spawnAs({ argv: ["/bin/sh", "-c", script, "sh", dir, log], env: { PATH: "/usr/bin:/bin", PECORE_HARNESS_CONFIG_DIR: dir }, cwd: "/" });
     await p.exited;
     const started: number = Date.now();
-    await proc.stopGroup(u, p.pgid);
+    await proc.stopGroup(p.pgid);
     expect(Date.now() - started).toBeGreaterThanOrEqual(700);
     expect(await readFile(log, "utf8")).toBe("term");
   });
 
   it("times out", async () => {
-    const r = await run({ user: u, argv: ["sleep", "10"], env: { PATH: "/usr/bin:/bin" }, cwd: "/", timeoutMs: 100 });
+    const r = await run({ argv: ["sleep", "10"], env: { PATH: "/usr/bin:/bin" }, cwd: "/", timeoutMs: 100 });
     expect(r.timedOut).toBe(true);
   });
 
   it("caps output bytes and stops the process group", async () => {
-    const r = await run({ user: u, argv: ["/bin/sh", "-c", "head -c 500000 /dev/zero | tr '\\0' x"], env: { PATH: "/usr/bin:/bin" }, cwd: "/", maxOutputBytes: 1_000 });
+    const r = await run({ argv: ["/bin/sh", "-c", "head -c 500000 /dev/zero | tr '\\0' x"], env: { PATH: "/usr/bin:/bin" }, cwd: "/", maxOutputBytes: 1_000 });
     expect(r.truncated).toBe(true);
     expect(r.stdout).toHaveLength(1_000);
   });
@@ -128,12 +125,12 @@ exit 0`;
     const wd = join(await tempDir(), "work", "J1");
     await mkdir(wd, { recursive: true });
     const marker = join(wd, "detached.pid");
-    const job = await spawnAs({ user: u, argv: ["/bin/sh", "-c", `setsid sleep 30 & echo $! > ${marker}; wait`], env: { PATH: "/usr/bin:/bin", PECORE_JOB_ID: "J1" }, cwd: wd });
-    const otherJob = await spawnAs({ user: u, argv: ["sleep", "30"], env: { PATH: "/usr/bin:/bin", PECORE_JOB_ID: "J10" }, cwd: wd });
-    const userShell = await spawnAs({ user: u, argv: ["sleep", "30"], env: { PATH: "/usr/bin:/bin" }, cwd: wd });
+    const job = await spawnAs({ argv: ["/bin/sh", "-c", `setsid sleep 30 & echo $! > ${marker}; wait`], env: { PATH: "/usr/bin:/bin", PECORE_JOB_ID: "J1" }, cwd: wd });
+    const otherJob = await spawnAs({ argv: ["sleep", "30"], env: { PATH: "/usr/bin:/bin", PECORE_JOB_ID: "J10" }, cwd: wd });
+    const userShell = await spawnAs({ argv: ["sleep", "30"], env: { PATH: "/usr/bin:/bin" }, cwd: wd });
     await new Promise((r) => setTimeout(r, 200));
     const detached = Number((await readFile(marker, "utf8")).trim());
-    await killJobProcesses(u, "J1");
+    await killJobProcesses("J1");
     expect((await job.exited).signal).toBe("SIGKILL");
     await new Promise((r) => setTimeout(r, 100));
     expect(() => process.kill(detached, 0)).toThrow();
@@ -195,19 +192,19 @@ describe("command nodes", () => {
     expect(await stat(join(wd, "marker"))).toBeTruthy();
   });
 
-  it("creates and removes an isolated folder as the command user", async () => {
+  it("creates and removes an isolated folder", async () => {
     const { ctx } = await setup();
-    const directory: string = "/tmp/pecore-remote-isolated";
+    const calls: Parameters<typeof proc.run>[0][] = [];
     const run = vi.spyOn(proc, "run").mockImplementation(async (p) => {
-      if (p.argv[0] === "mktemp") return { stdout: `${directory}\n`, stderr: "", code: 0, signal: null, timedOut: false };
+      calls.push(p);
       return { stdout: "", stderr: "", code: 0, signal: null, timedOut: false };
     });
     try {
       const n = node({ filesAccess: "none", script: "true" });
-      expect(await runCommandNode(ctx(n, { isolated: true, user: "nobody" }))).toMatchObject({ kind: "completed", outcome: "passed" });
-      const home: string = (await baseEnv("nobody")).HOME!;
-      expect(run.mock.calls[0]?.[0]).toMatchObject({ user: "nobody", argv: ["mktemp", "-d", expect.stringContaining(join(home, "pecore-remote-"))] });
-      expect(run.mock.calls.at(-1)?.[0]).toMatchObject({ user: "nobody", argv: ["rm", "-rf", "--", directory] });
+      expect(await runCommandNode(ctx(n, { isolated: true }))).toMatchObject({ kind: "completed", outcome: "passed" });
+      const cwd: string = calls.find((p) => p.argv[0] === "/bin/sh")!.cwd;
+      expect(cwd).toContain("pecore-remote-");
+      await expect(stat(cwd)).rejects.toThrow();
     } finally {
       run.mockRestore();
     }

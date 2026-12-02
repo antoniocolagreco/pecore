@@ -41,7 +41,6 @@ let saved: string | undefined;
 function stubNode(node: unknown, options: { sidecar?: string; content?: string } = {}) {
   saved = undefined;
   api.call.mockImplementation(async (route: string, input?: ApiInput) => {
-    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "getDefinition") {
       return (input?.params?.path ?? "").endsWith(".md")
@@ -191,7 +190,6 @@ it("shows plain errors under node fields", async () => {
 
 it("does not show the Kind error while the Name is being typed", async () => {
   api.call.mockImplementation(async (route: string, input?: ApiInput) => {
-    if (route === "getSettings") return { value: { protectedMode: false }, sha256: "settings-v1" };
     if (route === "listDefinitions") return [];
     if (route === "validateDefinition") {
       const parsed = Node.safeParse(JSON.parse(input?.body?.content ?? ""));

@@ -146,7 +146,7 @@ export function resetHistory(project: ProjectDb): void {
     remapHistory(db);
     const obsolete = db.prepare("SELECT id, job_id FROM human_queue WHERE state = 'open' OR (kind = 'import' AND state = 'resolved' AND choice = 'reject')").all() as { id: string; job_id: string | null }[];
     db.prepare("DELETE FROM events WHERE type = 'confirmation.recorded'").run();
-    db.prepare("UPDATE node_runs SET state = 'interrupted', pgid = NULL, os_user = NULL WHERE state = 'running'").run();
+    db.prepare("UPDATE node_runs SET state = 'interrupted', pgid = NULL WHERE state = 'running'").run();
     project.append([
       ...obsolete.map(({ id, job_id }): NewEvent => ({ jobId: job_id, type: "queue.resolved", payload: { itemId: id, state: "cancelled", choice: null, note: "the project was imported" } })),
     ]);

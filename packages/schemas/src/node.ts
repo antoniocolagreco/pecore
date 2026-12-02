@@ -84,7 +84,6 @@ function waitSetting(kind: keyof typeof minimumWaitIntervalSec) {
 
 export const FilesAccess = z.enum(["none", "read", "write"]);
 export type FilesAccess = z.infer<typeof FilesAccess>;
-export const commandFilesAccessNote = "For security, a node cannot use an account while it reads or changes files, because those files can contain malicious code.";
 
 export const CommandNode = z
   .object({
@@ -165,10 +164,6 @@ export type AccountCommand = CommandNode & { account: string };
 
 export function hasCommandAccount(node: Node | null | undefined): node is AccountCommand {
   return node?.kind === "command" && node.account !== undefined;
-}
-
-export function commandAccountFilesConflict(node: Pick<CommandNode, "account" | "filesAccess">, protectedMode: boolean): boolean {
-  return protectedMode && node.account !== undefined && node.filesAccess !== "none";
 }
 
 type Issue = { path: (string | number)[]; message: string };

@@ -287,7 +287,6 @@ export function Showcase() {
         </Example>
         <Example caption="Switches">
           <div className={g.stack}>
-            <Switch label="Protected mode" detail="Agents run as a separate user." defaultChecked />
             <Switch label="Pause all jobs" />
             <Switch label="Disabled" disabled />
           </div>

@@ -28,11 +28,11 @@ const formWidth: number = 680;
 const folderIn = (root: string, id: string): string => `${root.replace(/\/+$/, "")}/${id}`;
 const tasks: string[] = [
   "Validate project inputs",
-  "Check project user",
+  "Check project folder",
   "Create project directory, settings, and database",
   "Set up repository",
   "Configure repo.git, check home permissions, and commit definitions",
-  "Grant project access in protected mode",
+  "Set repository permissions",
 ];
 
 function CreationTasks({ creation, pending }: { creation: CreationView | undefined; pending: boolean }) {

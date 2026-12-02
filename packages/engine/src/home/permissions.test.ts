@@ -1,26 +1,12 @@
-import { execFileSync } from "node:child_process";
 import { chmod, cp, mkdir, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { Accounts, Settings } from "@pecore/schemas";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { Accounts } from "@pecore/schemas";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { AgentServices } from "../accounts/agents";
-import { homePaths, initHome } from "../home/layout";
-import { closeHome } from "../home/close";
+import { closeHome } from "./close";
+import { homePaths, initHome } from "./layout";
 import { appUser } from "../runners/process";
-import { privateDirectory } from "./acl";
-
-const otherUser = "nobody";
-const linux: boolean = process.platform === "linux";
-const realHome: string | undefined = process.env.HOME;
-
-afterEach(() => {
-  process.env.HOME = realHome;
-});
-
-function acl(path: string): string[] {
-  return execFileSync("getfacl", ["-p", "--omit-header", "--", path], { encoding: "utf8" }).trim().split("\n").filter((line) => line.includes(`:${otherUser}:`));
-}
 
 async function mode(path: string): Promise<number> {
   return (await stat(path)).mode & 0o777;
@@ -33,44 +19,13 @@ async function newHome(): Promise<string> {
   return home;
 }
 
-describe.skipIf(!linux)("PECORE_HOME permissions", () => {
-  it("keeps the home and the folders the app makes for itself private, with no ACL for anyone else", async () => {
+describe("PECORE_HOME permissions", () => {
+  it("keeps the home and the folders the app makes for itself private", async () => {
     const home: string = await newHome();
     const chats: string = homePaths(home).chats;
-    await privateDirectory(chats, appUser, home);
+    await mkdir(chats, { recursive: true, mode: 0o700 });
     expect(await mode(home)).toBe(0o700);
     expect(await mode(chats)).toBe(0o700);
-    expect(acl(home)).toEqual([]);
-    expect(acl(chats)).toEqual([]);
-  });
-
-  it("opens to another user only the folder made for it: full access there, pass-through on the folders above, nothing on the rest", async () => {
-    const home: string = await newHome();
-    const p = homePaths(home);
-    await writeFile(p.chatsDb, "", { mode: 0o600 });
-    const appLogins: string = join(p.harness, appUser);
-    await mkdir(join(appLogins, "claude"), { recursive: true, mode: 0o700 });
-    await writeFile(join(appLogins, "claude", ".credentials.json"), "secret\n", { mode: 0o600 });
-    await privateDirectory(p.chats, appUser, home);
-    const shared: string = join(p.harness, otherUser);
-
-    await privateDirectory(shared, otherUser, home);
-
-    expect(await mode(shared)).toBe(0o770);
-    expect(acl(shared)).toEqual([`user:${otherUser}:rwx`, `default:user:${otherUser}:rwx`]);
-    expect(acl(p.harness)).toEqual([`user:${otherUser}:--x`]);
-    expect(acl(home)).toEqual([`user:${otherUser}:--x`]);
-    expect(acl(dirname(home))).toEqual([`user:${otherUser}:--x`]);
-    for (const secret of [p.chatsDb, appLogins, join(appLogins, "claude"), join(appLogins, "claude", ".credentials.json"), p.chats, p.templates, p.projects]) {
-      expect(acl(secret), secret).toEqual([]);
-    }
-    expect(await mode(join(appLogins, "claude", ".credentials.json"))).toBe(0o600);
-    expect(await mode(appLogins)).toBe(0o700);
-  });
-
-  it("refuses user names that could change the ACL", async () => {
-    const home: string = await newHome();
-    await expect(privateDirectory(join(home, "chats"), "x,u:root:rwx", home)).rejects.toThrow("Invalid ACL user");
   });
 
   it("keeps each harness login under PECORE_HOME/harness/<user>/<account>, private to the app user", async () => {
@@ -79,18 +34,16 @@ describe.skipIf(!linux)("PECORE_HOME permissions", () => {
       { id: "claude-main", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
       { id: "claude-work", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
     ] });
-    const settings = Settings.parse({});
-    const services = new AgentServices({ connectorsDir: join(home, "none"), adaptersDir: join(home, "none"), adapters: {} }, home, () => settings, () => accounts);
+    const services = new AgentServices({ connectorsDir: join(home, "none"), adaptersDir: join(home, "none"), adapters: {} }, home, () => accounts);
     const logins = await services.logins();
     expect(logins.map(({ configDir }) => configDir)).toEqual([join(home, "harness", appUser, "claude-main"), join(home, "harness", appUser, "claude-work")]);
     await services.ensureProbeDir(logins[1]!);
     expect(await mode(join(home, "harness", appUser))).toBe(0o700);
     expect(await mode(join(home, "harness", appUser, "claude-work", "probe"))).toBe(0o700);
-    expect(acl(join(home, "harness", appUser))).toEqual([]);
   });
 });
 
-describe.skipIf(!linux)("closing PECORE_HOME at start", () => {
+describe("closing PECORE_HOME at start", () => {
   it("makes every file private and stops others listing folders, but leaves adapters, chats, logins, work folders, test folders and repositories as they are", async () => {
     const home: string = await newHome();
     const p = homePaths(home);
@@ -105,8 +58,8 @@ describe.skipIf(!linux)("closing PECORE_HOME at start", () => {
     await writeFile(join(p.test, "hello.txt"), "", { mode: 0o664 });
     await mkdir(join(p.adapters, "node"), { recursive: true, mode: 0o755 });
     await writeFile(join(p.adapters, "node", "node"), "", { mode: 0o755 });
-    await privateDirectory(join(p.harness, otherUser), otherUser, home);
-    await writeFile(join(p.harness, otherUser, "auth.json"), "", { mode: 0o600 });
+    await mkdir(join(p.harness, appUser), { recursive: true, mode: 0o700 });
+    await writeFile(join(p.harness, appUser, "auth.json"), "", { mode: 0o600 });
     const templateNode: string = join(p.templateNodes, "git-commit.json");
     await chmod(join(p.projects, "demo", "work", "keep.txt"), 0o664);
     await chmod(join(p.projects, "demo", "work"), 0o755);
@@ -124,8 +77,6 @@ describe.skipIf(!linux)("closing PECORE_HOME at start", () => {
     expect(await mode(p.test)).toBe(0o755);
     expect(await mode(join(p.test, "hello.txt"))).toBe(0o664);
     expect(await mode(join(p.adapters, "node", "node"))).toBe(0o755);
-    expect(acl(join(p.harness, otherUser))).toEqual([`user:${otherUser}:rwx`, `default:user:${otherUser}:rwx`]);
-    expect(acl(p.harness)).toEqual([`user:${otherUser}:--x`]);
-    expect(acl(home)).toEqual([`user:${otherUser}:--x`]);
+    expect(await mode(join(p.harness, appUser))).toBe(0o700);
   });
 });

@@ -14,6 +14,7 @@ export type FakeHarness = {
   modelsLog?: string;
   authList?: string;
   authListLog?: string;
+  acpLog?: string;
 };
 
 const harness = String.raw`#!/usr/bin/env node
@@ -54,6 +55,7 @@ if (args[0] === "auth") {
   process.exit(0);
 }
 if (args[0] !== "acp") process.exit(2);
+if (c.acpLog) fs.appendFileSync(c.acpLog, "acp\n");
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 const select = (id, category, currentValue, values) => ({ id, name: id, category, type: "select", currentValue, options: values.map((value) => ({ value, name: (category === "model" && c.modelNames && c.modelNames[value]) || value })) });
 const configOptions = (model) => [

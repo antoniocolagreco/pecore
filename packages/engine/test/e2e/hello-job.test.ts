@@ -33,7 +33,7 @@ const helloRecipe = {
   ends: [{ from: "write", on: "success", result: "succeeded" }],
 };
 
-describe.skipIf(!real)("one-node job through the local API with Claude Code, normal mode", () => {
+describe.skipIf(!real)("one-node job through the local API with Claude Code", () => {
   it("creates hello.txt and finishes", async () => {
     const root = await tempDir();
     const home = join(root, "home");
@@ -57,7 +57,6 @@ describe.skipIf(!real)("one-node job through the local API with Claude Code, nor
     const api = await startApi(engine, { handlers: handlers("0.0.0-test"), validateResponses: true });
     const call = apiClient({ port: api.port, token: api.token });
     try {
-      expect(engine.global().settings.protectedMode).toBe(false);
       await call("createProject", { body: { project: { id: "hello", name: "Hello", repo: null, baseBranch: "main" } } });
       await call("instantiate", { body: { kind: "recipe", name: "hello-file", project: "hello" } });
       const { id } = await call("createJob", { body: { project: "hello", recipe: "hello-file", title: "Write hello.txt", request: "Create hello.txt containing hi." } });

@@ -32,7 +32,7 @@ afterEach(() => {
 
 it("keeps GitHub credentials in the CLI call and refuses ticket links on a different host", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const run = vi.spyOn(process, "run").mockResolvedValue(success({ title: "Hello", body: "Token: test-token" }));
   const account = await trackerAccount(ctx, "project.account");
   const result: unknown = await callTracker(ctx, account, trackerTool("read_ticket", { ticketId: "9" }, "read"));
@@ -54,7 +54,7 @@ it("keeps GitHub credentials in the CLI call and refuses ticket links on a diffe
 
 it("updates a custom GitLab field by the selected work item's global ID", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GITLAB_TOKEN: "outside-agent" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const run = vi.spyOn(process, "run")
     .mockResolvedValueOnce(success({ id: 442 }))
     .mockResolvedValueOnce(success({ data: { workItemUpdate: { errors: [], workItem: { id: "gid://gitlab/WorkItem/442" } } } }));
@@ -223,7 +223,7 @@ it("keeps an explicit Jira CLI account selection on the CLI", async () => {
 });
 
 it("refuses a Jira CLI search on a different site", async () => {
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const run = vi.spyOn(process, "run").mockResolvedValue(success({ issues: [] }));
   const account = { id: "jira-alice", jira: "one.atlassian.net", user: "alice@example.test" };
   await expect(callTracker(ctx, account, trackerTool("search_tickets", { query: "login", site: "https://two.atlassian.net" }, "read")))
@@ -232,7 +232,7 @@ it("refuses a Jira CLI search on a different site", async () => {
 });
 
 it("reports the Jira CLI transition-ID limitation", async () => {
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const run = vi.spyOn(process, "run").mockResolvedValue(success({ updated: true }));
   const account = { id: "jira-alice", jira: "one.atlassian.net", user: "alice@example.test" };
   await expect(callTracker(ctx, account, trackerTool("change_ticket_status", {
@@ -250,7 +250,7 @@ it("edits ordinary Jira CLI fields on the active site and sends custom fields to
     serviceAccount: (id: string) => id === linearAccount.id ? linearAccount : undefined,
     serviceAccounts: () => [linearAccount],
   };
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const run = vi.spyOn(process, "run").mockResolvedValue(success({ updated: true }));
   const account = await trackerAccount(cliCtx, "active-jira", { ticketId: "https://team.atlassian.net/browse/ENG-3" });
   const ticketId: string = "https://team.atlassian.net/browse/ENG-3";
@@ -266,7 +266,7 @@ it("edits ordinary Jira CLI fields on the active site and sends custom fields to
 
 it("reads GitHub links and API paths with GET only and refuses anything that could choose another method", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const run = vi.spyOn(process, "run").mockResolvedValue(success({ title: "Fix login" }));
   await expect(readForge(ctx, "https://github.com/team/repo/issues/9")).resolves.toEqual({ untrusted: true, result: { title: "Fix login" } });
   expect(run.mock.lastCall?.[0].argv).toEqual(["gh", "api", "--hostname", "github.com", "--method", "GET", "repos/team/repo/issues/9"]);
@@ -279,7 +279,7 @@ it("reads GitHub links and API paths with GET only and refuses anything that cou
 
 it("refuses schemes, escapes and GraphQL before any forge process runs", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const run = vi.spyOn(process, "run");
   for (const target of [
     "api/v3/https://evil.example/steal",
@@ -297,7 +297,7 @@ it("refuses schemes, escapes and GraphQL before any forge process runs", async (
 
 it("accepts colons in search, label and query values", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const run = vi.spyOn(process, "run").mockResolvedValue(success({ items: [] }));
   const paths: string[] = [
     "search/issues?q=repo:team/repo+is:issue",
@@ -310,7 +310,7 @@ it("accepts colons in search, label and query values", async () => {
 
 it("refuses an API root that does not belong to the account's Git host", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GITLAB_TOKEN: "test-token" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const run = vi.spyOn(process, "run");
   await expect(readForge(ctx, "repos/team/repo/issues/9", gitlab.id)).rejects.toThrow("account's Git host");
   expect(run).not.toHaveBeenCalled();
@@ -318,7 +318,7 @@ it("refuses an API root that does not belong to the account's Git host", async (
 
 it("reads pull request checks and comments through the head commit and maps GitLab merge requests", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValueOnce({ GH_TOKEN: "test-token" }).mockResolvedValueOnce({ GITLAB_TOKEN: "test-token" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const sha: string = "a".repeat(40);
   const run = vi.spyOn(process, "run")
     .mockResolvedValueOnce(success({ head: { sha } }))
@@ -356,7 +356,7 @@ it("reads pull request checks and comments through the head commit and maps GitL
 
 it("keeps the pull request when its checks or comments cannot be read", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const sha: string = "c".repeat(40);
   const refusal = (): process.RunResult => ({ ...success(null), code: 1, stderr: "HTTP 403" });
   const run = vi.spyOn(process, "run")
@@ -380,7 +380,7 @@ it("keeps the pull request when its checks or comments cannot be read", async ()
 
 it("reports a missing head commit without discarding the pull request", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   vi.spyOn(process, "run")
     .mockResolvedValueOnce(success({ title: "No head" }))
     .mockResolvedValueOnce(success([]))
@@ -399,7 +399,7 @@ it("reports a missing head commit without discarding the pull request", async ()
 
 it("keeps the repository base when the repository is named pulls", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const sha: string = "b".repeat(40);
   const run = vi.spyOn(process, "run")
     .mockResolvedValueOnce(success({ head: { sha } }))
@@ -415,7 +415,7 @@ it("keeps the repository base when the repository is named pulls", async () => {
 
 it("returns a bounded excerpt instead of buffering an unlimited forge response", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const stdout: string = "x".repeat(200_000);
   const run = vi.spyOn(process, "run").mockResolvedValue({ ...success(null), stdout, truncated: true });
   await expect(readForge(ctx, "https://github.com/team/repo/issues/9")).resolves.toEqual({ untrusted: true, truncated: true, excerpt: stdout });
@@ -470,7 +470,7 @@ it("keeps Jira linked tickets when a ticket is read with its comments", async ()
   expect(mcp.mock.lastCall?.slice(0, 4)).toEqual([atlassianAccount.id, "atlassian", "getJiraIssue", {
     cloudId: "cloud-team", issueIdOrKey: "TST-7", fields: ["summary", "description", "status", "comment", "issuelinks"],
   }]);
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const run = vi.spyOn(process, "run").mockResolvedValue(success({ key: "TST-7" }));
   await callTracker(ctx, { id: "jira-alice", jira: "one.atlassian.net", user: "alice@example.test" }, trackerTool("read_ticket", {
     ticketId: "https://one.atlassian.net/browse/TST-7", includeComments: true,
@@ -902,7 +902,7 @@ it("reports an Atlassian login failure when a Confluence read cannot list its to
 
 it("maps GitHub files and GitLab files and pipelines to GET API paths", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token", GITLAB_TOKEN: "test-token" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const run = vi.spyOn(process, "run")
     .mockResolvedValueOnce(success({ content: "aGVsbG8=" }))
     .mockResolvedValueOnce(success("hello"))
@@ -919,7 +919,7 @@ it("maps GitHub files and GitLab files and pipelines to GET API paths", async ()
 
 it("maps repository, release, action, commit and merge request links to API paths", async () => {
   vi.spyOn(forgeEnv, "forgeEnv").mockResolvedValue({ GH_TOKEN: "test-token", GITLAB_TOKEN: "test-token" });
-  vi.spyOn(process, "baseEnv").mockResolvedValue({ HOME: "/private" });
+  vi.spyOn(process, "baseEnv").mockReturnValue({ HOME: "/private" });
   const run = vi.spyOn(process, "run").mockResolvedValue(success({ ok: true }));
   const cases: [string, string][] = [
     ["https://github.com/team/repo/pull/12/files", "repos/team/repo/pulls/12/files"],

@@ -41,7 +41,6 @@ const noStates: Record<string, string> = {};
 
 const sections: { id: string; title: string }[] = [
   { id: "you", title: "You" },
-  { id: "protectedMode", title: "Protected mode" },
   { id: "accounts", title: "AI tools" },
   { id: "gitHosting", title: "Git hosting" },
   { id: "trackers", title: "Trackers" },
@@ -157,18 +156,18 @@ function MissingHarnessRow({ harness, detail, state, locked, canLogin, onChecked
   </AccountRow>;
 }
 
-function LoginControls({ id, title, description, actions, children, accounts, states = noStates, protectedMode = false, kind = "model", hideMissing = false, hideAccount, extra, rowOverrides, refresh, onStateChange, onLoginComplete, pendingTracker, onPendingDismiss, onEnabledChange, toggleDisabled = false }: {
+function LoginControls({ id, title, description, actions, children, accounts, states = noStates, kind = "model", hideMissing = false, hideAccount, extra, rowOverrides, refresh, onStateChange, onLoginComplete, pendingTracker, onPendingDismiss, onEnabledChange, toggleDisabled = false }: {
   id: string; title: string; description?: ReactNode; actions?: ReactNode; children?: ReactNode;
-  accounts: Account[]; states?: Record<string, string>; protectedMode?: boolean; kind?: "model" | "tool"; hideMissing?: boolean;
+  accounts: Account[]; states?: Record<string, string>; kind?: "model" | "tool"; hideMissing?: boolean;
   hideAccount?(account: Account): boolean; extra?: ExtraAccountRow[];
   rowOverrides?: Record<string, RowOverride>; refresh?(): Promise<unknown> | void; onStateChange?(id: string, state: string): void; onLoginComplete?(id: string): void;
   pendingTracker?: { account: ServiceAccount; loginId: string }; onPendingDismiss?(): void;
   onEnabledChange?(account: Account, enabled: boolean): void; toggleDisabled?: boolean;
 }) {
   const connected: boolean = useConnected();
-  const logins = useData(() => kind === "model" ? call("listLogins") : Promise.resolve([]), [kind, protectedMode],
+  const logins = useData(() => kind === "model" ? call("listLogins") : Promise.resolve([]), [kind],
     (message) => kind === "model" && ((message.type === "login.progress" && message.done) || (message.type === "configuration.changed" && ["settings", "accounts"].includes(message.kind))));
-  const setup = useData(() => kind === "model" ? call("getSetup") : Promise.resolve(null), [kind, protectedMode],
+  const setup = useData(() => kind === "model" ? call("getSetup") : Promise.resolve(null), [kind],
     (message) => kind === "model" && ((message.type === "login.progress" && message.done)
       || (message.type === "configuration.changed" && message.kind === "accounts")
       || message.type === "accounts.discovery_changed"));
@@ -256,8 +255,8 @@ function LoginControls({ id, title, description, actions, children, accounts, st
     ? harnesses.filter((harness) => harness.supported && !visible.some((account) => account.kind === "model" && account.connector === harness.id))
     : [];
   const shownMissing: HarnessInfo[] = hideMissing ? [] : missingHarnesses;
-  const modelLogins = (logins.data ?? []).filter((login) => (login.osUser === "pecore-agent") === protectedMode
-    && visible.some((account) => account.kind === "model" && account.id === login.account));
+  const modelLogins = (logins.data ?? []).filter((login) =>
+    visible.some((account) => account.kind === "model" && account.id === login.account));
   const loginRunning = (id: string, running: boolean = false): boolean => progress[id] ? !progress[id].done : running;
   const locked: boolean = !connected || start.busy;
   const targets: [id: string, isModel: boolean][] = kind === "model"
@@ -434,17 +433,11 @@ export function Settings() {
   const [showUnavailable, setShowUnavailable] = useViewState("settings.showUnavailable", false);
   const [forgeShowUnavailable, setForgeShowUnavailable] = useViewState("settings.forgeShowUnavailable", false);
   const [active, setActive] = useViewState("settings.active", sections.find(({ id }) => id === sectionId)?.id ?? sections[0]!.id);
-  const actualProtected: boolean = settings.current?.protectedMode ?? false;
   const check = useAction(async () => setChecks(await call("checkPrerequisites")));
   const failedChecks = checks?.filter(({ ok }) => !ok) ?? [];
   const toggleAccount = (account: Account, enabled: boolean): void => {
     accounts.update((value) => ({ accounts: value.accounts.map((entry) => entry.id === account.id ? { ...entry, enabled } : entry) }));
   };
-  const protect = useAction(async (on: boolean) => {
-    await call("setProtectedMode", { body: { on, removeUser: false } });
-    settings.reload();
-    status.reload();
-  });
   const value: SettingsValue | undefined = settings.value;
   const problems = value ? SettingsSchema.safeParse(value).error?.issues : undefined;
   const update = settings.update;
@@ -467,16 +460,8 @@ export function Settings() {
         {value && <Section id="you" title="You" description="How the Assistant and the Project Managers call you.">
           <TextField label="Your name" value={value.user.name ?? ""} disabled={!connected}            onValueChange={(name) => update({ ...value, user: { name: name.trim() ? name : null } })} />
         </Section>}
-        {value && <>
-          <Section id="protectedMode" title="Protected mode" description="Agents run as a separate user, so they cannot read your files or your logins.">
-            <Switch label="Protected mode" detail="You log in once per AI account in Accounts, as pecore-agent." checked={actualProtected} disabled={!connected || protect.busy || settings.saving || !settings.current}
-              onCheckedChange={(checked) => void protect.run(checked)} />
-            {protect.busy && <Alert tone="accent">{actualProtected ? "Turning off protected mode…" : "Setting up protected mode…"} Your system may ask for your password.</Alert>}
-            <ErrorText error={protect.error} />
-          </Section>
-        </>}
         <ErrorText error={accounts.error ?? accounts.loadError ?? storedStates.error} />
-            <LoginControls id="accounts" title="AI tools" description={actualProtected ? "The accounts that run agents and chats, as the pecore-agent user." : "The accounts that run agents and chats."} accounts={accounts.value?.accounts ?? []} states={states} protectedMode={actualProtected} hideMissing={!showUnavailable}
+            <LoginControls id="accounts" title="AI tools" description="The accounts that run agents and chats." accounts={accounts.value?.accounts ?? []} states={states} hideMissing={!showUnavailable}
               onEnabledChange={toggleAccount} toggleDisabled={!connected || accounts.saving}
               actions={<UnavailableButton shown={showUnavailable} onToggle={() => setShowUnavailable(!showUnavailable)} />}>
               {!showUnavailable && !accounts.value?.accounts.some(({ kind }) => kind === "model") && accounts.value &&

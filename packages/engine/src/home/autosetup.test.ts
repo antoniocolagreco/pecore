@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoginState } from "@pecore/agents";
-import { Accounts, Settings, apiClient } from "@pecore/schemas";
+import { Accounts, apiClient } from "@pecore/schemas";
 import type { LiveMessage, LoginView, NodeAgent } from "@pecore/schemas";
 import { setTestConfiguration, testConfiguration } from "../../test/configuration";
 import { fakeHarnesses } from "../../test/fake-harness";
@@ -40,7 +40,6 @@ const opencode: FakeHarness = {
   cliModels: ["openrouter/qwen/qwen3-max", "opencode/big-pickle", "openrouter/deepseek/deepseek-v4-flash"],
   models: { "opencode/big-pickle": ["low", "high"], "openrouter/qwen/qwen3-max": ["low", "medium", "high"], "openrouter/deepseek/deepseek-v4-flash": ["minimal", "low"] },
 };
-
 
 const pi: FakeHarness = {
   version: "1.5.2",
@@ -224,7 +223,6 @@ describe("auto-setup", () => {
     const agents = new AgentServices(
       { connectorsDir: s.harnesses.connectorsDir, adaptersDir: join(s.home, "adapters"), adapters: {} },
       s.home,
-      () => Settings.parse({}),
       () => Accounts.parse({ accounts: [] }),
     );
     expect(await agents.loadConnectors()).toEqual([]);

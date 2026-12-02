@@ -29,7 +29,7 @@ const emit = (message: LiveMessage): void => act(() => {
   for (const listener of [...api.listeners]) listener(message);
 });
 
-const loggedIn: LoginView = { id: "claude:local", account: "claude", osUser: "local", connector: "claude-code", loginCheck: "identity", defaultDir: false, state: "logged_in", email: "ada@example.test", plan: "Pro", running: false };
+const loggedIn: LoginView = { id: "claude:local", account: "claude", connector: "claude-code", loginCheck: "identity", defaultDir: false, state: "logged_in", email: "ada@example.test", plan: "Pro", running: false };
 
 function Login() {
   const flow = useHarnessLogin(undefined, undefined, () => undefined);

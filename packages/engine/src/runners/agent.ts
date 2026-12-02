@@ -19,7 +19,6 @@ export type AgentRun = {
   nodeDir: string;
   sidecars?: Readonly<Record<string, string>> | undefined;
   params: Record<string, unknown>;
-  user: string;
   workdir: string;
   context: Omit<PlaceholderContext, "params" | "workdir">;
   inputs: AgentInput[];

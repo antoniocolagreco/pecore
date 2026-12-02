@@ -3,7 +3,6 @@ import { utilityProcess } from "electron";
 import type { UtilityProcess } from "electron";
 import { appName, EngineMessage } from "@pecore/schemas";
 import type { MainMessage } from "@pecore/schemas";
-import { runAdmin } from "./admin";
 
 export type EngineHandle = {
   port: number;
@@ -43,11 +42,6 @@ export function startEngine(opts: { home: string; resources: string; version: st
       const m = parsed.data;
       for (const [i, w] of waiters.entries()) if (w(m)) waiters.splice(i, 1);
       if (m.type === "notify") cb.notify(m);
-      if (m.type === "admin")
-        void runAdmin(m.script).then(
-          () => send({ type: "admin.result", id: m.id, ok: true, error: null }),
-          (e: unknown) => send({ type: "admin.result", id: m.id, ok: false, error: (e as Error).message }),
-        );
       if (m.type === "error") reject(new Error(m.message));
       if (m.type === "ready") {
         ready = true;

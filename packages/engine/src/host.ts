@@ -1,6 +1,5 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
 import { MainMessage } from "@pecore/schemas";
 import type { EngineMessage } from "@pecore/schemas";
 import { handlers } from "./api/handlers";
@@ -18,7 +17,6 @@ export type HostPort = {
 export type HostEnv = { home: string; resources: string; version: string; devOrigin?: string | undefined; downloads?: string | undefined; development?: boolean };
 
 export async function host(port: HostPort, env: HostEnv): Promise<{ engine: Engine; api: ApiServer } | null> {
-  const pendingAdmin = new Map<string, { resolve: () => void; reject: (e: Error) => void }>();
   let engine: Engine | null = null;
   let api: ApiServer | null = null;
   let stopping = false;
@@ -27,12 +25,6 @@ export async function host(port: HostPort, env: HostEnv): Promise<{ engine: Engi
     const parsed = MainMessage.safeParse(e.data);
     if (!parsed.success) return;
     const m = parsed.data;
-    if (m.type === "admin.result") {
-      const p = pendingAdmin.get(m.id);
-      pendingAdmin.delete(m.id);
-      if (m.ok) p?.resolve();
-      else p?.reject(new Error(m.error ?? "the admin prompt failed"));
-    }
     if (m.type === "active?") {
       const jobs = engine ? [...engine.projects.values()].reduce((n, { executor }) => n + executor.jobs().filter((j) => j.state === "running" || (j.state === "waiting" && j.waiting_reason !== "node_wait")).length, 0) : 0;
       port.postMessage({ type: "active", jobs });
@@ -49,13 +41,6 @@ export async function host(port: HostPort, env: HostEnv): Promise<{ engine: Engi
     }
   });
 
-  const admin = (script: string) =>
-    new Promise<void>((resolve, reject) => {
-      const id = randomUUID();
-      pendingAdmin.set(id, { resolve, reject });
-      port.postMessage({ type: "admin", id, script });
-    });
-
   try {
     await mkdir(env.home, { recursive: true, mode: 0o700 });
     const pinned = JSON.parse(await readFile(join(env.resources, "adapters.json"), "utf8")) as { adapters: Record<string, { version: string; entry: string }> };
@@ -65,7 +50,6 @@ export async function host(port: HostPort, env: HostEnv): Promise<{ engine: Engi
       templates: join(env.resources, "templates"),
       sampleProject: join(env.resources, "test-project"),
       agents: { connectorsDir: join(env.resources, "connectors"), adaptersDir: homePaths(env.home).adapters, adapters: pinned.adapters },
-      admin,
       discoverForges: true,
       discoverTrackers: true,
       detectRuntime: detectServicesRuntime,

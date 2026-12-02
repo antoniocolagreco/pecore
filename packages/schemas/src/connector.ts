@@ -90,7 +90,7 @@ export const Connector = z
     command: Argv,
     env: z.record(z.string(), z.string()).default({}),
     configDirEnv: z.string().nullable().default(null),
-    configDirFiles: z.array(z.object({ path: z.string().min(1), content: z.string(), protectedContent: z.string().nullable().default(null) }).strict()).default([]),
+    configDirFiles: z.array(z.object({ path: z.string().min(1), content: z.string() }).strict()).default([]),
     sessionConfig: z.array(SessionConfigEntry).default([]),
     sessionMeta: z.record(z.string(), z.unknown()).nullable().default(null),
     reader: z.enum(["claude-code", "codex", "opencode", "pi"]).nullable().default(null),

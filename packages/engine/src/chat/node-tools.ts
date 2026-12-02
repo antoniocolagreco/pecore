@@ -1,7 +1,7 @@
 import { artifactTypes, isForgeOperation } from "@pecore/schemas";
 import { join } from "node:path";
 import { Ajv } from "ajv";
-import { accountEnabled, ArtifactType, ChatForm, commandAccountFilesConflict, commandFilesAccessNote, nodeChangesFiles } from "@pecore/schemas";
+import { accountEnabled, ArtifactType, ChatForm, nodeChangesFiles } from "@pecore/schemas";
 import type { ChatForm as Form, ForgeAccount, ServiceAccount } from "@pecore/schemas";
 import { z } from "zod";
 import { definitionHash } from "../definitions/snapshot";
@@ -128,11 +128,10 @@ type NodeTool = { name: string; description: string; inputSchema: z.core.JSONSch
 export async function listNodeTools(engine: Engine, project: string): Promise<NodeTool[]> {
   const catalog = catalogFor(engine, project);
   const { ctx } = engine.project(project);
-  const protectedMode: boolean = engine.global().settings.protectedMode;
   const tools = await Promise.all(catalog.names("nodes").map(async (name): Promise<NodeTool[]> => {
     if (name === "create-repo") return [];
     const entry = catalog.chatNode(name);
-    if (!entry || (protectedMode && !entry.approved)) return [];
+    if (!entry) return [];
     let { node } = entry;
     if (isForgeOperation(name) && !node.script) {
       try {
@@ -175,11 +174,9 @@ async function prepare(engine: Engine, invocation: Invocation) {
   const catalog = invocation.template ? engine.catalog : catalogFor(engine, invocation.project);
   const entry = catalog.chatNode(invocation.name);
   if (!entry) throw new Error("This node is not available in the project.");
-  if (engine.global().settings.protectedMode && !entry.approved) throw new Error("This node needs approval. Open the node in the app and review the saved action.");
   const { hash } = entry;
   const forge = repositoryAccount(ctx, entry.node);
   const { definition: node, sidecars: checks, hash: resolvedHash } = await repositoryDefinition(ctx, entry.node, forge, entry.checks);
-  if (commandAccountFilesConflict(node, engine.global().settings.protectedMode)) throw new Error(commandFilesAccessNote);
   const job = input.jobId ? executor.job(input.jobId) : null;
   if (node.filesAccess !== "none" && !job) throw new Error("Pass a jobId to run a command that uses the job's files.");
   const params: Record<string, unknown> = paramsWithDefaults(node.params, input.params);
@@ -199,7 +196,7 @@ async function prepare(engine: Engine, invocation: Invocation) {
   };
   if (input.ticketId) context.ticketId = input.ticketId;
   const options: Omit<CommandRun, "node" | "outputs"> = {
-    params, inputs, context, sidecars: checks, nodeDir: ctx.defs.nodeDir, user: ctx.user,
+    params, inputs, context, sidecars: checks, nodeDir: ctx.defs.nodeDir,
     workdir: job ? workdirOf(ctx.dir, job.id) : ctx.dir, isolated: node.filesAccess === "none",
   };
   return { node, forge, options, catalog, hash, direct: node.readOnly === true && !nodeChangesFiles(node),
@@ -210,11 +207,11 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
   const { ctx } = engine.project(project);
   const { node, forge, options, catalog, hash } = prepared;
   const latest = catalog.chatNode(node.name);
-  if (latest?.hash !== hash || (engine.global().settings.protectedMode && !latest.approved)) {
-    throw new Error("The node changed or needs approval. Review the saved node before trying again.");
+  if (latest?.hash !== hash) {
+    throw new Error("The node changed. Review the saved node before trying again.");
   }
   const shared: boolean = node.filesAccess !== "none";
-  const before: WorkdirState | null = shared ? await workdirState(ctx.user, options.workdir) : null;
+  const before: WorkdirState | null = shared ? await workdirState(options.workdir) : null;
   let env: Record<string, string>;
   let result: Awaited<ReturnType<typeof runCommandNode>>;
   try {
@@ -223,7 +220,7 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
       ...options, node, outputs: outcomeOutputs(node), inlineScript: node.script, remote: true, extraEnv: env,
     });
   } catch {
-    if (before !== null) await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
+    if (before !== null) await restoreWorkdir(options.workdir, before).catch(() => undefined);
     throw new Error(node.name + " could not run. Check the account and node settings.");
   }
   let after: WorkdirState;
@@ -231,14 +228,14 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
   let diffTruncated: boolean = false;
   if (before !== null) {
     try {
-      await deleteScratch(ctx.user, options.workdir, node.scratchPaths, before.tree);
-      after = await workdirState(ctx.user, options.workdir);
+      await deleteScratch(options.workdir, node.scratchPaths, before.tree);
+      after = await workdirState(options.workdir);
     } catch (error) {
-      await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
+      await restoreWorkdir(options.workdir, before).catch(() => undefined);
       throw new Error(`READ_ONLY_VIOLATION: ${node.name} files could not be checked; its changes were not confirmed as restored. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     if (!nodeChangesFiles(node) && workdirStateChanged(before, after)) {
-      await restoreWorkdir(ctx.user, options.workdir, before).catch((error: unknown) => {
+      await restoreWorkdir(options.workdir, before).catch((error: unknown) => {
         throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; restoring them failed. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       });
       throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; its changes were restored.`);
@@ -246,17 +243,17 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
     if (nodeChangesFiles(node) && options.context.job) {
       try {
         const secrets: string[] = commandSecrets({ remote: true, extraEnv: env });
-        const bounded = boundedText(redactText(await gitWork(ctx.user, options.workdir, ["diff", options.context.job.base, after.tree]), secrets));
+        const bounded = boundedText(redactText(await gitWork(options.workdir, ["diff", options.context.job.base, after.tree]), secrets));
         diff = bounded.text;
         diffTruncated = bounded.truncated;
       } catch (error) {
-        await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
+        await restoreWorkdir(options.workdir, before).catch(() => undefined);
         throw new Error(`The diff could not be read; ${node.name} changes were restored. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }
     }
   }
   const failed = async (message: string): Promise<never> => {
-    if (before !== null) await restoreWorkdir(ctx.user, options.workdir, before).catch(() => undefined);
+    if (before !== null) await restoreWorkdir(options.workdir, before).catch(() => undefined);
     const error = new Error(message + (diff !== undefined ? `\n\n${diff}` : ""));
     throw Object.assign(error, { diffTruncated });
   };

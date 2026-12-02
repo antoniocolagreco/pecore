@@ -11,7 +11,6 @@ type SettingsRow = {
   min_free_disk_gb: number;
   merge_check_sec: number;
   projects_folder: string;
-  protected_mode: number;
 
 };
 
@@ -66,7 +65,6 @@ export class Configuration {
       minFreeDiskGb: row.min_free_disk_gb,
       mergeCheckSec: row.merge_check_sec,
       projectsFolder: row.projects_folder,
-      protectedMode: !!row.protected_mode,
       ui: Object.fromEntries(ui.map(({ name, value }) => [name, JSON.parse(value)])),
     });
   }
@@ -120,9 +118,9 @@ export class Configuration {
 
   private writeSettings(value: Settings): void {
     this.db.exec("DELETE FROM settings; DELETE FROM ui_preferences");
-    const { user, limits, servicesRuntime, minFreeDiskGb, mergeCheckSec, projectsFolder, protectedMode, ui } = value;
-    this.db.prepare("INSERT INTO settings VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)").run(
-      user.name, limits.jobs, limits.agents, servicesRuntime, minFreeDiskGb, mergeCheckSec, projectsFolder, Number(protectedMode),
+    const { user, limits, servicesRuntime, minFreeDiskGb, mergeCheckSec, projectsFolder, ui } = value;
+    this.db.prepare("INSERT INTO settings VALUES (1, ?, ?, ?, ?, ?, ?, ?)").run(
+      user.name, limits.jobs, limits.agents, servicesRuntime, minFreeDiskGb, mergeCheckSec, projectsFolder,
     );
     const preference: Database.Statement<[string, string]> = this.db.prepare("INSERT INTO ui_preferences (name, value) VALUES (?, ?)");
     for (const [name, value] of Object.entries(ui)) if (value !== undefined) preference.run(name, JSON.stringify(value));

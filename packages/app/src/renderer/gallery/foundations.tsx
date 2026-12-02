@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { agentColors, commandFilesAccessNote } from "@pecore/schemas";
+import { agentColors } from "@pecore/schemas";
 import type { ModelAccount, NodeAgent, ProjectManagerIdentity } from "@pecore/schemas";
 import { AgentCard } from "../ds/agent-card";
 import { BoundaryCard, NodeCard } from "../ds/node-card";
@@ -496,26 +496,6 @@ export function Surfaces() {
                   detail={filesAccess === "write" ? "On: Files Access Write always asks before each chat run." : "Off: the node only reads, and chats run it without asking. On: chats ask you before each run."}
                   onCheckedChange={setAllowWrites} />
               </FieldFrame>}
-            </Stack></RowList>
-          </FieldGroup>
-        </Card>
-      </Example>
-      <Example caption="Command Access in protected mode (Account Access disabled)">
-        <Card padded>
-          <FieldGroup label="Access">
-            <RowList label="Access"><Stack>
-              <FieldFrame label="Files Access" labelAction={<FieldHelp title="Files Access">Choose what this command sees of the job's files.</FieldHelp>}
-                description="Runs in the job's files and cannot change them.">
-                <Segmented label="Files Access" value="read" disabled options={[
-                  { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
-                ]} />
-              </FieldFrame>
-              <Select label="Account Access" value="project.account" disabled options={[
-                { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
-              ]} description={commandFilesAccessNote} />
-              <FieldFrame>
-                <Switch label="Allow writes" checked={false} disabled detail="Off: the node only reads, and chats run it without asking. On: chats ask you before each run." />
-              </FieldFrame>
             </Stack></RowList>
           </FieldGroup>
         </Card>

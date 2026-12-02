@@ -19,12 +19,11 @@ describe("prerequisites (decision 12)", () => {
     expect(found[0]!.version).toMatch(/^\d+\.\d+/);
   });
 
-  it("adds sudo and setfacl for protected mode and the forge tool of each account", async () => {
+  it("adds the forge tool of each account", async () => {
     const found = await checkPrerequisites({
-      protectedMode: true,
       accounts: [{ id: "work", kind: "forge", forge: "gitlab", tool: "glab", host: "gitlab.example.com", user: "ann", author: { name: "Ann", email: "ann@example.com" } }],
     });
-    expect(found.map((p) => p.tool).sort()).toEqual(["git", "glab", "setfacl", "sudo"]);
+    expect(found.map((p) => p.tool).sort()).toEqual(["git", "glab"]);
   });
 
   it("skips the tools of disabled accounts", async () => {

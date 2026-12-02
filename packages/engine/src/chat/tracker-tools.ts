@@ -6,7 +6,7 @@ import { TrackerMcpAuthError, TrackerMcpUnavailableError, trackerTimeoutMs } fro
 import { activeJiraAccount } from "../accounts/jira";
 import { forgeEnv, ToolAuthError } from "../runners/forge-env";
 import { repoOwnerAndName } from "../runners/placeholders";
-import { appUser, baseEnv, run } from "../runners/process";
+import { baseEnv, run } from "../runners/process";
 
 const text = z.string().trim().min(1).max(50_000);
 const target = { ticketId: text, site: text.optional() };
@@ -398,10 +398,10 @@ export async function readForge(ctx: TrackerContext, target: string, accountId?:
   const account: ReadableForge = await forgeReadAccount(ctx, target, accountId);
   const parsed: ForgeRead = forgeTargetPath(account, target);
   const auth: Record<string, string> = await forgeEnv(account).catch(() => { throw new ToolAuthError(account.id, "Sign in to the account in Settings → Accounts."); });
-  const env: Record<string, string> = { ...await baseEnv(appUser), ...auth };
+  const env: Record<string, string> = { ...baseEnv(), ...auth };
   const tokens: string[] = [auth.GH_TOKEN, auth.GITLAB_TOKEN].flatMap((value) => value ? [value] : []);
   const cli = async (path: string): Promise<{ value: unknown; truncated: boolean }> => {
-    const result = await run({ user: appUser, argv: [account.tool, "api", "--hostname", account.host, "--method", "GET", path], env, cwd: env.HOME!, timeoutMs: 20_000, maxOutputBytes: 200_000 });
+    const result = await run({ argv: [account.tool, "api", "--hostname", account.host, "--method", "GET", path], env, cwd: env.HOME!, timeoutMs: 20_000, maxOutputBytes: 200_000 });
     const stdout: string = tokens.reduce((text, token) => text.replaceAll(token, "[redacted]"), result.stdout.trim());
     if (result.truncated) return { value: stdout, truncated: true };
     if (result.code !== 0) {
@@ -744,7 +744,7 @@ function forgeTarget(ctx: TrackerContext, account: ForgeAccount, ticketId?: stri
 async function forgeTool(ctx: TrackerContext, account: ForgeAccount, name: ToolName, args: ToolArgs): Promise<unknown> {
   const { repo, id } = forgeTarget(ctx, account, args.ticketId);
   const auth: Record<string, string> = await forgeEnv(account).catch(() => { throw new ToolAuthError(account.id, "Sign in to the tracker account in Settings → Accounts."); });
-  const env: Record<string, string> = { ...await baseEnv(appUser), ...auth };
+  const env: Record<string, string> = { ...baseEnv(), ...auth };
   const github: boolean = account.forge === "github";
   const path: string = github ? `repos/${repo}/issues` : `projects/${encodeURIComponent(repo)}/issues`;
   const endpoint: string = id ? `${path}/${id}` : path;
@@ -776,7 +776,7 @@ async function forgeTool(ctx: TrackerContext, account: ForgeAccount, name: ToolN
   }
   if (query.size) url += `?${query}`;
   const cli = async (argv: string[], input?: Record<string, unknown>): Promise<unknown> => {
-    const result = await run({ user: appUser, argv: [account.tool, ...argv], env, cwd: env.HOME!, timeoutMs: 20_000,
+    const result = await run({ argv: [account.tool, ...argv], env, cwd: env.HOME!, timeoutMs: 20_000,
       ...(input ? { input: JSON.stringify(input) } : {}) });
     if (result.code !== 0) {
       if (/\b(?:HTTP 401|401 Unauthorized|Bad credentials)\b/i.test(result.stderr)) {
@@ -908,8 +908,8 @@ async function jiraCli(site: string, name: ToolName, args: ToolArgs): Promise<un
       : ["transition", "--key", key, "--status=" + args.status!, "--yes"];
   }
   try {
-    const env: Record<string, string> = await baseEnv(appUser);
-    const { code, stdout } = await run({ user: appUser, argv: ["acli", "jira", "workitem", ...command, "--json"], env, cwd: env.HOME!, timeoutMs: 20_000 });
+    const env: Record<string, string> = baseEnv();
+    const { code, stdout } = await run({ argv: ["acli", "jira", "workitem", ...command, "--json"], env, cwd: env.HOME!, timeoutMs: 20_000 });
     if (code !== 0) throw new Error("Jira command failed.");
     return stdout.trim() ? JSON.parse(stdout) as unknown : null;
   } catch {

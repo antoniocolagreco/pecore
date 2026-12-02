@@ -1,19 +1,18 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, realpath, rename, rm } from "node:fs/promises";
-import { applyTraverseAcls } from "./osuser/acl";
+import { lstat, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { cpus, homedir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
 import { appName, assistantAgentId, BuiltInHarness, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, Hue, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
-import { connectedProvidersResult, listOptions, offeredModels, satisfies } from "@pecore/agents";
+import { connectedProvidersResult, offeredModels, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
 import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, WhyView } from "@pecore/schemas";
 import type { AccountDiscovery } from "@pecore/schemas";
 import { HttpError } from "./api/server";
 import type { CompleteProjectImportBody, ExportProjectBody, ExportProjectResult, ImportProjectBody, ImportProjectPreview, ImportProjectResult } from "@pecore/schemas";
-import { AgentServices, protectedUser, spawnFor } from "./accounts/agents";
+import { AgentServices, spawnFor } from "./accounts/agents";
 import type { AgentPaths, LoginInfo } from "./accounts/agents";
 import { atlassianSite, checkTrackerBridge, hasTrackerTokens, setMcpHome, TrackerMcpAuthError, TrackerMcpUnavailableError, trackerIdentity } from "./accounts/atlassian";
 import { activeJiraAccount } from "./accounts/jira";
@@ -41,11 +40,9 @@ import { detectHarness, ensureBuiltInAgents, findHarness, registerHarnessAccount
 import { takeLock } from "./home/lock";
 import { beginProject, cancelCreation, finishProject, prepareRepo, readCreation, repoCreated, repoHost, setupJobId } from "./projects/create";
 import type { CreateOptions } from "./projects/create";
-import { checkProjectFolder, removeProjectWorkdirs, removeStagedProjectFolder, restoreProjectFolder, stageProjectFolder } from "./projects/delete";
+import { checkProjectFolder, removeStagedProjectFolder, restoreProjectFolder, stageProjectFolder } from "./projects/delete";
 import type { StagedProjectFolder } from "./projects/delete";
 import { readGitAuthor } from "./workdir/git-as";
-import { appUser, baseEnv } from "./runners/process";
-import { protectedModeScript, protectedUserExists } from "./osuser/protected-mode";
 import { ServicesRuntimeController } from "./services/runtime";
 import { isFinal } from "./graph/job-machine";
 import { Pools } from "./scheduler/pools";
@@ -59,7 +56,7 @@ import { InvalidArchive } from "./share/archive";
 import { beginImport, previewImport } from "./share/import";
 import { reviewProjectContents } from "./share/review";
 
-export type EngineOptions = { home: string; templates: string; sampleProject?: string; downloads?: string; development?: boolean; agents?: AgentPaths; checkLogins?: boolean; discoverForges?: boolean; discoverTrackers?: boolean; detectRuntime?: () => Promise<Settings["servicesRuntime"]>; admin?: (script: string) => Promise<void>; notify?: (notification: Pick<Notification, "kind" | "title" | "body">) => void };
+export type EngineOptions = { home: string; templates: string; sampleProject?: string; downloads?: string; development?: boolean; agents?: AgentPaths; checkLogins?: boolean; discoverForges?: boolean; discoverTrackers?: boolean; detectRuntime?: () => Promise<Settings["servicesRuntime"]>; notify?: (notification: Pick<Notification, "kind" | "title" | "body">) => void };
 
 export class EngineStartError extends Error {
   constructor(readonly errors: DefinitionError[]) {
@@ -147,7 +144,7 @@ export class Engine extends EventEmitter {
     }
     this.applyConfiguration(global);
     if (this.opts.agents) {
-      this.agents = new AgentServices(this.opts.agents, this.opts.home, () => this.settings, () => this.accounts);
+      this.agents = new AgentServices(this.opts.agents, this.opts.home, () => this.accounts);
       for (const e of await this.agents.loadConnectors()) console.error(e);
     }
     this.pools = new Pools((pool) => {
@@ -164,7 +161,6 @@ export class Engine extends EventEmitter {
       accountOptions: (id) => this.accountOptions(id),
       agentCard: (id) => this.catalogAgent(id),
       agentContext: (id) => this.agentContext(id),
-      user: () => this.settings.protectedMode ? protectedUser : appUser,
       development: this.opts.development ?? false,
       live: (message) => this.live(message),
     });
@@ -524,7 +520,6 @@ export class Engine extends EventEmitter {
     return {
       id: l.id,
       account: l.account,
-      osUser: l.osUser,
       connector: l.connector,
       defaultDir: l.defaultDir,
       loginCheck: this.agents?.connector(l.connector)?.loginCheck.kind ?? "identity",
@@ -551,13 +546,13 @@ export class Engine extends EventEmitter {
     return ((await this.agents?.logins()) ?? []).map((l) => this.loginView(l));
   }
 
-  private async releaseAuth(account: string, osUser: string | null): Promise<void> {
-    for (const { executor } of this.projects.values()) await executor.releaseAuth(account, osUser);
+  private async releaseAuth(account: string): Promise<void> {
+    for (const { executor } of this.projects.values()) await executor.releaseAuth(account);
   }
 
   private async checkLoginInfo(l: LoginInfo): Promise<LoginState> {
     const state = await this.agents!.check(l, { providers: true });
-    if (state.state !== "logged_out") await this.releaseAuth(l.account, l.osUser);
+    if (state.state !== "logged_out") await this.releaseAuth(l.account);
     return state;
   }
 
@@ -696,7 +691,7 @@ export class Engine extends EventEmitter {
   private async checkAccount(a: Account): Promise<AccountState> {
     if (a.kind === "forge") {
       const ok = await identityOk(a);
-      if (ok) await this.releaseAuth(a.id, null);
+      if (ok) await this.releaseAuth(a.id);
       return ok ? "logged_in" : "logged_out";
     }
     if (a.kind === "service") {
@@ -708,7 +703,7 @@ export class Engine extends EventEmitter {
         if (a.tool !== "atlassian") await checkTrackerBridge(a.id, a.tool, options);
         const user: string | null = await trackerIdentity(a.id, a.tool, options).catch(() => null);
         await this.saveService(a.id, a.tool, site, user);
-        await this.releaseAuth(a.id, null);
+        await this.releaseAuth(a.id);
         return "logged_in";
       } catch (error) {
         if (error instanceof TrackerMcpAuthError) return "logged_out";
@@ -769,7 +764,7 @@ export class Engine extends EventEmitter {
       }
       throw error;
     }
-    await this.releaseAuth(id, null);
+    await this.releaseAuth(id);
   }
 
   async startTrackerLogin(server: TrackerBridge): Promise<string> {
@@ -948,13 +943,13 @@ export class Engine extends EventEmitter {
     for (const l of ((await this.agents?.logins()) ?? []).filter((x) => x.account === id)) {
       const connector = await this.agents!.resolve(l.connector);
       await this.agents!.ensureProbeDir(l);
-      const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), allowUnknownIdentity: true }).catch(() => null);
+      const options = await this.agents!.options(l, { allowUnknownIdentity: true }).catch(() => null);
       if (options) {
         const providerModels: boolean = connector.loginCheck.kind === "models" && connector.loginCheck.source === "command" && connector.providers !== null;
-        const read = providerModels ? await connectedProvidersResult({ connector, login: l, spawn: spawnFor(l.osUser) }) : null;
+        const read = providerModels ? await connectedProvidersResult({ connector, login: l, spawn: spawnFor() }) : null;
         const complete: boolean = !providerModels || read !== null;
         const providers: string[] = read?.providers ?? [];
-        const models: string[] = providerModels && read !== null && (providers.length > 0 || l.osUser === protectedUser)
+        const models: string[] = providerModels && read !== null && providers.length > 0
           ? offeredModels(options.models, providers) : options.models;
         this.optionCompleteness.set(id, complete);
         return { models, efforts: options.efforts, ...(options.names ? { names: options.names } : {}) };
@@ -966,9 +961,8 @@ export class Engine extends EventEmitter {
   private async readModelEfforts(id: string, model: string, models: string[]): Promise<string[] | null> {
     if (!models.includes(model)) return null;
     for (const l of ((await this.agents?.logins()) ?? []).filter((x) => x.account === id)) {
-      const connector = await this.agents!.resolve(l.connector);
       await this.agents!.ensureProbeDir(l);
-      const options = await listOptions({ connector, login: l, spawn: spawnFor(l.osUser), model, models, allowUnknownIdentity: true }).catch(() => null);
+      const options = await this.agents!.options(l, { model, models, allowUnknownIdentity: true }).catch(() => null);
       if (options) return options.efforts;
     }
     return null;
@@ -1007,7 +1001,6 @@ export class Engine extends EventEmitter {
       db,
       project: loaded.project!,
       defs: loaded,
-      user: this.settings.protectedMode ? protectedUser : appUser,
       development: this.opts.development ?? false,
       settings: this.settings,
       pools: this.pools,
@@ -1146,7 +1139,7 @@ export class Engine extends EventEmitter {
   }
 
   private createOptions(): CreateOptions {
-    return { accounts: this.accounts, protectedMode: this.settings.protectedMode, templates: this.opts.templates, ...(this.opts.admin ? { admin: this.opts.admin } : {}) };
+    return { accounts: this.accounts, templates: this.opts.templates };
   }
 
   projectManagers(except?: string): ProjectManagerIdentity[] {
@@ -1271,7 +1264,7 @@ export class Engine extends EventEmitter {
         this.setCreating(id, { step: creation.step, error: null });
         return;
       }
-      const findings = await finishProject(dir, this.createOptions());
+      const findings = await finishProject(dir);
       this.setCreating(id, null);
       for (const f of findings) {
         const body = `${f.path} can be read by other users; run: ${f.fix.join(" ")}`;
@@ -1334,7 +1327,6 @@ export class Engine extends EventEmitter {
       if (failures.length > 0) throw new Error(failures.join("; "));
       await p.executor.close();
       executorClosed = true;
-      if (p.ctx.user !== appUser) await removeProjectWorkdirs(p.ctx.user, p.ctx.dir);
       p.ctx.db.close();
       dbClosed = true;
       stagedDir = join(homePaths(this.opts.home).projects, `.delete-${id}-${randomUUID()}`);
@@ -1364,48 +1356,6 @@ export class Engine extends EventEmitter {
     if (stagedFolder !== null) await removeStagedProjectFolder(stagedFolder).catch((error: unknown) => failures.push(`project folder ${stagedFolder!.staged}: ${(error as Error).message}`));
     if (stagedDir !== null) await rm(stagedDir, { recursive: true, force: true }).catch((error: unknown) => failures.push(`project data ${stagedDir!}: ${(error as Error).message}`));
     if (failures.length > 0) throw new Error(`Project ${id} was deleted, but its staged data could not be removed: ${failures.join("; ")}`);
-  }
-
-  async setProtectedMode(on: boolean, removeUser = false): Promise<void> {
-    if (!this.opts.admin) throw new Error("protected mode needs the admin prompt");
-    const executors = [...this.projects.values()].map((p) => p.executor);
-    for (const executor of executors) for (const job of executor.jobs()) if (job.state === "running" || job.state === "waiting") await executor.pause(job.id);
-    const end = Date.now() + 30 * 60_000;
-    while (executors.some((e) => e.jobs().some((j) => j.state === "running"))) {
-      if (Date.now() > end) throw new Error("jobs did not pause within 30 minutes");
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    const dirs = [...this.projects.values()].map((p) => p.ctx.dir);
-    const exists = await protectedUserExists();
-    if (!on && removeUser && exists) await this.protectedTraverse(true);
-    const script = protectedModeScript(on, dirs, { createUser: !exists, removeUser });
-    if (script !== "") await this.opts.admin(script);
-    if (on) await this.protectedTraverse();
-    await this.withConfiguration(async () => {
-      const settings: Settings = { ...this.settings, protectedMode: on };
-      this.configuration.write({ settings });
-      this.settings = settings;
-      for (const { ctx } of this.projects.values()) {
-        ctx.settings = this.settings;
-        ctx.user = on ? protectedUser : appUser;
-      }
-    });
-    await this.nodeTests.reset();
-  }
-
-  private async protectedTraverse(remove = false): Promise<void> {
-    const home = (await baseEnv(appUser)).HOME!;
-    const targets = [join(homePaths(this.opts.home).adapters, "version")];
-    for (const connector of new Set(this.accounts.accounts.flatMap((a) => (a.kind === "model" ? [a.connector] : [])))) {
-      const resolved = await this.agents?.resolve(connector).catch(() => null);
-      if (!resolved) continue;
-      targets.push(resolved.harnessPath, await realpath(resolved.harnessPath));
-    }
-    for (const target of new Set(targets)) {
-      const rel = relative(home, target);
-      if (rel === "" || rel.startsWith("..")) continue;
-      await applyTraverseAcls(target, protectedUser, home, remove);
-    }
   }
 
   private setupEnded(id: string, state: JobState): void {

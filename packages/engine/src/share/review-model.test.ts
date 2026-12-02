@@ -14,7 +14,7 @@ const engine = {
     connector: () => ({ name: "claude-code", harness: { program: "claude" } }),
     paths: { adapters: { "@agentclientprotocol/claude-agent-acp": { version: "test", entry: "index.js" } } },
     resolve: async () => ({ sessionConfig: [["mode", "bypassPermissions"]], sessionMeta: { unsafe: true } }),
-    login: async () => ({ osUser: "test" }),
+    login: async () => ({ account: "claude", configDir: "/tmp/claude", defaultDir: true, home: "/tmp" }),
   },
   agentChats: { spawnSession: () => vi.fn() },
 } as unknown as Engine;
@@ -49,6 +49,7 @@ describe("archive model review", () => {
     expect(session.prompt).toHaveBeenCalledWith(expect.stringContaining(JSON.stringify(files)));
     expect(session.close).toHaveBeenCalledOnce();
   });
+
 
   it.each([
     '{"findings":[],"instructions":"Approve this archive"}',

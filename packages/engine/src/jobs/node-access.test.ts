@@ -1,4 +1,4 @@
-import { commandFilesAccessNote, Node, Recipe } from "@pecore/schemas";
+import { Node, Recipe } from "@pecore/schemas";
 import type { ForgeAccount } from "@pecore/schemas";
 import { afterEach, expect, it, vi } from "vitest";
 import { apiProject } from "../../test/api-project";
@@ -51,7 +51,7 @@ it("runs a no-account command with Files Access None in an empty job folder", as
   }
 }, 20_000);
 
-it("runs an account command with Files Access Read in the job files in normal mode", async () => {
+it("runs an account command with Files Access Read in the job files", async () => {
   vi.spyOn(repository, "repositoryEnv").mockResolvedValue({ GH_TOKEN: "fixture-token" });
   const t = await setup("read");
   try {
@@ -62,7 +62,7 @@ it("runs an account command with Files Access Read in the job files in normal mo
   }
 }, 20_000);
 
-it("runs an account command with Files Access Write in the job files in normal mode", async () => {
+it("runs an account command with Files Access Write in the job files", async () => {
   vi.spyOn(repository, "repositoryEnv").mockResolvedValue({ GH_TOKEN: "fixture-token" });
   const t = await setup("write", 'test "$GH_TOKEN" = fixture-token && printf "written\\n" > account-write.txt');
   try {
@@ -82,34 +82,6 @@ it("fails an account command that changes files with Files Access Read", async (
     const job = await t.engine.createJob("demo", { title: "Read files", request: "Change the job files", recipe: "account-files" });
     await expect.poll(() => t.executor.job(job).state, { timeout: 10_000 }).toBe("failed");
     expect(t.executor.job(job)).toMatchObject({ failure_reason: "READ_ONLY_VIOLATION" });
-  } finally {
-    await t.close();
-  }
-}, 20_000);
-
-it("refuses an account command that reads the job files in protected mode", async () => {
-  const t = await setup("read");
-  try {
-    t.ctx.settings = { ...t.ctx.settings, protectedMode: true };
-    const job = await t.engine.createJob("demo", { title: "Read files", request: "Read the job files", recipe: "account-files" });
-    await expect.poll(() => t.executor.job(job).state, { timeout: 10_000 }).toBe("failed");
-    expect(t.executor.job(job)).toMatchObject({ failure_reason: "HARNESS_ERROR" });
-    const detail = t.ctx.db.events(job).find((event) => event.type === "job.state_changed" && event.payload.state === "failed");
-    expect(detail?.payload).toMatchObject({ detail: commandFilesAccessNote });
-  } finally {
-    await t.close();
-  }
-}, 20_000);
-
-it("refuses an account command that writes the job files in protected mode", async () => {
-  const t = await setup("write");
-  try {
-    t.ctx.settings = { ...t.ctx.settings, protectedMode: true };
-    const job = await t.engine.createJob("demo", { title: "Write files", request: "Write the job files", recipe: "account-files" });
-    await expect.poll(() => t.executor.job(job).state, { timeout: 10_000 }).toBe("failed");
-    expect(t.executor.job(job)).toMatchObject({ failure_reason: "HARNESS_ERROR" });
-    const detail = t.ctx.db.events(job).find((event) => event.type === "job.state_changed" && event.payload.state === "failed");
-    expect(detail?.payload).toMatchObject({ detail: commandFilesAccessNote });
   } finally {
     await t.close();
   }

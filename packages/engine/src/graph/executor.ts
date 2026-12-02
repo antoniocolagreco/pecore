@@ -3,8 +3,7 @@ import { basename, join } from "node:path";
 import { monotonicFactory } from "ulid";
 import type { Usage } from "@pecore/agents";
 import type { AgentSession, AgentNode, Artifact, ArtifactType, CodeReviewArtifact, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
-import { artifactContentProblem, artifactTypes, accountEnabled, commandAccountFilesConflict, commandFilesAccessNote, defaultAgentId, hasCommandAccount, isHumanNode, nodeChangesFiles, Recipe } from "@pecore/schemas";
-import { spawnFor } from "../accounts/agents";
+import { artifactContentProblem, artifactTypes, accountEnabled, defaultAgentId, hasCommandAccount, isHumanNode, nodeChangesFiles, Recipe } from "@pecore/schemas";
 import type { AgentServices } from "../accounts/agents";
 import { knowledgeClosure } from "../definitions/knowledge";
 import type { Definitions } from "../definitions/load";
@@ -23,7 +22,7 @@ import type { CommandInput, CommandRun } from "../runners/command";
 import { identityOk, ToolAuthError } from "../runners/forge-env";
 import { humanArtifacts, humanItem, humanResult, subjectHash } from "../runners/human";
 import { paramsWithDefaults } from "../runners/placeholders";
-import { appUser, killJobProcesses, signalGroup, stopGroup } from "../runners/process";
+import { killJobProcesses, signalGroup, stopGroup } from "../runners/process";
 import { enoughDisk } from "../scheduler/disk";
 import type { Pools } from "../scheduler/pools";
 import type { NewEvent, ProjectDb } from "../store/project-db";
@@ -81,7 +80,6 @@ type NodeRunRow = {
   files_hash_after: string | null;
   git_before: string | null;
   pgid: number | null;
-  os_user: string | null;
 };
 
 export type ProjectContext = {
@@ -91,7 +89,6 @@ export type ProjectContext = {
   db: ProjectDb;
   project: Project;
   defs: Definitions;
-  user: string;
   development?: boolean;
   settings: Settings;
   pools: Pools;
@@ -128,7 +125,6 @@ type QuestionSubject = AgentQuestion & {
   questionTree: string;
   git: GitRecord;
   profile: AgentProfile;
-  osUser: string;
   connector: string;
   retries: number;
 };
@@ -156,7 +152,7 @@ export class JobExecutor {
   private readonly locks = new Map<string, Promise<void>>();
   private readonly pauseRequested = new Set<string>();
   private readonly stopRequested = new Set<string>();
-  private readonly running = new Map<string, { pgid: number; user: string } | null>();
+  private readonly running = new Map<string, number | null>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly networkFailures = new Map<string, number>();
   private closing = false;
@@ -212,7 +208,7 @@ export class JobExecutor {
     if (isFinal(state)) void this.services.down(jobId).catch(log);
   }
 
-  private setRun(jobId: string, nodeRunId: string, state: "waiting" | "running" | "interrupted", reason: WaitingReason | null, extra: { queueItemId?: string; pgid?: number; osUser?: string; resetAt?: number } = {}): void {
+  private setRun(jobId: string, nodeRunId: string, state: "waiting" | "running" | "interrupted", reason: WaitingReason | null, extra: { queueItemId?: string; pgid?: number; resetAt?: number } = {}): void {
     this.ctx.db.append([{ jobId, type: "node_run.state_changed", payload: { nodeRunId, state, waitingReason: reason, ...extra } }]);
     this.ctx.changed(jobId);
   }
@@ -368,7 +364,7 @@ export class JobExecutor {
     }
     const base = await this.freshBase(job);
     if (base === null) return false;
-    const wd: string = await addWorktree(this.ctx.user, this.ctx.dir, job.id, base);
+    const wd: string = await addWorktree(this.ctx.dir, job.id, base);
     this.setState(job.id, "running", null);
     await this.copyAttachments(job.id, wd);
     return true;
@@ -410,7 +406,7 @@ export class JobExecutor {
   }
 
   private async finish(job: JobRow, state: "succeeded" | "not_delivered" | "failed", reason: string | null): Promise<void> {
-    if (state !== "failed") await removeWorktree(this.ctx.user, this.ctx.dir, workdirOf(this.ctx.dir, job.id));
+    if (state !== "failed") await removeWorktree(this.ctx.dir, workdirOf(this.ctx.dir, job.id));
     if (state !== "failed") await this.copyToFolder(job);
     this.setState(job.id, state, reason);
     this.ctx.notify({ kind: "job-finished", title: job.title, body: `${state}${reason ? `: ${reason}` : ""}`, jobId: job.id });
@@ -529,9 +525,9 @@ export class JobExecutor {
         this.ctx.changed(jobId);
         return;
       }
-      const worktrees = await gitWork(this.ctx.user, this.ctx.dir, [`--git-dir=${repo}`, "worktree", "list", "--porcelain"]);
+      const worktrees = await gitWork(this.ctx.dir, [`--git-dir=${repo}`, "worktree", "list", "--porcelain"]);
       if (!worktrees.includes(`worktree ${workdirOf(this.ctx.dir, jobId)}\n`)) {
-        const wd: string = await recreateWorktree(this.ctx.user, this.ctx.dir, jobId);
+        const wd: string = await recreateWorktree(this.ctx.dir, jobId);
         await this.copyAttachments(jobId, wd);
       }
       this.ctx.db.append([changed, ...(job.archived ? [{ jobId, type: "job.unarchived" as const, payload: {} }] : [])]);
@@ -669,7 +665,7 @@ export class JobExecutor {
     if (deadline !== undefined && Date.now() >= deadline) {
       const question = node.kind === "agent" ? this.agentQuestion(job.id, run.id) : null;
       if (question) {
-        await undoInterrupted(this.ctx.user, wd, job.id, question.subject.git, question.subject.filesHash);
+        await undoInterrupted(wd, job.id, question.subject.git, question.subject.filesHash);
         if (run.queue_item_id) this.ctx.db.append([{ jobId: job.id, type: "queue.resolved", payload: { itemId: run.queue_item_id, state: "cancelled", choice: null, note: null } }]);
       }
       this.complete(job.id, run.id, "timeout", null, null, []);
@@ -684,7 +680,7 @@ export class JobExecutor {
 
     const question = node.kind === "agent" ? this.agentQuestion(job.id, run.id) : null;
     const continuation: (QuestionSubject & AgentContinuation) | null = question?.answer != null ? { ...question.subject, answer: question.answer } : null;
-    const before: string = continuation?.filesHash ?? await filesHash(this.ctx.user, wd);
+    const before: string = continuation?.filesHash ?? await filesHash(wd);
     if (recipeNode.requires.length > 0 && !this.requiresMet(job.id, recipe, run.node, before, nodes)) {
       this.complete(job.id, run.id, "stale", before, before, []);
       return true;
@@ -696,10 +692,6 @@ export class JobExecutor {
       const show: Artifact[] = humanArtifacts(node, this.latestDiff(job.id), this.readArtifacts(job.id, recipeNode.reads).map(({ artifact }) => artifact));
       const item = humanItem(run.id, run.node, node, show, before, question, { title: request.title, request: request.request });
       this.waitForHuman(job, run, item, `${run.node} waits for your ${node.interface === "decision" ? "decision" : "review"}`);
-      return false;
-    }
-    if (node.kind === "command" && commandAccountFilesConflict(node, this.ctx.settings.protectedMode)) {
-      this.fail(job, run.id, "HARNESS_ERROR", commandFilesAccessNote);
       return false;
     }
     let repository: ForgeAccount | undefined;
@@ -767,7 +759,7 @@ export class JobExecutor {
       const attempts: number = (continuation?.retries ?? node.retry) + 1;
       for (let attempt = 0; attempt < attempts; attempt++) {
         const resumed: (QuestionSubject & AgentContinuation) | null = attempt === 0 ? continuation : null;
-        const attemptGit: GitRecord = await recordGit(this.ctx.user, wd, job.id);
+        const attemptGit: GitRecord = await recordGit(wd, job.id);
         const git: GitRecord = resumed?.git ?? attemptGit;
         this.ctx.db.append([{ jobId: job.id, type: "node_run.git_recorded", payload: { nodeRunId: run.id, ...attemptGit } }]);
         const now: number = Date.now();
@@ -780,15 +772,14 @@ export class JobExecutor {
           deadline = Math.min(Number.MAX_SAFE_INTEGER, now + wait.timeoutSec * 1000);
           startingWait.push({ jobId: job.id, type: "node_run.wait_started", payload: { nodeRunId: run.id, deadline } });
         }
-        const osUser: string = repository ? appUser : this.ctx.user;
-        this.setRun(job.id, run.id, "running", null, { osUser });
+        this.setRun(job.id, run.id, "running", null, {});
         const attemptId = ulid();
         this.ctx.db.append([
           ...startingWait,
           {
             jobId: job.id,
             type: "attempt.started",
-            payload: { attemptId, nodeRunId: run.id, profile: profile?.profile ?? null, connector: profile ? (this.ctx.agents!.account(profile.account)?.connector ?? null) : null, harnessVersion: null, connectorVersion: null, account: profile?.account ?? null, osUser, ...(agentSession && { agentId, agentSession }) },
+            payload: { attemptId, nodeRunId: run.id, profile: profile?.profile ?? null, connector: profile ? (this.ctx.agents!.account(profile.account)?.connector ?? null) : null, harnessVersion: null, connectorVersion: null, account: profile?.account ?? null, ...(agentSession && { agentId, agentSession }) },
           },
         ]);
         const context = this.placeholderContext(this.job(job.id));
@@ -802,10 +793,10 @@ export class JobExecutor {
           ...(diff ? [{ artifact: diff, node: null }] : []),
           ...read,
         ].map(({ artifact, node: from }) => ({ type: artifact.type as ArtifactType, content: this.ctx.db.requireArtifact(artifact).toString("utf8"), from }));
-        const onStart = (pgid: number, user: string) => {
-          this.running.set(job.id, { pgid, user });
-          if (this.stopRequested.has(job.id) || this.closing) void stopGroup(user, pgid);
-          this.setRun(job.id, run.id, "running", null, { pgid, osUser: user });
+        const onStart = (pgid: number) => {
+          this.running.set(job.id, pgid);
+          if (this.stopRequested.has(job.id) || this.closing) void stopGroup(pgid);
+          this.setRun(job.id, run.id, "running", null, { pgid });
         };
         this.running.set(job.id, null);
         const result: Attempt =
@@ -818,7 +809,6 @@ export class JobExecutor {
                 nodeDir: this.ctx.defs.nodeDir,
                 sidecars,
                 params: paramsWithDefaults(node.params, recipeNode.params),
-                user: this.ctx.user,
                 workdir: wd,
                 context,
                 inputs: commandInputs,
@@ -846,7 +836,7 @@ export class JobExecutor {
         }
         if (deadline !== undefined && Date.now() >= deadline) {
           end("timeout");
-          await undoInterrupted(this.ctx.user, wd, job.id, git, before);
+          await undoInterrupted(wd, job.id, git, before);
           this.complete(job.id, run.id, "timeout", before, before, []);
           return true;
         }
@@ -857,10 +847,9 @@ export class JobExecutor {
             nodeRunId: run.id,
             node: run.node,
             filesHash: before,
-            questionTree: await filesHash(this.ctx.user, wd),
+            questionTree: await filesHash(wd),
             git,
             profile: profile!,
-            osUser: this.ctx.user,
             connector: this.ctx.agents!.account(profile!.account)!.connector,
             retries: attempts - attempt - 1,
           };
@@ -871,7 +860,7 @@ export class JobExecutor {
         }
         if (result.kind === "waiting") {
           end(result.reason);
-          await undoInterrupted(this.ctx.user, wd, job.id, attemptGit, resumed?.questionTree ?? before);
+          await undoInterrupted(wd, job.id, attemptGit, resumed?.questionTree ?? before);
           if (result.reason === "network") {
             if (repository && !(await identityOk(repository))) this.waitAuth(job, run.id, repository.id);
             else {
@@ -885,7 +874,7 @@ export class JobExecutor {
           } else if (result.reason === "auth" && result.authAccount) {
             this.waitAuth(job, run.id, result.authAccount, false);
           } else if (result.reason === "auth") {
-            this.ctx.db.append([{ jobId: job.id, type: "node_run.state_changed", payload: { nodeRunId: run.id, state: "waiting", waitingReason: "auth", auth: { account: profile!.account, osUser: this.ctx.user, kind: "harness" } } }]);
+            this.ctx.db.append([{ jobId: job.id, type: "node_run.state_changed", payload: { nodeRunId: run.id, state: "waiting", waitingReason: "auth", auth: { account: profile!.account, kind: "harness" } } }]);
             this.setState(job.id, "waiting", "auth");
             this.ctx.notify({ kind: "login", title: job.title, body: `the login of ${profile!.account} expired or does not match`, jobId: job.id });
           } else {
@@ -897,7 +886,7 @@ export class JobExecutor {
         this.networkFailures.delete(run.id);
         if (result.kind === "failed") {
           end(result.reason);
-          await undoInterrupted(this.ctx.user, wd, job.id, git, before);
+          await undoInterrupted(wd, job.id, git, before);
           if (attempt + 1 < attempts && result.reason !== "INVALID_OUTPUT" && !("retry" in result && result.retry === false)) continue;
           this.saveArtifact(job.id, runDir, "log", result.log, before, "log");
           this.fail(job, run.id, result.reason, result.reason === "AGENT_UNAVAILABLE" ? result.log : undefined);
@@ -906,11 +895,11 @@ export class JobExecutor {
         const pending: boolean = wait !== undefined && result.outcome === "pending";
         if (!pending) end(result.outcome);
         if (result.quotaRejected && profile) this.ctx.agents!.coolDown(profile.account, "quota", result.quotaRejected.resetAt);
-        await deleteScratch(this.ctx.user, wd, node.scratchPaths, before);
-        const after = await filesHash(this.ctx.user, wd);
+        await deleteScratch(wd, node.scratchPaths, before);
+        const after = await filesHash(wd);
         if (!nodeChangesFiles(node) && after !== before) {
           if (pending) end(result.outcome);
-          await restoreState(this.ctx.user, wd, before);
+          await restoreState(wd, before);
           this.fail(job, run.id, "READ_ONLY_VIOLATION");
           return false;
         }
@@ -942,7 +931,7 @@ export class JobExecutor {
             return false;
           }
           if (o.type === "sha") {
-            const tree: string = (await gitWork(this.ctx.user, wd, ["rev-parse", `${content}^{tree}`])).trim();
+            const tree: string = (await gitWork(wd, ["rev-parse", `${content}^{tree}`])).trim();
             if (tree !== before) {
               this.fail(job, run.id, "READ_ONLY_VIOLATION");
               return false;
@@ -952,7 +941,7 @@ export class JobExecutor {
           artifacts.push(this.saveArtifact(job.id, runDir, o.type, content, after));
         }
         if (nodeChangesFiles(node)) {
-          const diff = await gitWork(this.ctx.user, wd, ["diff", job.base, after]);
+          const diff = await gitWork(wd, ["diff", job.base, after]);
           artifacts.push(this.saveArtifact(job.id, runDir, "diff", diff, after));
         }
         this.complete(job.id, run.id, result.outcome, before, after, artifacts);
@@ -983,7 +972,7 @@ export class JobExecutor {
 
   private waitAuth(job: JobRow, nodeRunId: string, account: string, retry = true): void {
     const delay: number | undefined = retry ? this.backoff(nodeRunId) : undefined;
-    this.ctx.db.append([{ jobId: job.id, type: "node_run.state_changed", payload: { nodeRunId, state: "waiting", waitingReason: "auth", ...(delay === undefined ? {} : { resetAt: Date.now() + delay }), auth: { account, osUser: appUser, kind: "tool" } } }]);
+    this.ctx.db.append([{ jobId: job.id, type: "node_run.state_changed", payload: { nodeRunId, state: "waiting", waitingReason: "auth", ...(delay === undefined ? {} : { resetAt: Date.now() + delay }), auth: { account, kind: "tool" } } }]);
     this.setState(job.id, "waiting", "auth");
     this.ctx.notify({ kind: "login", title: job.title, body: `the login of ${account} expired or does not match`, jobId: job.id });
     if (delay !== undefined) this.timers.set(job.id, setTimeout(() => void this.retryWait(job.id, nodeRunId, "auth"), delay));
@@ -991,13 +980,13 @@ export class JobExecutor {
 
   private resumeSession(run: NodeRunRow, agentId: string, session: Exclude<AgentSession, "new">, profile: string, connector: string): string | null {
     const attempts = this.ctx.db.db.prepare<[string, string], {
-      profile: string; connector: string; os_user: string; agent_session: AgentSession | null; session_id: string; state: string; node: string; node_run_id: string; end_reason: string | null;
-    }>(`SELECT a.profile, a.connector, a.os_user, a.agent_session, a.session_id, n.state, n.node, a.node_run_id, a.end_reason
+      profile: string; connector: string; agent_session: AgentSession | null; session_id: string; state: string; node: string; node_run_id: string; end_reason: string | null;
+    }>(`SELECT a.profile, a.connector, a.agent_session, a.session_id, n.state, n.node, a.node_run_id, a.end_reason
         FROM attempts a JOIN node_runs n ON a.node_run_id = n.id
         WHERE n.job_id = ? AND a.agent_id = ? AND a.session_id IS NOT NULL
         ORDER BY a.id DESC`).iterate(run.job_id, agentId);
     for (const attempt of attempts) {
-      if (attempt.profile !== profile || attempt.connector !== connector || attempt.os_user !== this.ctx.user) return null;
+      if (attempt.profile !== profile || attempt.connector !== connector) return null;
       if (attempt.agent_session !== session) continue;
       if (attempt.node_run_id === run.id) {
         if (run.wait_deadline_at !== null && attempt.end_reason === "pending") return attempt.session_id;
@@ -1020,7 +1009,7 @@ export class JobExecutor {
     );
   }
 
-  async releaseAuth(account: string, osUser: string | null): Promise<void> {
+  async releaseAuth(account: string): Promise<void> {
     for (const job of this.jobs()) {
       if (job.waiting_reason !== "auth") continue;
       if (job.state === "queued" && this.ctx.project.repo?.account === account) {
@@ -1030,8 +1019,8 @@ export class JobExecutor {
       }
       if (job.state !== "waiting") continue;
       const run = this.runs(job.id).find((r) => r.state === "waiting" && r.waiting_reason === "auth");
-      const row = run ? (this.ctx.db.db.prepare("SELECT auth_account, auth_os_user FROM node_runs WHERE id = ?").get(run.id) as { auth_account: string | null; auth_os_user: string | null }) : null;
-      if (row?.auth_account === account && (osUser === null || row.auth_os_user === osUser)) await this.release(job.id, ["auth"]);
+      const row = run ? (this.ctx.db.db.prepare("SELECT auth_account FROM node_runs WHERE id = ?").get(run.id) as { auth_account: string | null }) : null;
+      if (row?.auth_account === account) await this.release(job.id, ["auth"]);
     }
   }
 
@@ -1060,13 +1049,13 @@ export class JobExecutor {
     profile: AgentProfile,
     attemptId: string,
     agent: { id: string; session: AgentSession },
-    x: { wd: string; context: CommandRun["context"]; inputs: AgentInput[]; onStart: (pgid: number, user: string) => void; env: Record<string, string>; continuation: (QuestionSubject & AgentContinuation) | null; sidecars: CommandRun["sidecars"]; knowledge: JobDefinitions["knowledgeByStep"]; deadline: number | undefined },
+    x: { wd: string; context: CommandRun["context"]; inputs: AgentInput[]; onStart: (pgid: number) => void; env: Record<string, string>; continuation: (QuestionSubject & AgentContinuation) | null; sidecars: CommandRun["sidecars"]; knowledge: JobDefinitions["knowledgeByStep"]; deadline: number | undefined },
   ): Promise<Attempt> {
     const agents = this.ctx.agents!;
     const account = agents.account(profile.account);
     if (!account) return { kind: "failed", reason: "AGENT_UNAVAILABLE", retry: false, log: `Model account ${profile.account} is unavailable.` };
-    if (x.continuation && (x.continuation.osUser !== this.ctx.user || x.continuation.connector !== account.connector)) {
-      return { kind: "failed", reason: "HARNESS_ERROR", retry: false, log: "the project user or connector changed while the question was open" };
+    if (x.continuation && x.continuation.connector !== account.connector) {
+      return { kind: "failed", reason: "HARNESS_ERROR", retry: false, log: "the connector changed while the question was open" };
     }
     let connector;
     try {
@@ -1078,7 +1067,7 @@ export class JobExecutor {
     if (login.state.state === "logged_out") {
       return { kind: "failed", reason: "AGENT_UNAVAILABLE", retry: false, log: `Log in to ${account.connector} with account ${account.id}.` };
     }
-    const spawn = spawnFor(this.ctx.user, { ...x.env, PECORE_JOB_ID: job.id });
+    const spawn = agents.acpSpawn(login, { ...x.env, PECORE_JOB_ID: job.id });
     const resumeId: string | null = agent.session !== "new" && !x.continuation
       ? this.resumeSession(run, agent.id, agent.session, profile.profile, account.connector) : null;
     const attachments: string[] = await this.copyAttachments(job.id, x.wd);
@@ -1092,7 +1081,6 @@ export class JobExecutor {
       nodeDir: this.ctx.defs.nodeDir,
       sidecars: x.sidecars,
       params: paramsWithDefaults(node.params, recipeNode.params),
-      user: this.ctx.user,
       workdir: x.wd,
       context: x.context,
       inputs: x.inputs,
@@ -1110,7 +1098,7 @@ export class JobExecutor {
       continuation: x.continuation ?? undefined,
       timeoutMs: node.timeoutSec * 1000,
       waitDeadline: x.deadline,
-      onStart: (pgid) => x.onStart(pgid, this.ctx.user),
+      onStart: (pgid) => x.onStart(pgid),
       onSession: (sessionId, resumed) => this.ctx.db.append([{ jobId: job.id, type: "attempt.session_started", payload: { attemptId, sessionId, resumed } }]),
       onRaw: log,
     }).finally(async () => { await tracker?.close(); });
@@ -1131,7 +1119,7 @@ export class JobExecutor {
     const paths: string[] = [];
     for (const artifact of created?.payload.attachments ?? []) {
       const path: string = `.pecore/attachments/${basename(artifact.name)}`;
-      await writeFileAs(this.ctx.user, wd, path, this.ctx.db.requireArtifact(artifact));
+      await writeFileAs(wd, path, this.ctx.db.requireArtifact(artifact));
       paths.push(path);
     }
     return paths;
@@ -1151,7 +1139,7 @@ export class JobExecutor {
   }
 
   private async interrupt(jobId: string, nodeRunId: string, git: GitRecord | null, before: string | null): Promise<void> {
-    if (git && before) await undoInterrupted(this.ctx.user, workdirOf(this.ctx.dir, jobId), jobId, git, before);
+    if (git && before) await undoInterrupted(workdirOf(this.ctx.dir, jobId), jobId, git, before);
     this.setRun(jobId, nodeRunId, "interrupted", null);
   }
 
@@ -1205,7 +1193,7 @@ export class JobExecutor {
       const pending: boolean = this.runs(jobId).some((run) => run.id === subject.nodeRunId && run.state === "waiting" && run.queue_item_id === itemId);
       if (!pending) throw new Error("the item changed or was resolved");
       if (node.interface !== "decision" && choice === "approved") {
-        const current: string = await filesHash(this.ctx.user, workdirOf(this.ctx.dir, jobId));
+        const current: string = await filesHash(workdirOf(this.ctx.dir, jobId));
         if (current !== subject.filesHash) {
           this.ctx.db.append([{ jobId, type: "queue.resolved", payload: { itemId, state: "cancelled", choice: null, note: "The reviewed content changed." } }]);
           this.complete(jobId, subject.nodeRunId, "stale", subject.filesHash, current, []);
@@ -1254,8 +1242,8 @@ export class JobExecutor {
   async stop(jobId: string): Promise<void> {
     this.stopRequested.add(jobId);
     const proc = this.running.get(jobId);
-    if (proc) await stopGroup(proc.user, proc.pgid);
-    await killJobProcesses(this.ctx.user, jobId);
+    if (proc) await stopGroup(proc);
+    await killJobProcesses(jobId);
     await this.exclusive(jobId, async () => {
       this.stopRequested.delete(jobId);
       const t = this.timers.get(jobId);
@@ -1281,8 +1269,8 @@ export class JobExecutor {
       if (job.state !== "failed" && job.state !== "stopped") throw new Error(`job ${jobId} is ${job.state}`);
       if (job.archived) throw new Error(`job ${jobId} is archived`);
       const wd = workdirOf(this.ctx.dir, jobId);
-      const exists = await gitWork(this.ctx.user, this.ctx.dir, [`--git-dir=${join(this.ctx.dir, "repo.git")}`, "worktree", "list", "--porcelain"]);
-      if (!exists.includes(`worktree ${wd}\n`)) await recreateWorktree(this.ctx.user, this.ctx.dir, jobId);
+      const exists = await gitWork(this.ctx.dir, [`--git-dir=${join(this.ctx.dir, "repo.git")}`, "worktree", "list", "--porcelain"]);
+      if (!exists.includes(`worktree ${wd}\n`)) await recreateWorktree(this.ctx.dir, jobId);
       await this.copyAttachments(jobId, wd);
       this.setState(jobId, "running", null, "resume");
     }));
@@ -1294,11 +1282,11 @@ export class JobExecutor {
       const runs: NodeRunRow[] = this.runs(job.id);
       const open: NodeRunRow[] = runs.filter((r) => r.state === "running");
       for (const r of open) {
-        if (r.pgid !== null && r.os_user !== null) await signalGroup(r.os_user, r.pgid, "KILL");
+        if (r.pgid !== null) await signalGroup(r.pgid, "KILL");
         const git = r.git_before ? (JSON.parse(r.git_before) as GitRecord) : null;
         const question = this.agentQuestion(job.id, r.id);
         if (question?.answer != null && git) {
-          await undoInterrupted(this.ctx.user, workdirOf(this.ctx.dir, job.id), job.id, git, question.subject.questionTree).then(
+          await undoInterrupted(workdirOf(this.ctx.dir, job.id), job.id, git, question.subject.questionTree).then(
             () => this.setRun(job.id, r.id, "waiting", "concurrency"),
             () => this.setRun(job.id, r.id, "interrupted", null),
           );
@@ -1320,7 +1308,7 @@ export class JobExecutor {
     await this.exclusive(jobId, async () => {
       const job = this.job(jobId);
       if (!isFinal(job.state)) throw new Error(`job ${jobId} is ${job.state}`);
-      await removeWorktree(this.ctx.user, this.ctx.dir, workdirOf(this.ctx.dir, jobId));
+      await removeWorktree(this.ctx.dir, workdirOf(this.ctx.dir, jobId));
       this.ctx.db.append([{ jobId, type: "job.archived", payload: {} }]);
       this.ctx.changed(jobId);
     });
@@ -1332,8 +1320,8 @@ export class JobExecutor {
       if (!isFinal(job.state)) throw new Error(`job ${jobId} is ${job.state}; stop it first`);
       const live = this.children(jobId).filter((c) => !isFinal(c.state));
       if (live.length > 0) throw new Error(`job ${jobId} has children that are not finished: ${live.map((c) => c.id).join(", ")}`);
-      await removeWorktree(this.ctx.user, this.ctx.dir, workdirOf(this.ctx.dir, jobId));
-      await gitWork(this.ctx.user, this.ctx.dir, [`--git-dir=${join(this.ctx.dir, "repo.git")}`, "update-ref", "-d", `refs/heads/${jobBranch(jobId)}`]).catch(() => "");
+      await removeWorktree(this.ctx.dir, workdirOf(this.ctx.dir, jobId));
+      await gitWork(this.ctx.dir, [`--git-dir=${join(this.ctx.dir, "repo.git")}`, "update-ref", "-d", `refs/heads/${jobBranch(jobId)}`]).catch(() => "");
       await this.services.down(jobId);
       const db = this.ctx.db.db;
       db.transaction(() => {
@@ -1365,8 +1353,8 @@ export class JobExecutor {
     this.closing = true;
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
-    const procs = [...this.running.values()].filter((p): p is { pgid: number; user: string } => p !== null);
-    await Promise.all(procs.map((p) => stopGroup(p.user, p.pgid)));
+    const procs = [...this.running.values()].filter((p): p is number => p !== null);
+    await Promise.all(procs.map((pgid) => stopGroup(pgid)));
     await Promise.all([...this.locks.values()]);
     await this.services.stopAll().catch((e: unknown) => console.error("services:", e));
   }

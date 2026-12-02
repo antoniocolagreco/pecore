@@ -1,13 +1,13 @@
 import { readdir, stat } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { join } from "node:path";
-import { appUser, baseEnv } from "../runners/process";
+import { baseEnv } from "../runners/process";
 
 export type HomeFinding = { path: string; mode: number; fix: string[] };
 
 export async function checkHome(home?: string): Promise<HomeFinding[]> {
   if (process.platform === "darwin") throw new Error("not supported on macOS yet");
-  const path = home ?? (await baseEnv(appUser)).HOME!;
+  const path = home ?? baseEnv().HOME!;
   const config = (home === undefined ? process.env.XDG_CONFIG_HOME : undefined) || join(path, ".config");
   const gh = (home === undefined ? process.env.GH_CONFIG_DIR : undefined) || join(config, "gh");
   const glab = (home === undefined ? process.env.GLAB_CONFIG_DIR : undefined) || join(config, "glab-cli");

@@ -95,9 +95,8 @@ export const EventBody = z.discriminatedUnion("type", [
       waitingReason: WaitingReason.nullable(),
       resetAt: z.number().nullable().optional(),
       queueItemId: z.string().nullable().optional(),
-      auth: z.object({ account: z.string(), osUser: z.string(), kind: AuthKind }).nullable().optional(),
+      auth: z.object({ account: z.string(), kind: AuthKind }).nullable().optional(),
       pgid: z.number().int().nullable().optional(),
-      osUser: z.string().nullable().optional(),
     }),
   ),
   ev(
@@ -119,7 +118,6 @@ export const EventBody = z.discriminatedUnion("type", [
       harnessVersion: z.string().nullable(),
       connectorVersion: z.string().nullable(),
       account: z.string().nullable(),
-      osUser: z.string(),
       agentId: z.string().optional(),
       agentSession: AgentSession.optional(),
     }),

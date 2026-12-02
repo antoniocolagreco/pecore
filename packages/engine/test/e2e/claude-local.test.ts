@@ -12,7 +12,7 @@ const real = process.env.PECORE_REAL === "1";
 const agentsRoot = fileURLToPath(new URL("../../../agents/", import.meta.url));
 const connectorsDir = fileURLToPath(new URL("../../../app/resources/connectors/", import.meta.url));
 
-describe.skipIf(!real)("phase 3 gate: local-only job with Claude Code, normal mode, existing login", () => {
+describe.skipIf(!real)("phase 3 gate: local-only job with Claude Code, existing login", () => {
   it("runs to its commit", async () => {
     const home = join(await tempDir(), "home");
     await mkdir(home, { recursive: true });

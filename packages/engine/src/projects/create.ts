@@ -6,16 +6,15 @@ import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { Project, accountEnabled } from "@pecore/schemas";
 import type { Accounts, ForgeAccount, ProjectInput } from "@pecore/schemas";
-import { protectedUser } from "../accounts/agents";
 import { homePaths, projectPaths } from "../home/layout";
-import { checkHome } from "../osuser/home-check";
-import type { HomeFinding } from "../osuser/home-check";
-import { projectAccessScript } from "../osuser/script";
+import { checkHome } from "../home/home-check";
+import type { HomeFinding } from "../home/home-check";
 import { forgeEnv } from "../runners/forge-env";
 import { appUser } from "../runners/process";
 import { ProjectDb } from "../store/project-db";
 import { gitApp, gitAppIn } from "../workdir/git-as";
 import { cloneRepo, createLocalRepo, deleteBranch, jobBranch } from "../workdir/repo";
+import { projectAccessScript } from "./access";
 import { loadForgeDefaults } from "./defaults";
 import { checkSafeProjectFolder } from "./folders";
 
@@ -25,7 +24,7 @@ export const setupJobId = "project-setup";
 
 export type CreationStep = 1 | 3 | 4 | 5 | 6;
 export type Creation = { step: CreationStep };
-export type CreateOptions = { accounts: Accounts; protectedMode: boolean; templates: string; admin?: (script: string) => Promise<void> };
+export type CreateOptions = { accounts: Accounts; templates: string };
 
 export class ProjectCreateError extends Error {
   constructor(
@@ -201,12 +200,7 @@ export async function repoCreated(dir: string, project: Project): Promise<void> 
   await writeCreation(dir, 4);
 }
 
-async function hasGroup(group: string): Promise<boolean> {
-  const { stdout } = await execFileP("id", ["-Gn"]);
-  return stdout.trim().split(/\s+/).includes(group);
-}
-
-export async function finishProject(dir: string, opts: CreateOptions): Promise<HomeFinding[]> {
+export async function finishProject(dir: string): Promise<HomeFinding[]> {
   const creation = (await readCreation(dir))!;
   let findings: HomeFinding[] = [];
   if (creation.step < 5) {
@@ -218,11 +212,8 @@ export async function finishProject(dir: string, opts: CreateOptions): Promise<H
     await writeCreation(dir, 5);
   }
   try {
-    const script = projectAccessScript(dir, appUser, opts.protectedMode);
-    if (opts.protectedMode && !(await hasGroup(protectedUser))) {
-      if (!opts.admin) throw new Error("protected mode needs the admin prompt");
-      await opts.admin(script);
-    } else await execFileP("/bin/sh", ["-c", script]);
+    const script = projectAccessScript(dir, appUser);
+    await execFileP("/bin/sh", ["-c", script]);
   } catch (e) {
     throw new ProjectCreateError(6, (e as Error).message);
   }

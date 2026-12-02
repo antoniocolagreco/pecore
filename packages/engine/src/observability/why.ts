@@ -8,7 +8,6 @@ type WaitingRun = {
   reset_at: number | null;
   queue_item_id: string | null;
   auth_account: string | null;
-  auth_os_user: string | null;
 };
 
 const reason = (r: Partial<WhyReason> & Pick<WhyReason, "reason" | "text">): WhyReason => ({
@@ -64,7 +63,7 @@ function runReason(ctx: ProjectContext, r: WaitingRun): WhyReason {
     case "network":
       return reason({ ...base, account, reason: "network", text: `Node ${n} cannot reach the forge: no network or the forge is down; retrying` });
     case "auth":
-      return reason({ ...base, account, reason: "auth", text: `Node ${n}: the login of account ${account ?? "?"}${r.auth_os_user ? ` for user ${r.auth_os_user}` : ""} expired or does not match; log in and recheck` });
+      return reason({ ...base, account, reason: "auth", text: `Node ${n}: the login of account ${account ?? "?"} expired or does not match; log in and recheck` });
     case "disk":
       return reason({ ...base, reason: "disk", text: `Node ${n}: free disk is below ${ctx.settings.minFreeDiskGb} GB` });
     case "node_wait":
@@ -85,7 +84,7 @@ export function whyJob(ctx: ProjectContext, job: JobRow, globalPause: boolean): 
   }
   if (job.state === "waiting") {
     const runs = ctx.db.db
-      .prepare("SELECT id, node, waiting_reason, reset_at, queue_item_id, auth_account, auth_os_user FROM node_runs WHERE job_id = ? AND state = 'waiting' ORDER BY rowid")
+      .prepare("SELECT id, node, waiting_reason, reset_at, queue_item_id, auth_account FROM node_runs WHERE job_id = ? AND state = 'waiting' ORDER BY rowid")
       .all(job.id) as WaitingRun[];
     for (const r of runs) reasons.push(runReason(ctx, r));
   }

@@ -68,8 +68,7 @@ CREATE TABLE settings (
   services_runtime TEXT,
   min_free_disk_gb REAL NOT NULL,
   merge_check_sec INTEGER NOT NULL,
-  projects_folder TEXT NOT NULL,
-  protected_mode INTEGER NOT NULL CHECK (protected_mode IN (0, 1))
+  projects_folder TEXT NOT NULL
 ) STRICT;
 
 CREATE TABLE ui_preferences (
@@ -165,7 +164,6 @@ CREATE TABLE catalog_nodes (
   human_interface TEXT,
   agent_session TEXT CHECK (agent_session IN ('job', 'node', 'new')),
   account TEXT,
-  chat_approved_hash TEXT,
   reads_only INTEGER,
   agent_tracker_access TEXT CHECK (agent_tracker_access IN ('read', 'read-write')),
   agent_tracker_account TEXT,

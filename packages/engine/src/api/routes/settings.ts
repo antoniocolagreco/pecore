@@ -34,9 +34,6 @@ export function globalFileHandlers(engine: Engine) {
     return engine.withConfiguration(async () => {
       const current: Global = engine.global();
       if ((version?.() ?? sha256(JSON.stringify(current[kind]))) !== baseSha256) throw new HttpError("conflict", "the configuration changed since it was loaded");
-      if (kind === "settings" && "protectedMode" in value && value.protectedMode !== current.settings.protectedMode) {
-        throw new HttpError("bad_request", "protected mode changes only through POST /protected-mode");
-      }
       const next: Global[K] = prepare?.() ?? value;
       const errors: DefinitionError[] = validateGlobal({ ...current, [kind]: next });
       if (errors.length) throw new HttpError("bad_request", errors.map((error) => error.message).join("\n"));
