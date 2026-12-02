@@ -1953,7 +1953,7 @@ function NodeFile({
 																				label="Files Access"
 																				labelAction={help(
 																					"Files Access",
-																					"Choose what this command sees of the job's files. None runs in an empty folder. Read runs on the job's files without changing them. Write may change them and passes a diff to later nodes.",
+																					"Worktree access. None runs in an empty folder. Read runs on the job's files without changing them. Write may change them and passes a diff to later nodes. This is separate from Allow writes, which only adds a chat confirmation.",
 																				)}
 																				description={
 																					filesAccessHelp[filesAccess]
@@ -1984,7 +1984,7 @@ function NodeFile({
 																				options={options}
 																				error={accountError}
 																				disabled={!editable}
-																				description="An account runs this command with its credentials and login."
+																				description="An account runs this command with its credentials and login. Allow writes sets whether a chat run asks for confirmation; Files Access sets what the command may do in the worktree."
 																				onValueChange={(value) => {
 																					if (value && value !== "@none")
 																						updateFields({
@@ -2008,7 +2008,10 @@ function NodeFile({
 																				}}
 																			/>
 																			{remote && (
-																				<FieldFrame error={readOnlyError}>
+																				<FieldFrame
+																					error={readOnlyError}
+																					description="Chat confirmation only. Files Access sets the command's worktree access."
+																				>
 																					<Switch
 																						label="Allow writes"
 																						checked={
