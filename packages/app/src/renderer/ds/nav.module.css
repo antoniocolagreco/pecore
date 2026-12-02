@@ -181,7 +181,7 @@
 }
 
 :global(:root:is([data-palette="woodlands-light"], [data-palette="woodlands-dark"])) .main {
-  --content-glow: #a7c080;
+  --content-glow: #87c02d;
 }
 
 .main::before {

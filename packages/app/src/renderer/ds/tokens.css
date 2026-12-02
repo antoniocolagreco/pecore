@@ -245,10 +245,10 @@
 }
 
 :root[data-palette="woodlands-light"] {
-  --accent: #42552e;
-  --accent-hover: #344425;
-  --accent-fill: #a7c080;
-  --accent-fill-hover: #b7d095;
+  --accent: #3f5a0c;
+  --accent-hover: #33490a;
+  --accent-fill: #87c02d;
+  --accent-fill-hover: #98d13f;
   --on-accent: #262d32;
   --success: #0f5f2d;
   --warning: #844008;
@@ -274,10 +274,10 @@
 }
 
 :root[data-palette="woodlands-dark"] {
-  --accent: #a7c080;
-  --accent-hover: #b8cf97;
-  --accent-fill: #a7c080;
-  --accent-fill-hover: #b8cf97;
+  --accent: #87c02d;
+  --accent-hover: #9ad63f;
+  --accent-fill: #87c02d;
+  --accent-fill-hover: #9ad63f;
   --on-accent: #262d32;
 
   --bg: #262d32;

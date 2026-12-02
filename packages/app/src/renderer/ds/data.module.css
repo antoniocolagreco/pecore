@@ -551,7 +551,7 @@ button.stat:active {
 .listItem.listItemActive,
 .listItem.listItemActive:hover {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent-ink, var(--accent));
+  color: var(--accent-hover, var(--accent));
 }
 
 .listItem:focus-visible {
