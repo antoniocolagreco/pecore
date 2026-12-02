@@ -139,7 +139,7 @@
 }
 
 .switch[data-checked] {
-  background: var(--accent-fill);
+  background: var(--switch-track-checked, var(--accent-fill));
 }
 
 .switch:focus-visible {
@@ -169,6 +169,7 @@
 }
 
 .thumb[data-checked] {
+  background: var(--switch-thumb-checked, var(--knob));
   translate: 16px 0;
 }
 

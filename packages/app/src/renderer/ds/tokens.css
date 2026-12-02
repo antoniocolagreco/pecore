@@ -245,39 +245,40 @@
 }
 
 :root[data-palette="woodlands-light"] {
-  --accent: #3f5a0c;
-  --accent-hover: #33490a;
-  --accent-fill: #87c02d;
-  --accent-fill-hover: #98d13f;
+  --accent: #4c642b;
+  --accent-hover: #3d5221;
+  --accent-fill: #a5b873;
+  --accent-fill-hover: #97ab64;
   --on-accent: #262d32;
   --success: #0f5f2d;
   --warning: #844008;
   --danger: #a41818;
 
-  --bg: #d3c6aa;
-  --surface: #f0e6d2;
+  --bg: #eee9dc;
+  --surface: #f8f4e9;
   --text: #262d32;
-  --text-2: #424849;
-  --text-3: #4d534a;
-  --separator: #c9bca4;
+  --text-2: #485451;
+  --text-3: #596052;
+  --separator: #d7d2c2;
 
-  --control-bg: #f8f1e4;
-  --control-bg-hover: #fcf8ef;
-  --control-border: #c4b69d;
-  --control-border-hover: #a89a81;
-  --fill: #e8dcc6;
-  --fill-strong: #ded0b7;
-  --knob: #fff9ef;
+  --control-bg: #f1eee3;
+  --control-bg-hover: #fbf8ef;
+  --control-border: #c6c2b1;
+  --control-border-hover: #a6a793;
+  --fill: #e7e4d7;
+  --fill-strong: #dcdecd;
+  --knob: #fbf8ef;
+  --switch-track-checked: #758d45;
 
-  --material: rgb(240 230 210 / 0.94);
-  --material-border: #c9bca4;
+  --material: rgb(248 244 233 / 0.94);
+  --material-border: #d7d2c2;
 }
 
 :root[data-palette="woodlands-dark"] {
-  --accent: #87c02d;
-  --accent-hover: #9ad63f;
-  --accent-fill: #87c02d;
-  --accent-fill-hover: #9ad63f;
+  --accent: #a5b873;
+  --accent-hover: #b4c686;
+  --accent-fill: #a5b873;
+  --accent-fill-hover: #b4c686;
   --on-accent: #262d32;
 
   --bg: #262d32;
@@ -294,6 +295,8 @@
   --fill: #424849;
   --fill-strong: #4c5457;
   --knob: #d3c6aa;
+  --switch-track-checked: #758d45;
+  --switch-thumb-checked: #fbf8ef;
 
   --material: rgb(45 53 59 / 0.94);
   --material-border: #424849;
