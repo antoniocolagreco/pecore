@@ -154,6 +154,10 @@
   padding: 0 var(--space-5) var(--space-5);
 }
 
+.dialogFooter[data-layout="split"] {
+  justify-content: space-between;
+}
+
 .dialogHeader + .dialogFooter {
   padding-top: var(--space-4);
 }

@@ -336,7 +336,7 @@
   padding: 0 var(--space-3);
   border-bottom: 1px solid var(--separator);
   background: var(--surface);
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--text-size-sm);
   font-weight: 600;
   text-align: left;
@@ -356,6 +356,18 @@
 
 .table .treeCell {
   padding-inline-start: calc(var(--space-2) + var(--tree-depth, 0) * var(--space-4));
+}
+
+.table.stickyLastColumn :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: inset 1px 0 0 var(--separator);
+}
+
+.table.stickyLastColumn th:last-child {
+  z-index: 3;
 }
 
 .details {
@@ -381,6 +393,14 @@
 
 .hoverRows tbody tr:hover td {
   background: color-mix(in srgb, var(--fill) 55%, transparent);
+}
+
+.table.stickyLastColumn.hoverRows tbody tr:hover td:last-child {
+  background-color: var(--surface);
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--fill) 55%, transparent),
+    color-mix(in srgb, var(--fill) 55%, transparent)
+  );
 }
 
 .row {

@@ -157,7 +157,7 @@
 }
 
 .input::placeholder {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .input:disabled {
@@ -335,7 +335,7 @@
   border: 1px solid var(--control-border);
   border-radius: var(--radius);
   background: var(--fill);
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--text-size);
   cursor: default;
   transition:

@@ -104,7 +104,7 @@
 .kindBadge > span {
   --tone: var(--badge-kind-color, var(--recipe-node-kind));
   --tag-h: 20px;
-  color: var(--badge-kind-color, var(--recipe-node-kind));
+  color: color-mix(in srgb, var(--badge-kind-color, var(--recipe-node-kind)) 55%, var(--text));
   min-width: 0;
   max-width: 100%;
   padding: 0 var(--space-label);

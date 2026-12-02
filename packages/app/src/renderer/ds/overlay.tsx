@@ -3,7 +3,7 @@ import { Menu as BaseMenu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
-import type { CSSProperties, ReactElement, ReactNode } from "react";
+import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from "react";
 import { BellIcon, InfoIcon, XIcon } from "./icons";
 import s from "./overlay.module.css";
 
@@ -44,7 +44,7 @@ export function FieldHelp({ title, children }: { title: string; children: ReactN
 }
 
 export function Dialog({
-  open, onOpenChange, title, description, children, footer, width,
+  open, onOpenChange, title, description, children, footer, width, initialFocus, footerLayout = "end",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -53,18 +53,20 @@ export function Dialog({
   children?: ReactNode;
   footer?: ReactNode;
   width?: number;
+  initialFocus?: ComponentProps<typeof BaseDialog.Popup>["initialFocus"];
+  footerLayout?: "end" | "split";
 }) {
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange}>
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={s.backdrop} />
-        <BaseDialog.Popup className={s.dialog} style={width ? ({ "--dialog-width": `${width}px` } as CSSProperties) : undefined}>
+        <BaseDialog.Popup className={s.dialog} initialFocus={initialFocus} style={width ? ({ "--dialog-width": `${width}px` } as CSSProperties) : undefined}>
           <div className={s.dialogHeader}>
             <BaseDialog.Title className={s.dialogTitle}>{title}</BaseDialog.Title>
             {description && <BaseDialog.Description className={s.dialogDescription}>{description}</BaseDialog.Description>}
           </div>
           {children && <div className={s.dialogBody}>{children}</div>}
-          {footer && <div className={s.dialogFooter}>{footer}</div>}
+          {footer && <div className={s.dialogFooter} data-layout={footerLayout}>{footer}</div>}
         </BaseDialog.Popup>
       </BaseDialog.Portal>
     </BaseDialog.Root>
