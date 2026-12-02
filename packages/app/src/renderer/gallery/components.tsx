@@ -58,6 +58,14 @@ const recipe = Recipe.parse({
   name: "feature-to-pr",
   description: "Write, test and review a change",
   start: "spec",
+  layout: {
+    "@start": { x: -260, y: 0 },
+    spec: { x: 0, y: 0 },
+    code: { x: 260, y: 0 },
+    test: { x: 0, y: 200 },
+    review: { x: 260, y: 200 },
+    "@end": { x: 260, y: 400 },
+  },
   nodes: {
     spec: { use: "review-spec" },
     code: { use: "write-code", reads: ["spec"] },

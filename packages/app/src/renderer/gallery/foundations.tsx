@@ -177,8 +177,8 @@ const colorGroups: { title: string; kind: "fill" | "text" | "line" | "shadow"; t
     kind: "text",
     tokens: [
       { name: "--text", use: "body text" },
-      { name: "--text-2", use: "secondary text, descriptions" },
-      { name: "--text-3", use: "hints, placeholders, captions" },
+      { name: "--text-2", use: "secondary text, descriptions, placeholders, table headings, captions" },
+      { name: "--text-3", use: "hints" },
       { name: "--accent", use: "links" },
     ],
   },

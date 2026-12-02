@@ -149,7 +149,7 @@ a.entry:is(:hover, :focus-visible) .card {
 
 .settings dt,
 .context dt {
-  color: var(--text-2);
+  color: var(--text);
 }
 
 .settings dd,
