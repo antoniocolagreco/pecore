@@ -15,6 +15,12 @@
   min-height: 0;
 }
 
+.standaloneContent {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
 .standaloneSidebar > nav {
   min-height: 0;
 }

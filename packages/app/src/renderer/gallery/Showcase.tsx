@@ -14,7 +14,7 @@ import { Details, IndentedCell, List, ListItem, Stat, Stats, Table, Tabs, TextTa
 import { Alert, Badge, Card, Count, EmptyState, ErrorText, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
 import { FieldFrame, FieldLabel, PasswordField, ReadOnlyField, SearchField, TextArea, TextField } from "../ds/field";
 import { ArrowUpIcon, BellIcon, BookIcon, BoxIcon, ChatIcon, FolderIcon, InboxIcon, LinkIcon, MonitorIcon, MoonIcon, MoreIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, SparkIcon, StopIcon, SunIcon, TrashIcon } from "../ds/icons";
-import { Dialog, Menu, Tooltip, useToasts } from "../ds/overlay";
+import { Dialog, Menu, ToastViewport, Tooltip, usePersistentErrorToast, useToasts } from "../ds/overlay";
 import { Combobox, IconSelect, MultiCombobox, Select } from "../ds/select";
 import { ColorPicker, NumberField, Segmented, Slider } from "../ds/values";
 import { Editor } from "../ds/editor";
@@ -359,7 +359,10 @@ export function Showcase({ standalone = false }: { standalone?: boolean }) {
           </div>
         </Sidebar>
       </aside>
-      {page}
+      <div className={g.standaloneContent}>
+        {page}
+        <ToastViewport />
+      </div>
     </div>
   );
 }
@@ -447,6 +450,8 @@ function StickyColumnDemo() {
 
 function MoreComponents() {
   const toasts = useToasts();
+  const [showSaveError, setShowSaveError] = useState(false);
+  usePersistentErrorToast("Settings not saved", showSaveError ? "table settings has 9 columns but 8 values were supplied" : null);
   const [dialog, setDialog] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -622,6 +627,11 @@ function MoreComponents() {
               Show a toast
             </Button>
           </div>
+        </Example>
+        <Example caption="Settings save error">
+          <Button onClick={() => setShowSaveError((shown) => !shown)}>
+            {showSaveError ? "Simulate successful save" : "Show save error"}
+          </Button>
         </Example>
         <Example caption="Tooltip">
           <Tooltip content="Runs the recipe from the first step" shortcut="Enter"><Button>Run</Button></Tooltip>

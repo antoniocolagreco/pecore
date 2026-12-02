@@ -8,7 +8,7 @@ import { useConnected } from "../api/live";
 import { IconButton } from "../ds/button";
 import { BellIcon, BookIcon, BoxIcon, FactoryIcon, FolderIcon, GearIcon, ListIcon, PauseIcon, PlayIcon, SidebarIcon, SparkIcon } from "../ds/icons";
 import { AppContent, AppMain, AppToolbar, PanelResizer, Sidebar, SidebarBrand, SidebarExtra, SidebarGroup, SidebarLink } from "../ds/nav";
-import { useToasts } from "../ds/overlay";
+import { ToastViewport, useToasts } from "../ds/overlay";
 import { ChatPanel } from "../screens/AssistantChat";
 import { CommandPalette } from "./CommandPalette";
 import { SidebarSlot } from "./sidebar";
@@ -125,6 +125,7 @@ export function Layout() {
             <Outlet />
           </SidebarSlot.Provider>
         </AppContent>
+        <ToastViewport />
       </AppMain>
       <PanelResizer
         role="separator"

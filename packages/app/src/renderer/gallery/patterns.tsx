@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button, IconButton } from "../ds/button";
 import { Switch } from "../ds/choice";
 import { Avatar, CodeBlock, Entry, Item, ItemList, ListLabel, NavItem, NavList, NavMarker } from "../ds/data";
-import { Badge, Card, DropOverlay, LinkCard, StatusDot, StatusIcon, StickyBar } from "../ds/feedback";
+import { Badge, Card, DropOverlay, LinkCard, StatusDot, StatusIcon } from "../ds/feedback";
 import { FieldGroup, TextField } from "../ds/field";
 import { BellIcon, BranchIcon, FactoryIcon, FolderIcon, LinkIcon, ListIcon, PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";
 import { CardGrid, Columns, Disclosure, FieldRow, Inline, Split, Stack, Toolbar } from "../ds/layout";
@@ -182,11 +182,8 @@ export function Lists() {
       <Example caption="CodeBlock">
         <CodeBlock label="Login progress">{"Opening the browser…\nWaiting for the code"}</CodeBlock>
       </Example>
-      <Example caption="StickyBar and DropOverlay">
-        <Stack>
-          <StickyBar><Text tone="muted">limits.jobs: Enter a number.</Text></StickyBar>
-          <div style={{ position: "relative", height: 80 }}><DropOverlay>Drop Markdown files here</DropOverlay></div>
-        </Stack>
+      <Example caption="DropOverlay">
+        <div style={{ position: "relative", height: 80 }}><DropOverlay>Drop Markdown files here</DropOverlay></div>
       </Example>
       <Example caption="Card footer actions">
         <Card padded={false} footer={<><Button>Previous</Button><Button>Show more</Button></>}>

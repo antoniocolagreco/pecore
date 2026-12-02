@@ -243,11 +243,12 @@
 }
 
 .toasts {
-  position: fixed;
+  position: absolute;
   z-index: 60;
-  right: 20px;
-  bottom: 20px;
-  width: 360px;
+  inset-inline-start: 50%;
+  inset-block-end: var(--space-panel);
+  translate: -50% 0;
+  width: min(var(--card-width), calc(100% - var(--space-panel) * 2));
 }
 
 .toast {
@@ -327,6 +328,11 @@
   color: var(--accent);
 }
 
+.toast[data-type="error"] .toastIcon,
+.toast[data-type="error"] .toastTitle {
+  color: var(--danger);
+}
+
 .toastText {
   display: flex;
   flex-direction: column;
@@ -344,6 +350,8 @@
 .toastDescription {
   margin: 0;
   color: var(--text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .toastClose {
