@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
 import { appName, assistantAgentId, BuiltInHarness, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, Hue, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
-import { connectedProvidersResult, hasQuotaSource, offeredModels, readQuota, satisfies } from "@pecore/agents";
+import { connectedProvidersResult, offeredModels, readQuota, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
 import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, ModelAccount, NodeAgent, NodeAgentCatalog, NotificationTarget, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, UsageAccount, UsageHarness, UsageView, WhyView } from "@pecore/schemas";
 import type { AccountDiscovery } from "@pecore/schemas";
@@ -104,6 +104,7 @@ export class Engine extends EventEmitter {
   private readonly checkStates = new Map<string, AccountCheckState>();
   private readonly accountChecks = new Map<string, Promise<AccountState>>();
   private readonly usageService = new UsageService(async (account) => (await this.readUsageAccount(account)) ?? []);
+  private usageLogins = new Map<string, LoginInfo>();
   private jiraAccount: Awaited<ReturnType<typeof activeJiraAccount>> = null;
   private jiraRead: Promise<void> | null = null;
   private setupHarnesses: SetupView["harnesses"] = BuiltInHarness.options.map((connector) => ({ connector, installed: false, version: null, loggedIn: false, loginCheck: "identity" }));
@@ -462,6 +463,7 @@ export class Engine extends EventEmitter {
     return BuiltInHarness.options.flatMap((connector) => {
       const harness = installed.get(connector);
       if (!harness?.installed) return [];
+      const definition = this.agents?.connector(connector);
       const accounts: UsageAccount[] = this.accounts.accounts
         .filter((account): account is ModelAccount => account.kind === "model" && account.connector === connector)
         .map((account) => {
@@ -475,16 +477,17 @@ export class Engine extends EventEmitter {
             connected: enabled && login?.state === "logged_in",
             state: login?.state ?? null,
             providers: login?.providers ?? [],
-            supported: hasQuotaSource(connector),
+            supported: definition?.quotaCommand !== null && definition?.quotaCommand !== undefined,
             readAt: null,
             stale: false,
             windows: [],
             error: null,
+            errorKind: null,
           };
         });
       return [{
         connector,
-        title: this.agents?.connector(connector)?.title ?? connector,
+        title: definition?.title ?? connector,
         installed: true,
         accounts,
       }];
@@ -496,16 +499,18 @@ export class Engine extends EventEmitter {
   }
 
   async refreshUsage(): Promise<UsageView> {
+    if (this.agents) this.usageLogins = new Map((await this.agents.logins()).map((login) => [login.account, login]));
     return this.usageService.refresh(await this.usageHarnesses());
   }
 
   private async readUsageAccount(account: UsageAccount): Promise<Awaited<ReturnType<typeof readQuota>>> {
     if (!this.agents) return null;
-    const login: LoginInfo | undefined = (await this.agents.logins()).find((entry) => entry.account === account.id);
+    const login: LoginInfo | undefined = this.usageLogins.get(account.id)
+      ?? (await this.agents.logins()).find((entry) => entry.account === account.id);
     if (!login) return null;
-    await this.agents.ensureProbeDir(login);
+    const cwd: string = await this.agents.ensureProbeDir(login);
     const connector = await this.agents.resolve(login.connector);
-    return readQuota({ connector, login, spawn: this.agents.acpSpawn(login), cwd: join(login.configDir, "probe") });
+    return readQuota({ connector, login, spawn: this.agents.acpSpawn(login), cwd });
   }
 
   async startAgentChats(url: string, token: string): Promise<void> {

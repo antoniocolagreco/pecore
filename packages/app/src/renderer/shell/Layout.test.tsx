@@ -74,6 +74,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("opens Usage from the main menu", () => {
+  renderLayout();
+  expect(screen.getByRole("link", { name: "Usage" }).getAttribute("href")).toBe("/usage");
+});
+
 it("shows connection toasts after the first connection, not on startup", async () => {
   renderLayout();
   act(() => live.set(true));

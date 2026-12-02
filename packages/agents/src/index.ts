@@ -4,7 +4,7 @@ export { listOptions, offeredModels } from "./options";
 export { checkPrerequisites, harnessVersion, satisfies } from "./prerequisites";
 export { probeImageSupport, startSession } from "./session";
 export type { StartParams } from "./session";
-export { hasQuotaSource, parseQuotaText, readQuota } from "./quota";
+export { readQuota } from "./quota";
 export type { QuotaReadParams } from "./quota";
 export { mergeConnectors, parseConnector } from "./connectors";
 export { classify, errorMessage } from "./errors";

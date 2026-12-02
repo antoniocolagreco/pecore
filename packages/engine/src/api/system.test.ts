@@ -51,6 +51,16 @@ describe("system routes", () => {
     await close();
   });
 
+  it("returns and refreshes the usage view without a harness", async () => {
+    const { call, close } = await apiProject();
+    try {
+      expect(await call("getUsage")).toEqual({ harnesses: [] });
+      expect(await call("refreshUsage")).toEqual({ harnesses: [] });
+    } finally {
+      await close();
+    }
+  });
+
   it("starts account discovery from the API", async () => {
     const { engine, call, close } = await apiProject();
     try {

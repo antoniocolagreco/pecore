@@ -8,10 +8,11 @@ import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { Sidebar, SidebarBrand, SidebarSections } from "../ds/nav";
 import { applyTheme, builtInThemes, defaultTheme } from "../theme/themes";
 import type { Mode } from "../theme/themes";
+import { AccountRow } from "../ds/account-row";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, Chip, Chips, RadioGroup, Switch } from "../ds/choice";
-import { Details, IndentedCell, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
-import { Alert, Badge, Card, Count, EmptyState, ErrorText, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
+import { Details, IndentedCell, ItemList, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
+import { Alert, Badge, Card, Count, EmptyState, ErrorText, Kbd, Progress, Skeleton, Spinner, StatusDot } from "../ds/feedback";
 import { FieldFrame, FieldLabel, PasswordField, ReadOnlyField, SearchField, TextArea, TextField } from "../ds/field";
 import { ArrowUpIcon, BellIcon, BookIcon, BoxIcon, ChatIcon, FolderIcon, InboxIcon, LinkIcon, MonitorIcon, MoonIcon, MoreIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, SparkIcon, StopIcon, SunIcon, TrashIcon } from "../ds/icons";
 import { Dialog, Menu, ToastViewport, Tooltip, usePersistentErrorToast, useToasts } from "../ds/overlay";
@@ -541,8 +542,8 @@ function MoreComponents() {
         </Example>
         <Example caption="Progress and loading">
           <div className={g.stack}>
-            <Progress value={62} />
-            <Progress value={null} />
+            <Progress value={62} label="Example progress" />
+            <Progress value={null} label="Loading progress" />
             <div className={g.row}><Spinner /> <span className={g.output}>Checking the login…</span></div>
             <Skeleton width="70%" />
             <Skeleton width="45%" />
@@ -550,8 +551,8 @@ function MoreComponents() {
         </Example>
         <Example caption="Provider quota windows" double>
           <QuotaWindows windows={[
-            { kind: "five_hour", usedPercent: 38, resetsAt: null, resetText: "18 Nov, 15:40", consumedTokens: null, remainingTokens: null },
-            { kind: "weekly", usedPercent: 61, resetsAt: null, resetText: "24 Nov, 08:00", consumedTokens: 120000, remainingTokens: 80000 },
+            { kind: "five_hour", usedPercent: 38, resetsAt: null, resetText: "18 Nov, 15:40" },
+            { kind: "weekly", usedPercent: 61, resetsAt: null, resetText: "24 Nov, 08:00" },
           ]} />
         </Example>
         <Example caption="Quota unavailable">
@@ -705,6 +706,14 @@ function MoreComponents() {
             <dt>Tokens</dt><dd>12,400 in · 1,830 out</dd>
             <dt>Cost</dt><dd>$0.21</dd>
           </Details>
+        </Example>
+        <Example caption="Account row">
+          <Card padded>
+            <ItemList label="Account row example">
+              <AccountRow name="GitHub" logo="github" badges={<StatusDot label="Logged in" />} detail="ada · github.com"
+                actions={<Button size="sm">Check</Button>} enabled switchLabel="Enable GitHub" onEnabledChange={() => undefined} />
+            </ItemList>
+          </Card>
         </Example>
         <Example caption="List">
           <List label="Knowledge files">

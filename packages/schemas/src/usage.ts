@@ -9,8 +9,6 @@ export const UsageWindow = z
     usedPercent: z.number().min(0).max(100),
     resetsAt: z.number().int().positive().nullable(),
     resetText: z.string().min(1).nullable(),
-    consumedTokens: z.number().int().nonnegative().nullable(),
-    remainingTokens: z.number().int().nonnegative().nullable(),
   })
   .strict();
 export type UsageWindow = z.infer<typeof UsageWindow>;
@@ -29,6 +27,7 @@ export const UsageAccount = z
     stale: z.boolean(),
     windows: z.array(UsageWindow).max(2),
     error: z.string().min(1).nullable(),
+    errorKind: z.enum(["read_failed", "not_reported"]).nullable(),
   })
   .strict();
 export type UsageAccount = z.infer<typeof UsageAccount>;

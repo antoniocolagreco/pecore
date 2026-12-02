@@ -1,0 +1,33 @@
+{
+  "resumed": false,
+  "turns": [
+    {
+      "result": {
+        "usage": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "text": "## Usage\n\n### Limits\n\n**5-hour limit** — **38%** · Resets Nov 18, 15:40\n\n**Weekly · all models** — **61%** · Resets Nov 24, 08:00\n",
+        "finalText": "## Usage\n\n### Limits\n\n**5-hour limit** — **38%** · Resets Nov 18, 15:40\n\n**Weekly · all models** — **61%** · Resets Nov 24, 08:00\n",
+        "stopReason": "end_turn"
+      },
+      "events": [
+        {
+          "type": "text",
+          "text": "## Usage\n\n### Limits\n\n**5-hour limit** — **38%** · Resets Nov 18, 15:40\n\n**Weekly · all models** — **61%** · Resets Nov 24, 08:00\n"
+        },
+        {
+          "type": "usage",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        }
+      ]
+    }
+  ]
+}

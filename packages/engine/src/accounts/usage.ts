@@ -2,7 +2,7 @@ import type { UsageAccount, UsageHarness, UsageView, UsageWindow } from "@pecore
 
 export const usageStaleAfterMs = 15 * 60_000;
 
-type CachedUsage = { windows: UsageWindow[]; readAt: number | null; error: string | null };
+type CachedUsage = { windows: UsageWindow[]; readAt: number | null; error: string | null; errorKind: "read_failed" | "not_reported" | null };
 
 export class UsageService {
   private readonly cache = new Map<string, CachedUsage>();
@@ -20,16 +20,17 @@ export class UsageService {
         ...harness,
         accounts: harness.accounts.map((account) => {
           if (!account.supported || !account.enabled || !account.connected) {
-            return { ...account, readAt: null, stale: false, windows: [], error: null };
+            return { ...account, readAt: null, stale: false, windows: [], error: null, errorKind: null };
           }
           const cached = this.cache.get(account.id);
-          if (!cached) return { ...account, readAt: null, stale: false, windows: [], error: null };
+          if (!cached) return { ...account, readAt: null, stale: false, windows: [], error: null, errorKind: null };
           return {
             ...account,
             readAt: cached.readAt,
             stale: cached.readAt !== null && (cached.error !== null || now - cached.readAt > usageStaleAfterMs),
             windows: cached.windows,
             error: cached.error,
+            errorKind: cached.errorKind,
           };
         }),
       })),
@@ -60,15 +61,17 @@ export class UsageService {
             windows: previous?.windows ?? [],
             readAt: previous?.readAt ?? null,
             error: "Quota not reported.",
+            errorKind: "not_reported",
           });
           return;
         }
-        this.cache.set(account.id, { windows, readAt: this.now(), error: null });
+        this.cache.set(account.id, { windows, readAt: this.now(), error: null, errorKind: null });
       } catch {
         this.cache.set(account.id, {
           windows: previous?.windows ?? [],
           readAt: previous?.readAt ?? null,
           error: "Quota read failed.",
+          errorKind: "read_failed",
         });
       }
     }));

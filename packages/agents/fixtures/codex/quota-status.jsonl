@@ -1,0 +1,8 @@
+{"dir":"out","msg":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"@agentclientprotocol/codex-acp","title":"Codex","version":"2.7.0"},"agentCapabilities":{"loadSession":true,"promptCapabilities":{"embeddedContext":true,"image":true}}}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/tmp","mcpServers":[]}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"quota-session","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"status","description":"Show session status and provider limits","input":null}]}}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":2,"result":{"sessionId":"quota-session"}}}
+{"dir":"out","msg":{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"quota-session","prompt":[{"type":"text","text":"/status"}]}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"quota-session","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"**Model:** gpt-example\n**Limits:**\n**codex 5h limit:** 80% left (resets 15:40)\n**codex Weekly limit:** 70% left (resets 15:40 on 2 Dec)\n**other 5h limit:** 10% left\n**other Weekly limit:** 20% left\n"}}}}}
+{"dir":"in","msg":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":0,"outputTokens":0,"cachedReadTokens":0,"cachedWriteTokens":0}}}}
