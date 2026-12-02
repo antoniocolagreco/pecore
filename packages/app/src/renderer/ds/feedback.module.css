@@ -20,7 +20,7 @@
   font-size: var(--text-size-sm);
   font-weight: 550;
   white-space: nowrap;
-  color: color-mix(in srgb, var(--tone) 65%, var(--text));
+  color: color-mix(in srgb, var(--tone) 55%, var(--text));
   background: color-mix(in srgb, var(--tone) 13%, transparent);
   transition:
     color var(--medium) ease,
@@ -410,7 +410,7 @@
   border: 2px dashed var(--accent);
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--accent) 10%, var(--bg));
-  color: var(--accent);
+  color: var(--accent-hover);
   font-weight: 600;
   pointer-events: none;
 }
