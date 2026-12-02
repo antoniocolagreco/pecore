@@ -69,7 +69,7 @@
 }
 
 .value[data-placeholder] {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .chevron {
@@ -355,7 +355,7 @@
 }
 
 .chipInput::placeholder {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 @keyframes chip-in {

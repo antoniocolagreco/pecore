@@ -20,7 +20,7 @@
   font-size: var(--text-size-sm);
   font-weight: 550;
   white-space: nowrap;
-  color: var(--tone);
+  color: color-mix(in srgb, var(--tone) 65%, var(--text));
   background: color-mix(in srgb, var(--tone) 13%, transparent);
   transition:
     color var(--medium) ease,

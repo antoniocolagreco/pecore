@@ -14,7 +14,7 @@ createRoot(document.getElementById("root")!).render(
       <ToastProvider>
         <MemoryRouter>
           <div className={g.standalone}>
-            <ViewHistoryProvider><Showcase /></ViewHistoryProvider>
+            <ViewHistoryProvider><Showcase standalone /></ViewHistoryProvider>
           </div>
         </MemoryRouter>
       </ToastProvider>

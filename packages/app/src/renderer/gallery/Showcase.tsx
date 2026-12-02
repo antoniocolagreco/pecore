@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Hue } from "@pecore/schemas";
 import { LoginPanel } from "../ds/login";
 import { scrollToSection } from "../components/usePageScroll";
 import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";
 import { SidebarItem, SidebarSection } from "../shell/sidebar";
+import { Sidebar, SidebarBrand, SidebarSections } from "../ds/nav";
 import { applyTheme, builtInThemes, defaultTheme } from "../theme/themes";
 import type { Mode } from "../theme/themes";
 import { Button, IconButton } from "../ds/button";
@@ -74,6 +75,12 @@ const sections: string[] = [
   "Buttons", "Status and feedback", "Login panel", "Overlays", "Data", "Artifacts and code", "Job graph and controls", "Knowledge, logs and editors", "Search, setup and login",
 ];
 
+function SectionLinks() {
+  return <>{sections.map((title) => (
+    <SidebarItem key={title} onClick={() => scrollToSection(slug(title), "smooth")}>{title}</SidebarItem>
+  ))}</>;
+}
+
 const recipes = [
   { value: "bugfix", label: "Bug fix" },
   { value: "feature", label: "Feature" },
@@ -135,7 +142,7 @@ function projectNameError(name: string): string | undefined {
   return undefined;
 }
 
-export function Showcase() {
+export function Showcase({ standalone = false }: { standalone?: boolean }) {
   const [name, setName] = useState("Pippo 2");
   const [recipe, setRecipe] = useState<string | null>(null);
   const [effort, setEffort] = useState(2);
@@ -149,13 +156,9 @@ export function Showcase() {
   const someChecked = all.some(Boolean);
   const allChecked = all.every(Boolean);
 
-  return (
-    <Page title="Showcase" actions={<ThemePreview />}>
-      <SidebarSection title="Showcase">
-        {sections.map((title) => (
-          <SidebarItem key={title} onClick={() => scrollToSection(slug(title), "smooth")}>{title}</SidebarItem>
-        ))}
-      </SidebarSection>
+  const page = (
+    <Page title="Showcase" actions={standalone ? undefined : <ThemePreview />}>
+      {!standalone && <SidebarSection title="Showcase"><SectionLinks /></SidebarSection>}
       <Rules />
       <Colors />
       <Typography />
@@ -342,6 +345,23 @@ export function Showcase() {
       <Shell />
     </Page>
   );
+  if (!standalone) return page;
+  return (
+    <div className={g.standaloneFrame}>
+      <aside className={g.standaloneSidebar}>
+        <Sidebar label="Showcase navigation">
+          <SidebarBrand>Showcase</SidebarBrand>
+          <div className={g.standaloneControls}><ThemePreview /></div>
+          <div className={g.standaloneSections}>
+            <SidebarSections title="Sections" label="Showcase sections">
+              <List><SectionLinks /></List>
+            </SidebarSections>
+          </div>
+        </Sidebar>
+      </aside>
+      {page}
+    </div>
+  );
 }
 
 type DemoJob = { id: string; title: string; project: string; state: "running" | "waiting" | "failed" | "succeeded"; node: string; age: string };
@@ -360,10 +380,76 @@ function StateBadge({ state }: { state: DemoJob["state"] }) {
   return <Badge tone="success" dot>Done</Badge>;
 }
 
+type StickyDemoRow = DemoJob & { step: string; waiting: string; duration: string; updated: string; branch: string };
+
+const stickyDemoRows: StickyDemoRow[] = [
+  { id: "1", title: "Fix login redirect loop", project: "shop", state: "running", node: "write", age: "4m", step: "Write code", waiting: "No free slot until 14:32", duration: "18m", updated: "2m ago", branch: "factory/job-1" },
+  { id: "2", title: "Add dark mode to settings", project: "pippo", state: "waiting", node: "human-code-review", age: "12m", step: "Human code review", waiting: "Review", duration: "42m", updated: "12m ago", branch: "factory/job-2" },
+  { id: "3", title: "Upgrade to React 19", project: "blog", state: "failed", node: "test", age: "1h", step: "Vitest", waiting: "HARNESS_ERROR", duration: "1h 08m", updated: "1h ago", branch: "factory/job-3" },
+  { id: "4", title: "Rust check for clippy warnings", project: "space-game", state: "succeeded", node: "commit", age: "3h", step: "Git commit", waiting: "Delivered", duration: "3h 24m", updated: "3h ago", branch: "factory/job-4" },
+  { id: "5", title: "Keep the requested page after login", project: "shop", state: "running", node: "test", age: "5m", step: "Vitest", waiting: "Next check 14:32", duration: "5m", updated: "now", branch: "factory/job-5" },
+];
+
+function StickyColumnDemo() {
+  const [opened, setOpened] = useState<StickyDemoRow | null>(null);
+  return (
+    <>
+      <div className={g.stickyDemo}>
+        <TextTable hover stickyLastColumn label="Jobs with a sticky last column">
+          <thead>
+            <tr>
+              <th scope="col">Job</th>
+              <th scope="col">Project</th>
+              <th scope="col">State</th>
+              <th scope="col">Step</th>
+              <th scope="col">Waiting for</th>
+              <th scope="col">Duration</th>
+              <th scope="col">Updated</th>
+              <th scope="col">Branch</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {stickyDemoRows.map((row) => (
+              <tr key={row.id}>
+                <td>{row.title}</td>
+                <td>{row.project}</td>
+                <td><StateBadge state={row.state} /></td>
+                <td>{row.step}</td>
+                <td>{row.waiting}</td>
+                <td>{row.duration}</td>
+                <td>{row.updated}</td>
+                <td><Text mono size="sm">{row.branch}</Text></td>
+                <td><Button size="sm" onClick={() => setOpened(row)}>Open demo</Button></td>
+              </tr>
+            ))}
+          </tbody>
+        </TextTable>
+      </div>
+      <Dialog
+        open={opened !== null}
+        onOpenChange={(open) => { if (!open) setOpened(null); }}
+        title={opened?.title ?? "Job"}
+        description="Opened from the sticky last column."
+        footer={<Button variant="primary" onClick={() => setOpened(null)}>Close</Button>}
+      >
+        {opened && <Details>
+          <dt>Project</dt><dd>{opened.project}</dd>
+          <dt>State</dt><dd><StateBadge state={opened.state} /></dd>
+          <dt>Step</dt><dd>{opened.step}</dd>
+          <dt>Waiting for</dt><dd>{opened.waiting}</dd>
+          <dt>Branch</dt><dd><Text mono size="sm">{opened.branch}</Text></dd>
+        </Details>}
+      </Dialog>
+    </>
+  );
+}
+
 function MoreComponents() {
   const toasts = useToasts();
   const [dialog, setDialog] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState("brand.md");
   const [tab, setTab] = useViewState("showcase.tab", "graph");
@@ -387,12 +473,11 @@ function MoreComponents() {
         </Example>
         <Example caption="Order in a dialog or form footer" double>
           <div className={g.guide}>
-            <div className={g.row}>
+            <div className={g.confirmFooter}>
               <Button variant="danger">Discard</Button>
-              <Button>Cancel</Button>
-              <Button variant="primary">Save and leave</Button>
+              <div className={g.row}><Button>Cancel</Button><Button variant="primary">Save and leave</Button></div>
             </div>
-            <Text tone="muted">Right aligned: danger first, Cancel, then the one primary last. Labels are verbs, never OK or Yes.</Text>
+            <Text tone="muted">Danger sits alone on the left; Cancel and the one primary action sit last on the right. Labels are verbs, never OK or Yes.</Text>
             <div className={g.row}>
               <Button>Request changes</Button>
               <Button>Reject</Button>
@@ -543,7 +628,7 @@ function MoreComponents() {
         </Example>
       </Section>
 
-      <Section title="Data" note="Stats link to their list; rows are keyboard focusable; tabs slide their indicator.">
+      <Section title="Data" note="Stats link to their list; rows are keyboard focusable; tabs slide their indicator; a long table can keep its last column in place.">
         <div className={g.wide}>
           <Stats>
             <Stat value={3} label="Need you" tone="attention" onClick={() => undefined} />
@@ -588,6 +673,11 @@ function MoreComponents() {
               <tr><IndentedCell depth={2}>Grandchild job</IndentedCell><td><Badge>Queued</Badge></td></tr>
             </tbody>
           </TextTable>
+        </div>
+        <div className={g.wide}>
+          <Example caption="Sticky last column with horizontal overflow and a working action">
+            <StickyColumnDemo />
+          </Example>
         </div>
         <Example caption="Details (label and value)">
           <Details>
@@ -645,7 +735,9 @@ function MoreComponents() {
         title="Delete “Upgrade to React 19”?"
         description="Its branch, logs and artifacts are removed. This cannot be undone."
         width={400}
-        footer={<><Button variant="danger" onClick={() => setConfirm(false)}>Delete</Button><Button onClick={() => setConfirm(false)}>Cancel</Button></>}
+        initialFocus={cancelRef}
+        footerLayout="split"
+        footer={<><Button variant="danger" onClick={() => setConfirm(false)}>Delete</Button><Button ref={cancelRef} onClick={() => setConfirm(false)}>Cancel</Button></>}
       />
     </>
   );

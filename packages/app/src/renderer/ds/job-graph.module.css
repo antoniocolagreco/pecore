@@ -4,9 +4,26 @@
   border-radius: var(--radius);
   background-image: radial-gradient(circle, var(--fill-strong) 1px, transparent 1px);
   background-size: 18px 18px;
+  --xy-edge-label-color: var(--text-2);
+  --xy-edge-label-background-color: var(--surface);
   --xy-edge-label-color-default: var(--text-2);
   --xy-edge-label-background-color-default: var(--surface);
   --xy-attribution-background-color-default: var(--surface);
+}
+
+.graph :global(.react-flow__edge-textbg) {
+  fill: var(--surface);
+  stroke: var(--separator);
+}
+
+.graph :global(.react-flow__edge-text) {
+  fill: var(--text-2);
+  font-family: var(--mono);
+}
+
+.graph :global(.react-flow__edge-label) {
+  background: var(--surface);
+  color: var(--text-2);
 }
 
 .graph .node {

@@ -79,10 +79,10 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, empty, label }: {
   );
 }
 
-export function TextTable({ hover, label, children }: { hover?: boolean; label?: string; children?: ReactNode }) {
+export function TextTable({ hover, label, stickyLastColumn, children }: { hover?: boolean; label?: string; stickyLastColumn?: boolean; children?: ReactNode }) {
   return (
     <div className={s.tableWrap}>
-      <table className={[s.table, hover ? s.hoverRows : ""].join(" ")} aria-label={label}>{children}</table>
+      <table className={[s.table, hover ? s.hoverRows : "", stickyLastColumn ? s.stickyLastColumn : ""].join(" ")} aria-label={label}>{children}</table>
     </div>
   );
 }
