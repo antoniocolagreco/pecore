@@ -17,7 +17,6 @@ import { harnessName } from "../ds/agent-fields";
 import { AccountLoginOutput, HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
 import type { AccountLoginProgress } from "../ds/harness-login";
 import { Button } from "../ds/button";
-import { Switch } from "../ds/choice";
 import { Alert, Badge, Card, Section, StatusDot, StatusIcon } from "../ds/feedback";
 import { usePersistentErrorToast } from "../ds/overlay";
 import { CodeBlock, Item, ItemList } from "../ds/data";
