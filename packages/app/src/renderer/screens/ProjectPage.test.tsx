@@ -628,3 +628,34 @@ it("shows the project's workflows and returns to the Workflows tab from the edit
   expect((await screen.findByRole("tab", { name: "Workflows" })).getAttribute("aria-selected")).toBe("true");
   expect(await screen.findByRole("link", { name: "Feature to PR" })).toBeTruthy();
 });
+
+it("preselects the project's only workflow when starting a job", async () => {
+  const project = Project.parse({ id: "garden", name: "Garden", repo: null, recipes: ["feature"] });
+  const view = { id: "garden", project, creating: false, errors: [] };
+  api.call.mockImplementation(async (route: string, input?: { query?: { dir: string } }) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [];
+    if (route === "listDefinitions") {
+      if (input?.query?.dir === "projects/garden/recipes") {
+        return [{
+          path: "projects/garden/recipes/feature.json", sha256: "feature", errors: [],
+          value: { name: "feature", title: "Feature to PR", description: "Delivers a feature", nodes: {}, edges: [], ends: [] },
+        }];
+      }
+      return [];
+    }
+    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+  ], { initialEntries: ["/projects/garden"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+
+  await user.click(await screen.findByRole("button", { name: "New job" }));
+  const dialog = await screen.findByRole("dialog");
+  const workflow = within(dialog).getByRole("combobox", { name: "Workflow" });
+  expect(workflow.textContent).toContain("Feature to PR");
+});
