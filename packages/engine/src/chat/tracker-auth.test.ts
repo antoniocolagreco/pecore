@@ -57,28 +57,22 @@ it("uses Jira from chat and rejects an approval after the account changes", asyn
     state.expired = false;
     await expect(callProjectTracker(engine, "demo", "read_ticket", input)).rejects.toThrow("tracker read path");
     expect((await callTrackerRead(engine, "demo", "read_ticket", input)).value).toEqual({ untrusted: true, ticket: { site: "cloud-team", key: "TST-7" } });
-    const snapshot = engine.global();
-    vi.spyOn(engine, "global").mockReturnValue({ ...snapshot, settings: { ...snapshot.settings, protectedMode: true } });
-    try {
-      const proposed = await callProjectTracker(engine, "demo", "comment_ticket", { ...input, text: "Ship it" });
-      expect(proposed.value).toEqual({ state: "awaiting_answer" });
-      expect(state.calls.some(({ name }) => name === "addCommentToJiraIssue")).toBe(false);
-      const approval = NodeProposal.parse("nodeProposal" in proposed.target ? proposed.target.nodeProposal : null);
-      await runApprovedNode(engine, approval);
-      expect(state.calls.at(-1)).toMatchObject({ name: "addCommentToJiraIssue", args: { cloudId: "cloud-team", issueIdOrKey: "TST-7", commentBody: "Ship it" } });
-      ctx.serviceAccount = (id) => id === linearAccount.id ? linearAccount : undefined;
-      ctx.project = { ...ctx.project, tracker: { provider: "linear", account: linearAccount.id } };
-      await expect(runApprovedNode(engine, approval)).rejects.toThrow("account or ticket target changed");
-      ctx.serviceAccount = (id) => id === atlassianAccount.id ? { ...atlassianAccount, user: "other@example.test" } : undefined;
-      ctx.project = { ...ctx.project, tracker: { provider: "jira", account: atlassianAccount.id } };
-      await expect(runApprovedNode(engine, approval)).rejects.toThrow("account or ticket target changed");
-      ctx.serviceAccount = (id) => id === linearAccount.id ? linearAccount : undefined;
-      ctx.project = { ...ctx.project, tracker: { provider: "linear", account: linearAccount.id } };
-      await callTrackerRead(engine, "demo", "search_tickets", { query: "login" });
-      expect(state.calls.at(-1)).toMatchObject({ name: "list_issues", args: { query: "login", limit: 30 } });
-    } finally {
-      vi.restoreAllMocks();
-    }
+    const proposed = await callProjectTracker(engine, "demo", "comment_ticket", { ...input, text: "Ship it" });
+    expect(proposed.value).toEqual({ state: "awaiting_answer" });
+    expect(state.calls.some(({ name }) => name === "addCommentToJiraIssue")).toBe(false);
+    const approval = NodeProposal.parse("nodeProposal" in proposed.target ? proposed.target.nodeProposal : null);
+    await runApprovedNode(engine, approval);
+    expect(state.calls.at(-1)).toMatchObject({ name: "addCommentToJiraIssue", args: { cloudId: "cloud-team", issueIdOrKey: "TST-7", commentBody: "Ship it" } });
+    ctx.serviceAccount = (id) => id === linearAccount.id ? linearAccount : undefined;
+    ctx.project = { ...ctx.project, tracker: { provider: "linear", account: linearAccount.id } };
+    await expect(runApprovedNode(engine, approval)).rejects.toThrow("account or ticket target changed");
+    ctx.serviceAccount = (id) => id === atlassianAccount.id ? { ...atlassianAccount, user: "other@example.test" } : undefined;
+    ctx.project = { ...ctx.project, tracker: { provider: "jira", account: atlassianAccount.id } };
+    await expect(runApprovedNode(engine, approval)).rejects.toThrow("account or ticket target changed");
+    ctx.serviceAccount = (id) => id === linearAccount.id ? linearAccount : undefined;
+    ctx.project = { ...ctx.project, tracker: { provider: "linear", account: linearAccount.id } };
+    await callTrackerRead(engine, "demo", "search_tickets", { query: "login" });
+    expect(state.calls.at(-1)).toMatchObject({ name: "list_issues", args: { query: "login", limit: 30 } });
   } finally {
     await close();
   }

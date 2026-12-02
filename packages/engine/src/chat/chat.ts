@@ -18,7 +18,6 @@ import { NotFoundError } from "../main";
 import type { Engine } from "../main";
 import { developmentNote } from "../runners/agent";
 import { ToolAuthError } from "../runners/forge-env";
-import { sandboxUnavailableNote } from "../sandbox";
 import { assistantChat } from "../store/chats-db";
 import type { Chat, ChatAttachment, ChatsDb, ChatTurn } from "../store/chats-db";
 import { homePaths } from "../home/layout";
@@ -767,7 +766,6 @@ export class AgentChats {
     try {
       const role: Role = this.role(chatId);
       const { agent, agents, account, profile, key, sessionKey } = this.requiredConfiguration(this.project(chatId));
-      if (this.engine.global().settings.protectedMode) throw new Error(sandboxUnavailableNote);
       const { tokenPath, cwd } = await this.location(chatId);
       const connector = await agents.resolve(account.connector);
       const login = await agents.login(account.id);

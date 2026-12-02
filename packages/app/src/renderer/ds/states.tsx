@@ -23,7 +23,6 @@ const reasonText: Record<string, string> = {
   round_limit: "Round limit",
   auth: "Login needed",
   AGENT_UNAVAILABLE: "Agent unavailable",
-  SANDBOX_UNAVAILABLE: "Sandbox unavailable",
 };
 
 export function reasonLabel(reason: string | null, until?: number | null): string | null {

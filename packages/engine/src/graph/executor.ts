@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { monotonicFactory } from "ulid";
 import type { Usage } from "@pecore/agents";
 import type { AgentSession, AgentNode, Artifact, ArtifactType, CodeReviewArtifact, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
-import { artifactContentProblem, artifactTypes, accountEnabled, commandAccountFilesConflict, commandFilesAccessNote, defaultAgentId, hasCommandAccount, isHumanNode, nodeChangesFiles, Recipe } from "@pecore/schemas";
+import { artifactContentProblem, artifactTypes, accountEnabled, defaultAgentId, hasCommandAccount, isHumanNode, nodeChangesFiles, Recipe } from "@pecore/schemas";
 import type { AgentServices } from "../accounts/agents";
 import { knowledgeClosure } from "../definitions/knowledge";
 import type { Definitions } from "../definitions/load";
@@ -23,7 +23,6 @@ import { identityOk, ToolAuthError } from "../runners/forge-env";
 import { humanArtifacts, humanItem, humanResult, subjectHash } from "../runners/human";
 import { paramsWithDefaults } from "../runners/placeholders";
 import { killJobProcesses, signalGroup, stopGroup } from "../runners/process";
-import { sandboxUnavailableNote } from "../sandbox";
 import { enoughDisk } from "../scheduler/disk";
 import type { Pools } from "../scheduler/pools";
 import type { NewEvent, ProjectDb } from "../store/project-db";
@@ -693,14 +692,6 @@ export class JobExecutor {
       const show: Artifact[] = humanArtifacts(node, this.latestDiff(job.id), this.readArtifacts(job.id, recipeNode.reads).map(({ artifact }) => artifact));
       const item = humanItem(run.id, run.node, node, show, before, question, { title: request.title, request: request.request });
       this.waitForHuman(job, run, item, `${run.node} waits for your ${node.interface === "decision" ? "decision" : "review"}`);
-      return false;
-    }
-    if (node.kind === "agent" && this.ctx.settings.protectedMode) {
-      this.fail(job, run.id, "SANDBOX_UNAVAILABLE", sandboxUnavailableNote);
-      return false;
-    }
-    if (node.kind === "command" && commandAccountFilesConflict(node, this.ctx.settings.protectedMode)) {
-      this.fail(job, run.id, "HARNESS_ERROR", commandFilesAccessNote);
       return false;
     }
     let repository: ForgeAccount | undefined;

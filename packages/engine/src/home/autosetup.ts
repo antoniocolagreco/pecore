@@ -14,7 +14,7 @@ import type { Configuration } from "../store/configuration";
 type Harness = SetupView["harnesses"][number];
 type Options = NonNullable<Awaited<ReturnType<typeof listOptions>>>;
 type ProfileOffer = Record<TierName, { model: string; effort: string | null | undefined }>;
-type EffortProbe = Pick<Parameters<typeof listOptions>[0], "connector" | "login" | "spawn" | "probeSpawn" | "allowUnknownIdentity">;
+type EffortProbe = Pick<Parameters<typeof listOptions>[0], "connector" | "login" | "spawn" | "allowUnknownIdentity">;
 type Finding = { harness: Harness; title: string; provider: string; offer: ProfileOffer | null };
 type Changes = { message: string; changed: (keyof Global)[] };
 
@@ -98,7 +98,7 @@ export async function findHarness(agents: AgentServices, name: BuiltInHarness, s
     if (read !== null) options = { ...options, models: offeredModels(options.models, read.providers) };
   }
   harness.loggedIn = modelsOnly ? (options?.models.length ?? 0) > 0 : state?.state === "logged_in";
-  if (options && options.models.length) finding.offer = await profileOffer(options, options, { connector, login, spawn, probeSpawn: agents.acpSpawn(login), ...(modelsOnly ? { allowUnknownIdentity: true } : {}) });
+  if (options && options.models.length) finding.offer = await profileOffer(options, options, { connector, login, spawn: agents.acpSpawn(login), ...(modelsOnly ? { allowUnknownIdentity: true } : {}) });
   return finding;
 }
 

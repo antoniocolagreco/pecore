@@ -115,9 +115,6 @@ export const QueueChoiceBody = z
   .strict();
 export type QueueChoiceBody = z.infer<typeof QueueChoiceBody>;
 
-export const ProtectedModeBody = z.object({ on: z.boolean() }).strict();
-export type ProtectedModeBody = z.infer<typeof ProtectedModeBody>;
-
 export const LoginProvider = z.string().regex(/^[A-Za-z0-9._-]+$/);
 
 export const StartHarnessLoginBody = z.object({ loginId: z.string().min(1).optional(), provider: LoginProvider.optional() }).strict();
@@ -498,7 +495,7 @@ export type NotificationView = z.infer<typeof NotificationView>;
 const Sha = z.string().regex(/^[0-9a-f]{64}$/);
 const PathParams = z.object({ path: z.string().min(1) });
 
-export const DefinitionFile = z.object({ path: z.string(), content: z.string(), sha256: Sha, chatApproval: z.object({ hash: Sha, approved: z.boolean(), checks: z.record(z.string(), z.string()) }).optional() });
+export const DefinitionFile = z.object({ path: z.string(), content: z.string(), sha256: Sha });
 export type DefinitionFile = z.infer<typeof DefinitionFile>;
 
 export const DefinitionEntry = z.object({ path: z.string(), sha256: Sha, value: z.unknown().nullable(), errors: z.array(DefinitionErrorView) });
@@ -693,7 +690,6 @@ export const routes = {
   answerProjectChatForm: { method: "POST", path: "/projects/:id/chat/actions/:actionId/form", params: z.object({ id: ProjectId, actionId: z.string().min(1) }), body: ChatFormAnswers, response: ChatMessageView },
   listDefinitions: { method: "GET", path: "/definitions", query: z.object({ dir: z.string().min(1) }), response: z.array(DefinitionEntry) },
   getDefinition: { method: "GET", path: "/definitions/*path", params: PathParams, response: DefinitionFile },
-  approveChatNode: { method: "POST", path: "/definitions/chat-approval/*path", params: PathParams, body: z.strictObject({ hash: Sha }), response: Ok },
   saveDefinition: { method: "PUT", path: "/definitions/*path", params: PathParams, body: SaveDefinitionBody, response: SaveDefinitionResult },
   getNodeTemplateUsage: { method: "GET", path: "/templates/nodes/:name/usage", params: z.object({ name: Name }), response: z.array(z.string()) },
   deleteTemplate: { method: "DELETE", path: "/definitions/*path", params: PathParams, body: z.strictObject({ baseSha256: Sha }), response: Ok },
@@ -717,7 +713,6 @@ export const routes = {
   putProfiles: profilesFile.put,
   getTiers: tiersFile.get,
   putTiers: tiersFile.put,
-  setProtectedMode: { method: "POST", path: "/protected-mode", body: ProtectedModeBody, response: Ok },
   listLogins: { method: "GET", path: "/logins", response: z.array(LoginView) },
   startHarnessLogin: { method: "POST", path: "/connectors/:connector/login", params: z.object({ connector: z.string().min(1) }), body: StartHarnessLoginBody, response: z.object({ loginId: z.string() }) },
   loginCode: { method: "POST", path: "/logins/:id/code", params: IdParams, body: LoginCodeBody, response: Ok },

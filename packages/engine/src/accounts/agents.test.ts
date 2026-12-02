@@ -18,8 +18,8 @@ afterEach(() => {
   else process.env.XDG_CONFIG_HOME = saved;
 });
 
-function services(home: string, protectedMode: () => boolean = () => false): AgentServices {
-  return new AgentServices({ connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Accounts.parse({ accounts: [] }), protectedMode);
+function services(home: string): AgentServices {
+  return new AgentServices({ connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Accounts.parse({ accounts: [] }));
 }
 
 it("offers only the models whose provider the login has connected", () => {
@@ -82,7 +82,7 @@ async function opencodeAgents(authList: string, log: string): Promise<{ agents: 
     authListLog: log,
   });
   const home: string = join(root, "home");
-  const agents = new AgentServices({ connectorsDir: harnesses.connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Accounts.parse({ accounts: [] }), () => false);
+  const agents = new AgentServices({ connectorsDir: harnesses.connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Accounts.parse({ accounts: [] }));
   expect(await agents.loadConnectors()).toEqual([]);
   const login: LoginInfo = {
     id: `opencode:${appUser}`,
@@ -120,7 +120,7 @@ it("keeps connected providers on a login that lists no models", async () => {
     authList: "opencode-go  OpenCode Go                 stored\nopenrouter  API key                      stored\n",
   });
   const home: string = join(root, "home");
-  const agents = new AgentServices({ connectorsDir: harnesses.connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Accounts.parse({ accounts: [] }), () => false);
+  const agents = new AgentServices({ connectorsDir: harnesses.connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Accounts.parse({ accounts: [] }));
   expect(await agents.loadConnectors()).toEqual([]);
   const login: LoginInfo = {
     id: `opencode:${appUser}`,
@@ -172,43 +172,6 @@ it("refuses login files below a symlinked directory", async () => {
   const agents = services(home);
   await expect(agents.writeLoginFiles([{ path: join(home, "harness", appUser, "claude-main", "config.json"), content: "{}" }])).rejects.toThrow(/symlink/);
   expect(await readdir(outside)).toEqual([]);
-});
-
-it("keeps command-only login metadata in protected mode without starting an ACP session", async () => {
-  const root: string = await tempDir();
-  const acpLog: string = join(root, "acp.log");
-  const harnesses = await fakeHarnesses(root);
-  await harnesses.set("opencode", {
-    version: "2.4.0",
-    email: null,
-    defaultModel: "opencode/big-pickle",
-    cliModels: ["opencode/big-pickle"],
-    models: { "opencode/big-pickle": [] },
-    acpLog,
-  });
-  const home: string = join(root, "home");
-  const agents = new AgentServices({ connectorsDir: harnesses.connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Accounts.parse({ accounts: [] }), () => true);
-  expect(await agents.loadConnectors()).toEqual([]);
-  const login: LoginInfo = { id: `opencode:${appUser}`, account: "opencode", connector: "opencode", configDir: join(home, "harness", appUser, "opencode"), defaultDir: true, home: join(root, "user"), state: { state: "unchecked" } };
-  await mkdir(login.home, { recursive: true });
-  expect(await agents.check(login)).toMatchObject({ state: "logged_in", email: "" });
-  expect(await agents.options(login)).toMatchObject({ models: ["opencode/big-pickle"] });
-  expect(await readFile(acpLog, "utf8").catch(() => "")).toBe("");
-});
-
-it("reports an unverified login in protected mode without starting an ACP session", async () => {
-  const root: string = await tempDir();
-  const acpLog: string = join(root, "acp.log");
-  const harnesses = await fakeHarnesses(root);
-  await harnesses.set("pi", { version: "1.5.2", email: null, defaultModel: "opencode-go/kimi-k3", models: { "opencode-go/kimi-k3": [] }, acpLog });
-  const home: string = join(root, "home");
-  const agents = new AgentServices({ connectorsDir: harnesses.connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Accounts.parse({ accounts: [] }), () => true);
-  expect(await agents.loadConnectors()).toEqual([]);
-  const login: LoginInfo = { id: `pi:${appUser}`, account: "pi", connector: "pi", configDir: join(home, "harness", appUser, "pi"), defaultDir: true, home: join(root, "user"), state: { state: "unchecked" } };
-  await mkdir(login.home, { recursive: true });
-  await expect(agents.check(login)).resolves.toEqual({ state: "unknown" });
-  await expect(agents.options(login)).rejects.toThrow("Protected mode is on");
-  expect(await readFile(acpLog, "utf8").catch(() => "")).toBe("");
 });
 
 it.each(["$PECORE_HARNESS_WATCH_DIR/.oauth_refresh.lock", "$PECORE_HARNESS_WATCH_HOME/.claude.json.tmp-test"])("waits for a refresh at %s before stopping", async (refreshFile: string) => {

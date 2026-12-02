@@ -28,7 +28,6 @@ export const Settings = z
     minFreeDiskGb: z.number().nonnegative().default(10),
     mergeCheckSec: z.number().int().positive().default(300),
     projectsFolder: z.string().min(1).default("~"),
-    protectedMode: z.boolean().default(false),
     ui: z.record(z.string(), z.unknown()).default({}),
   })
   .strict();

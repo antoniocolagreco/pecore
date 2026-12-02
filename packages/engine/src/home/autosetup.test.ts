@@ -191,23 +191,6 @@ describe("auto-setup", () => {
     }
   });
 
-  it("reads only version metadata during protected setup and starts no ACP session", async () => {
-    const s = await setup();
-    const acpLog: string = join(await tempDir(), "acp.log");
-    await s.harnesses.set("claude-code", { ...claude, acpLog });
-    const agents = new AgentServices(
-      { connectorsDir: s.harnesses.connectorsDir, adaptersDir: join(s.home, "adapters"), adapters: {} },
-      s.home,
-      () => Accounts.parse({ accounts: [] }),
-      () => true,
-    );
-    expect(await agents.loadConnectors()).toEqual([]);
-    expect(await findHarness(agents, "claude-code")).toMatchObject({
-      harness: { installed: true, version: claude.version, loggedIn: false },
-    });
-    expect(await readFile(acpLog, "utf8").catch(() => "")).toBe("");
-  });
-
   it("checks a harness for setup without reading its connected providers", async () => {
     const s = await setup();
     await s.harnesses.set("opencode", opencode);
@@ -215,7 +198,6 @@ describe("auto-setup", () => {
       { connectorsDir: s.harnesses.connectorsDir, adaptersDir: join(s.home, "adapters"), adapters: {} },
       s.home,
       () => Accounts.parse({ accounts: [] }),
-      () => false,
     );
     expect(await agents.loadConnectors()).toEqual([]);
     const check = vi.spyOn(agents, "check");
@@ -496,36 +478,6 @@ describe("auto-setup", () => {
       const selected = (await app.engine.loginViews()).find((login) => login.account === "work2")!;
       expect(await app.call("loginProviders", { params: { connector: "pi" }, query: { loginId: selected.id } })).toEqual(["openai-codex", "anthropic", "selected-login"]);
       expect(await app.call("loginProviders", { params: { connector: "pi" }, query: {} })).toEqual(["openai-codex", "anthropic"]);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it("continues checking accounts and completes a login when protected mode blocks its ACP probe", async () => {
-    const s = await setup();
-    const acpLog: string = join(s.home, "pi-acp.log");
-    await s.harnesses.set("pi", { ...pi, acpLog });
-    await s.harnesses.set("opencode", opencode);
-    await setTestConfiguration(s.home, "settings", { protectedMode: true });
-    await setTestConfiguration(s.home, "accounts", { accounts: [
-      { id: "a-pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
-      { id: "z-opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" },
-    ] });
-    const app = await s.start();
-    try {
-      expect(await app.engine.loginViews()).toEqual(expect.arrayContaining([
-        expect.objectContaining({ account: "a-pi", state: "unknown" }),
-        expect.objectContaining({ account: "z-opencode", state: "logged_in" }),
-      ]));
-      const messages: LiveMessage[] = [];
-      app.engine.on("live", (message: LiveMessage) => messages.push(message));
-      const piLogin: LoginView | undefined = (await app.engine.loginViews()).find((login) => login.account === "a-pi");
-      expect(piLogin).toBeDefined();
-      const { loginId } = await app.call("startHarnessLogin", { params: { connector: "pi" }, body: { loginId: piLogin!.id, provider: "anthropic" } });
-      await until(() => messages.some((message) => message.type === "login.progress" && message.loginId === loginId && message.done));
-      expect(messages).toContainEqual(expect.objectContaining({ loginId, done: true, text: "login ended (exit 0); state: unknown" }));
-      expect(await app.call("recheckLogin", { params: { id: loginId } })).toMatchObject({ state: "unknown" });
-      expect(await readFile(acpLog, "utf8").catch(() => "")).toBe("");
     } finally {
       await app.close();
     }

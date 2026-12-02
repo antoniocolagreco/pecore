@@ -1,4 +1,4 @@
-import { commandFilesAccessNote, Node } from "@pecore/schemas";
+import { Node } from "@pecore/schemas";
 import type { ForgeAccount } from "@pecore/schemas";
 import { existsSync } from "node:fs";
 import { lstat, mkdir, readFile, readlink, symlink, writeFile } from "node:fs/promises";
@@ -64,29 +64,6 @@ it("rejects a chat node whose periodic check is still pending", async () => {
   }
 }, 15000);
 
-it.each(["read", "write"] as const)("refuses an account node with Files Access %s in protected mode", async (filesAccess) => {
-  const { engine, close } = await apiProject();
-  try {
-    const account: ForgeAccount = {
-      id: "git-account", kind: "forge", forge: "git", host: "git.example.com", tool: "git", user: "",
-      author: { name: "Test", email: "test@example.com" },
-    };
-    const { ctx } = engine.project("demo");
-    ctx.forgeAccount = (id: string) => id === account.id ? account : undefined;
-    engine.catalog.saveNode(Node.parse({
-      name: "read-files", description: "Read the job files with an account", kind: "command", account: account.id,
-      filesAccess, script: "true", timeoutSec: 30,
-      outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
-    }));
-    const entry = engine.catalog.chatNode("read-files")!;
-    expect(engine.catalog.approveChatNode("read-files", entry.hash)).toBe(true);
-    const global = engine.global();
-    vi.spyOn(engine, "global").mockReturnValue({ ...global, settings: { ...global.settings, protectedMode: true } });
-    await expect(callNodeTool(engine, "demo", "read-files", {})).rejects.toThrow(commandFilesAccessNote);
-  } finally {
-    await close();
-  }
-});
 
 it("restores a chat command that changes files with Files Access Read", async () => {
   const t = await apiProject();

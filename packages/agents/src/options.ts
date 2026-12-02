@@ -17,7 +17,7 @@ export function offeredModels(models: string[], providers: string[]): string[] {
   });
 }
 
-export async function listOptions(p: { connector: ResolvedConnector; login: Login; spawn: Spawn; probeSpawn?: Spawn; model?: string; models?: string[]; allowUnknownIdentity?: boolean; normalizeModelVariants?: boolean }): Promise<Options | null> {
+export async function listOptions(p: { connector: ResolvedConnector; login: Login; spawn: Spawn; model?: string; models?: string[]; allowUnknownIdentity?: boolean; normalizeModelVariants?: boolean }): Promise<Options | null> {
   const check = p.connector.loginCheck;
   const command: boolean = check.kind === "models" && check.source === "command";
   let probe: Awaited<ReturnType<typeof probeSession>> | null;

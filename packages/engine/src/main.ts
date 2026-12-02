@@ -143,7 +143,7 @@ export class Engine extends EventEmitter {
     }
     this.applyConfiguration(global);
     if (this.opts.agents) {
-      this.agents = new AgentServices(this.opts.agents, this.opts.home, () => this.accounts, () => this.settings.protectedMode);
+      this.agents = new AgentServices(this.opts.agents, this.opts.home, () => this.accounts);
       for (const e of await this.agents.loadConnectors()) console.error(e);
     }
     this.pools = new Pools((pool) => {
@@ -160,7 +160,6 @@ export class Engine extends EventEmitter {
       accountOptions: (id) => this.accountOptions(id),
       agentCard: (id) => this.catalogAgent(id),
       agentContext: (id) => this.agentContext(id),
-      protectedMode: () => this.settings.protectedMode,
       development: this.opts.development ?? false,
       live: (message) => this.live(message),
     });
@@ -1352,15 +1351,6 @@ export class Engine extends EventEmitter {
     if (stagedFolder !== null) await removeStagedProjectFolder(stagedFolder).catch((error: unknown) => failures.push(`project folder ${stagedFolder!.staged}: ${(error as Error).message}`));
     if (stagedDir !== null) await rm(stagedDir, { recursive: true, force: true }).catch((error: unknown) => failures.push(`project data ${stagedDir!}: ${(error as Error).message}`));
     if (failures.length > 0) throw new Error(`Project ${id} was deleted, but its staged data could not be removed: ${failures.join("; ")}`);
-  }
-
-  async setProtectedMode(on: boolean): Promise<void> {
-    await this.withConfiguration(async () => {
-      const settings: Settings = { ...this.settings, protectedMode: on };
-      this.configuration.write({ settings });
-      this.settings = settings;
-      for (const { ctx } of this.projects.values()) ctx.settings = this.settings;
-    });
   }
 
   private setupEnded(id: string, state: JobState): void {

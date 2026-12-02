@@ -34,7 +34,7 @@ describe("PECORE_HOME permissions", () => {
       { id: "claude-main", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
       { id: "claude-work", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
     ] });
-    const services = new AgentServices({ connectorsDir: join(home, "none"), adaptersDir: join(home, "none"), adapters: {} }, home, () => accounts, () => false);
+    const services = new AgentServices({ connectorsDir: join(home, "none"), adaptersDir: join(home, "none"), adapters: {} }, home, () => accounts);
     const logins = await services.logins();
     expect(logins.map(({ configDir }) => configDir)).toEqual([join(home, "harness", appUser, "claude-main"), join(home, "harness", appUser, "claude-work")]);
     await services.ensureProbeDir(logins[1]!);

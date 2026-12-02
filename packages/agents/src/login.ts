@@ -91,7 +91,7 @@ export type LoginState = { state: "logged_in"; email: string; plan?: string; mod
 
 type ConfigOption = { id: string; category?: string; currentValue?: unknown; options?: { value: string; name?: string }[] };
 type SessionOptions = { sessionId?: string; configOptions?: ConfigOption[]; models?: { availableModels?: unknown; currentModelId?: unknown } };
-type LoginProbeParams = { connector: ResolvedConnector; login: Login; spawn: Spawn; probeSpawn?: Spawn };
+type LoginProbeParams = { connector: ResolvedConnector; login: Login; spawn: Spawn };
 export type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean };
 
 export function probeSession(p: LoginProbeParams & { model?: string }): Promise<SessionProbe> {
@@ -100,7 +100,7 @@ export function probeSession(p: LoginProbeParams & { model?: string }): Promise<
 
 async function probeSessionUnlocked(p: LoginProbeParams & { model?: string }): Promise<SessionProbe> {
   const cwd = join(p.login.configDir, "probe");
-  const conn = await openConnection({ connector: p.connector, login: p.login, spawn: p.probeSpawn ?? p.spawn, cwd });
+  const conn = await openConnection({ connector: p.connector, login: p.login, spawn: p.spawn, cwd });
   try {
     const meta = p.connector.sessionMeta ?? undefined;
     let missingAuth = false;

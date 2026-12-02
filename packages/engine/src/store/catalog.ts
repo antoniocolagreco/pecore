@@ -17,7 +17,6 @@ type NodeRow = {
   agent_tracker_access: string | null;
   agent_tracker_account: string | null;
   human_interface: string | null;
-  chat_approved_hash: string | null;
   reads_only: number | null;
   account: string | null;
 };
@@ -144,20 +143,19 @@ export class Catalog {
     const node: Node = Node.parse(value);
     const { name } = node;
     this.db.transaction(() => {
-      const approved: string | null = this.chatApprovedHash(name);
       const wait = "wait" in node ? node.wait : undefined;
       this.delete("nodes", name);
       const account: string | undefined = hasCommandAccount(node) ? node.account : undefined;
       this.db.prepare(`INSERT INTO catalog_nodes
         (name, description, icon, kind, shipped, timeout_sec, changes_files, retry, prompt, tier, agent_session, human_interface,
-          account, chat_approved_hash, reads_only, agent_tracker_access, agent_tracker_account)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+          account, reads_only, agent_tracker_access, agent_tracker_account)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         name, node.description, node.icon ?? null, node.kind, Number(shipped),
         "timeoutSec" in node ? node.timeoutSec : null, "changesFiles" in node ? Number(node.changesFiles) : null,
         "retry" in node ? node.retry : null, node.kind === "agent" ? node.prompt : null,
         node.kind === "agent" ? node.agent.tier ?? null : null, node.kind === "agent" ? node.agentSession : null,
         node.kind === "human" ? node.interface : null,
-        account ?? null, approved, "readOnly" in node && node.readOnly ? 1 : null,
+        account ?? null, "readOnly" in node && node.readOnly ? 1 : null,
         node.kind === "agent" ? node.tracker?.access ?? null : null, node.kind === "agent" ? node.tracker?.account ?? null : null,
       );
       if (wait) {
@@ -178,10 +176,6 @@ export class Catalog {
     })();
   }
 
-  private chatApprovedHash(name: string): string | null {
-    return this.db.prepare<[string], string | null>("SELECT chat_approved_hash FROM catalog_nodes WHERE name = ?").pluck().get(name) ?? null;
-  }
-
   chatNode(name: string) {
     const node: Node | null = this.node(name);
     if (!hasCommandAccount(node)) return null;
@@ -191,13 +185,7 @@ export class Catalog {
     }
     const executable = { ...node, description: undefined, tags: undefined, icon: undefined };
     const hash: string = createHash("sha256").update(JSON.stringify({ executable, checks })).digest("hex");
-    return { node, checks, hash, approved: hash === this.chatApprovedHash(name) };
-  }
-
-  approveChatNode(name: string, hash: string): boolean {
-    if (this.chatNode(name)?.hash !== hash) return false;
-    this.db.prepare("UPDATE catalog_nodes SET chat_approved_hash = ? WHERE name = ?").run(hash, name);
-    return true;
+    return { node, checks, hash };
   }
 
   private saveCommandNode(node: CommandNode): void {

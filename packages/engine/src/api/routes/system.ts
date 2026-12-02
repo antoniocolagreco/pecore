@@ -25,10 +25,6 @@ async function conflictOn<T>(fn: () => Promise<T>): Promise<T> {
 
 export function systemHandlers(engine: Engine) {
   return {
-    setProtectedMode: async ({ body }) => {
-      await conflictOn(() => engine.setProtectedMode(body.on));
-      return { ok: true };
-    },
     listLogins: async () => engine.loginViews(),
     getActiveJira: async () => engine.activeJira(),
     startHarnessLogin: async ({ params, body }) => ({ loginId: await conflictOn(() => engine.startHarnessLogin(params.connector, body.provider, body.loginId)) }),

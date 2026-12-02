@@ -84,16 +84,6 @@ describe("engine host over parentPort", () => {
     await until(() => sent.some((m) => m.type === "shutdown.done"));
   });
 
-  it("saves protected mode without an admin prompt", async () => {
-    const { port, sent, send } = fakePort();
-    const started = await host(port, { home: join(await tempDir(), "home"), resources: await resources(), version: "1" });
-    await started!.engine.setProtectedMode(true);
-    expect(started!.engine.global().settings.protectedMode).toBe(true);
-    await started!.engine.setProtectedMode(false);
-    expect(started!.engine.global().settings.protectedMode).toBe(false);
-    send({ type: "shutdown" });
-    await until(() => sent.some((m) => m.type === "shutdown.done"));
-  });
 
   it("sends error when the engine cannot start", async () => {
     const { port, sent } = fakePort();

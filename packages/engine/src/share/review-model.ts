@@ -20,7 +20,6 @@ const instructions: string = [
 ].join("\n");
 
 export async function reviewWithModel(engine: Engine, files: ReviewInput[]): Promise<ModelReview> {
-  if (engine.global().settings.protectedMode) return { status: "unavailable" };
   const agents = engine.agents;
   const profile = engine.chatAgent()?.model;
   const account = profile && agents?.account(profile.account);

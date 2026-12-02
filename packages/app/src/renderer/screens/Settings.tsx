@@ -41,7 +41,6 @@ const noStates: Record<string, string> = {};
 
 const sections: { id: string; title: string }[] = [
   { id: "you", title: "You" },
-  { id: "protectedMode", title: "Protected mode" },
   { id: "accounts", title: "AI tools" },
   { id: "gitHosting", title: "Git hosting" },
   { id: "trackers", title: "Trackers" },
@@ -434,17 +433,11 @@ export function Settings() {
   const [showUnavailable, setShowUnavailable] = useViewState("settings.showUnavailable", false);
   const [forgeShowUnavailable, setForgeShowUnavailable] = useViewState("settings.forgeShowUnavailable", false);
   const [active, setActive] = useViewState("settings.active", sections.find(({ id }) => id === sectionId)?.id ?? sections[0]!.id);
-  const actualProtected: boolean = settings.current?.protectedMode ?? false;
   const check = useAction(async () => setChecks(await call("checkPrerequisites")));
   const failedChecks = checks?.filter(({ ok }) => !ok) ?? [];
   const toggleAccount = (account: Account, enabled: boolean): void => {
     accounts.update((value) => ({ accounts: value.accounts.map((entry) => entry.id === account.id ? { ...entry, enabled } : entry) }));
   };
-  const protect = useAction(async (on: boolean) => {
-    await call("setProtectedMode", { body: { on } });
-    settings.reload();
-    status.reload();
-  });
   const value: SettingsValue | undefined = settings.value;
   const problems = value ? SettingsSchema.safeParse(value).error?.issues : undefined;
   const update = settings.update;
@@ -467,20 +460,6 @@ export function Settings() {
         {value && <Section id="you" title="You" description="How the Assistant and the Project Managers call you.">
           <TextField label="Your name" value={value.user.name ?? ""} disabled={!connected}            onValueChange={(name) => update({ ...value, user: { name: name.trim() ? name : null } })} />
         </Section>}
-        {value && <>
-          <Section id="protectedMode" title="Protected mode" description="Agents run in an OS sandbox. They use the same accounts and logins as normal mode.">
-            <Switch label="Protected mode" detail="Applies to Claude Code, Codex, OpenCode and Pi. No second login or administrator setup." checked={actualProtected} disabled={!connected || protect.busy || settings.saving || !settings.current}
-              onCheckedChange={(checked) => void protect.run(checked)} />
-            <ItemList label="What changes for each harness">
-              <Item title="Claude Code" detail="Uses the same Claude Code login and configuration directory. The sandbox allows its worktree, configuration and login refresh; other paths stay closed." />
-              <Item title="Codex" detail="Uses the same Codex login and configuration directory. The sandbox allows its worktree, configuration and login refresh; other paths stay closed." />
-              <Item title="OpenCode" detail="Uses the same OpenCode login and provider setup. The sandbox allows its worktree and local service; other paths stay closed." />
-              <Item title="Pi" detail="Uses the same Pi provider logins and configuration. The sandbox allows its worktree, configuration and login refresh; other paths stay closed." />
-            </ItemList>
-            {protect.busy && <Alert tone="accent">{actualProtected ? "Turning off protected mode…" : "Turning on protected mode…"}</Alert>}
-            <ErrorText error={protect.error} />
-          </Section>
-        </>}
         <ErrorText error={accounts.error ?? accounts.loadError ?? storedStates.error} />
             <LoginControls id="accounts" title="AI tools" description="The accounts that run agents and chats." accounts={accounts.value?.accounts ?? []} states={states} hideMissing={!showUnavailable}
               onEnabledChange={toggleAccount} toggleDisabled={!connected || accounts.saving}

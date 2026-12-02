@@ -305,15 +305,12 @@ describe("global configuration routes", () => {
     }
   });
 
-  it("saves settings with the hash, refuses protectedMode, and rolls back a profile that names a missing account", async () => {
+  it("saves settings with the hash and rolls back a profile that names a missing account", async () => {
     const { home, engine, call, close } = await apiProject();
     const s = await call("getSettings");
     await call("putSettings", { body: { value: { ...s.value, mergeCheckSec: 60 }, baseSha256: s.sha256 } });
     expect(engine.global().settings.mergeCheckSec).toBe(60);
     await expect(call("putSettings", { body: { value: { ...s.value, mergeCheckSec: 90 }, baseSha256: s.sha256 } })).rejects.toMatchObject({ status: 409 });
-    const s2 = await call("getSettings");
-    await expect(call("putSettings", { body: { value: { ...s2.value, protectedMode: true }, baseSha256: s2.sha256 } })).rejects.toMatchObject({ status: 400 });
-
     const p = await call("getProfiles");
     const bad = { profiles: [{ id: "p1", account: "ghost", model: "m", effort: null }] };
     await expect(call("putProfiles", { body: { value: bad, baseSha256: p.sha256 } })).rejects.toMatchObject({ status: 400 });

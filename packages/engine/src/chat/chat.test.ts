@@ -11,15 +11,12 @@ import type { ChatDetail, LiveMessage } from "@pecore/schemas";
 import { FakeForge, forgeAccount } from "../../test/fake-forge";
 import { createProjectWithRecipes } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
-import { definitionOperations } from "../api/routes/definitions";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
 import * as trackerBridge from "../accounts/atlassian";
 import { jobRequest, jobRequestHash } from "../jobs/request";
 import { Engine } from "../main";
-import { sandboxUnavailableNote } from "../sandbox";
 import { workdirOf } from "../workdir/worktrees";
-import { callNodeTool } from "./node-tools";
 import { clearTrackerToolCache } from "./tracker-tools";
 import * as webPage from "./web-page";
 
@@ -208,22 +205,6 @@ afterEach(() => {
 });
 
 describe("Assistant and Project Manager chats with the MCP shim (section 6, Phase 6 decisions 1, 3 and 4)", () => {
-  it("fails a chat turn in protected mode without starting the harness", async () => {
-    const t = await setup((root) => [[...init(), ...newSession, { dump: join(root, "chat-session.json") }]]);
-    try {
-      await t.engine.setProtectedMode(true);
-      await t.call("sendChatMessage", { body: { text: "Hello" } });
-      const failed: ChatDetail = await until(async () => {
-        const detail: ChatDetail = await t.call("getChat");
-        return detail.messages.some(({ role, state }) => role === "user" && state === "failed") && detail;
-      });
-      expect(failed.messages.find(({ role }) => role === "user")).toMatchObject({ state: "failed", error: sandboxUnavailableNote });
-      expect(existsSync(join(t.root, "chat-session.json"))).toBe(false);
-    } finally {
-      await t.close();
-    }
-  });
-
   it.each([
     { access: undefined, names: [] },
     { access: "read", names: ["read_ticket", "search_tickets"] },
@@ -1299,27 +1280,6 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         expect(await readFile(comments, "utf8")).toContain("Check the browser");
         await expect(answer(proposed, "Approve")).rejects.toThrow();
 
-        const global = t.engine.global();
-        const mode = vi.spyOn(t.engine, "global").mockReturnValue({ ...global, settings: { ...global.settings, protectedMode: true } });
-        try {
-          expect(await names()).toContain("node_inspect-ticket");
-          const original = await t.call("getDefinition", { params: { path } });
-          expect(original.chatApproval?.approved).toBe(true);
-          const changed: Node = Node.parse({ ...inspect, script: "true\n" + script });
-          await definitionOperations(t.engine).write(path, JSON.stringify(changed));
-          expect(await names()).not.toContain("node_inspect-ticket");
-          await expect(callNodeTool(t.engine, project, "inspect-ticket", {})).rejects.toThrow("needs approval");
-          const review = await t.call("getDefinition", { params: { path } });
-          expect(review.chatApproval?.approved).toBe(false);
-          await expect(t.call("approveChatNode", { params: { path }, body: { hash: original.chatApproval!.hash } })).rejects.toThrow();
-          await t.call("approveChatNode", { params: { path }, body: { hash: review.chatApproval!.hash } });
-          expect(await names()).toContain("node_inspect-ticket");
-          expect(JSON.stringify((await callNodeTool(t.engine, project, "inspect-ticket", {})).value)).toContain("[redacted]");
-          await definitionOperations(t.engine).write(path, JSON.stringify({ ...inspect, script: "printf 1 >/dev/null\n" + script }));
-          expect(await names()).not.toContain("node_inspect-ticket");
-        } finally {
-          mode.mockRestore();
-        }
         expect(await names()).toContain("node_inspect-ticket");
       } finally {
         m.close();

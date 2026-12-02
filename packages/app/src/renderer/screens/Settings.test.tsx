@@ -1274,9 +1274,9 @@ it("lets the user retry after the login fails to start", async () => {
   expect(within(codex).queryByLabelText("Login progress")).toBeNull();
 });
 
-it("lists the AI tools in Accounts and explains protected mode for each harness", async () => {
+it("lists the AI tools in Accounts", async () => {
   const fallback = api.call.getMockImplementation()!;
-  const settings: SettingsValue = SettingsSchema.parse({ protectedMode: true });
+  const settings: SettingsValue = SettingsSchema.parse({});
   const accounts: Accounts = Accounts.parse({ accounts: [
     { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
     { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
@@ -1304,12 +1304,6 @@ it("lists the AI tools in Accounts and explains protected mode for each harness"
   const codex: HTMLElement = within(aiTools).getByText("Codex").closest("li")!;
   expect(codex.querySelector('[data-ai-logo="openai"]')).toBeTruthy();
   expect(within(codex).getByText("Logged out")).toBeTruthy();
-  const protectedSection: HTMLElement = (await screen.findByRole("heading", { name: "Protected mode" })).closest("section")!;
-  expect(within(protectedSection).getByRole("list", { name: "What changes for each harness" })).toBeTruthy();
-  for (const harness of ["Claude Code", "Codex", "OpenCode", "Pi"]) expect(within(protectedSection).getByText(harness)).toBeTruthy();
-  expect(within(protectedSection).getByText(/same accounts and logins/)).toBeTruthy();
-  expect(within(protectedSection).queryByRole("button", { name: "Log in" })).toBeNull();
-
   const header: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("section")!;
   const check: HTMLButtonElement = within(header).getByRole("button", { name: "Check" });
   await waitFor(() => expect(check.disabled).toBe(false));
@@ -1325,60 +1319,6 @@ it("lists the AI tools in Accounts and explains protected mode for each harness"
     for (const listener of [...api.listeners]) listener({ type: "login.progress", loginId: "codex:local", text: "login ended (exit 1); state: logged_out", url: null, done: true, readsCode: false });
   });
   expect(await within(codex).findByLabelText("Login progress")).toBeTruthy();
-});
-
-it("keeps the AI tools in Accounts when protected mode changes", async () => {
-  const fallback = api.call.getMockImplementation()!;
-  let protectedMode: boolean = false;
-  const accounts: Accounts = Accounts.parse({ accounts: [
-    { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
-  ] });
-  const logins: LoginView[] = [{ id: "claude:local", account: "claude", connector: "claude-code", loginCheck: "identity", defaultDir: true, state: "logged_in", email: "ada@example.test", plan: "Pro", running: false }];
-  const calls: { on: boolean }[] = [];
-  api.call.mockImplementation(async (route: string, input?: RouteInput<"setProtectedMode">) => {
-    if (route === "getSettings") return { value: SettingsSchema.parse({ protectedMode }), sha256: `settings-${protectedMode}` };
-    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
-    if (route === "listLogins") return logins;
-    if (route === "setProtectedMode" && input?.body) {
-      calls.push({ on: input.body.on });
-      protectedMode = input.body.on;
-      return { ok: true };
-    }
-    return fallback(route);
-  });
-  const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  await screen.findByText("ada@example.test");
-  const aiTools = (): HTMLElement => screen.getByRole("heading", { name: "AI tools" }).closest("section")!;
-  expect(within(aiTools()).getByText("Claude Code")).toBeTruthy();
-
-  const toggle: HTMLButtonElement = screen.getByRole("switch", { name: /Protected mode/ });
-  await user.click(toggle);
-  await waitFor(() => expect(calls).toEqual([{ on: true }]));
-  expect(within(aiTools()).getByText("Claude Code")).toBeTruthy();
-  expect(within(aiTools()).getByText("ada@example.test")).toBeTruthy();
-
-  await user.click(toggle);
-  await waitFor(() => expect(calls).toEqual([{ on: true }, { on: false }]));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(within(aiTools()).getByText("Claude Code")).toBeTruthy();
-});
-
-it("tells the user protected mode is being turned on while the change runs", async () => {
-  const fallback = api.call.getMockImplementation()!;
-  let finish: () => void = () => undefined;
-  api.call.mockImplementation(async (route: string) => {
-    if (route === "setProtectedMode") return new Promise((resolve) => { finish = () => resolve({ ok: true }); });
-    return fallback(route);
-  });
-  const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
-  const toggle: HTMLButtonElement = await screen.findByRole("switch", { name: /Protected mode/ });
-  await waitFor(() => expect(toggle.hasAttribute("data-disabled")).toBe(false));
-  await user.click(toggle);
-  expect(await screen.findByText(/Turning on protected mode/)).toBeTruthy();
-  finish();
-  await waitFor(() => expect(screen.queryByText(/Turning on protected mode/)).toBeNull());
 });
 
 it("keeps AI tool colours fixed and puts the state next to the name", async () => {

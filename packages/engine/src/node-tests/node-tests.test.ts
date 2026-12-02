@@ -11,7 +11,6 @@ import { shippedTemplates, tempDir } from "../../test/tmp";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
 import { Engine } from "../main";
-import { sandboxUnavailableNote } from "../sandbox";
 
 const execFileP = promisify(execFile);
 const fakeAgent = fileURLToPath(new URL("../../../agents/test/fake-agent/agent.mjs", import.meta.url));
@@ -220,21 +219,6 @@ const review = Node.parse({
 });
 
 describe("node tests", { timeout: 15_000 }, () => {
-  it("refuses an agent test in protected mode without starting the agent", async () => {
-    const { engine, call, close } = await setup(true);
-    try {
-      await engine.setProtectedMode(true);
-      const node = Node.parse({
-        name: "sandbox-agent", description: "Run an agent", kind: "agent", prompt: "sandbox-agent.md",
-        outcomes: ["success"], timeoutSec: 30, agent: { tier: "standard" }, changesFiles: false,
-      });
-      await expect(call("runNodeTest", { body: { node, inputs: {}, sidecars: { "sandbox-agent.md": "Return a result." } } }))
-        .rejects.toMatchObject({ status: 400, message: sandboxUnavailableNote });
-    } finally {
-      await close();
-    }
-  });
-
   it("shows pending from one Command check", async () => {
     const { call, close } = await setup();
     try {

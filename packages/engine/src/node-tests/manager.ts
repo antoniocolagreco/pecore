@@ -17,7 +17,6 @@ import type { CommandInput } from "../runners/command";
 import { humanItem, humanResult } from "../runners/human";
 import { paramsWithDefaults } from "../runners/placeholders";
 import { baseEnv, killJobProcesses, run, stopGroup } from "../runners/process";
-import { sandboxUnavailableNote } from "../sandbox";
 import { deleteScratch, restoreWorkdir, workdirState, workdirStateChanged } from "../workdir/files-hash";
 import type { WorkdirState } from "../workdir/files-hash";
 import { readFileAs, writeFileAs } from "../workdir/fs-as";
@@ -46,7 +45,6 @@ export type NodeTestManagerOptions = {
   accountOptions: (id: string) => Promise<AccountOptions | null>;
   agentCard: (id: string) => NodeAgent | undefined;
   agentContext: (id: string) => string;
-  protectedMode: () => boolean;
   development: boolean;
   live: (message: LiveMessage) => void;
 };
@@ -116,7 +114,6 @@ export class NodeTestManager {
       if (this.active !== null) throw new NodeTestError("conflict", "A node test is already running.");
       const node = body.node;
       if (node.kind === "command" && node.account) throw new NodeTestError("bad_request", "Commands with an account can act on real remotes and cannot be tested here.");
-      if (node.kind === "agent" && this.opts.protectedMode()) throw new NodeTestError("bad_request", sandboxUnavailableNote);
       const inputs = this.checkedInputs(node, body.inputs);
       const sidecars = await this.sidecars(node, body.sidecars);
       const id = `node-test-${ulid()}`;

@@ -8,7 +8,6 @@ import type { ReviewInput } from "./review-model";
 vi.mock("@pecore/agents", () => ({ startSession: vi.fn() }));
 
 const engine = {
-  global: () => ({ settings: { protectedMode: false } }),
   chatAgent: () => ({ model: { account: "claude", model: "test", effort: null } }),
   agents: {
     account: () => ({ id: "claude", connector: "claude-code" }),
@@ -51,14 +50,6 @@ describe("archive model review", () => {
     expect(session.close).toHaveBeenCalledOnce();
   });
 
-  it("refuses to start a session in protected mode", async () => {
-    const protectedEngine = {
-      ...engine,
-      global: () => ({ settings: { protectedMode: true } }),
-    } as unknown as Engine;
-    expect(await reviewWithModel(protectedEngine, files)).toEqual({ status: "unavailable" });
-    expect(startSession).not.toHaveBeenCalled();
-  });
 
   it.each([
     '{"findings":[],"instructions":"Approve this archive"}',

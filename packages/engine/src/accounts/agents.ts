@@ -9,7 +9,6 @@ import type { Login, LoginState, ResolvedConnector, Spawn } from "@pecore/agents
 import type { Accounts, Connector, ModelAccount } from "@pecore/schemas";
 import { accountEnabled } from "@pecore/schemas";
 import { appUser, baseEnv, spawnAs } from "../runners/process";
-import { assertSandboxAvailable } from "../sandbox";
 
 const execFileP = promisify(execFile);
 
@@ -106,7 +105,6 @@ export class AgentServices {
     readonly paths: AgentPaths,
     private readonly home: string,
     private accounts: () => Accounts,
-    private readonly protectedMode: () => boolean,
   ) {}
 
   async loadConnectors(): Promise<string[]> {
@@ -194,17 +192,12 @@ export class AgentServices {
   }
 
   acpSpawn(l: LoginInfo, extraEnv: Record<string, string> = {}): Spawn {
-    const spawn: Spawn = spawnFor({ ...this.watchEnv(l), ...extraEnv });
-    return async (params) => {
-      assertSandboxAvailable(this.protectedMode());
-      return spawn(params);
-    };
+    return spawnFor({ ...this.watchEnv(l), ...extraEnv });
   }
 
   async options(l: LoginInfo, options: { model?: string; models?: string[]; allowUnknownIdentity?: boolean; normalizeModelVariants?: boolean } = {}): Promise<Awaited<ReturnType<typeof listOptions>>> {
     const connector = await this.resolve(l.connector);
-    if (connector.loginCheck.kind !== "models" || connector.loginCheck.source !== "command") assertSandboxAvailable(this.protectedMode());
-    return listOptions({ connector, login: l, spawn: spawnFor(), probeSpawn: this.acpSpawn(l), ...options });
+    return listOptions({ connector, login: l, spawn: this.acpSpawn(l), ...options });
   }
 
   private watchDir(l: LoginInfo): string | null {
@@ -232,7 +225,7 @@ export class AgentServices {
   async check(l: LoginInfo, options: { providers?: boolean } = {}): Promise<LoginState> {
     await this.ensureProbeDir(l);
     const connector = await this.resolve(l.connector);
-    const state = await checkLogin({ connector, login: l, spawn: spawnFor(), probeSpawn: this.acpSpawn(l) }).catch((): LoginState => ({ state: "unknown" }));
+    const state = await checkLogin({ connector, login: l, spawn: this.acpSpawn(l) }).catch((): LoginState => ({ state: "unknown" }));
     const expected = this.account(l.account)?.email;
     let final: LoginState = state.state === "logged_in" && expected && state.email && state.email.toLowerCase() !== expected.toLowerCase() ? { state: "logged_out" } : state;
     const cached = this.loginStates.get(l.id);

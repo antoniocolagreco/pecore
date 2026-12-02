@@ -208,7 +208,6 @@ CREATE TABLE catalog_nodes (
   human_interface TEXT,
   agent_session TEXT CHECK (agent_session IN ('job', 'node', 'new')),
   account TEXT,
-  chat_approved_hash TEXT,
   reads_only INTEGER,
   agent_tracker_access TEXT CHECK (agent_tracker_access IN ('read', 'read-write')),
   agent_tracker_account TEXT,

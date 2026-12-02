@@ -1,7 +1,7 @@
 import { artifactTypes, isForgeOperation } from "@pecore/schemas";
 import { join } from "node:path";
 import { Ajv } from "ajv";
-import { accountEnabled, ArtifactType, ChatForm, commandAccountFilesConflict, commandFilesAccessNote, nodeChangesFiles } from "@pecore/schemas";
+import { accountEnabled, ArtifactType, ChatForm, nodeChangesFiles } from "@pecore/schemas";
 import type { ChatForm as Form, ForgeAccount, ServiceAccount } from "@pecore/schemas";
 import { z } from "zod";
 import { definitionHash } from "../definitions/snapshot";
@@ -128,11 +128,10 @@ type NodeTool = { name: string; description: string; inputSchema: z.core.JSONSch
 export async function listNodeTools(engine: Engine, project: string): Promise<NodeTool[]> {
   const catalog = catalogFor(engine, project);
   const { ctx } = engine.project(project);
-  const protectedMode: boolean = engine.global().settings.protectedMode;
   const tools = await Promise.all(catalog.names("nodes").map(async (name): Promise<NodeTool[]> => {
     if (name === "create-repo") return [];
     const entry = catalog.chatNode(name);
-    if (!entry || (protectedMode && !entry.approved)) return [];
+    if (!entry) return [];
     let { node } = entry;
     if (isForgeOperation(name) && !node.script) {
       try {
@@ -175,11 +174,9 @@ async function prepare(engine: Engine, invocation: Invocation) {
   const catalog = invocation.template ? engine.catalog : catalogFor(engine, invocation.project);
   const entry = catalog.chatNode(invocation.name);
   if (!entry) throw new Error("This node is not available in the project.");
-  if (engine.global().settings.protectedMode && !entry.approved) throw new Error("This node needs approval. Open the node in the app and review the saved action.");
   const { hash } = entry;
   const forge = repositoryAccount(ctx, entry.node);
   const { definition: node, sidecars: checks, hash: resolvedHash } = await repositoryDefinition(ctx, entry.node, forge, entry.checks);
-  if (commandAccountFilesConflict(node, engine.global().settings.protectedMode)) throw new Error(commandFilesAccessNote);
   const job = input.jobId ? executor.job(input.jobId) : null;
   if (node.filesAccess !== "none" && !job) throw new Error("Pass a jobId to run a command that uses the job's files.");
   const params: Record<string, unknown> = paramsWithDefaults(node.params, input.params);
@@ -210,8 +207,8 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
   const { ctx } = engine.project(project);
   const { node, forge, options, catalog, hash } = prepared;
   const latest = catalog.chatNode(node.name);
-  if (latest?.hash !== hash || (engine.global().settings.protectedMode && !latest.approved)) {
-    throw new Error("The node changed or needs approval. Review the saved node before trying again.");
+  if (latest?.hash !== hash) {
+    throw new Error("The node changed. Review the saved node before trying again.");
   }
   const shared: boolean = node.filesAccess !== "none";
   const before: WorkdirState | null = shared ? await workdirState(options.workdir) : null;

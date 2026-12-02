@@ -10,7 +10,6 @@ import {
 	accountEnabled,
 	accountLabel,
 	activeJiraAccountLabel,
-	commandFilesAccessNote,
 	FilesAccess,
 	HumanInterface,
 	humanInterfaces,
@@ -97,7 +96,7 @@ export function settingUrl(section: string): string {
 
 type Validation = RouteResult<"validateDefinition">;
 type ValidationError = Validation["errors"][number];
-type Snapshot = Pick<DefinitionFile, "content" | "chatApproval"> & {
+type Snapshot = Pick<DefinitionFile, "content"> & {
 	sha256: string | null;
 };
 export type NewDefinition = { content: string; path(content: string): string };
@@ -274,7 +273,6 @@ export function useDefinitionDraft(
 		warnings,
 		savedPath,
 		sha256: baseline?.sha256 ?? null,
-		chatApproval: baseline?.chatApproval,
 		canCommit,
 		canWrite: canSave && !changed,
 		commit: save.run,
@@ -1169,31 +1167,9 @@ function NodeFile({
 	const builtin: boolean =
 		!creation && accountCommand && draft?.name === "open-pr" && !draft.script;
 	const remote: boolean = accountCommand && !builtin;
-	const settings = useData(
-		() => call("getSettings"),
-		[],
-		(event) =>
-			event.type === "configuration.changed" && event.kind === "settings",
-	);
 	const filesAccess: FilesAccess =
 		FilesAccess.safeParse(draft?.filesAccess).data ?? "read";
 	const writeFiles: boolean = command && filesAccess === "write";
-	const accountLocked: boolean =
-		command &&
-		settings.data?.value.protectedMode === true &&
-		filesAccess !== "none";
-	const [approvalOpen, setApprovalOpen] = useState(false);
-	const [approvedHash, setApprovedHash] = useState<string>();
-	const approval = file.chatApproval;
-	const approve = useAction(async () => {
-		if (!approval) return;
-		await call("approveChatNode", {
-			params: { path },
-			body: { hash: approval.hash },
-		});
-		setApprovedHash(approval.hash);
-		setApprovalOpen(false);
-	});
 	const nodeParams = object(draft?.params);
 	const parameters = object(nodeParams.properties);
 	const checkNames = object(parameters.checks);
@@ -1766,83 +1742,6 @@ function NodeFile({
 			}
 		>
 			{file.feedback}
-			{remote &&
-				approval &&
-				!approval.approved &&
-				approvedHash !== approval.hash && (
-					<Alert
-						tone="warning"
-						title="To approve"
-						actions={
-							<Button
-								disabled={file.dirty || !editable}
-								onClick={() => {
-									approve.clear();
-									setApprovalOpen(true);
-								}}
-							>
-								Approve
-							</Button>
-						}
-					>
-						This node needs your approval before the Project Manager can run it
-						from chat.
-					</Alert>
-				)}
-			{approval && (
-				<Dialog
-					open={approvalOpen}
-					onOpenChange={setApprovalOpen}
-					title="Approve script for chat?"
-					footer={
-						<>
-							<Button
-								disabled={approve.busy}
-								onClick={() => setApprovalOpen(false)}
-							>
-								Cancel
-							</Button>
-							<Button
-								variant="primary"
-								loading={approve.busy}
-								disabled={file.dirty || !editable}
-								onClick={() => void approve.run()}
-							>
-								Approve script
-							</Button>
-						</>
-					}
-				>
-					<Stack>
-						<Text>
-							The Project Manager can run this script with the node’s account.
-							Review the code before approving it.
-						</Text>
-						<Editor
-							content={string(draft?.script)}
-							disabled
-							change={() => undefined}
-							isMarkdown={false}
-						/>
-						{Object.entries(approval.checks).map(([name, body]) => (
-							<FieldGroup key={name} label="Saved check">
-								<CodeBlock>{body}</CodeBlock>
-							</FieldGroup>
-						))}
-						{Array.isArray(draft?.probe) && (
-							<FieldGroup label="Repeat check">
-								<CodeBlock>{JSON.stringify(draft.probe)}</CodeBlock>
-							</FieldGroup>
-						)}
-						{Array.isArray(draft?.mergedCheck) && (
-							<FieldGroup label="Merge check">
-								<CodeBlock>{JSON.stringify(draft.mergedCheck)}</CodeBlock>
-							</FieldGroup>
-						)}
-						<ErrorText error={approve.error} />
-					</Stack>
-				</Dialog>
-			)}
 			{file.ready && (
 				<Tabs
 					value={tab}
@@ -2084,12 +1983,8 @@ function NodeFile({
 																				value={string(draft.account) || "@none"}
 																				options={options}
 																				error={accountError}
-																				disabled={!editable || accountLocked}
-																				description={
-																					accountLocked
-																						? commandFilesAccessNote
-																						: "An account runs this command with its credentials and login."
-																				}
+																				disabled={!editable}
+																				description="An account runs this command with its credentials and login."
 																				onValueChange={(value) => {
 																					if (value && value !== "@none")
 																						updateFields({
@@ -2122,7 +2017,6 @@ function NodeFile({
 																						}
 																						disabled={
 																							!editable ||
-																							accountLocked ||
 																							writeFiles
 																						}
 																						detail={
