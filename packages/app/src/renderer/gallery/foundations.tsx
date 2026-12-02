@@ -482,7 +482,7 @@ export function Surfaces() {
         <Card padded>
           <FieldGroup label="Access">
             <RowList label="Access"><Stack>
-              <FieldFrame label="Files Access" labelAction={<FieldHelp title="Files Access">Worktree access. This is separate from Allow writes, which only adds a chat confirmation.</FieldHelp>}
+              <FieldFrame label="Files Access" labelAction={<FieldHelp title="Files Access">Worktree access. Choose what this command sees of the job's files.</FieldHelp>}
                 description={filesAccess === "none" ? "Runs in an empty folder." : filesAccess === "read" ? "Runs in the job's files and cannot change them." : "Runs in the job's files and passes a diff to later nodes."}>
                 <Segmented label="Files Access" value={filesAccess} options={[
                   { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
@@ -490,10 +490,10 @@ export function Surfaces() {
               </FieldFrame>
               <Select label="Account Access" value={commandAccount} options={[
                 { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
-              ]} onValueChange={(value) => setCommandAccount(value ?? "@none")} description="An account runs this command with its credentials and login. Allow writes sets whether a chat run asks for confirmation; Files Access sets what the command may do in the worktree." />
+              ]} onValueChange={(value) => setCommandAccount(value ?? "@none")} description="An account runs this command with its credentials and login." />
               {commandAccount !== "@none" && <FieldFrame description="Chat confirmation only. Files Access sets the command's worktree access.">
                 <Switch label="Allow writes" checked={filesAccess === "write" || allowWrites} disabled={filesAccess === "write"}
-                  detail={filesAccess === "write" ? "On: Files Access Write always asks before each chat run." : "Off: the node only reads, and chats run it without asking. On: chats ask you before each run."}
+                  detail={filesAccess === "write" ? "On: Files Access Write always asks before each chat run." : "Off: chats run it without asking. On: chats ask you before each run."}
                   onCheckedChange={setAllowWrites} />
               </FieldFrame>}
             </Stack></RowList>

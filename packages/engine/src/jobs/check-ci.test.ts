@@ -68,6 +68,17 @@ exit 1`);
     expect(await runCi("github", "echo moved")).toEqual({ code: 1, log: `The request no longer targets commit ${commit} (head: moved)\n` });
   });
 
+  it("checks the request head again after reading the checks", async () => {
+    const cli: string = `
+state="$PWD/head-state"
+if [ "$2" = view ]; then
+  if [ -f "$state" ]; then printf 'moved\\n'; else : > "$state"; printf '%s\\n' "$COMMIT"; fi
+  exit 0
+fi
+echo '[{"name":"unit","bucket":"pass"}]'`;
+    expect(await runCi("github", cli)).toEqual({ code: 1, log: `The request no longer targets commit ${commit} (head: moved)\n` });
+  });
+
   it("waits for a GitLab pipeline on the saved commit and reports pipeline failure", async () => {
     expect(await runCi("gitlab", `printf '{"sha":"%s","head_pipeline":{"sha":"old","status":"success"}}\\n' "$COMMIT"`))
       .toEqual({ code: 75, log: "" });
