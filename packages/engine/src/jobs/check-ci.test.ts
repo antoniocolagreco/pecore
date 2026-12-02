@@ -70,11 +70,11 @@ exit 1`);
 
   it("checks the request head again after reading the checks", async () => {
     const cli: string = `
-state="$PWD/head-state"
 if [ "$2" = view ]; then
-  if [ -f "$state" ]; then printf 'moved\\n'; else : > "$state"; printf '%s\\n' "$COMMIT"; fi
+  if [ -f "$PWD/checked" ]; then printf 'moved\\n'; else printf '%s\\n' "$COMMIT"; fi
   exit 0
 fi
+: > "$PWD/checked"
 echo '[{"name":"unit","bucket":"pass"}]'`;
     expect(await runCi("github", cli)).toEqual({ code: 1, log: `The request no longer targets commit ${commit} (head: moved)\n` });
   });
