@@ -17,6 +17,7 @@ import { ArrowUpIcon, BellIcon, BookIcon, BoxIcon, ChatIcon, FolderIcon, InboxIc
 import { Dialog, Menu, ToastViewport, Tooltip, usePersistentErrorToast, useToasts } from "../ds/overlay";
 import { Combobox, IconSelect, MultiCombobox, Select } from "../ds/select";
 import { ColorPicker, NumberField, Segmented, Slider } from "../ds/values";
+import { QuotaWindows } from "../ds/quota";
 import { Editor } from "../ds/editor";
 import { Text } from "../ds/text";
 import { Colors, Example, Icons, Rules, Section, Sizes, Spacing, Surfaces, Typography, slug } from "./foundations";
@@ -546,6 +547,15 @@ function MoreComponents() {
             <Skeleton width="70%" />
             <Skeleton width="45%" />
           </div>
+        </Example>
+        <Example caption="Provider quota windows" double>
+          <QuotaWindows windows={[
+            { kind: "five_hour", usedPercent: 38, resetsAt: null, resetText: "18 Nov, 15:40", consumedTokens: null, remainingTokens: null },
+            { kind: "weekly", usedPercent: 61, resetsAt: null, resetText: "24 Nov, 08:00", consumedTokens: 120000, remainingTokens: 80000 },
+          ]} />
+        </Example>
+        <Example caption="Quota unavailable">
+          <QuotaWindows windows={[]} />
         </Example>
         <Example caption="Alerts">
           <div className={g.stack}>

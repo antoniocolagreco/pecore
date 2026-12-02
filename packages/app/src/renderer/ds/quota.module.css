@@ -1,0 +1,52 @@
+.windows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-gap);
+}
+
+.note {
+  color: var(--text-2);
+  font-size: var(--text-size-sm);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--card-width-narrow), 100%), 1fr));
+  gap: var(--space-gap);
+}
+
+.window {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-label);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-inline);
+}
+
+.label {
+  font-weight: 600;
+}
+
+.percent {
+  color: var(--text-2);
+  font-size: var(--text-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.unavailable {
+  color: var(--text-3);
+  font-size: var(--text-size-sm);
+}
+
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-inline);
+  color: var(--text-2);
+  font-size: var(--text-size-sm);
+}

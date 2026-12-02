@@ -18,6 +18,7 @@ const router = createHashRouter([
       { path: "/", element: <screens.Factory /> },
       { path: "/jobs", element: <screens.Jobs /> },
       { path: "/jobs/:id", element: <screens.JobView /> },
+      { path: "/usage", element: <screens.Usage /> },
       { path: "/notifications", element: <screens.Notifications /> },
       { path: "/notifications/:id", element: <screens.Notifications /> },
       { path: "/projects", element: <screens.Projects /> },

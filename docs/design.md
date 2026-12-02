@@ -102,7 +102,7 @@ Keep friction low: defaults everywhere, and only what the user needs to understa
 *   Every account picker labels options `Provider · Technology · Account · Site`, leaving out unknown parts.
 *   There is no Models section: provider, model and effort are chosen on the Agents page. Model lists are read at startup and cached, with a refresh button.
 *   Appearance offers a mode (System, Light, Dark) and a bundled theme, each with light and dark versions. Text has at least 4.5:1 contrast and is never below 14 px.
-*   Projects open on their Jobs tab. Project settings edit name, base branch, repository, forge account, folder and Compose file, with no raw editor, default recipe, project limits or budgets. Usage is shown per job; there is no Usage page.
+*   Projects open on their Jobs tab. Project settings edit name, base branch, repository, forge account, folder and Compose file, with no raw editor, default recipe, project limits or budgets. Job usage stays on the job; the Usage page shows only provider-reported quota for installed harnesses and connected accounts.
 
 ## Critical user journeys
 
@@ -484,7 +484,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 *   The job limit counts running nodes, defaults to 4 and never exceeds half the CPU cores. There are no per-project pools or budgets.
 *   A node with `wait` sets its deadline on the first attempt. Each `pending` schedules the next check after `intervalSec` and frees its units. At the deadline the node completes with `timeout`. Deadline, next check and attempts are stored.
 *   A quota or rate limit cools the account down until the reported reset, or for 1, 2, 4, then 8 minutes. Agent nodes on it wait with `quota` or `rate_limit`.
-*   Attempts record tokens and cost when reported; usage is shown per job, with no aggregate.
+*   Attempts record tokens and cost when reported; job usage stays on the job. The Usage page shows provider quota, not job totals or PE/CORE budgets.
 
 #### 4.8 External effects and crash safety
 
@@ -501,6 +501,17 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 *   Each job has its own Compose project `pecore-<job id>`. Ports must be published as `"127.0.0.1::<port>"`, so parallel jobs never clash. Nodes get them as `PECORE_SERVICE_<SERVICE>_<PORT>` (for example `PECORE_SERVICE_POSTGRES_5432=127.0.0.1:49153`).
 *   The engine alone owns services. Allowed service keys: `image`, `environment`, `ports`, `healthcheck`, `command`, `entrypoint`, `tmpfs`, `depends_on`, and named `volumes`. The file is parsed strictly first (`include`, `env_file`, `label_file` and `extends.file` refused), then checked on `compose config --format json` output.
 *   On quit the engine runs `compose stop`, keeping data; at start it removes `pecore-*` projects whose job is final or missing.
+
+#### 4.10 Provider quota usage
+
+*   The Usage page reads quota per installed harness and connected model account. It starts no login: it uses the account's existing login and config directory.
+*   Claude Code and Codex expose a local command through their pinned ACP adapters: `/usage` and `/status`. The engine starts a short ACP session without a model prompt, sends that command, and keeps only the reported windows, percentages, reset times and token counts. It never parses job logs, context-window reports, local session totals or prices.
+*   The window names are provider data: `five_hour` is the 5-hour window and `weekly` is the weekly window. A provider that does not report one of them leaves that window unavailable. The current Claude Code and Codex commands report percentages, not quota token counts, so no token counts are shown for them.
+*   Codex can list more than one limit group in `/status`. The quota comes from the principal `codex` group, or the first group when that name is absent; missing windows in that group stay unavailable.
+*   Claude reset text often omits the year. The page shows that text unchanged when there is no reliable timestamp, and formats a date only when the provider or a complete timestamp supplies one.
+*   OpenCode and Pi have no verified quota command in their current interfaces, so their accounts always show `Quota unavailable`. The documentation records this evidence; an unsupported provider is never estimated.
+*   A refresh reads accounts in parallel and stores the last snapshot per account. One failed account does not hide the others. An empty, unreadable or failed refresh is not taken as zero quota: it keeps the previous snapshot and read time, sets an error and marks that account `Not updated`. A snapshot older than 15 minutes is `Stale` too.
+*   Refreshing starts no second login, writes no credential and adds no provider call to job scheduling. Quota cooldowns and job waiting reasons are unchanged.
 
 ### 5. Agents and connectors
 
@@ -531,6 +542,8 @@ checkLogin({ connector, login, spawn }): Promise<
   | { state: "unknown"; providers?: string[] }>;
 connectedProvidersResult({ connector, login, spawn }): Promise<{ providers: string[] } | null>;
 listOptions({ connector, login, spawn }): Promise<{ models: string[]; efforts: string[] } | null>;
+hasQuotaSource(connector): boolean;
+readQuota({ connector, login, spawn, cwd }): Promise<UsageWindow[] | null>;
 startSession({ connector, login, spawn, cwd, model, effort?, resumeId?, mcpServers? }): Promise<Session>;
 
 type Session = {
@@ -550,6 +563,13 @@ type TurnResult = {
   model?: string; costUsd?: number;
   quota?: { status: string; resetAt?: number; windows?: Record<string, { utilization: number; resetAt: number }> };
   text: string; finalText: string;
+};
+
+type UsageWindow = {
+  kind: "five_hour" | "weekly";
+  usedPercent: number;
+  resetsAt: number | null; resetText: string | null;
+  consumedTokens: number | null; remainingTokens: number | null;
 };
 ```
 
@@ -571,6 +591,7 @@ type TurnResult = {
 *   `model` is the resolved id when reported (Claude Code `_meta["_claude/model"]`), else the profile's; prices use it.
 *   Claude Code sends the session's total cost; it is the attempt's `costUsd` only for a new session in USD.
 *   Quota: Claude Code sends `_meta["_claude/rateLimit"]` with `status` (`allowed`, `allowed_warning`, `rejected`), `resetsAt`, the window type and per-window utilization; only `rejected` is an error. A refused turn ends with an error whose `data.errorKind` the reader maps, never the text: `rate_limit` is `quota` with its reset; `billing_error` and `account_on_hold` are `quota` without; `authentication_failed` and `oauth_org_not_allowed` are `auth`; `overloaded` and `server_error` are `other`. Pi's "Retrying (attempt n/m)…" is `rate_limit`.
+*   The Usage page reads quota from a local provider command through a short ACP session without a model prompt: Claude Code `/usage` and Codex `/status`. Their pinned adapters implement these commands. The parser keeps only `five_hour` and `weekly` percentages and reset values; it returns an empty list when the provider reports no window. OpenCode and Pi have no verified quota command, so `hasQuotaSource` is false and the page shows `Quota unavailable`.
 
 #### 5.4 End of a turn
 
@@ -598,7 +619,7 @@ The engine decides in order:
 *   A connector file says how to start the connector, which harness and versions it drives, session options, variables, login command, login check and error rules. Built-in files ship in the app's resources.
 *   Kinds: `native`, a harness with its own ACP mode (`opencode acp`), and `adapter`, an ACP adapter shipped with PE/CORE and run with the shipped Node, pointed at the user's installed harness. Adapters ship without their bundled harness copies; the user installs only the harness.
 *   Built-in: Claude Code (`@agentclientprotocol/claude-agent-acp`), Codex (`@agentclientprotocol/codex-acp`), OpenCode (native), Pi (`pi-acp`, which starts the user's `pi` through `PI_ACP_PI_COMMAND` and reports no identity). A new native ACP harness needs only a connector file.
-*   A connector names a reader in `@pecore/agents` that maps its `_meta` usage, quota and account data; unknown fields are absent.
+*   A connector names a reader in `@pecore/agents` that maps its `_meta` usage, quota and account data; unknown fields are absent. Claude Code and Codex also have a local quota command (`/usage`, `/status`); OpenCode and Pi have none.
 *   Claude Code: `ENABLE_CLAUDEAI_MCP_SERVERS=false` keeps the user's claude.ai connectors (mail, calendar, drive) out of sessions, and `strictMcpConfig` limits a session to the MCP servers PE/CORE passes. The adapter loads the user's Claude Code settings, so agents use the user's instructions, plugins and hooks without MCP servers. The adapter also reads the repository's `CLAUDE.md`. `DISABLE_AUTOUPDATER=1` keeps a session from changing the user's installation.
 *   OpenCode: logins and `opencode models` run with `--standalone`, a private server per command, because OpenCode's background service uses one port for all sessions. Its login runs `opencode auth login opencode --method device --standalone` and connects OpenCode's own service; other providers are set up inside OpenCode. `OPENCODE_DISABLE_CLAUDE_CODE=1` stops it from reading Claude Code's instructions and skills.
 *   Pi: its login offers the provider list Pi prints and runs `pi auth login <provider>` in a pseudo-terminal.

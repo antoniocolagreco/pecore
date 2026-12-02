@@ -16,7 +16,7 @@ import { Inline } from "../ds/layout";
 import { CommandEmpty, CommandInput, CommandResults, CommandRow, CommandSurface } from "../ds/command";
 
 const screens: { name: string; path: string }[] = [
-  { name: "Factory", path: "/" }, { name: "Jobs", path: "/jobs" }, { name: "Notifications", path: "/notifications" },
+  { name: "Factory", path: "/" }, { name: "Jobs", path: "/jobs" }, { name: "Usage", path: "/usage" }, { name: "Notifications", path: "/notifications" },
   { name: "Projects", path: "/projects" }, { name: "New project", path: "/projects/new" }, { name: "Nodes", path: "/nodes" },
   { name: "Workflows", path: "/workflows" }, { name: "Agents", path: "/agents" }, { name: "Settings", path: "/settings" },
   { name: "Showcase", path: "/showcase" },

@@ -22,7 +22,7 @@ PE/CORE runs many jobs at once, each through a workflow graph of agents, checks,
 ## Non-goals
 
 *   Translation: the UI is in English only.
-*   Invented figures: no progress percentages, no quota unless the connector reports it, no LLM-written summaries.
+*   Invented figures: no job progress percentages, no quota except provider-reported quota, no LLM-written summaries.
 *   A graph of stacked jobs: stacks are a tree in the lists.
 *   Project language detection.
 *   Forge actions on delete: deleting a job or project never touches the remote.
@@ -41,7 +41,7 @@ PE/CORE runs many jobs at once, each through a workflow graph of agents, checks,
 
 | Screen | Placement |
 |---|---|
-| Factory, Jobs, Notifications, Projects, Nodes, Workflows, Agents, Settings, Showcase | centre, menu items |
+| Factory, Jobs, Usage, Notifications, Projects, Nodes, Workflows, Agents, Settings, Showcase | centre, menu items |
 | Job view, project page, workflow editor, node editor | detail pages |
 | New project wizard | full page |
 | Assistant or Project Manager chat | right panel on every screen |
@@ -52,7 +52,7 @@ PE/CORE runs many jobs at once, each through a workflow graph of agents, checks,
 
 *   Window: menu on the left, page in the centre, chat on the right. The chat starts at 35% of the width (at least 340 px) and never exceeds the smaller of 640 px and 40% of the window. Drag its left edge or use the arrow keys on it to resize.
 *   The menu starts collapsed, collapses again below 1024 px, and the top-left button toggles it. Collapsed, it shows icons with their names on hover. Expanded, it shows "PE/CORE".
-*   One list, no group titles: Factory, Projects, Jobs, Notifications, Nodes, Workflows, Agents, Settings, Showcase. Under it, the open page's sub-navigation: Projects, Settings or Showcase sections.
+*   One list, no group titles: Factory, Projects, Jobs, Usage, Notifications, Nodes, Workflows, Agents, Settings, Showcase. Under it, the open page's sub-navigation: Projects, Settings or Showcase sections.
 *   Back and Forward (mouse buttons, Alt+Left/Right, Cmd+[ and Cmd+]) restore the filters, search, tab, expanded sections and scroll of that visit. A new visit starts with the page defaults.
 *   A project's workflows and settings are reached through Projects.
 
@@ -76,6 +76,14 @@ PE/CORE runs many jobs at once, each through a workflow graph of agents, checks,
 *   Columns: title, project, state, current node or final outcome, waiting reason, duration (creation to end or now, waits included), updated.
 *   Stacked jobs as a collapsible tree. Row actions on hover, per the controls table.
 *   A project page shows the same table, without the Project column, in its Jobs tab.
+
+## Usage
+
+*   A full-width page from the main menu. Each installed harness is a card; its connected provider accounts are rows. An installed harness with no account says Not connected.
+*   Each account has two entries, 5-hour and Weekly. A reported entry shows its used percentage, a progress bar and the reset time when the provider reports it. Token counts appear only when the provider reports quota tokens; the current Claude Code and Codex commands report percentages instead.
+*   An unsupported or unreported window says Unavailable. A provider with no quota says Quota unavailable; the page never derives quota from job logs, context windows, local session use or prices.
+*   The page first shows the cached accounts and snapshots, then reads the existing logins again. Loading keeps the page layout with placeholders; one slow or failed account leaves the other rows visible. A failed refresh keeps the previous snapshot, marks it Not updated and shows its read time; an old snapshot alone shows Stale.
+*   OpenCode and Pi show Quota unavailable because their current interfaces provide no verified quota source. Claude Code and Codex use their own local `/usage` and `/status` commands through the pinned ACP adapters.
 
 ## Job view
 
@@ -253,7 +261,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 
 1.  **Saving:** work definitions (nodes, workflows, knowledge files, project settings, variables, a project's PM) have an explicit Save at the top right, disabled until something changes; leaving with changes asks first. "Saved" shows for three seconds. Settings save by themselves.
 2.  **Actions:** the main action is primary, with an icon, at the top right of the title. Every other action is secondary. A destructive action never sits in the header: it goes in a Danger Zone, the last panel.
-3.  **Width:** full-width pages for tables, lists and graphs (Factory, Jobs, Projects, Notifications, a project, a job). Centred pages for forms and reading (Settings, node editor, wizards, a project's centred tabs), title and tabs staying full width. Only the workflow editor and Knowledge fill the height.
+3.  **Width:** full-width pages for tables, lists and graphs (Factory, Jobs, Usage, Projects, Notifications, a project, a job). Centred pages for forms and reading (Settings, node editor, wizards, a project's centred tabs), title and tabs staying full width. Only the workflow editor and Knowledge fill the height.
 4.  **One place:** each setting changes on one page; others show it read-only with a link.
 5.  **Form pages:** a stack of titled panels with a one-line description. A read-only detail can be a chip by the title. Two or three short choices use a Segmented control; choices needing explanations use radio buttons.
 
@@ -330,6 +338,7 @@ The first matching row wins.
 *   Closing the window keeps jobs running; Quit confirms with the number of jobs it interrupts; after a restart Factory offers "Play interrupted jobs".
 *   A decision approves the snapshot the user saw, by its hash; a changed item cannot be approved.
 *   Delete of a job or project is local and confirms; Stop does not.
+*   Usage reports provider quota only: unsupported windows stay unavailable and are never inferred from logs, context windows, local sessions or prices.
 
 ## Alternatives rejected
 
@@ -342,7 +351,7 @@ The first matching row wins.
 | Automatic layout only | Positions must stay where the user put them. |
 | Logins run by the user in a terminal | Everything is in the GUI. |
 | Delete cleaning up the forge | Delete never acts on remote resources. |
-| Progress percentages | No harness reports progress. |
+| Job progress percentages | No harness reports job progress. Provider quota percentages are shown only when the provider reports them. |
 
 ## Risks and limits
 
