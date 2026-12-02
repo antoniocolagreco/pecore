@@ -15,6 +15,23 @@
   min-height: 0;
 }
 
+.standaloneContent {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.toolbarPreview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: calc(var(--control-h) * 7);
+}
+
+.toolbarPreview > div {
+  grid-column: 1;
+}
+
 .standaloneSidebar > nav {
   min-height: 0;
 }

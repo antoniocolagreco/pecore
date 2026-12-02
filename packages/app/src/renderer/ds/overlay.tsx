@@ -4,7 +4,8 @@ import { Popover } from "@base-ui/react/popover";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
 import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from "react";
-import { BellIcon, InfoIcon, XIcon } from "./icons";
+import { useEffect, useId } from "react";
+import { AlertIcon, BellIcon, InfoIcon, XIcon } from "./icons";
 import s from "./overlay.module.css";
 
 export function Tooltip({ content, shortcut, side = "bottom", delay, children }: { content: ReactNode; shortcut?: string; side?: "top" | "bottom" | "left" | "right"; delay?: number; children: ReactElement }) {
@@ -105,30 +106,35 @@ export function Menu({ trigger, items, align = "start" }: { trigger: ReactElemen
 function ToastList() {
   const { toasts } = Toast.useToastManager();
   return toasts.map((toast) => (
-    <Toast.Root key={toast.id} toast={toast} className={s.toast} swipeDirection={["right", "down"]}>
+    <Toast.Root key={toast.id} toast={toast} className={s.toast} swipeDirection={toast.timeout === 0 ? [] : ["right", "down"]}>
       <Toast.Content className={s.toastContent}>
-        <span className={s.toastIcon}><BellIcon /></span>
+        <span className={s.toastIcon}>{toast.type === "error" ? <AlertIcon /> : <BellIcon />}</span>
         <div className={s.toastText}>
           <Toast.Title className={s.toastTitle} />
           <Toast.Description className={s.toastDescription} />
         </div>
-        <Toast.Close className={s.toastClose} aria-label="Dismiss"><XIcon size="xs" /></Toast.Close>
+        {toast.timeout !== 0 && <Toast.Close className={s.toastClose} aria-label="Dismiss"><XIcon size="xs" /></Toast.Close>}
       </Toast.Content>
     </Toast.Root>
   ));
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  return (
-    <Toast.Provider limit={3} timeout={6000}>
-      {children}
-      <Toast.Portal>
-        <Toast.Viewport className={s.toasts}>
-          <ToastList />
-        </Toast.Viewport>
-      </Toast.Portal>
-    </Toast.Provider>
-  );
+  return <Toast.Provider limit={3} timeout={6000}>{children}</Toast.Provider>;
+}
+
+export function ToastViewport() {
+  return <Toast.Viewport className={s.toasts}><ToastList /></Toast.Viewport>;
 }
 
 export const useToasts = Toast.useToastManager;
+
+export function usePersistentErrorToast(title: string, description: string | null): void {
+  const id: string = useId();
+  const { add, close } = useToasts();
+  useEffect(() => {
+    if (description) add({ id, title, description, type: "error", timeout: 0 });
+    else close(id);
+  }, [add, close, description, id, title]);
+  useEffect(() => () => close(id), [close, id]);
+}

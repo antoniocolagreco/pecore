@@ -6,7 +6,8 @@ export const restorePageScroll = { restorePageScroll: true };
 
 function scrollSectionIntoView(viewport: HTMLElement, section: HTMLElement, behavior: ScrollBehavior = "auto"): void {
   const margin: number = Number.parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
-  const top: number = viewport.scrollTop + section.getBoundingClientRect().top - viewport.getBoundingClientRect().top - margin;
+  const padding: number = Number.parseFloat(getComputedStyle(viewport).scrollPaddingTop) || 0;
+  const top: number = viewport.scrollTop + section.getBoundingClientRect().top - viewport.getBoundingClientRect().top - margin - padding;
   viewport.scrollTo({ top, behavior });
 }
 

@@ -158,10 +158,6 @@ export function DropOverlay({ children }: { children: ReactNode }) {
   return <div className={s.dropOverlay} aria-hidden="true">{children}</div>;
 }
 
-export function StickyBar({ children }: { children: ReactNode }) {
-  return <div className={s.stickyBar}>{children}</div>;
-}
-
 export function StatusIcon({ ok }: { ok: boolean }) {
   return ok
     ? <CheckCircleIcon className={s.statusOk} />

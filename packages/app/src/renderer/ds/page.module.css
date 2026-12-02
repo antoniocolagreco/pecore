@@ -10,7 +10,8 @@
 
 .page {
   height: 100%;
-  padding: var(--space-6) var(--space-panel) calc(var(--space-8) + var(--space-2));
+  padding: calc(var(--space-6) + var(--page-top-inset, 0px)) var(--space-panel) calc(var(--space-8) + var(--space-2));
+  scroll-padding-top: var(--page-top-inset, 0px);
   overflow: auto;
   animation: page-in var(--medium) var(--ease-out);
 }

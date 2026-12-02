@@ -18,7 +18,8 @@ import { AccountLoginOutput, HarnessLogin, useHarnessLogin } from "../components
 import type { AccountLoginProgress } from "../ds/harness-login";
 import { Button } from "../ds/button";
 import { Switch } from "../ds/choice";
-import { Alert, Badge, Card, Section, StatusDot, StatusIcon, StickyBar } from "../ds/feedback";
+import { Alert, Badge, Card, Section, StatusDot, StatusIcon } from "../ds/feedback";
+import { usePersistentErrorToast } from "../ds/overlay";
 import { Avatar, CodeBlock, Item, ItemList } from "../ds/data";
 import { FieldFrame, TextField } from "../ds/field";
 import { Columns, Inline, Stack } from "../ds/layout";
@@ -58,10 +59,6 @@ function useGlobalFile<T>(name: string, get: () => Promise<Snapshot<T>>, put: (b
     loadError: remote.error,
     loading: remote.loading,
   };
-}
-
-function Issues({ issues }: { issues: { path: PropertyKey[]; message: string }[] | undefined }) {
-  return <>{issues?.map((issue, index) => <ErrorText key={index} error={issue.path.join(".") + ": " + issue.message} />)}</>;
 }
 
 const stateText: Record<string, string> = { logged_out: "Logged out", not_installed: "Not installed", no_models: "No models", no_provider: "No provider", error: "Error", unknown: "Unknown", coming_soon: "Coming soon" };
@@ -440,6 +437,11 @@ export function Settings() {
   };
   const value: SettingsValue | undefined = settings.value;
   const problems = value ? SettingsSchema.safeParse(value).error?.issues : undefined;
+  const saveError: string = [
+    ...(problems ?? []).map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+    settings.error,
+  ].filter(Boolean).join("\n");
+  usePersistentErrorToast("Settings not saved", saveError || null);
   const update = settings.update;
   const prefs: ThemePrefs = themePrefs(value?.ui);
   const forgeAccounts: ForgeAccount[] = (accounts.value?.accounts ?? []).filter((account): account is ForgeAccount => account.kind === "forge");
@@ -549,9 +551,5 @@ export function Settings() {
         </Section>
       </Stack>
     </div>
-    {(problems || settings.error) && <StickyBar>
-      <Issues issues={problems} />
-      <ErrorText error={settings.error} />
-    </StickyBar>}
   </Page>;
 }

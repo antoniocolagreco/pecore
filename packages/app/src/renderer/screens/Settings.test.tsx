@@ -8,6 +8,7 @@ import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { pageWidth, pageStyles as ui } from "../ds/page";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
+import { ToastProvider, ToastViewport } from "../ds/overlay";
 import cardCss from "../ds/feedback.module.css";
 import dataCss from "../ds/data.module.css";
 import textCss from "../ds/text.module.css";
@@ -15,6 +16,10 @@ import { SidebarSlot } from "../shell/sidebar";
 import { Settings } from "./Settings";
 
 const api = vi.hoisted(() => ({ call: vi.fn(), listeners: new Set<(message: LiveMessage) => void>() }));
+
+function SettingsTestProviders({ children }: { children: ReactNode }) {
+  return <ToastProvider><ViewHistoryProvider>{children}</ViewHistoryProvider><ToastViewport /></ToastProvider>;
+}
 
 function SidebarHost({ children }: { children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -45,7 +50,7 @@ it("shows the logged-in Jira account in Trackers and refreshes it with the group
   api.call.mockImplementation(async (route: string) => route === "getActiveJira" ? {
     site, account: { id: "jira-login", kind: "service", service: "Jira", tool: "acli", user: "alice@example.test" },
   } : fallback(route));
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   await screen.findByText("alice@example.test");
   expect(screen.queryByRole("heading", { name: "Atlassian" })).toBeNull();
@@ -75,7 +80,7 @@ it("shows a healthy dot, no status badge, the CodeCommit region and account deta
     if (route === "recheckAccount") return { state: "logged_in" };
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
@@ -114,7 +119,7 @@ it("shows the connected providers in the OpenCode and Pi rows", async () => {
     if (route === "recheckLogin") return logins[0];
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const opencode: HTMLElement = (await within(aiTools).findByText("OpenCode")).closest("li")!;
   expect(within(opencode).getByText("opencode-go, openrouter")).toBeTruthy();
@@ -137,7 +142,7 @@ it("shows No provider instead of a green dot when a model login has no connected
     if (route === "listLogins") return logins;
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const opencode: HTMLElement = (await within(aiTools).findByText("OpenCode")).closest("li")!;
   expect(within(opencode).getByText("No provider")).toBeTruthy();
@@ -146,7 +151,7 @@ it("shows No provider instead of a green dot when a model login has no connected
 });
 
 it("draws AI tools, Git hosting and Trackers as sections with a description and a card with a footer", async () => {
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const panels = [
     { name: "AI tools", description: "The accounts that run agents and chats.", first: "Show unavailable" },
     { name: "Git hosting", description: "The accounts used to push branches and open pull requests.", first: "Show unavailable" },
@@ -178,7 +183,7 @@ it("puts the state next to the name and the switch last in every row", async () 
     if (route === "recheckAccount") return { state: input?.params?.id === "atlassian" ? "logged_out" : "logged_in" };
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   const github: HTMLElement = (await within(forge).findByText("GitHub")).closest("li")!;
@@ -210,7 +215,7 @@ it("shows one Jira row with its site when the CLI login and the Jira account mat
     if (route === "recheckAccount") return { state: "logged_in" };
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   await screen.findByText("first.atlassian.net");
   expect(within(trackers).getAllByText("Jira")).toHaveLength(1);
@@ -232,7 +237,7 @@ it("lists Git hosting and MCP tracker accounts once, with the state badge before
     if (route === "getActiveJira") return null;
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   await within(trackers).findByText("GitHub");
   expect(api.call).not.toHaveBeenCalledWith("discoverAccounts");
@@ -273,7 +278,7 @@ it("persists Show unavailable in Git hosting across visits", async () => {
     { path: "/settings", element: <Settings /> },
     { path: "/elsewhere", element: <p>Elsewhere</p> },
   ], { initialEntries: ["/settings?section=accounts"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  render(<RouterProvider router={router} />, { wrapper: SettingsTestProviders });
   const forge = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   expect(within(forge).queryByText("GitHub")).toBeNull();
   await user.click(within(forge).getByRole("button", { name: "Show unavailable" }));
@@ -291,7 +296,7 @@ it("persists Show unavailable in Trackers across visits", async () => {  const u
     { path: "/settings", element: <Settings /> },
     { path: "/elsewhere", element: <p>Elsewhere</p> },
   ], { initialEntries: ["/settings?section=accounts"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  render(<RouterProvider router={router} />, { wrapper: SettingsTestProviders });
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   await user.click(within(trackers).getByRole("button", { name: "Show unavailable" }));
   expect(await within(trackers).findByText("Log in with Jira or connect Atlassian MCP.")).toBeTruthy();
@@ -321,7 +326,7 @@ it("replaces a pending provider row with the verified MCP account", async () => 
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   await user.click(within(trackers).getByRole("button", { name: "Show unavailable" }));
   const row: HTMLElement = (await within(trackers).findByText("Jira")).closest("li")!;
@@ -359,7 +364,7 @@ it("offers Connect MCP on the CLI Jira row and shows no MCP badge until MCP is a
     if (route === "startTrackerLogin") return { loginId: "tool:atlassian" };
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const user = userEvent.setup();
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   await within(trackers).findByText("alice@example.test");
@@ -389,7 +394,7 @@ it("keeps a disabled Jira account visible with its switch while the CLI login is
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   const row: HTMLElement = (await within(trackers).findByText("alice@example.test")).closest("li")!;
   await waitFor(() => expect(within(row).getByRole("button", { name: "Connect MCP" })).toBeTruthy());
@@ -417,7 +422,7 @@ it("refreshes Trackers when a Git hosting login completes", async () => {
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   const forge = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   await waitFor(() => expect(within(trackers).getByText("Logged out")).toBeTruthy());
@@ -448,7 +453,7 @@ it("refreshes Git hosting when a Trackers login completes", async () => {
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   const forge = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   await waitFor(() => expect(within(trackers).getByText("Logged out")).toBeTruthy());
@@ -467,7 +472,7 @@ it("finds a Jira CLI login with Trackers Check without reopening Settings", asyn
   const fallback = api.call.getMockImplementation()!;
   let active: RouteResult<"getActiveJira"> = null;
   api.call.mockImplementation(async (route: string) => route === "getActiveJira" ? active : fallback(route));
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const trackers = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   const check: HTMLButtonElement = within(trackers).getByRole("button", { name: "Check" });
   expect(check.disabled).toBe(false);
@@ -484,7 +489,7 @@ it("shows a Trackers check error when no Jira account is listed", async () => {
     if (route === "getActiveJira") throw new Error("Jira check failed.");
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   expect(await screen.findByText("Jira check failed.")).toBeTruthy();
 });
 
@@ -530,7 +535,7 @@ it("opens Settings without checking accounts or starting discovery", async () =>
     if (route === "listLogins") return logins;
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   await waitFor(() => expect(within(forge).getByRole("img", { name: "Logged in" })).toBeTruthy());
@@ -554,7 +559,7 @@ it("shows Not checked without Log in in AI tools until the startup check is stor
     if (route === "listLogins") return [login()];
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const row: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
   expect(within(row).getByText("Not checked")).toBeTruthy();
@@ -585,7 +590,7 @@ it("hides Log in in AI tools while Check runs without a checking row", async () 
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const row: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
   const check: HTMLButtonElement = within(aiTools).getByRole("button", { name: "Check" });
@@ -614,7 +619,7 @@ it("hides Git hosting accounts without a usable login until Show unavailable", a
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   await within(forge).findByRole("img", { name: "Logged in" });
   expect(within(forge).queryByText("GitLab")).toBeNull();
@@ -642,7 +647,7 @@ it("hides Log in in Git hosting while Check runs without a checking row", async 
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   await user.click(within(forge).getByRole("button", { name: "Show unavailable" }));
   const row: HTMLElement = (await within(forge).findByText("GitHub")).closest("li")!;
@@ -670,7 +675,7 @@ it("shows Not checked without Log in in Trackers until a state is stored", async
     if (route === "getAccountStates") return states;
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   const row: HTMLElement = (await within(trackers).findByText("Jira")).closest("li")!;
   expect(await within(row).findByText("Not checked")).toBeTruthy();
@@ -698,7 +703,7 @@ it("hides Log in in Trackers while Check runs without a checking row", async () 
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   const row: HTMLElement = (await within(trackers).findByText("Jira")).closest("li")!;
   const check: HTMLButtonElement = within(trackers).getByRole("button", { name: "Check" });
@@ -715,7 +720,7 @@ it("hides Log in in Trackers while Check runs without a checking row", async () 
 });
 
 it("centers the page at the shared width", () => {
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   expect(screen.getByRole("heading", { name: "Settings", level: 1 }).closest<HTMLElement>(`.${ui.pageInner}`)!.style.maxWidth).toBe(`${pageWidth}px`);
 });
 
@@ -743,7 +748,7 @@ it("turns an account off and on from its row and skips its login check", async (
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const forge: HTMLElement = screen.getByRole("heading", { name: "Git hosting" }).closest("section")!;
   const trackers: HTMLElement = screen.getByRole("heading", { name: "Trackers" }).closest("section")!;
@@ -805,7 +810,7 @@ it("keeps a provider out of the card until its check finds an account", async ()
     if (route === "listLogins") return logins;
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   expect(within(aiTools).queryByText("Claude Code")).toBeNull();
   expect(within(aiTools).queryByText("Checking…")).toBeNull();
@@ -831,7 +836,7 @@ it("restores the Settings filter and scroll without jumping to the original sect
     { path: "/settings", element: <Settings /> },
     { path: "/elsewhere", element: <p>Elsewhere</p> },
   ], { initialEntries: ["/settings?section=accounts"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  render(<RouterProvider router={router} />, { wrapper: SettingsTestProviders });
   const viewport = () => screen.getByRole("heading", { name: "Settings", level: 1 }).closest<HTMLElement>(`.${ui.page}`)!;
   await screen.findByRole("heading", { name: "Appearance" });
   const aiTools: HTMLElement = screen.getByRole("heading", { name: "AI tools" }).closest("section")!;
@@ -856,7 +861,7 @@ it("jumps to a section from the sidebar by scrolling the page and not the docume
     const top: number = this.id === "appearance" ? 900 : 0;
     return { x: 0, y: top, width: 800, height: 600, top, right: 800, bottom: top + 600, left: 0 } as DOMRect;
   });
-  render(<MemoryRouter><SidebarHost><Settings /></SidebarHost></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><SidebarHost><Settings /></SidebarHost></MemoryRouter>, { wrapper: SettingsTestProviders });
   await screen.findByRole("heading", { name: "Appearance" });
   const viewport = screen.getByRole("heading", { name: "Settings", level: 1 }).closest<HTMLElement>(`.${ui.page}`)!;
 
@@ -886,7 +891,7 @@ it("opens a failed diagnostic's setting by scrolling the page and not the docume
   const router = createMemoryRouter([
     { path: "/settings", element: <Settings /> },
   ], { initialEntries: ["/settings?section=prerequisites"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  render(<RouterProvider router={router} />, { wrapper: SettingsTestProviders });
   const user = userEvent.setup();
   await screen.findByRole("heading", { name: "Diagnostics" });
 
@@ -902,7 +907,7 @@ it("opens a failed diagnostic's setting by scrolling the page and not the docume
 });
 
 it("shows a private data folder as a check row without a success alert", async () => {
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const diagnostics: HTMLElement = (await screen.findByRole("heading", { name: "Diagnostics" })).closest("section")!;
   const row: HTMLElement = (await within(diagnostics).findByText(`Only you can read your ${appName} data folder.`)).closest("li")!;
   expect(row.closest("ul")?.className).toBe(dataCss.items);
@@ -916,7 +921,7 @@ it("warns with an alert when the data folder can be read by other users", async 
     if (route === "getStatus") return { homeFindings: [{ path: "~/.pecore", fix: ["chmod 700 ~/.pecore"] }], globalPause: false, notifications: 0, interrupted: 0, version: "test" };
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const diagnostics: HTMLElement = (await screen.findByRole("heading", { name: "Diagnostics" })).closest("section")!;
   expect(await within(diagnostics).findByText("~/.pecore can be read by other users.")).toBeTruthy();
   expect(within(diagnostics).getByText("chmod 700 ~/.pecore")).toBeTruthy();
@@ -932,7 +937,7 @@ it.each([
     if (route === "startTrackerLogin") return { loginId: `tool:${id}` };
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const user = userEvent.setup();
   const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   await user.click(within(trackers).getByRole("button", { name: "Show unavailable" }));
@@ -950,7 +955,7 @@ it("shows a tracker sign-in error on the unavailable row", async () => {
     if (route === "startTrackerLogin") throw new Error("The tracker sign-in could not start.");
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const user = userEvent.setup();
   const trackers: HTMLElement = (await screen.findByRole("heading", { name: "Trackers" })).closest("section")!;
   await user.click(within(trackers).getByRole("button", { name: "Show unavailable" }));
@@ -979,7 +984,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   expect(within(aiTools).queryByText("Pi")).toBeNull();
 
@@ -1057,7 +1062,7 @@ it("sends the login code from the shared Settings row", async () => {
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const claude: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
   await user.click(within(claude).getByRole("button", { name: "Log in" }));
@@ -1091,7 +1096,7 @@ it("closes the login panel after success and refreshes the account row", async (
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const claude: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
   await user.click(within(claude).getByRole("button", { name: "Log in" }));
@@ -1127,7 +1132,7 @@ it("clears a failed login when Check finds the account logged in", async () => {
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const claude: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
   await user.click(within(claude).getByRole("button", { name: "Log in" }));
@@ -1165,7 +1170,7 @@ it("drops a successful login when Check finds the account logged out", async () 
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const claude: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
   await user.click(within(claude).getByRole("button", { name: "Log in" }));
@@ -1197,7 +1202,7 @@ it("shows the login code field only when the connector reads a code", async () =
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const codex: HTMLElement = (await within(aiTools).findByText("Codex")).closest("li")!;
   await user.click(within(codex).getByRole("button", { name: "Log in" }));
@@ -1234,7 +1239,7 @@ it("starts only one login from a missing AI tool row", async () => {
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
   const codex: HTMLElement = (await within(aiTools).findByText("Codex")).closest("li")!;
@@ -1263,7 +1268,7 @@ it("lets the user retry after the login fails to start", async () => {
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const codex: HTMLElement = (await within(aiTools).findByText("Codex")).closest("li")!;
   const button: HTMLButtonElement = within(codex).getByRole("button", { name: "Log in" });
@@ -1295,7 +1300,7 @@ it("lists the AI tools in Accounts", async () => {
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   await within(aiTools).findByText("ada@example.test");
   expect(within(aiTools).getByText("Pro")).toBeTruthy();
@@ -1333,7 +1338,7 @@ it("keeps AI tool colours fixed and puts the state next to the name", async () =
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
   const codex: HTMLElement = (await within(aiTools).findByText("Codex")).closest("li")!;
@@ -1364,7 +1369,7 @@ it.each([
     if (route === "listLogins") return [view(checked ? final as LoginView["state"] : "unchecked")];
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const pi: HTMLElement = (await within(aiTools).findByText("Pi")).closest("li")!;
   expect(within(pi).getByText("Not checked")).toBeTruthy();
@@ -1398,7 +1403,7 @@ it("checks only the accounts in the selected panel and keeps Check out of accoun
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const modelHeader: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const forgeHeader: HTMLElement = screen.getByRole("heading", { name: "Git hosting" }).closest("section")!;
   const modelCheck: HTMLButtonElement = within(modelHeader).getByRole("button", { name: "Check" });
@@ -1449,7 +1454,7 @@ it("rechecks hidden Git hosting accounts without showing a checking row", async 
     return fallback(route);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
   await screen.findByText("No working Git hosting account. Show unavailable lists the accounts found on this computer; a project's page offers the login for its repository's host.");
   api.call.mockClear();
@@ -1467,7 +1472,7 @@ it("shows no provider rows while discovery runs and keeps other settings usable"
     if (route === "listLogins") return [];
     return fallback(route);
   });
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   expect(await screen.findByRole("textbox", { name: "Your name" })).toBeTruthy();
   const aiSection: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
   const forgeSection: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
@@ -1493,7 +1498,7 @@ it("shows no provider rows while discovery runs and keeps other settings usable"
 
 it("loads preferences and saves the updated name with its current revision", async () => {
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const name: HTMLElement = await screen.findByRole("textbox", { name: "Your name" });
   expect(screen.queryByRole("button", { name: "Assistant" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Project Manager" })).toBeNull();
@@ -1506,7 +1511,7 @@ it("loads preferences and saves the updated name with its current revision", asy
 
 it("selects a bundled theme from Appearance", async () => {
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
-  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const theme: HTMLElement = await screen.findByRole("combobox", { name: "Theme" });
   await user.click(theme);
   await user.click(await screen.findByRole("option", { name: "Autumn" }));

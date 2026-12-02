@@ -58,6 +58,7 @@ PE/CORE runs many jobs at once, each through a recipe graph of agents, checks, r
 ### Top bar, tray and command palette
 
 *   Top bar: command palette button and global pause and play, showing the pause state. Notifications is a menu page, not a bell.
+*   The top bar stays in place and blurs the main-panel content as it scrolls underneath.
 *   A system notification appears only when the window is not focused.
 *   Tray: number of running jobs and items to decide; "Open PE/CORE" and "Quit". Closing the window keeps the app and its jobs running.
 *   Command palette (Cmd+K or Ctrl+K): search jobs, projects, recipes, nodes and templates; run the selected job's controls; open any screen.
@@ -258,6 +259,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 ### Messages
 
 *   No alerts at the top of the app. App-level messages are toasts: engine disconnected ("Disconnected from the engine", controls disabled, data stale) and reconnected (views refetched), login files readable by other users, a failed global pause or play.
+*   Toasts appear at the bottom centre of the main panel. Settings errors stay visible until the invalid value is corrected or the save succeeds.
 *   Page messages are an `Alert` with its tone: accent information, success, warning, danger errors, neutral. A healthy lasting state is a row, icon or badge, never an Alert.
 *   Errors show their message, never a raw object; a JSON-RPC error shows its `message`.
 *   Validation errors appear only after the user edited the field and left it, or tried to save. An untouched field never shows an error, and typing in one field never shows another's.
