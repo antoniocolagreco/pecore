@@ -19,7 +19,7 @@ import g from "./gallery.module.css";
 const suggestions = [
   { text: "Create a new project", icon: <FolderIcon size="md" /> },
   { text: "Create a new node", icon: <BoxIcon size="md" /> },
-  { text: "Create a new recipe", icon: <BookIcon size="md" /> },
+  { text: "Create a new workflow", icon: <BookIcon size="md" /> },
 ];
 
 export function Chat() {

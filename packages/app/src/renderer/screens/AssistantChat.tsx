@@ -61,11 +61,11 @@ const welcomeSuggestions: Record<"assistant" | "pm", Suggestion[]> = {
   assistant: [
     { text: "Create a new project", icon: <FolderIcon size="md" /> },
     { text: "Create a new node", icon: <BoxIcon size="md" /> },
-    { text: "Create a new recipe", icon: <BookIcon size="md" /> },
+    { text: "Create a new workflow", icon: <BookIcon size="md" /> },
   ],
   pm: [
     { text: "Inspect repository structure", icon: <BranchIcon size="md" /> },
-    { text: "Create a new recipe", icon: <BookIcon size="md" /> },
+    { text: "Create a new workflow", icon: <BookIcon size="md" /> },
     { text: "Check recent jobs", icon: <ClockIcon size="md" /> },
   ],
 };
@@ -445,7 +445,7 @@ const readTools: Record<string, string> = {
   agent_model_options: "model options",
   list_projects: "projects",
   get_project: "project settings",
-  list_recipes: "recipes",
+  list_recipes: "workflows",
   read_ticket: "ticket",
   read_web_page: "web page",
   job_status: "job status",
@@ -749,8 +749,8 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ s
       id: `job:${job.id}`, label: job.title, scope: "Job", detail: `Job · ${projectNames.get(job.projectId) ?? job.projectId}`, reference: { jobId: job.id },
     })),
     ...(catalog?.recipes ?? []).map((entry): MentionItem => ({
-      id: `recipe:${entry.project}:${entry.name}`, label: `${entry.name} (project ${projectNames.get(entry.project) ?? entry.project})`, scope: "Recipe",
-      detail: "Recipe", reference: { project: entry.project, recipe: entry.name },
+      id: `recipe:${entry.project}:${entry.name}`, label: `${entry.name} (project ${projectNames.get(entry.project) ?? entry.project})`, scope: "Workflow",
+      detail: "Workflow", reference: { project: entry.project, recipe: entry.name },
     })),
   ];
   const query: string = trigger?.query.trim().toLowerCase() ?? "";

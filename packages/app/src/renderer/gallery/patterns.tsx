@@ -39,8 +39,8 @@ export function Layouts() {
           <FieldRow fields={1} action={<IconButton label="Read the models again" icon={<RefreshIcon />} />}>
             <Select label="Model" value="sonnet" options={[{ value: "sonnet", label: "Sonnet" }]} />
           </FieldRow>
-          <FieldRow fields={1} action={<Button>Import template</Button>}>
-            <Select label="Recipe template" value={null} placeholder="Choose a template" options={[]} />
+          <FieldRow fields={1} action={<Button>Import workflow</Button>}>
+            <Select label="Workflow template" value={null} placeholder="Choose a workflow" options={[]} />
           </FieldRow>
           <FieldRow fields={2} action={<IconButton label="Remove result" icon={<TrashIcon />} />}>
             <TextField label="Result" value="Bad Result!" error="Use lowercase letters, digits and underscores, starting with a letter." />
@@ -130,7 +130,7 @@ export function Layouts() {
         </CardGrid>
       </Example>
       <Example caption="Entry in a dense CardGrid: tiles with a description">
-        <CardGrid dense label="Node templates">
+        <CardGrid dense label="Nodes">
           <Entry link={<a href="#entry" />} media={<NodeCard icon={<SparkIcon size="md" />} title="Write the fix" kind="agent" />}>
             Writes the change the request asks for.
           </Entry>

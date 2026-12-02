@@ -152,7 +152,7 @@ export function JobGraph({ recipe, definitions, runs, selected, onSelect, connec
     observer.observe(box.current);
     return () => observer.disconnect();
   }, []);
-  if (!nodes.length) return <EmptyState title="This recipe has no nodes." />;
+  if (!nodes.length) return <EmptyState title="This workflow has no nodes." />;
   return (
     <div ref={box} className={s.graph}>
       <ReactFlow

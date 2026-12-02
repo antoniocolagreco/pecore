@@ -17,8 +17,9 @@ import { CommandEmpty, CommandInput, CommandResults, CommandRow, CommandSurface 
 
 const screens: { name: string; path: string }[] = [
   { name: "Factory", path: "/" }, { name: "Jobs", path: "/jobs" }, { name: "Notifications", path: "/notifications" },
-  { name: "Projects", path: "/projects" }, { name: "New project", path: "/projects/new" }, { name: "Templates", path: "/templates" },
-  { name: "Agents", path: "/agents" }, { name: "Settings", path: "/settings" }, { name: "Showcase", path: "/showcase" },
+  { name: "Projects", path: "/projects" }, { name: "New project", path: "/projects/new" }, { name: "Nodes", path: "/nodes" },
+  { name: "Workflows", path: "/workflows" }, { name: "Agents", path: "/agents" }, { name: "Settings", path: "/settings" },
+  { name: "Showcase", path: "/showcase" },
 ];
 
 const controls = [
@@ -62,7 +63,7 @@ function PaletteContent({ close }: { close(): void }) {
     ...screens.map((screen) => ({ ...screen, detail: "Screen", job: undefined })),
     ...(catalog.data?.projects ?? []).map((item) => ({ name: item.project?.name ?? item.id, path: "/projects/" + encodeURIComponent(item.id), detail: "Project", job: undefined })),
     ...(jobs.data ?? []).map((item) => ({ name: item.title, path: "/jobs/" + encodeURIComponent(item.id), detail: "Job · " + item.projectId, job: item })),
-    ...(catalog.data?.items ?? []).map((item) => ({ ...item, detail: (item.kind === "node" ? "Node" : "Recipe") + " · " + item.scope, job: undefined })),
+    ...(catalog.data?.items ?? []).map((item) => ({ ...item, detail: (item.kind === "node" ? "Node" : "Workflow") + " · " + item.scope, job: undefined })),
   ].filter((item) => (item.name + " " + item.detail).toLowerCase().includes(search.trim().toLowerCase()));
   const start: number = Math.min(offset, Math.max(0, Math.ceil(options.length / 120) - 1) * 120);
   const highlightedJob: JobView | undefined = options.slice(start, start + 120).find((item) => item.path === highlighted)?.job;
@@ -86,7 +87,7 @@ function PaletteContent({ close }: { close(): void }) {
           onSelect={() => void action.run(route)}>{label}</CommandRow>)}
       </CommandResults>
     </> : <>
-      <CommandInput disabled={!connected} value={search} onValueChange={(value) => { setSearch(value); setOffset(0); }} placeholder="Search jobs, projects, definitions and screens" />
+      <CommandInput disabled={!connected} value={search} onValueChange={(value) => { setSearch(value); setOffset(0); }} placeholder="Search jobs, projects, nodes, workflows and screens" />
       <CommandResults label="Search results">
         <CommandEmpty>{jobs.loading || catalog.loading ? "Loading…" : "No matches"}</CommandEmpty>
         {start > 0 && <CommandRow value="previous" disabled={!connected} onSelect={() => setOffset(start - 120)}>Previous</CommandRow>}
