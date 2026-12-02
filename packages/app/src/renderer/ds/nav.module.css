@@ -137,19 +137,25 @@
 }
 
 .toolbar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-inline);
-  height: calc(var(--control-h) + 16px);
+  height: var(--app-toolbar-height);
   padding: 0 var(--space-gap);
+  background: color-mix(in srgb, var(--surface) 44%, transparent);
+  backdrop-filter: var(--blur);
+  box-shadow: 0 var(--space-3) var(--space-6) calc(-1 * var(--space-2)) var(--bg);
 }
 
 .content {
   position: relative;
   flex: 1;
   min-height: 0;
-  mask-image: linear-gradient(to bottom, transparent, black 16px);
+  --page-top-inset: var(--app-toolbar-height);
 }
 
 .content[aria-disabled="true"] {
@@ -159,6 +165,7 @@
 }
 
 .main {
+  --app-toolbar-height: calc(var(--control-h) + var(--space-4));
   --content-glow: var(--accent);
   grid-column: 2;
   position: relative;

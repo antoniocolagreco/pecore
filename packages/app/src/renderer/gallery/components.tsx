@@ -11,7 +11,9 @@ import { CodeSnapshot } from "../ds/code-snapshot";
 import { TextTable } from "../ds/data";
 import { DiffView } from "../ds/diff";
 import { SearchTrigger } from "../ds/field";
+import { AppContent, AppMain, AppToolbar } from "../ds/nav";
 import { Dialog } from "../ds/overlay";
+import { Page } from "../ds/page";
 import { ProviderPicker } from "../ds/provider-picker";
 import { HarnessLogin } from "../components/HarnessLogin";
 import type { HarnessLoginFlow } from "../ds/harness-login";
@@ -164,6 +166,26 @@ export function Shell() {
   const [palette, setPalette] = useState(false);
   return (
     <Section title="Search and login" note="The command palette and the browser login panel.">
+      <Example caption="Top bar over scrolling content">
+        <div className={g.toolbarPreview}>
+          <AppMain>
+            <AppToolbar><SearchTrigger label="Search" shortcut="Ctrl K" onClick={() => setPalette(true)} /></AppToolbar>
+            <AppContent>
+              <Page title="Jobs">
+                <TextTable label="Job examples">
+                  <tbody>
+                    <tr><td>Fix login redirect</td><td>Running</td></tr>
+                    <tr><td>Improve project setup</td><td>Needs you</td></tr>
+                    <tr><td>Update build checks</td><td>Done</td></tr>
+                    <tr><td>Review job diagnostics</td><td>Queued</td></tr>
+                    <tr><td>Add recipe templates</td><td>Done</td></tr>
+                  </tbody>
+                </TextTable>
+              </Page>
+            </AppContent>
+          </AppMain>
+        </div>
+      </Example>
       <Example caption="Search trigger and command palette (click to open)">
         <>
           <SearchTrigger label="Search" shortcut="Ctrl K" onClick={() => setPalette(true)} />

@@ -58,6 +58,7 @@ PE/CORE runs many jobs at once, each through a recipe graph of agents, checks, r
 ### Top bar, tray and command palette
 
 *   Top bar: command palette button and global pause and play, showing the pause state. Notifications is a menu page, not a bell.
+*   The top bar stays in place and blurs the main-panel content as it scrolls underneath.
 *   A system notification appears only when the window is not focused.
 *   Tray: number of running jobs and items to decide; "Open PE/CORE" and "Quit". Closing the window keeps the app and its jobs running.
 *   Command palette (Cmd+K or Ctrl+K): search jobs, projects, recipes, nodes and templates; run the selected job's controls; open any screen.
