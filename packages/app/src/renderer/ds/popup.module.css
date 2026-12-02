@@ -69,7 +69,7 @@
 }
 
 .value[data-placeholder] {
-  color: var(--text-2);
+  color: color-mix(in srgb, var(--text-2) 70%, var(--text));
 }
 
 .chevron {
@@ -355,7 +355,7 @@
 }
 
 .chipInput::placeholder {
-  color: var(--text-2);
+  color: color-mix(in srgb, var(--text-2) 70%, var(--text));
 }
 
 @keyframes chip-in {

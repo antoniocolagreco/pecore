@@ -379,7 +379,7 @@
 }
 
 .contextScope {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .chipRemove {
@@ -403,7 +403,7 @@
   max-width: 45%;
   overflow: hidden;
   font-size: var(--text-size-sm);
-  color: var(--text-3);
+  color: var(--text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

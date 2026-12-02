@@ -28,9 +28,16 @@
   padding-top: var(--space-3);
 }
 
-.item[data-muted] .itemText,
+.item[data-muted] .itemText {
+  color: var(--text-2);
+}
+
+.item[data-muted] .itemDetail {
+  color: var(--text-2);
+}
+
 .item[data-muted] .avatar {
-  opacity: 0.55;
+  opacity: 0.85;
 }
 
 .itemMain {

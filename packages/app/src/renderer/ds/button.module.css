@@ -90,7 +90,7 @@
 .danger {
   border-color: color-mix(in srgb, var(--danger) 40%, transparent);
   background: color-mix(in srgb, var(--danger) 12%, transparent);
-  color: var(--danger);
+  color: color-mix(in srgb, var(--danger) 65%, var(--text));
 }
 
 .danger:hover:not(:disabled) {
