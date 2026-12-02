@@ -335,7 +335,7 @@
   border: 1px solid var(--control-border);
   border-radius: var(--radius);
   background: var(--fill);
-  color: var(--text-2);
+  color: var(--text);
   font-size: var(--text-size);
   cursor: default;
   transition:
