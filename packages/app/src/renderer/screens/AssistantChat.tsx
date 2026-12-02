@@ -450,7 +450,7 @@ const readTools: Record<string, string> = {
   read_web_page: "web page",
   job_status: "job status",
   read_artifact: "job output",
-  list_templates: "templates",
+  list_templates: "nodes and workflows",
   list_definitions: "definitions",
   read_definition: "definition",
   validate: "definition check",

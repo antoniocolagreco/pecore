@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { pageWidth, pageStyles as ui } from "../ds/page";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { ProjectPage } from "./ProjectPage";
+import { RecipeEditor } from "./RecipeEditor";
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
 const live = vi.hoisted(() => ({ connected: true }));
@@ -265,7 +266,7 @@ it("centers fixed-width tab content and keeps the project header and tabs full w
   const header = (await screen.findByRole("heading", { name: "Garden" })).closest<HTMLElement>(`.${ui.pageInner}`)!;
   expect(header.style.maxWidth).toBe("");
   expect(screen.getByRole("tablist").closest(`.${ui.pageInner}`)).toBe(header);
-  for (const name of ["Settings", "Variables", "Recipes", "PM"]) {
+  for (const name of ["Settings", "Variables", "Workflows", "PM"]) {
     await user.click(screen.getByRole("tab", { name }));
     const panel = await screen.findByRole("tabpanel", { name });
     expect(panel.querySelector<HTMLElement>(`.${ui.pageInner}`)!.style.maxWidth).toBe(`${pageWidth}px`);
@@ -586,4 +587,44 @@ it("deletes a project with a remote without asking for the project name", async 
   expect(within(dialog).getByText(folder)).toBeTruthy();
   expect(within(dialog).queryByRole("textbox")).toBeNull();
   expect((within(dialog).getByRole("button", { name: "Delete project" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("shows the project's workflows and returns to the Workflows tab from the editor", async () => {
+  const project = Project.parse({ id: "garden", name: "Garden", repo: null, recipes: ["feature"] });
+  const view = { id: "garden", project, creating: false, errors: [] };
+  const workflow = { name: "feature", title: "Feature to PR", description: "Delivers a feature", nodes: {}, edges: [], ends: [] };
+  api.call.mockImplementation(async (route: string, input?: { query?: { dir: string }; params?: { path: string } }) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [];
+    if (route === "listDefinitions") {
+      if (input?.query?.dir === "projects/garden/recipes") {
+        return [{ path: "projects/garden/recipes/feature.json", sha256: "feature", value: workflow, errors: [] }];
+      }
+      return [];
+    }
+    if (route === "getDefinition") {
+      if (input?.params?.path === "projects/garden/recipes/feature.json") return { content: JSON.stringify(workflow), sha256: "feature" };
+      return { content: JSON.stringify(project), sha256: "project-start" };
+    }
+    if (route === "getAgents") return { value: { agents: [] } };
+    if (route === "validateDefinition") return { errors: [], warnings: [] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+    { path: "/edit/recipe/*", element: <RecipeEditor /> },
+  ], { initialEntries: ["/projects/garden?tab=workflows"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+
+  const tab = await screen.findByRole("tab", { name: "Workflows" });
+  expect(tab.getAttribute("aria-selected")).toBe("true");
+  await user.click(await screen.findByRole("link", { name: "Feature to PR" }));
+  await screen.findByRole("heading", { name: "Feature to PR", level: 1 });
+  await user.click(screen.getByRole("link", { name: "Back to workflows" }));
+
+  await screen.findByRole("heading", { name: "Garden", level: 1 });
+  expect((await screen.findByRole("tab", { name: "Workflows" })).getAttribute("aria-selected")).toBe("true");
+  expect(await screen.findByRole("link", { name: "Feature to PR" })).toBeTruthy();
 });

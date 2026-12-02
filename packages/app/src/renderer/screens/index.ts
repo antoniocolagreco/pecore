@@ -8,7 +8,6 @@ export { ProjectPage } from "./ProjectPage";
 export { NewProjectWizard } from "./NewProjectWizard";
 export { NodeEditor } from "./NodeEditor";
 export { RecipeEditor } from "./RecipeEditor";
-export { Nodes } from "./Nodes";
-export { Workflows } from "./Workflows";
+export { Nodes, Workflows } from "./Catalogs";
 export { Settings } from "./Settings";
 export { Agents, AgentCatalogEditor } from "./Agents";

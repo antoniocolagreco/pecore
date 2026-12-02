@@ -47,8 +47,14 @@ let status: {
   version: string;
 };
 
-function renderLayout(): void {
-  const router = createMemoryRouter([{ path: "/", element: <Layout />, children: [{ index: true, element: null }] }]);
+function renderLayout(path = "/"): void {
+  const router = createMemoryRouter([{
+    path: "/", element: <Layout />, children: [
+      { index: true, element: null },
+      { path: "nodes", element: null },
+      { path: "workflows", element: null },
+    ],
+  }], { initialEntries: [path] });
   render(<ToastProvider><RouterProvider router={router} /></ToastProvider>);
 }
 
@@ -107,4 +113,18 @@ it("reports a failed global pause as a toast", async () => {
   await userEvent.setup().click(await screen.findByRole("button", { name: "Pause all" }));
   expect(await screen.findByText("Could not change the global pause")).toBeTruthy();
   expect(screen.getByText("Engine unavailable")).toBeTruthy();
+});
+
+it("marks only the open catalog in the main menu", async () => {
+  renderLayout("/nodes");
+  const nodes = await screen.findByRole("link", { name: "Nodes" });
+  expect(screen.queryByRole("link", { name: "Templates" })).toBeNull();
+  expect(nodes.getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("link", { name: "Workflows" }).getAttribute("aria-current")).toBeNull();
+
+  cleanup();
+  renderLayout("/workflows");
+  const workflows = await screen.findByRole("link", { name: "Workflows" });
+  expect(workflows.getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("link", { name: "Nodes" }).getAttribute("aria-current")).toBeNull();
 });

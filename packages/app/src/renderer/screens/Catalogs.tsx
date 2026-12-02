@@ -138,5 +138,3 @@ export function Nodes() {
 export function Workflows() {
   return <Catalog kind="workflow" />;
 }
-
-export const Templates = Nodes;

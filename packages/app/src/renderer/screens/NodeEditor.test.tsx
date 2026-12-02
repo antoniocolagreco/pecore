@@ -232,9 +232,9 @@ it("creates a Command with an optional Git hosting account", async () => {
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([
-    { path: "/templates/nodes/new", element: <NodeEditor newTemplate /> },
+    { path: "/nodes/new", element: <NodeEditor newTemplate /> },
     { path: "/edit/node/*", element: <span>Saved node</span> },
-  ], { initialEntries: ["/templates/nodes/new"] });
+  ], { initialEntries: ["/nodes/new"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   await user.type(await screen.findByRole("textbox", { name: "Name" }), "issue-tracker");
@@ -307,9 +307,9 @@ it("creates a Command with one script editor and no script name", async () => {
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([
-    { path: "/templates/nodes/new", element: <NodeEditor newTemplate /> },
+    { path: "/nodes/new", element: <NodeEditor newTemplate /> },
     { path: "/edit/node/*", element: <span>Saved node</span> },
-  ], { initialEntries: ["/templates/nodes/new"] });
+  ], { initialEntries: ["/nodes/new"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   await user.type(await screen.findByRole("textbox", { name: "Name" }), "lint");
@@ -636,9 +636,9 @@ it("creates a node with a free-text name and a unique file name", async () => {
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([
-    { path: "/templates/nodes/new", element: <NodeEditor newTemplate /> },
+    { path: "/nodes/new", element: <NodeEditor newTemplate /> },
     { path: "/edit/node/*", element: <span>Saved node</span> },
-  ], { initialEntries: ["/templates/nodes/new"] });
+  ], { initialEntries: ["/nodes/new"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });

@@ -80,7 +80,7 @@ PE/CORE runs many jobs at once, each through a workflow graph of agents, checks,
 ## Job view
 
 *   Header: title, project, branch, state, "why is it waiting" line, controls. A notice when the base branch changed.
-*   **Graph** tab: the workflow graph at its saved `layout`, each node as the Nodes node card with its state, step name and round under it. Back edges are curved arrows with the round count. The running node pulses. Nodes with no run are Pending. A node between periodic checks shows "Waiting · next check 14:32", and the job lists show the same time.
+*   **Graph** tab: the workflow graph at its saved `layout`, each node as the node card used in Nodes with its state, step name and round under it. Back edges are curved arrows with the round count. The running node pulses. Nodes with no run are Pending. A node between periodic checks shows "Waiting · next check 14:32", and the job lists show the same time.
 *   **History** tab: node runs in order, for example "test · round 1 · failure · 0m 42s".
 *   **Request** tab: the full request and its attachments. Every node receives the request.
 *   The selected node shows its latest run, earlier runs, duration, attempts, tokens, cost, artifacts and the attempt log.
@@ -183,7 +183,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 ## Workflow editor
 
 *   Shared workflows are edited from Workflows; Duplicate copies the graph. A project's Workflows tab adds or removes workflows. Opened from a project, an agent step can select Knowledge documents, which the agent receives inline.
-*   A horizontal palette, filterable by name, kind and tag, scrolls by dragging. Nodes look the same everywhere: palette, canvas and job graph use the Nodes node card. The step name shows under the card when it differs from the template's. Start and End are fixed, green and red, movable on the grid.
+*   A horizontal palette, filterable by name, kind and tag, scrolls by dragging. Nodes look the same everywhere: palette, canvas and job graph use the node card from Nodes. The step name shows under the card when it differs from the template's. Start and End are fixed, green and red, movable on the grid.
 *   A node with Repeat shows a clock with "Checks every 30 s, up to 30 min" as tooltip, in Nodes, the palette and the canvas.
 *   Hovering a card shows a handle on each side; drag from it and drop on the target card. The router chooses ports, avoids obstacles and updates while cards move. Labels sit on or beside their arrow without overlapping. Success paths are green, failures red, other returns amber.
 *   Arrange lays the flow left to right with the base-change step below; it is used when no positions are saved. Save records positions in `layout`. Released cards snap to a free grid cell.

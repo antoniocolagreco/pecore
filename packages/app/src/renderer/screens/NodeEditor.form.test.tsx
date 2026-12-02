@@ -198,7 +198,7 @@ it("does not show the Kind error while the Name is being typed", async () => {
     if (route === "getActiveNodeTest") return null;
     throw new Error(`Unexpected route ${route}`);
   });
-  const router = createMemoryRouter([{ path: "/templates/nodes/new", element: <NodeEditor newTemplate /> }], { initialEntries: ["/templates/nodes/new"] });
+  const router = createMemoryRouter([{ path: "/nodes/new", element: <NodeEditor newTemplate /> }], { initialEntries: ["/nodes/new"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   const name = await screen.findByRole("textbox", { name: "Name" });

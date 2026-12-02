@@ -303,9 +303,9 @@ function stubRecipes(existing: DefinitionEntry[], recipe?: RecipeInput): void {
 it("creates a recipe with a free-text name and a unique file name", async () => {
   stubRecipes([{ path: "templates/recipes/ship-it.json", sha256: "a".repeat(64), value: { name: "ship-it" }, errors: [] }]);
   const router = createMemoryRouter([
-    { path: "/templates/recipes/new", element: <RecipeEditor newTemplate /> },
+    { path: "/workflows/new", element: <RecipeEditor newTemplate /> },
     { path: "/edit/recipe/*", element: <h1>Recipe saved</h1> },
-  ], { initialEntries: ["/templates/recipes/new"] });
+  ], { initialEntries: ["/workflows/new"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });

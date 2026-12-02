@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { accountEnabled, accountLabel, activeJiraAccountLabel, appName, forgeHost } from "@pecore/schemas";
 import type { DefinitionEntry, ForgeAccount, Project, ProjectForgeView, ProjectView, TrackerProvider } from "@pecore/schemas";
 import { ProjectManagerSettings } from "./Agents";
@@ -36,12 +36,7 @@ const pageSize: number = 100;
 
 function Workflows({ id }: { id: string }) {
   const connected: boolean = useConnected();
-  const { search } = useLocation();
-  const recipesSearch: string = (() => {
-    const params: URLSearchParams = new URLSearchParams(search);
-    params.set("tab", "workflows");
-    return `?${params.toString()}`;
-  })();
+  const recipesSearch: string = "?tab=workflows";
   const icons = useDefinitionIcons();
   const dir: string = `projects/${id}/recipes`;
   const templatesDir: string = "templates/recipes";
@@ -86,7 +81,7 @@ function Workflows({ id }: { id: string }) {
       </Inline>}
       <FieldRow fields={1} action={<Button disabled={!connected || add.busy || !name} onClick={() => void add.run()}>Add to project</Button>}>
         <Select
-          label="Add from workflows"
+          label="Add from catalog"
           value={name || null}
           disabled={!connected || add.busy || templates.length === 0}
           onValueChange={(v) => setName(v ?? "")}
