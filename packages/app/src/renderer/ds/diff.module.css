@@ -54,7 +54,7 @@
 }
 
 .dels {
-  color: color-mix(in srgb, var(--danger) 65%, var(--text));
+  color: color-mix(in srgb, var(--danger) 60%, var(--text));
   font-family: var(--mono);
 }
 
@@ -122,7 +122,7 @@
 
 .del .num,
 .del .sign {
-  background: color-mix(in srgb, var(--danger) 26%, var(--surface));
+  background: color-mix(in srgb, var(--danger) 20%, var(--surface));
   color: var(--text);
 }
 
@@ -132,7 +132,7 @@
 
 .add .num,
 .add .sign {
-  background: color-mix(in srgb, var(--success) 26%, var(--surface));
+  background: color-mix(in srgb, var(--success) 20%, var(--surface));
   color: var(--text);
 }
 

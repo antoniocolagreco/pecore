@@ -36,10 +36,6 @@
   color: var(--text-2);
 }
 
-.item[data-muted] .avatar {
-  opacity: 0.85;
-}
-
 .itemMain {
   display: flex;
   align-items: center;
@@ -131,7 +127,7 @@
 }
 
 .navItem[aria-current="page"] :is(.navDetail, .navAside) {
-  color: rgb(255 255 255 / 0.78);
+  color: var(--on-accent);
 }
 
 .navItem[aria-current="page"] .navMarker {
@@ -228,7 +224,7 @@
   height: var(--avatar-size);
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--pm) 14%, transparent);
-  color: var(--pm);
+  color: color-mix(in srgb, var(--pm) 50%, var(--text));
   font-size: var(--text-size-sm);
   font-weight: 650;
 }
@@ -238,10 +234,6 @@
   height: var(--icon-size);
   border-radius: var(--radius-sm);
   font-size: var(--text-size-sm);
-}
-
-:root[data-theme="dark"] .avatar {
-  color: color-mix(in srgb, var(--pm) 70%, white);
 }
 
 .avatar [data-ai-logo] {

@@ -245,51 +245,58 @@
 }
 
 :root[data-palette="woodlands-light"] {
-  --accent: #16704a;
-  --accent-hover: #125d3d;
-  --accent-fill: #1e7047;
-  --accent-fill-hover: #185e3a;
-  --on-accent: #ffffff;
+  --accent: #42552e;
+  --accent-hover: #344425;
+  --accent-fill: #a7c080;
+  --accent-fill-hover: #b7d095;
+  --on-accent: #262d32;
+  --success: #0f5f2d;
+  --warning: #844008;
+  --danger: #a41818;
 
-  --bg: #eae5df;
-  --surface: #f8f5f2;
-  --text: #27323a;
-  --text-2: #56636b;
-  --text-3: #727d6e;
-  --separator: #ddd6cf;
+  --bg: #d3c6aa;
+  --surface: #f0e6d2;
+  --text: #262d32;
+  --text-2: #424849;
+  --text-3: #4d534a;
+  --separator: #c9bca4;
 
-  --control-border: #d6cfc7;
-  --control-border-hover: #aaa096;
-  --fill: #dbd7d3;
-  --fill-strong: #d3d0cc;
-  --knob: #fdfbf9;
+  --control-bg: #f8f1e4;
+  --control-bg-hover: #fcf8ef;
+  --control-border: #c4b69d;
+  --control-border-hover: #a89a81;
+  --fill: #e8dcc6;
+  --fill-strong: #ded0b7;
+  --knob: #fff9ef;
 
-  --material: rgb(248 245 242 / 0.94);
-  --material-border: #ddd6cf;
+  --material: rgb(240 230 210 / 0.94);
+  --material-border: #c9bca4;
 }
 
 :root[data-palette="woodlands-dark"] {
-  --accent: #86c6a6;
-  --accent-hover: #a0d8bb;
-  --accent-fill: #286445;
-  --accent-fill-hover: #2d6f4d;
-  --on-accent: #fdf6e3;
+  --accent: #a7c080;
+  --accent-hover: #b8cf97;
+  --accent-fill: #a7c080;
+  --accent-fill-hover: #b8cf97;
+  --on-accent: #262d32;
 
-  --bg: #202625;
-  --surface: #303533;
-  --text: #ddd0b2;
-  --text-2: #a7b2a5;
-  --text-3: #96a092;
-  --separator: #3e4240;
+  --bg: #262d32;
+  --surface: #2d353b;
+  --text: #d3c6aa;
+  --text-2: #bdb5a3;
+  --text-3: #aea797;
+  --separator: #3e464b;
 
-  --control-border: #555853;
-  --control-border-hover: #62635c;
-  --fill: #3c413f;
-  --fill-strong: #484d4b;
-  --knob: #ddd0b2;
+  --control-bg: #333b41;
+  --control-bg-hover: #3b4349;
+  --control-border: #424849;
+  --control-border-hover: #566063;
+  --fill: #424849;
+  --fill-strong: #4c5457;
+  --knob: #d3c6aa;
 
-  --material: rgb(48 53 51 / 0.94);
-  --material-border: #434846;
+  --material: rgb(45 53 59 / 0.94);
+  --material-border: #424849;
 }
 
 :root[data-palette="summer-light"] {
