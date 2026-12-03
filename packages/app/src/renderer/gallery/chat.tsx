@@ -11,7 +11,7 @@ import {
 import { Badge } from "../ds/feedback";
 import { Avatar } from "../ds/data";
 import { Checkbox, RadioGroup } from "../ds/choice";
-import { BookIcon, BoxIcon, ClipIcon, FolderIcon, SparkIcon } from "../ds/icons";
+import { BookIcon, BoxIcon, ClipIcon, CompactIcon, FolderIcon, SparkIcon, TrashIcon } from "../ds/icons";
 import { IconButton } from "../ds/button";
 import { Example, Section } from "./foundations";
 import g from "./gallery.module.css";
@@ -91,6 +91,8 @@ export function Chat() {
             <ChatComposerInput aria-label="Message" rows={1} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Ask the Assistant…" />
             <ChatComposerBar>
               <IconButton label="Attach files" icon={<ClipIcon />} />
+              <IconButton label="Compact conversation" icon={<CompactIcon />} />
+              <IconButton label="Clear conversation" icon={<TrashIcon />} />
               <ChatSendButton busy={false} disabled={message.trim() === ""} />
             </ChatComposerBar>
           </ChatComposerForm>

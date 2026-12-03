@@ -134,10 +134,11 @@ Each control has a tooltip saying what it does.
 *   The reply streams as it is written, finished blocks stay still and new blocks fade in once. Animated dots show the agent is working. While the user follows the bottom, the chat scrolls smoothly; scrolling up stops the follow. Reduced motion removes the fade and the smooth scroll.
 *   A running, failed or interrupted message shows its state. A failed message shows the provider's own error text, never a raw error object.
 *   An empty chat shows the avatar, "Welcome", a subtitle and three suggestions that send their text: the Assistant offers "Create a new project", "Show running jobs" and "Review notifications"; a Project Manager offers "Inspect repository structure", "Create a new workflow" and "Check recent jobs".
-*   The header shows the Assistant's icon or the Project Manager's avatar, Compact, and Clear (after confirmation).
+*   The header shows the Assistant's icon or the Project Manager's avatar.
 
 ### Composer
 
+*   Compact and Clear sit beside Attach, inside the composer. Clear asks for confirmation.
 *   Enter sends, Shift+Enter adds a line; the cursor stays in the box after sending.
 *   Files: the clip button, paste (for example a screenshot) or drop anywhere on the panel. Any type, up to 10 MB each, shown as square tiles with a remove button. When the model cannot read images, an image is refused with the reason.
 *   `/` opens the chat commands (today `/compact`). `@` searches the projects, jobs and workflows the chat can reach; choosing one replaces the context chip. Arrows move, Escape closes and keeps the text, a failed search shows its reason.

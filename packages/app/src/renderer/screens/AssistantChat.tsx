@@ -618,9 +618,10 @@ type ComposerProps = {
   projects: ProjectView[];
   compactBusy: boolean;
   onCompact(): void;
+  conversationActions: ReactNode;
 };
 
-const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTarget, project, projects, compactBusy, onCompact }, ref) {
+const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ supportsImages, connected, ready, reload, autoFocus, dropTarget, project, projects, compactBusy, onCompact, conversationActions }, ref) {
   const [message, setMessage] = useState<string>("");
   const [files, setFiles] = useState<SelectedFile[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -909,6 +910,7 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ s
             }}
           />
           <IconButton label="Attach files, up to 10 MB each" icon={<ClipIcon />} disabled={disabled} onClick={() => fileInput.current?.click()} />
+          {conversationActions}
           <ChatSendButton busy={send.busy} disabled={!canSend} />
         </ChatComposerBar>
       </ChatComposerForm>
@@ -1097,17 +1099,12 @@ function Chat({ project }: { project: string | null }) {
   return (
     <ChatContext.Provider value={people}>
     <ChatRegion label={agent}><ChatPane>
-      <ChatToolbar>
+      <ChatToolbar label="Conversation identity">
         {(pm || project === null) && (pm
           ? <ProjectManagerAvatar pm={pm} />
           : <AssistantAvatar />)}
         <ChatTitle>{title}</ChatTitle>
-        <IconButton label="Compact conversation" icon={<CompactIcon />} disabled={!canCompact} loading={compact.busy} onClick={() => void compact.run()} />
-        <IconButton label="Clear conversation" icon={<TrashIcon />} disabled={!canManage || !chat?.messages.length} loading={clear.busy} onClick={() => {
-          if (window.confirm(`Delete this conversation and start a new ${agent} session?`)) void clear.run();
-        }} />
       </ChatToolbar>
-      {(compact.error || clear.error) && <ChatFootnote><ErrorText error={compact.error ?? clear.error} /></ChatFootnote>}
       {detail.error && <ChatFootnote><ErrorText error={detail.error} /></ChatFootnote>}
       {markRead.error && <ChatFootnote><Alert tone="danger" actions={<Button size="sm" disabled={!connected || markRead.busy} onClick={() => void markRead.run()}>Mark as read</Button>}>{errorMessage(markRead.error)}</Alert></ChatFootnote>}
       <ChatHistory ref={history} onScroll={(event) => {
@@ -1143,7 +1140,14 @@ function Chat({ project }: { project: string | null }) {
         </ChatFootnote>
       )}
       {chat && <Composer ref={composer} connected={connected} ready={ready === true && !clear.busy} supportsImages={chat.supportsImages} reload={detail.reload} autoFocus={project === null}
-        dropTarget={pane} project={project} projects={projectList.data ?? []} compactBusy={compact.busy} onCompact={() => void compact.run()} />}
+        dropTarget={pane} project={project} projects={projectList.data ?? []} compactBusy={compact.busy} onCompact={() => void compact.run()}
+        conversationActions={<>
+          <IconButton label="Compact conversation" icon={<CompactIcon />} disabled={!canCompact} loading={compact.busy} onClick={() => void compact.run()} />
+          <IconButton label="Clear conversation" icon={<TrashIcon />} disabled={!canManage || !chat.messages.length} loading={clear.busy} onClick={() => {
+            if (window.confirm(`Delete this conversation and start a new ${agent} session?`)) void clear.run();
+          }} />
+        </>} />}
+      {(compact.error || clear.error) && <ChatFootnote><ErrorText error={compact.error ?? clear.error} /></ChatFootnote>}
       {definition && <DefinitionPreview key={definition} path={definition} onClose={() => setQuery({}, { replace: true })} />}
     </ChatPane></ChatRegion>
     </ChatContext.Provider>
