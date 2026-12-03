@@ -1,11 +1,12 @@
 import { PassThrough } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import { readQuota } from "./quota";
 import { claudeCodeReader } from "./readers/claude-code";
 import { codexReader } from "./readers/codex";
 import { readerFor } from "./readers";
-import { login, resolved } from "../test/helpers";
+import { fixturesDir, login, readFixture, replaySpawn, resolved } from "../test/helpers";
 import type { Spawn } from "./types";
 
 it("Claude keeps a year-less reset as text and formats a complete timestamp", () => {
@@ -47,6 +48,15 @@ it("only Claude and Codex expose a quota reader", () => {
 it("does not open a session for a connector without a quota command", async () => {
   const spawn: Spawn = async () => { throw new Error("must not spawn"); };
   expect(await readQuota({ connector: resolved({ quotaCommand: null }), login, spawn, cwd: "/tmp" })).toBeNull();
+});
+
+it("reads the windows from the turn metadata when the command text carries none", async () => {
+  const spawn: Spawn = replaySpawn(readFixture(join(fixturesDir, "claude-code", "quota-meta.synthetic.jsonl")));
+  const windows = await readQuota({ connector: resolved({ quotaCommand: "/usage", reader: "claude-code" }), login, spawn, cwd: "/tmp" });
+  expect(windows).toEqual([
+    { kind: "five_hour", usedPercent: 38, resetsAt: 1764000000000, resetText: null },
+    { kind: "weekly", usedPercent: 61, resetsAt: 1765000000000, resetText: null },
+  ]);
 });
 
 it("times out while opening the ACP session", async () => {
