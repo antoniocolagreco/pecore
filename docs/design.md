@@ -505,12 +505,12 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 #### 4.10 Provider quota usage
 
 *   The Usage page reads quota per installed harness and connected model account. It starts no login: it uses the account's existing login and config directory.
-*   Claude Code and Codex expose a local command through their pinned ACP adapters: `/usage` and `/status`. The engine starts a short ACP session without a model prompt, sends that command, and keeps only the reported windows, percentages and reset times. It never parses job logs, context-window reports, local session totals or prices.
+*   Claude Code and Codex expose a local command through their pinned ACP adapters: `/usage` and `/status`. The engine starts a short ACP session without a model prompt, sends that command, and keeps only the reported windows, percentages and reset times. It never parses job logs, context-window reports, local session totals or prices. The shipped fixtures are recorded from those adapters (`claude-agent-acp` 0.108.0 and `codex-acp` 2.7.0); account identifiers, session ids, unrelated commands and unrelated local-usage sections are removed.
 *   The window names are provider data: `five_hour` is the 5-hour window and `weekly` is the weekly window. A provider that does not report one of them leaves that window unavailable. The current Claude Code and Codex commands report percentages, not quota token counts, so no token counts are shown for them.
-*   Codex can list more than one limit group in `/status`. The quota comes from the principal `codex` group, or the first group when that name is absent; missing windows in that group stay unavailable.
+*   Codex can list more than one limit group in `/status`. The quota comes only from the principal `codex` group; when that group is absent the account shows `Quota unavailable`, and missing windows in that group stay unavailable.
 *   Claude reset text often omits the year. The page shows that text unchanged when there is no reliable timestamp, and formats a date only when the provider or a complete timestamp supplies one.
 *   OpenCode and Pi have no verified quota command in their current interfaces, so their accounts always show `Quota unavailable`. The documentation records this evidence; an unsupported provider is never estimated.
-*   A refresh reads accounts in parallel and stores the last snapshot per account. One failed account does not hide the others. An empty, unreadable or failed refresh is not taken as zero quota: it keeps the previous snapshot and read time, sets an error and marks that account `Not updated`. A snapshot older than 15 minutes is `Stale` too.
+*   A refresh reads accounts in parallel and stores the last snapshot per account. One failed account does not hide the others. An empty, unreadable or failed refresh is not taken as zero quota: it keeps the previous snapshot and read time and marks that account `Not updated`. A snapshot older than 15 minutes is `Stale` too.
 *   Refreshing starts no second login, writes no credential and adds no provider call to job scheduling. Quota cooldowns and job waiting reasons are unchanged.
 
 ### 5. Agents and connectors
@@ -589,7 +589,7 @@ type UsageWindow = {
 *   `model` is the resolved id when reported (Claude Code `_meta["_claude/model"]`), else the profile's; prices use it.
 *   Claude Code sends the session's total cost; it is the attempt's `costUsd` only for a new session in USD.
 *   Quota: Claude Code sends `_meta["_claude/rateLimit"]` with `status` (`allowed`, `allowed_warning`, `rejected`), `resetsAt`, the window type and per-window utilization; only `rejected` is an error. A refused turn ends with an error whose `data.errorKind` the reader maps, never the text: `rate_limit` is `quota` with its reset; `billing_error` and `account_on_hold` are `quota` without; `authentication_failed` and `oauth_org_not_allowed` are `auth`; `overloaded` and `server_error` are `other`. Pi's "Retrying (attempt n/m)…" is `rate_limit`.
-*   The Usage page reads quota from the connector's `quotaCommand` through a short ACP session without a model prompt: Claude Code `/usage` and Codex `/status`, covered by the shipped adapter fixtures. The reader keeps only `five_hour` and `weekly` percentages and reset values; it returns an empty list when the provider reports no window. OpenCode and Pi have no quota command, so the page shows `Quota unavailable`.
+*   The Usage page reads quota from the connector's `quotaCommand` through a short ACP session without a model prompt: Claude Code `/usage` and Codex `/status`. The fixtures are recorded from the pinned adapters; an edge case not seen in a recording uses a `.synthetic.jsonl` fixture. The reader keeps only `five_hour` and `weekly` percentages and reset values; it returns an empty list when the provider reports no window. OpenCode and Pi have no quota command, so the page shows `Quota unavailable`.
 
 #### 5.4 End of a turn
 

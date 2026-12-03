@@ -21,7 +21,7 @@ it("Claude ignores model-scoped weekly windows", () => {
   expect(claudeCodeReader.quota!("**Weekly · Opus** — **91%** · Resets Nov 24, 08:00")).toEqual([]);
 });
 
-it("Codex selects the codex group and never falls back to another group for a missing window", () => {
+it("Codex reads only the codex group and leaves its missing window unavailable", () => {
   const text = [
     "**codex 5h limit:** 80% left (resets 15:40)",
     "**other Weekly limit:** 20% left",
@@ -29,6 +29,14 @@ it("Codex selects the codex group and never falls back to another group for a mi
   expect(codexReader.quota!(text)).toEqual([
     { kind: "five_hour", usedPercent: 20, resetsAt: null, resetText: "15:40" },
   ]);
+});
+
+it("Codex reports no quota when the codex group is absent", () => {
+  const text = [
+    "**other 5h limit:** 80% left (resets 15:40)",
+    "**other Weekly limit:** 20% left",
+  ].join("\n");
+  expect(codexReader.quota!(text)).toEqual([]);
 });
 
 it("only Claude and Codex expose a quota reader", () => {

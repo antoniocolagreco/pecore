@@ -91,8 +91,8 @@ describe("claude-code connector: recorded traffic through the reader and the cla
     const r = await replay(join(fixturesDir, "claude-code", "quota-usage.jsonl"));
     const windows = claudeCodeReader.quota!(r.turns[0]!.result.text);
     expect(windows).toEqual([
-      { kind: "five_hour", usedPercent: 38, resetsAt: null, resetText: "Nov 18, 15:40" },
-      { kind: "weekly", usedPercent: 61, resetsAt: null, resetText: "Nov 24, 08:00" },
+      { kind: "five_hour", usedPercent: 0, resetsAt: null, resetText: null },
+      { kind: "weekly", usedPercent: 100, resetsAt: null, resetText: "Dec 4, 9:00 PM GMT+1" },
     ]);
   });
 });
@@ -140,16 +140,16 @@ describe("codex and opencode connectors: recorded traffic through their readers"
     expect(r.turns.flatMap((t) => t.events)).toContainEqual(expect.objectContaining({ type: "account", email: "user@example.com" }));
   });
 
-  it("codex quota-status: reads only the principal group when /status lists several", async () => {
+  it("codex quota-status: reads the principal group from the recorded adapter output", async () => {
     const r = await replay(join(fixturesDir, "codex", "quota-status.jsonl"), "codex");
     expect(codexReader.quota!(r.turns[0]!.result.text)).toEqual([
-      { kind: "five_hour", usedPercent: 20, resetsAt: null, resetText: "15:40" },
-      { kind: "weekly", usedPercent: 30, resetsAt: null, resetText: "15:40 on 2 Dec" },
+      { kind: "five_hour", usedPercent: 4, resetsAt: null, resetText: "05:49" },
+      { kind: "weekly", usedPercent: 32, resetsAt: null, resetText: "14:14 on Dec 9" },
     ]);
   });
 
   it("codex quota-status: leaves a window missing from the principal group unavailable", async () => {
-    const r = await replay(join(fixturesDir, "codex", "quota-status-partial.jsonl"), "codex");
+    const r = await replay(join(fixturesDir, "codex", "quota-status-partial.synthetic.jsonl"), "codex");
     expect(codexReader.quota!(r.turns[0]!.result.text)).toEqual([
       { kind: "five_hour", usedPercent: 20, resetsAt: null, resetText: "15:40" },
     ]);

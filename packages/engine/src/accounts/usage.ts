@@ -1,8 +1,46 @@
-import type { UsageAccount, UsageHarness, UsageView, UsageWindow } from "@pecore/schemas";
+import { accountEnabled } from "@pecore/schemas";
+import type { Account, ModelAccount, UsageAccount, UsageHarness, UsageView, UsageWindow } from "@pecore/schemas";
 
 export const usageStaleAfterMs = 15 * 60_000;
 
-type CachedUsage = { windows: UsageWindow[]; readAt: number | null; error: string | null; errorKind: "read_failed" | "not_reported" | null };
+export type UsageHarnessSource = {
+  builtIn: readonly string[];
+  installed: ReadonlyMap<string, { installed: boolean }>;
+  accounts: readonly Account[];
+  logins: ReadonlyMap<string, { state: UsageAccount["state"]; providers?: string[] }>;
+  connector: (name: string) => { title: string; quotaCommand: string | null } | undefined;
+};
+
+export function usageHarnessesFrom(source: UsageHarnessSource): UsageHarness[] {
+  return source.builtIn.flatMap((connector) => {
+    const harness = source.installed.get(connector);
+    if (!harness?.installed) return [];
+    const definition = source.connector(connector);
+    const accounts: UsageAccount[] = source.accounts
+      .filter((account): account is ModelAccount => account.kind === "model" && account.connector === connector)
+      .map((account) => {
+        const login = source.logins.get(account.id);
+        const enabled: boolean = accountEnabled(account);
+        return {
+          id: account.id,
+          provider: account.provider,
+          email: account.email,
+          enabled,
+          connected: enabled && login?.state === "logged_in",
+          state: login?.state ?? null,
+          providers: login?.providers ?? [],
+          supported: definition?.quotaCommand !== null && definition?.quotaCommand !== undefined,
+          readAt: null,
+          stale: false,
+          windows: [],
+          errorKind: null,
+        };
+      });
+    return [{ connector, title: definition?.title ?? connector, installed: true, accounts }];
+  });
+}
+
+type CachedUsage = { windows: UsageWindow[]; readAt: number | null; errorKind: "read_failed" | "not_reported" | null };
 
 export class UsageService {
   private readonly cache = new Map<string, CachedUsage>();
@@ -20,16 +58,15 @@ export class UsageService {
         ...harness,
         accounts: harness.accounts.map((account) => {
           if (!account.supported || !account.enabled || !account.connected) {
-            return { ...account, readAt: null, stale: false, windows: [], error: null, errorKind: null };
+            return { ...account, readAt: null, stale: false, windows: [], errorKind: null };
           }
           const cached = this.cache.get(account.id);
-          if (!cached) return { ...account, readAt: null, stale: false, windows: [], error: null, errorKind: null };
+          if (!cached) return { ...account, readAt: null, stale: false, windows: [], errorKind: null };
           return {
             ...account,
             readAt: cached.readAt,
-            stale: cached.readAt !== null && (cached.error !== null || now - cached.readAt > usageStaleAfterMs),
+            stale: cached.readAt !== null && (cached.errorKind !== null || now - cached.readAt > usageStaleAfterMs),
             windows: cached.windows,
-            error: cached.error,
             errorKind: cached.errorKind,
           };
         }),
@@ -60,17 +97,15 @@ export class UsageService {
           this.cache.set(account.id, {
             windows: previous?.windows ?? [],
             readAt: previous?.readAt ?? null,
-            error: "Quota not reported.",
             errorKind: "not_reported",
           });
           return;
         }
-        this.cache.set(account.id, { windows, readAt: this.now(), error: null, errorKind: null });
+        this.cache.set(account.id, { windows, readAt: this.now(), errorKind: null });
       } catch {
         this.cache.set(account.id, {
           windows: previous?.windows ?? [],
           readAt: previous?.readAt ?? null,
-          error: "Quota read failed.",
           errorKind: "read_failed",
         });
       }

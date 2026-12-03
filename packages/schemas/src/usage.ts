@@ -26,7 +26,6 @@ export const UsageAccount = z
     readAt: z.number().int().nonnegative().nullable(),
     stale: z.boolean(),
     windows: z.array(UsageWindow).max(2),
-    error: z.string().min(1).nullable(),
     errorKind: z.enum(["read_failed", "not_reported"]).nullable(),
   })
   .strict();

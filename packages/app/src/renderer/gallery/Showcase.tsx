@@ -8,11 +8,11 @@ import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { Sidebar, SidebarBrand, SidebarSections } from "../ds/nav";
 import { applyTheme, builtInThemes, defaultTheme } from "../theme/themes";
 import type { Mode } from "../theme/themes";
-import { AccountRow } from "../ds/account-row";
+import { AccountRow, AccountStateBadge } from "../ds/account-row";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, Chip, Chips, RadioGroup, Switch } from "../ds/choice";
 import { Details, IndentedCell, ItemList, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
-import { Alert, Badge, Card, Count, EmptyState, ErrorText, Kbd, Progress, Skeleton, Spinner, StatusDot } from "../ds/feedback";
+import { Alert, Badge, Card, Count, EmptyState, ErrorText, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
 import { FieldFrame, FieldLabel, PasswordField, ReadOnlyField, SearchField, TextArea, TextField } from "../ds/field";
 import { ArrowUpIcon, BellIcon, BookIcon, BoxIcon, ChatIcon, FolderIcon, InboxIcon, LinkIcon, MonitorIcon, MoonIcon, MoreIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, SparkIcon, StopIcon, SunIcon, TrashIcon } from "../ds/icons";
 import { Dialog, Menu, ToastViewport, Tooltip, usePersistentErrorToast, useToasts } from "../ds/overlay";
@@ -190,6 +190,15 @@ export function Showcase({ standalone = false }: { standalone?: boolean }) {
         </Example>
         <Example caption="Read-only value">
           <ReadOnlyField label="Kind" description="Chosen when the node was created.">Command</ReadOnlyField>
+        </Example>
+        <Example caption="Read-only block">
+          <ReadOnlyField label="Weekly" block>
+            <div className={g.stack}>
+              <Text size="sm" weight="strong">61% used</Text>
+              <Progress value={61} label="Weekly quota" />
+              <Text size="sm" tone="muted">Resets 24 Nov, 08:00</Text>
+            </div>
+          </ReadOnlyField>
         </Example>
         <Example caption="Field frame around another control">
           <FieldFrame label="Mode" description="How the app follows the system theme.">
@@ -710,7 +719,7 @@ function MoreComponents() {
         <Example caption="Account row">
           <Card padded>
             <ItemList label="Account row example">
-              <AccountRow name="GitHub" logo="github" badges={<StatusDot label="Logged in" />} detail="ada · github.com"
+              <AccountRow name="GitHub" logo="github" badges={<AccountStateBadge state="logged_in" />} detail="ada · github.com"
                 actions={<Button size="sm">Check</Button>} enabled switchLabel="Enable GitHub" onEnabledChange={() => undefined} />
             </ItemList>
           </Card>

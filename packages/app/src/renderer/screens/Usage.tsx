@@ -1,27 +1,25 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { UsageAccount } from "@pecore/schemas";
 import { harnessLogo } from "@pecore/schemas";
 import { useNavigate } from "react-router";
 import { call } from "../api/client";
-import { useData } from "../api/hooks";
+import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { Page } from "../components/Page";
 import { dateTime } from "../components/ui";
-import { AccountRow } from "../ds/account-row";
+import { AccountRow, AccountStateBadge } from "../ds/account-row";
 import { Button } from "../ds/button";
 import { Item, ItemList } from "../ds/data";
 import { Alert, Badge, Card, EmptyState, ErrorText, Skeleton } from "../ds/feedback";
-import { ClockIcon, RefreshIcon } from "../ds/icons";
+import { RefreshIcon, UsageIcon } from "../ds/icons";
 import { Stack } from "../ds/layout";
 import { QuotaWindows } from "../ds/quota";
 import { Text } from "../ds/text";
 
-function connectionBadge(account: UsageAccount) {
-  if (!account.enabled) return <Badge>Disabled</Badge>;
-  if (account.connected) return <Badge tone="success" dot>Connected</Badge>;
-  if (account.state === "logged_out") return <Badge tone="danger" dot>Logged out</Badge>;
-  if (account.state === "unchecked" || account.state === null) return <Badge>Not checked</Badge>;
-  return <Badge>Not connected</Badge>;
+function accountState(account: UsageAccount): string {
+  if (!account.enabled) return "disabled";
+  if (account.connected) return "logged_in";
+  return account.state ?? "unchecked";
 }
 
 function quotaBadge(account: UsageAccount) {
@@ -53,17 +51,20 @@ function UsageAccountRow({ account, connector }: { account: UsageAccount; connec
   const staleNote: string | null = account.errorKind === "not_reported" && account.windows.length > 0 && account.readAt !== null
     ? `Last snapshot kept from ${dateTime(account.readAt)}.`
     : null;
+  const showWindows: boolean = account.windows.length > 0 || account.errorKind !== "read_failed";
   return <AccountRow
     name={account.provider}
     logo={logo}
-    badges={<>{connectionBadge(account)}{quotaBadge(account)}</>}
+    badges={<><AccountStateBadge state={accountState(account)} />{quotaBadge(account)}</>}
     detail={accountDetail(account) || undefined}
   >
     <Stack gap="field">
-      {!(account.windows.length === 0 && account.errorKind === "read_failed") && <QuotaWindows windows={account.windows} unavailable={unavailableText(account)} />}
+      {showWindows && <QuotaWindows windows={account.windows} unavailable={unavailableText(account)} />}
       {staleNote && <Text size="sm" tone="muted">{staleNote}</Text>}
       {account.errorKind === "read_failed" && <Alert tone="warning" title={account.windows.length > 0 ? "Quota not updated" : "Quota unavailable"}>
-        {account.readAt === null ? `${account.error} Try Refresh.` : `${account.error} Showing the last read at ${dateTime(account.readAt)}.`}
+        {account.readAt === null
+          ? "Quota read failed. Try Refresh."
+          : `Quota read failed. Showing the last read at ${dateTime(account.readAt)}.`}
       </Alert>}
     </Stack>
   </AccountRow>;
@@ -72,18 +73,27 @@ function UsageAccountRow({ account, connector }: { account: UsageAccount; connec
 export function Usage() {
   const connected: boolean = useConnected();
   const navigate = useNavigate();
-  const [refreshCount, setRefreshCount] = useState(0);
-  const usage = useData(() => refreshCount === 0 ? call("getUsage") : call("refreshUsage"), [refreshCount]);
+  const usage = useData(() => call("getUsage"), []);
+  const refresh = useAction(async () => {
+    await call("refreshUsage");
+    usage.reload();
+  });
+  const refreshRef = useRef(refresh.run);
+  refreshRef.current = refresh.run;
+  const started = useRef(false);
   useEffect(() => {
-    if (refreshCount === 0 && !usage.loading) setRefreshCount(1);
-  }, [refreshCount, usage.loading]);
+    if (started.current) return;
+    started.current = true;
+    void refreshRef.current();
+  }, []);
   const data = usage.data;
+  const busy: boolean = usage.loading || refresh.busy;
   return <Page title="Usage" actions={
-    <Button variant="primary" icon={<RefreshIcon />} loading={usage.loading} disabled={!connected} onClick={() => setRefreshCount((value) => value + 1)}>
+    <Button variant="primary" icon={<RefreshIcon />} loading={busy} disabled={!connected} onClick={() => void refresh.run()}>
       Refresh
     </Button>
   }>
-    <ErrorText error={usage.error} />
+    <ErrorText error={usage.error ?? refresh.error} />
     {usage.loading && !data && <Stack gap="panel">
       {[0, 1].map((index) => <Card key={index} padded>
         <Stack gap="field">
@@ -101,7 +111,7 @@ export function Usage() {
       </Card>)}
     </Stack>}
     {data && data.harnesses.length === 0 && <Card padded>
-      <EmptyState icon={<ClockIcon />} title="No harness installed"
+      <EmptyState icon={<UsageIcon />} title="No harness installed"
         action={<Button onClick={() => void navigate("/settings?section=accounts")}>Open AI tools</Button>}>
         Install a harness and connect an account in Settings, then refresh.
       </EmptyState>
@@ -113,7 +123,7 @@ export function Usage() {
           ? <ItemList label={`${harness.title} accounts`}>
             {harness.accounts.map((account) => <UsageAccountRow key={account.id} account={account} connector={harness.connector} />)}
           </ItemList>
-          : <EmptyState size="compact" icon={<ClockIcon />} title="Not connected"
+          : <EmptyState size="compact" icon={<UsageIcon />} title="Not connected"
             action={<Button size="sm" onClick={() => void navigate("/settings?section=accounts")}>Open AI tools</Button>}>
             Install or connect this harness in Settings to read its provider quota.
           </EmptyState>}

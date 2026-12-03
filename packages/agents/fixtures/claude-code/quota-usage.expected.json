@@ -9,14 +9,29 @@
           "cacheRead": 0,
           "cacheWrite": 0
         },
-        "text": "## Usage\n\n### Limits\n\n**5-hour limit** — **38%** · Resets Nov 18, 15:40\n\n**Weekly · all models** — **61%** · Resets Nov 24, 08:00\n",
-        "finalText": "## Usage\n\n### Limits\n\n**5-hour limit** — **38%** · Resets Nov 18, 15:40\n\n**Weekly · all models** — **61%** · Resets Nov 24, 08:00\n",
+        "text": "## Usage\n\n> Claude pro subscription usage\n\n### Limits\n\n**5-hour limit** — **0%**\n\n`░░░░░░░░░░░░░░░░░░░░`\n\n**Weekly · all models** — **100%** · Resets Dec 4, 9:00 PM GMT+1\n\n`████████████████████`",
+        "finalText": "## Usage\n\n> Claude pro subscription usage\n\n### Limits\n\n**5-hour limit** — **0%**\n\n`░░░░░░░░░░░░░░░░░░░░`\n\n**Weekly · all models** — **100%** · Resets Dec 4, 9:00 PM GMT+1\n\n`████████████████████`",
         "stopReason": "end_turn"
       },
       "events": [
         {
+          "type": "account",
+          "email": "ada@example.test",
+          "plan": "pro"
+        },
+        {
+          "type": "account",
+          "email": "ada@example.test",
+          "plan": "Claude Pro"
+        },
+        {
+          "type": "account",
+          "email": "ada@example.test",
+          "plan": "pro"
+        },
+        {
           "type": "text",
-          "text": "## Usage\n\n### Limits\n\n**5-hour limit** — **38%** · Resets Nov 18, 15:40\n\n**Weekly · all models** — **61%** · Resets Nov 24, 08:00\n"
+          "text": "## Usage\n\n> Claude pro subscription usage\n\n### Limits\n\n**5-hour limit** — **0%**\n\n`░░░░░░░░░░░░░░░░░░░░`\n\n**Weekly · all models** — **100%** · Resets Dec 4, 9:00 PM GMT+1\n\n`████████████████████`"
         },
         {
           "type": "usage",

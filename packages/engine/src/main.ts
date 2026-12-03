@@ -8,13 +8,13 @@ import { globalFileHandlers } from "./api/routes/settings";
 import { appName, assistantAgentId, BuiltInHarness, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, Hue, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
 import { connectedProvidersResult, offeredModels, readQuota, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
-import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, ModelAccount, NodeAgent, NodeAgentCatalog, NotificationTarget, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, UsageAccount, UsageHarness, UsageView, WhyView } from "@pecore/schemas";
+import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, UsageAccount, UsageHarness, UsageView, WhyView } from "@pecore/schemas";
 import type { AccountDiscovery } from "@pecore/schemas";
 import { HttpError } from "./api/server";
 import type { CompleteProjectImportBody, ExportProjectBody, ExportProjectResult, ImportProjectBody, ImportProjectPreview, ImportProjectResult } from "@pecore/schemas";
 import { AgentServices, spawnFor } from "./accounts/agents";
 import type { AgentPaths, LoginInfo } from "./accounts/agents";
-import { UsageService } from "./accounts/usage";
+import { UsageService, usageHarnessesFrom } from "./accounts/usage";
 import { atlassianSite, checkTrackerBridge, hasTrackerTokens, setMcpHome, TrackerMcpAuthError, TrackerMcpUnavailableError, trackerIdentity } from "./accounts/atlassian";
 import { activeJiraAccount } from "./accounts/jira";
 import { LoginRunner } from "./accounts/login";
@@ -458,39 +458,12 @@ export class Engine extends EventEmitter {
   private async usageHarnesses(): Promise<UsageHarness[]> {
     await this.modelSetupDone;
     const logins: LoginView[] = await this.loginViews().catch(() => []);
-    const byAccount = new Map<string, LoginView>(logins.map((login) => [login.account, login]));
-    const installed = new Map(this.setupHarnesses.map((harness) => [harness.connector, harness]));
-    return BuiltInHarness.options.flatMap((connector) => {
-      const harness = installed.get(connector);
-      if (!harness?.installed) return [];
-      const definition = this.agents?.connector(connector);
-      const accounts: UsageAccount[] = this.accounts.accounts
-        .filter((account): account is ModelAccount => account.kind === "model" && account.connector === connector)
-        .map((account) => {
-          const login: LoginView | undefined = byAccount.get(account.id);
-          const enabled: boolean = accountEnabled(account);
-          return {
-            id: account.id,
-            provider: account.provider,
-            email: account.email,
-            enabled,
-            connected: enabled && login?.state === "logged_in",
-            state: login?.state ?? null,
-            providers: login?.providers ?? [],
-            supported: definition?.quotaCommand !== null && definition?.quotaCommand !== undefined,
-            readAt: null,
-            stale: false,
-            windows: [],
-            error: null,
-            errorKind: null,
-          };
-        });
-      return [{
-        connector,
-        title: definition?.title ?? connector,
-        installed: true,
-        accounts,
-      }];
+    return usageHarnessesFrom({
+      builtIn: BuiltInHarness.options,
+      installed: new Map(this.setupHarnesses.map((harness) => [harness.connector, harness])),
+      accounts: this.accounts.accounts,
+      logins: new Map(logins.map((login) => [login.account, login])),
+      connector: (name) => this.agents?.connector(name),
     });
   }
 
@@ -499,14 +472,14 @@ export class Engine extends EventEmitter {
   }
 
   async refreshUsage(): Promise<UsageView> {
-    if (this.agents) this.usageLogins = new Map((await this.agents.logins()).map((login) => [login.account, login]));
+    const logins: LoginInfo[] = this.agents ? await this.agents.logins() : [];
+    this.usageLogins = new Map(logins.map((login) => [login.account, login]));
     return this.usageService.refresh(await this.usageHarnesses());
   }
 
   private async readUsageAccount(account: UsageAccount): Promise<Awaited<ReturnType<typeof readQuota>>> {
     if (!this.agents) return null;
-    const login: LoginInfo | undefined = this.usageLogins.get(account.id)
-      ?? (await this.agents.logins()).find((entry) => entry.account === account.id);
+    const login: LoginInfo | undefined = this.usageLogins.get(account.id);
     if (!login) return null;
     const cwd: string = await this.agents.ensureProbeDir(login);
     const connector = await this.agents.resolve(login.connector);

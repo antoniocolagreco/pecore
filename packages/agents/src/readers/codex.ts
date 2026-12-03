@@ -35,7 +35,7 @@ export const codexReader: Reader = {
       }
       windows.set(parsed.window.kind, parsed.window);
     }
-    const principal = groups.get("codex") ?? groups.values().next().value;
+    const principal = groups.get("codex");
     return principal ? orderedWindows(principal) : [];
   },
   notification(method, params) {

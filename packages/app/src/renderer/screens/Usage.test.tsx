@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { UsageAccount, UsageView } from "@pecore/schemas";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { Usage } from "./Usage";
@@ -11,7 +11,12 @@ const api = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("../api/client", () => ({ call: api.call }));
 vi.mock("../api/live", () => ({ useConnected: () => true, onLive: () => () => undefined }));
 
+beforeEach(() => { api.call.mockReset(); });
 afterEach(cleanup);
+
+function calls(route: string): number {
+  return api.call.mock.calls.filter(([name]) => name === route).length;
+}
 
 function account(overrides: Partial<UsageAccount> = {}): UsageAccount {
   return {
@@ -29,7 +34,6 @@ function account(overrides: Partial<UsageAccount> = {}): UsageAccount {
       { kind: "five_hour", usedPercent: 38, resetsAt: null, resetText: "15:40" },
       { kind: "weekly", usedPercent: 61, resetsAt: null, resetText: "2 Dec, 08:00" },
     ],
-    error: null,
     errorKind: null,
     ...overrides,
   };
@@ -45,22 +49,28 @@ function renderUsage() {
 }
 
 it("shows cached usage first, then refreshes once", async () => {
+  let current: UsageView = usage();
   let resolveRefresh!: (value: UsageView) => void;
   const refreshed = new Promise<UsageView>((resolve) => (resolveRefresh = resolve));
   api.call.mockImplementation(async (route: string) => {
-    if (route === "getUsage") return usage();
+    if (route === "getUsage") return current;
     if (route === "refreshUsage") return refreshed;
     throw new Error(`Unexpected route ${route}`);
   });
   renderUsage();
   expect(await screen.findByText("38% used")).toBeTruthy();
   expect(screen.getByRole("button", { name: /Refresh/ }).getAttribute("aria-busy")).toBe("true");
-  resolveRefresh(usage([account({ windows: [
+  expect(calls("getUsage")).toBe(1);
+  expect(calls("refreshUsage")).toBe(1);
+  const updated: UsageView = usage([account({ windows: [
     { kind: "five_hour", usedPercent: 45, resetsAt: null, resetText: "16:00" },
     { kind: "weekly", usedPercent: 61, resetsAt: null, resetText: "2 Dec, 08:00" },
-  ] })]));
+  ] })]);
+  current = updated;
+  resolveRefresh(updated);
   expect(await screen.findByText("45% used")).toBeTruthy();
-  await waitFor(() => expect(api.call.mock.calls.filter(([route]) => route === "refreshUsage").length).toBeGreaterThan(0));
+  await waitFor(() => expect(calls("getUsage")).toBe(2));
+  expect(calls("refreshUsage")).toBe(1);
 });
 
 it("refreshes from the button with the existing logins", async () => {
@@ -70,15 +80,17 @@ it("refreshes from the button with the existing logins", async () => {
   });
   renderUsage();
   await screen.findByText("Claude Code");
-  const before = api.call.mock.calls.filter(([route]) => route === "refreshUsage").length;
+  await waitFor(() => expect(calls("refreshUsage")).toBe(1));
+  await waitFor(() => expect(calls("getUsage")).toBe(2));
   await userEvent.setup().click(screen.getByRole("button", { name: /Refresh/ }));
-  await waitFor(() => expect(api.call.mock.calls.filter(([route]) => route === "refreshUsage").length).toBeGreaterThan(before));
+  await waitFor(() => expect(calls("refreshUsage")).toBe(2));
+  await waitFor(() => expect(calls("getUsage")).toBe(3));
 });
 
 it("keeps a failed account beside a healthy one", async () => {
   api.call.mockImplementation(async (route: string) => {
     if (route === "getUsage" || route === "refreshUsage") return usage([
-      account({ id: "broken", error: "Quota read failed.", errorKind: "read_failed", stale: true }),
+      account({ id: "broken", errorKind: "read_failed", stale: true }),
       account({ id: "healthy" }),
     ]);
     throw new Error(`Unexpected route ${route}`);
@@ -97,7 +109,6 @@ it("shows a short unavailable note and no alert for a provider without quota", a
         supported: false,
         readAt: null,
         windows: [],
-        error: null,
         errorKind: null,
       }),
     ]);

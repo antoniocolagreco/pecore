@@ -16,13 +16,24 @@ export function useData<T>(load: () => Promise<T>, deps: unknown[], refreshOn?: 
       (error: Error) => n === seq.current && setState((s) => ({ data: s.data, error, loading: false })),
     );
   }, deps);
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  // The first effect loads on mount and whenever the loader changes. The second
+  // one reloads only after a reconnect, so a mount does not issue the request twice.
+  const started = useRef(false);
   useEffect(() => {
     setState((s) => ({ ...s, loading: true }));
-    reload();
+    reloadRef.current();
   }, [reload]);
   useEffect(() => {
-    if (connected) reload();
-  }, [connected, reload]);
+    if (!started.current) {
+      started.current = true;
+      return;
+    }
+    if (!connected) return;
+    setState((s) => ({ ...s, loading: true }));
+    reloadRef.current();
+  }, [connected]);
   useEffect(() => {
     if (!refreshOn) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
