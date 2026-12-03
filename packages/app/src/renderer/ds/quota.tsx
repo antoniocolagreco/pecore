@@ -1,8 +1,7 @@
 import type { UsageWindow } from "@pecore/schemas";
 import { dateTime } from "../components/ui";
 import { Progress } from "./feedback";
-import { ReadOnlyField } from "./field";
-import { Columns, Stack } from "./layout";
+import { Columns, Inline, Stack } from "./layout";
 import { Text } from "./text";
 
 function reset(window: UsageWindow): string | null {
@@ -13,16 +12,20 @@ function reset(window: UsageWindow): string | null {
 
 export function QuotaWindow({ label, window }: { label: string; window: UsageWindow | null }) {
   const resetText: string | null = window ? reset(window) : null;
+  const percent: number | null = window ? Math.round(window.usedPercent) : null;
+  const tone: "info" | "warning" | "error" = percent !== null && percent >= 90 ? "error"
+    : percent !== null && percent >= 75 ? "warning" : "info";
   return (
-    <ReadOnlyField label={label} block>
-      {window
-        ? <Stack gap="item">
-          <Text size="sm" weight="strong">{Math.round(window.usedPercent)}% used</Text>
-          <Progress value={window.usedPercent} label={`${label} quota`} />
-          {resetText && <Text size="sm" tone="muted">{resetText}</Text>}
-        </Stack>
-        : <Text size="sm" tone="faint">Unavailable</Text>}
-    </ReadOnlyField>
+    <Stack gap="item">
+      <Inline justify="between">
+        <Text size="sm" tone="muted">{label}</Text>
+        {percent !== null
+          ? <Text size="sm" weight="strong">{percent}% used</Text>
+          : <Text size="sm" tone="muted">Unavailable</Text>}
+      </Inline>
+      {window && <Progress value={window.usedPercent} label={`${label} quota`} size="thick" tone={tone} />}
+      {resetText && <Text size="sm" tone="muted">{resetText}</Text>}
+    </Stack>
   );
 }
 

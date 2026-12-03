@@ -12,7 +12,7 @@ import { Button } from "../ds/button";
 import { Item, ItemList } from "../ds/data";
 import { Alert, Badge, Card, EmptyState, ErrorText, Skeleton } from "../ds/feedback";
 import { RefreshIcon, UsageIcon } from "../ds/icons";
-import { Stack } from "../ds/layout";
+import { Inline, Stack } from "../ds/layout";
 import { QuotaWindows } from "../ds/quota";
 import { Text } from "../ds/text";
 
@@ -89,12 +89,12 @@ export function Usage() {
   const data = usage.data;
   const busy: boolean = usage.loading || refresh.busy;
   return <Page title="Usage" actions={
-    <Button variant="primary" icon={<RefreshIcon />} loading={busy} disabled={!connected} onClick={() => void refresh.run()}>
+    <Button icon={<RefreshIcon />} loading={busy} disabled={!connected} onClick={() => void refresh.run()}>
       Refresh
     </Button>
   }>
     <ErrorText error={usage.error ?? refresh.error} />
-    {usage.loading && !data && <Stack gap="panel">
+    {usage.loading && !data && <Stack gap="field">
       {[0, 1].map((index) => <Card key={index} padded>
         <Stack gap="field">
           <Skeleton width="30%" height={20} />
@@ -116,17 +116,16 @@ export function Usage() {
         Install a harness and connect an account in Settings, then refresh.
       </EmptyState>
     </Card>}
-    {data && data.harnesses.length > 0 && <Stack gap="panel">
-      {data.harnesses.map((harness) => <Card key={harness.connector} title={harness.title} badge={<Badge tone="success" dot>Installed</Badge>}
-        description={harness.accounts.length ? `${harness.accounts.length} ${harness.accounts.length === 1 ? "account" : "accounts"}` : undefined}>
+    {data && data.harnesses.length > 0 && <Stack gap="field">
+      {data.harnesses.map((harness) => <Card key={harness.connector} title={harness.title} headingLevel={2}>
         {harness.accounts.length > 0
           ? <ItemList label={`${harness.title} accounts`}>
             {harness.accounts.map((account) => <UsageAccountRow key={account.id} account={account} connector={harness.connector} />)}
           </ItemList>
-          : <EmptyState size="compact" icon={<UsageIcon />} title="Not connected"
-            action={<Button size="sm" onClick={() => void navigate("/settings?section=accounts")}>Open AI tools</Button>}>
-            Install or connect this harness in Settings to read its provider quota.
-          </EmptyState>}
+          : <Inline justify="between">
+            <Text size="sm" tone="muted">Not connected</Text>
+            <Button size="sm" onClick={() => void navigate("/settings?section=accounts")}>Open AI tools</Button>
+          </Inline>}
       </Card>)}
     </Stack>}
   </Page>;

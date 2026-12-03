@@ -561,7 +561,12 @@ function MoreComponents() {
         <Example caption="Provider quota windows" double>
           <QuotaWindows windows={[
             { kind: "five_hour", usedPercent: 38, resetsAt: null, resetText: "18 Nov, 15:40" },
-            { kind: "weekly", usedPercent: 61, resetsAt: null, resetText: "24 Nov, 08:00" },
+            { kind: "weekly", usedPercent: 78, resetsAt: null, resetText: "24 Nov, 08:00" },
+          ]} />
+        </Example>
+        <Example caption="Quota near the limit" double>
+          <QuotaWindows windows={[
+            { kind: "five_hour", usedPercent: 94, resetsAt: null, resetText: "18 Nov, 15:40" },
           ]} />
         </Example>
         <Example caption="Quota unavailable">

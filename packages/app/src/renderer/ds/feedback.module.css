@@ -448,18 +448,31 @@
 }
 
 .progress {
+  --progress-height: var(--space-1);
   position: relative;
-  height: 4px;
-  border-radius: 2px;
+  height: var(--progress-height);
+  border-radius: calc(var(--progress-height) / 2);
   background: var(--fill-strong);
   overflow: hidden;
 }
 
+.progress[data-size="thick"] {
+  --progress-height: var(--space-1);
+}
+
 .progressBar {
   height: 100%;
-  border-radius: 2px;
+  border-radius: inherit;
   background: var(--accent-fill);
   transition: width var(--spring-time) var(--spring);
+}
+
+.progress[data-tone="warning"] .progressBar {
+  background: var(--warning);
+}
+
+.progress[data-tone="error"] .progressBar {
+  background: var(--danger);
 }
 
 .progressIndeterminate {
