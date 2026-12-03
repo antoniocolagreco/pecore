@@ -24,11 +24,53 @@ afterEach(() => {
   live.connected = false;
 });
 
+it("loads once on mount and does not repeat it for the same connected state", async () => {
+  live.connected = true;
+  const load = vi.fn(async () => "value");
+  const hook = renderHook(() => useData(load, []));
+  await waitFor(() => expect(hook.result.current.data).toBe("value"));
+  expect(load).toHaveBeenCalledTimes(1);
+  hook.unmount();
+});
+
+it("reloads once after a reconnect and keeps the current value meanwhile", async () => {
+  live.connected = true;
+  const load = vi.fn(async () => "value");
+  const hook = renderHook(() => useData(load, []));
+  await waitFor(() => expect(hook.result.current.data).toBe("value"));
+  act(() => {
+    live.connected = false;
+    hook.rerender();
+  });
+  expect(load).toHaveBeenCalledTimes(1);
+  act(() => {
+    live.connected = true;
+    hook.rerender();
+  });
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  expect(hook.result.current.data).toBe("value");
+  hook.unmount();
+});
+
+it("resolves reload after the value arrives", async () => {
+  const load = vi.fn(async () => "value");
+  const hook = renderHook(() => useData(load, []));
+  await act(async () => {
+    await hook.result.current.reload();
+  });
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(hook.result.current.data).toBe("value"));
+  expect(hook.result.current.loading).toBe(false);
+  hook.unmount();
+});
+
 it("keeps the current value when refresh fails, and coalesces matching live refreshes", async () => {
   const load = vi.fn<() => Promise<string>>().mockResolvedValueOnce("old").mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce("new");
   const hook = renderHook(() => useData(load, [], ({ type }) => type === "project.updated"));
   await waitFor(() => expect(hook.result.current.data).toBe("old"));
-  act(hook.result.current.reload);
+  await act(async () => {
+    await hook.result.current.reload();
+  });
   await waitFor(() => expect(hook.result.current.error?.message).toBe("Offline"));
   expect(hook.result.current.data).toBe("old");
   act(() => {

@@ -76,15 +76,15 @@ export function Usage() {
   const usage = useData(() => call("getUsage"), []);
   const refresh = useAction(async () => {
     await call("refreshUsage");
-    usage.reload();
+    await usage.reload();
   });
-  const refreshRef = useRef(refresh.run);
-  refreshRef.current = refresh.run;
+  // One automatic refresh after the cached view. The ref keeps StrictMode's
+  // double mount from reading the provider twice.
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    void refreshRef.current();
+    void refresh.run();
   }, []);
   const data = usage.data;
   const busy: boolean = usage.loading || refresh.busy;

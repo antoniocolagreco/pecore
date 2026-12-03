@@ -267,7 +267,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 
 ### Messages
 
-*   No alerts at the top of the app. App-level messages are toasts: engine disconnected ("Disconnected from the engine", controls disabled, data stale) and reconnected (views refetched), login files readable by other users, a failed global pause or play.
+*   No alerts at the top of the app. App-level messages are toasts: engine disconnected ("Disconnected from the engine", controls disabled, data stale) and reconnected (views refetched, each keeping its layout with placeholders until the values return), login files readable by other users, a failed global pause or play.
 *   Toasts appear at the bottom centre of the main panel. Settings errors stay visible until the invalid value is corrected or the save succeeds.
 *   Page messages are an `Alert` with its tone: accent information, success, warning, danger errors, neutral. A healthy lasting state is a row, icon or badge, never an Alert.
 *   Errors show their message, never a raw object; a JSON-RPC error shows its `message`.
