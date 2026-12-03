@@ -480,7 +480,8 @@ export class Engine extends EventEmitter {
   private async readUsageAccount(account: UsageAccount): Promise<Awaited<ReturnType<typeof readQuota>>> {
     if (!this.agents) return null;
     const login: LoginInfo | undefined = this.usageLogins.get(account.id);
-    if (!login) return null;
+    // A connected account always has a login here; a miss is a failed read, not an unreported quota.
+    if (!login) throw new Error(`no login for account ${account.id}`);
     const cwd: string = await this.agents.ensureProbeDir(login);
     const connector = await this.agents.resolve(login.connector);
     return readQuota({ connector, login, spawn: this.agents.acpSpawn(login), cwd });
