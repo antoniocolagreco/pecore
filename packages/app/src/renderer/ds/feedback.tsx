@@ -172,9 +172,9 @@ export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className={s.kbd}>{children}</kbd>;
 }
 
-export function Progress({ value }: { value: number | null }) {
+export function Progress({ value, label }: { value: number | null; label: string }) {
   return (
-    <div className={s.progress} role="progressbar" aria-valuenow={value ?? undefined} aria-valuemin={0} aria-valuemax={100}>
+    <div className={s.progress} role="progressbar" aria-label={label} aria-valuenow={value ?? undefined} aria-valuemin={0} aria-valuemax={100}>
       <div className={`${s.progressBar} ${value === null ? s.progressIndeterminate : ""}`} style={value === null ? undefined : { width: `${value}%` }} />
     </div>
   );

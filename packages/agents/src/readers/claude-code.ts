@@ -1,4 +1,6 @@
+import type { UsageWindow } from "@pecore/schemas";
 import type { Quota, Usage } from "../types";
+import { orderedWindows, quotaWindow, quotaWindowKind } from "./quota";
 
 export type Account = { state: "logged_in"; email: string; plan?: string } | { state: "logged_out" };
 
@@ -6,6 +8,7 @@ export type Reader = {
   notification(method: string, params: unknown): { account?: Account; quota?: Quota; model?: string; cost?: { amount: number; currency: string } };
   usage(result: unknown): Usage;
   model?(result: unknown): string | undefined;
+  quota?(text: string): UsageWindow[];
 };
 
 type Obj = Record<string, unknown>;
@@ -27,6 +30,22 @@ function readQuota(rl: Obj): Quota {
 }
 
 export const claudeCodeReader: Reader = {
+  quota(text) {
+    const found = new Map<UsageWindow["kind"], UsageWindow>();
+    for (const raw of text.split(/\r?\n/)) {
+      const line: string = raw.trim();
+      if (!line) continue;
+      const match: RegExpExecArray | null = /^\*\*(.+?)\*\*\s*—\s*\*\*(\d+(?:\.\d+)?)%\*\*(.*)$/.exec(line);
+      if (!match) continue;
+      const label: string = match[1]!;
+      const kind = quotaWindowKind(label);
+      if (!kind) continue;
+      if (kind === "weekly" && !/all models/i.test(label)) continue;
+      const reset: string | null = /(?:^|\s)Resets\s+(.+)$/.exec(match[3]!)?.[1]?.trim() ?? null;
+      found.set(kind, quotaWindow(kind, Number(match[2]), reset));
+    }
+    return orderedWindows(found);
+  },
   notification(method, params) {
     const p = obj(params);
     if (!p) return {};

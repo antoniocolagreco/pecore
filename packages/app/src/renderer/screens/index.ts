@@ -11,3 +11,4 @@ export { RecipeEditor } from "./RecipeEditor";
 export { Nodes, Workflows } from "./Catalogs";
 export { Settings } from "./Settings";
 export { Agents, AgentCatalogEditor } from "./Agents";
+export { Usage } from "./Usage";

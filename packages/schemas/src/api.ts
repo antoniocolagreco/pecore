@@ -11,6 +11,7 @@ import { AuthKind, FailureReason, JobState, NodeRunState } from "./errors";
 import { JobRequest, QueueKind, RequestHash } from "./events";
 import { Node } from "./node";
 import { Project, ProjectId } from "./project";
+import { UsageView } from "./usage";
 
 export const CreateProjectBody = z
   .object({
@@ -644,6 +645,8 @@ export const routes = {
   listQueue: { method: "GET", path: "/queue", query: ListQueueQuery, response: z.array(QueueItemView) },
   answerQueue: { method: "POST", path: "/queue/:id", params: IdParams, body: QueueChoiceBody, response: Ok },
   getStatus: { method: "GET", path: "/status", response: StatusView },
+  getUsage: { method: "GET", path: "/usage", response: UsageView },
+  refreshUsage: { method: "POST", path: "/usage/refresh", response: UsageView },
   listNotifications: { method: "GET", path: "/notifications", response: z.array(NotificationView) },
   markNotificationsSeen: { method: "POST", path: "/notifications/seen", response: Ok },
   deleteNotification: { method: "DELETE", path: "/notifications/:id", params: IdParams, response: Ok },

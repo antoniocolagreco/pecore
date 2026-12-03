@@ -26,6 +26,8 @@ async function conflictOn<T>(fn: () => Promise<T>): Promise<T> {
 export function systemHandlers(engine: Engine) {
   return {
     listLogins: async () => engine.loginViews(),
+    getUsage: async () => engine.usageView(),
+    refreshUsage: async () => engine.refreshUsage(),
     getActiveJira: async () => engine.activeJira(),
     startHarnessLogin: async ({ params, body }) => ({ loginId: await conflictOn(() => engine.startHarnessLogin(params.connector, body.provider, body.loginId)) }),
     startTrackerLogin: async ({ params }) => ({ loginId: await conflictOn(() => engine.startTrackerLogin(params.server)) }),

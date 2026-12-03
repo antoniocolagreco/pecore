@@ -94,6 +94,7 @@ export const Connector = z
     sessionConfig: z.array(SessionConfigEntry).default([]),
     sessionMeta: z.record(z.string(), z.unknown()).nullable().default(null),
     reader: z.enum(["claude-code", "codex", "opencode", "pi"]).nullable().default(null),
+    quotaCommand: z.string().min(1).nullable().default(null),
     errors: z.array(ErrorRule).default([]),
     loginCommand: platformValue(Argv).nullable().default(null),
     loginUrlPattern: z.string().nullable().default(null),

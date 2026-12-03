@@ -154,11 +154,11 @@ export function TextField({ label, labelAction, description, error, disabled, cl
   );
 }
 
-export function ReadOnlyField({ label, labelAction, description, error, disabled, className, children }: FieldProps & { children: ReactNode }) {
+export function ReadOnlyField({ label, labelAction, description, error, disabled, className, block, children }: FieldProps & { block?: boolean; children: ReactNode }) {
   return (
     <FieldFrame label={label} labelAction={labelAction} description={description} error={error} disabled={disabled} className={className}>
       <div className={cx(s.shell, s.readOnly)}>
-        <span className={s.value}>{children}</span>
+        {block ? <div className={s.value}>{children}</div> : <span className={s.value}>{children}</span>}
       </div>
     </FieldFrame>
   );

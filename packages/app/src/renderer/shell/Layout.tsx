@@ -6,7 +6,7 @@ import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { IconButton } from "../ds/button";
-import { BellIcon, BookIcon, BoxIcon, FactoryIcon, FolderIcon, GearIcon, ListIcon, NodesIcon, PauseIcon, PlayIcon, SidebarIcon, SparkIcon } from "../ds/icons";
+import { BellIcon, BookIcon, BoxIcon, FactoryIcon, FolderIcon, GearIcon, ListIcon, NodesIcon, PauseIcon, PlayIcon, SidebarIcon, SparkIcon, UsageIcon } from "../ds/icons";
 import { AppContent, AppMain, AppToolbar, PanelResizer, Sidebar, SidebarBrand, SidebarExtra, SidebarGroup, SidebarLink } from "../ds/nav";
 import { ToastViewport, useToasts } from "../ds/overlay";
 import { ChatPanel } from "../screens/AssistantChat";
@@ -24,6 +24,7 @@ const nav: { group: string | null; items: { to: string; label: string; icon: Rea
       { to: "/", label: "Factory", icon: <FactoryIcon size="md" /> },
       { to: "/projects", label: "Projects", icon: <FolderIcon size="md" /> },
       { to: "/jobs", label: "Jobs", icon: <ListIcon size="md" /> },
+      { to: "/usage", label: "Usage", icon: <UsageIcon size="md" /> },
       { to: "/notifications", label: "Notifications", icon: <BellIcon size="md" />, badge: "notifications" },
       { to: "/nodes", label: "Nodes", icon: <NodesIcon size="md" /> },
       { to: "/workflows", label: "Workflows", icon: <BookIcon size="md" /> },

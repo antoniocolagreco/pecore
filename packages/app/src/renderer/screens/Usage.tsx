@@ -1,0 +1,133 @@
+import { useEffect, useRef } from "react";
+import type { UsageAccount } from "@pecore/schemas";
+import { harnessLogo } from "@pecore/schemas";
+import { useNavigate } from "react-router";
+import { call } from "../api/client";
+import { useAction, useData } from "../api/hooks";
+import { useConnected } from "../api/live";
+import { Page } from "../components/Page";
+import { dateTime } from "../components/ui";
+import { AccountRow, AccountStateBadge } from "../ds/account-row";
+import { Button } from "../ds/button";
+import { Item, ItemList } from "../ds/data";
+import { Alert, Badge, Card, EmptyState, ErrorText, Skeleton } from "../ds/feedback";
+import { RefreshIcon, UsageIcon } from "../ds/icons";
+import { Stack } from "../ds/layout";
+import { QuotaWindows } from "../ds/quota";
+import { Text } from "../ds/text";
+
+function accountState(account: UsageAccount): string {
+  if (!account.enabled) return "disabled";
+  if (account.connected) return "logged_in";
+  return account.state ?? "unchecked";
+}
+
+function quotaBadge(account: UsageAccount) {
+  if (account.errorKind && account.windows.length > 0) return <Badge tone="warning" dot>Not updated</Badge>;
+  if (!account.stale) return null;
+  return <Badge tone="warning" dot>Stale</Badge>;
+}
+
+function accountDetail(account: UsageAccount): string {
+  const parts: string[] = [];
+  if (account.email) parts.push(account.email);
+  if (account.providers.length) parts.push(account.providers.join(", "));
+  if (account.readAt !== null) parts.push(`Read ${dateTime(account.readAt)}`);
+  return parts.join(" · ");
+}
+
+function unavailableText(account: UsageAccount): string {
+  if (!account.enabled) return "Quota unavailable. The account is disabled.";
+  if (!account.connected) return "Quota unavailable. The account is not connected.";
+  if (!account.supported) return "Quota unavailable. This harness does not report quota.";
+  if (account.errorKind === "not_reported") return "Quota unavailable. The provider did not report quota.";
+  if (account.errorKind === "read_failed") return "Quota unavailable. The read failed.";
+  if (account.readAt === null) return "Quota unavailable. Refresh to read the provider quota.";
+  return "Quota unavailable. The provider did not report quota.";
+}
+
+function UsageAccountRow({ account, connector }: { account: UsageAccount; connector: string }) {
+  const logo = harnessLogo(connector);
+  const staleNote: string | null = account.errorKind === "not_reported" && account.windows.length > 0 && account.readAt !== null
+    ? `Last snapshot kept from ${dateTime(account.readAt)}.`
+    : null;
+  const showWindows: boolean = account.windows.length > 0 || account.errorKind !== "read_failed";
+  return <AccountRow
+    name={account.provider}
+    logo={logo}
+    badges={<><AccountStateBadge state={accountState(account)} />{quotaBadge(account)}</>}
+    detail={accountDetail(account) || undefined}
+  >
+    <Stack gap="field">
+      {showWindows && <QuotaWindows windows={account.windows} unavailable={unavailableText(account)} />}
+      {staleNote && <Text size="sm" tone="muted">{staleNote}</Text>}
+      {account.errorKind === "read_failed" && <Alert tone="warning" title={account.windows.length > 0 ? "Quota not updated" : "Quota unavailable"}>
+        {account.readAt === null
+          ? "Quota read failed. Try Refresh."
+          : `Quota read failed. Showing the last read at ${dateTime(account.readAt)}.`}
+      </Alert>}
+    </Stack>
+  </AccountRow>;
+}
+
+export function Usage() {
+  const connected: boolean = useConnected();
+  const navigate = useNavigate();
+  const usage = useData(() => call("getUsage"), []);
+  const refresh = useAction(async () => {
+    await call("refreshUsage");
+    await usage.reload();
+  });
+  // One automatic refresh after the cached view. The ref keeps StrictMode's
+  // double mount from reading the provider twice.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void refresh.run();
+  }, []);
+  const data = usage.data;
+  const busy: boolean = usage.loading || refresh.busy;
+  return <Page title="Usage" actions={
+    <Button variant="primary" icon={<RefreshIcon />} loading={busy} disabled={!connected} onClick={() => void refresh.run()}>
+      Refresh
+    </Button>
+  }>
+    <ErrorText error={usage.error ?? refresh.error} />
+    {usage.loading && !data && <Stack gap="panel">
+      {[0, 1].map((index) => <Card key={index} padded>
+        <Stack gap="field">
+          <Skeleton width="30%" height={20} />
+          <ItemList>
+            {[0, 1].map((row) => <Item key={row} leading={<Skeleton width={32} height={32} />}
+              title={<Skeleton width="40%" />} detail={<Skeleton width="65%" />}>
+              <Stack gap="item">
+                <Skeleton width="100%" height={8} />
+                <Skeleton width="80%" />
+              </Stack>
+            </Item>)}
+          </ItemList>
+        </Stack>
+      </Card>)}
+    </Stack>}
+    {data && data.harnesses.length === 0 && <Card padded>
+      <EmptyState icon={<UsageIcon />} title="No harness installed"
+        action={<Button onClick={() => void navigate("/settings?section=accounts")}>Open AI tools</Button>}>
+        Install a harness and connect an account in Settings, then refresh.
+      </EmptyState>
+    </Card>}
+    {data && data.harnesses.length > 0 && <Stack gap="panel">
+      {data.harnesses.map((harness) => <Card key={harness.connector} title={harness.title} badge={<Badge tone="success" dot>Installed</Badge>}
+        description={harness.accounts.length ? `${harness.accounts.length} ${harness.accounts.length === 1 ? "account" : "accounts"}` : undefined}>
+        {harness.accounts.length > 0
+          ? <ItemList label={`${harness.title} accounts`}>
+            {harness.accounts.map((account) => <UsageAccountRow key={account.id} account={account} connector={harness.connector} />)}
+          </ItemList>
+          : <EmptyState size="compact" icon={<UsageIcon />} title="Not connected"
+            action={<Button size="sm" onClick={() => void navigate("/settings?section=accounts")}>Open AI tools</Button>}>
+            Install or connect this harness in Settings to read its provider quota.
+          </EmptyState>}
+      </Card>)}
+    </Stack>}
+  </Page>;
+}

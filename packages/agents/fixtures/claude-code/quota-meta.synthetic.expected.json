@@ -1,0 +1,58 @@
+{
+  "resumed": false,
+  "turns": [
+    {
+      "result": {
+        "usage": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "text": "",
+        "finalText": "",
+        "stopReason": "end_turn",
+        "quota": {
+          "status": "allowed",
+          "windows": {
+            "five_hour": {
+              "utilization": 0.38,
+              "resetAt": 1764000000000
+            },
+            "seven_day": {
+              "utilization": 61,
+              "resetAt": 1765000000000
+            }
+          }
+        }
+      },
+      "events": [
+        {
+          "type": "quota",
+          "quota": {
+            "status": "allowed",
+            "windows": {
+              "five_hour": {
+                "utilization": 0.38,
+                "resetAt": 1764000000000
+              },
+              "seven_day": {
+                "utilization": 61,
+                "resetAt": 1765000000000
+              }
+            }
+          }
+        },
+        {
+          "type": "usage",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -12,15 +12,14 @@ import { pageWidth } from "../ds/page";
 import { Page } from "../components/Page";
 import { scrollToSection } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
-import { AiLogo } from "../ds/ai-logo";
+import { AccountRow as AccountRowView, AccountStateBadge } from "../ds/account-row";
 import { harnessName } from "../ds/agent-fields";
 import { AccountLoginOutput, HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
 import type { AccountLoginProgress } from "../ds/harness-login";
 import { Button } from "../ds/button";
-import { Switch } from "../ds/choice";
-import { Alert, Badge, Card, Section, StatusDot, StatusIcon } from "../ds/feedback";
+import { Alert, Badge, Card, Section, StatusIcon } from "../ds/feedback";
 import { usePersistentErrorToast } from "../ds/overlay";
-import { Avatar, CodeBlock, Item, ItemList } from "../ds/data";
+import { CodeBlock, Item, ItemList } from "../ds/data";
 import { FieldFrame, TextField } from "../ds/field";
 import { Columns, Inline, Stack } from "../ds/layout";
 import { EyeIcon, EyeOffIcon, RefreshIcon } from "../ds/icons";
@@ -61,8 +60,6 @@ function useGlobalFile<T>(name: string, get: () => Promise<Snapshot<T>>, put: (b
   };
 }
 
-const stateText: Record<string, string> = { logged_out: "Logged out", not_installed: "Not installed", no_models: "No models", no_provider: "No provider", error: "Error", unknown: "Unknown", coming_soon: "Coming soon" };
-
 function details(parts: (string | null | undefined)[]): ReactNode {
   const shown: string[] = parts.filter((part): part is string => !!part);
   return shown.map((part, index) => <Fragment key={index}>
@@ -91,21 +88,8 @@ function loginDetail(login: LoginView, name: string, state: string): ReactNode {
   return details(parts);
 }
 
-function stateBadge(state: string): ReactNode {
-  if (state === "disabled") return <Badge>Disabled</Badge>;
-  if (state === "unchecked" || state === "not_checked") return <Badge>Not checked</Badge>;
-  if (state === "logged_in") return <StatusDot label="Logged in" />;
-  const text: string = stateText[state] ?? state;
-  if (state === "logged_out" || state === "error" || state === "no_models" || state === "no_provider") return <Badge tone="danger" dot>{text}</Badge>;
-  return <Badge>{text}</Badge>;
-}
-
 function canLogIn(state: string, checking: boolean): boolean {
   return !checking && (state === "logged_out" || state === "no_models" || state === "no_provider");
-}
-
-function initials(name: string): string {
-  return name.split(/[\s·-]+/).filter(Boolean).slice(0, 2).map((word) => word[0]!.toUpperCase()).join("");
 }
 
 function ComingSoonTools() {
@@ -120,13 +104,10 @@ function AccountRow({ name, detail, state, badge, actions, logo, muted, enabled,
   name: string; detail?: ReactNode; state: string; badge?: ReactNode; actions: ReactNode; logo?: AiLogoName | null; muted?: boolean;
   enabled?: boolean; switchLabel?: string; onEnabledChange?(enabled: boolean): void; toggleDisabled?: boolean; children?: ReactNode;
 }) {
-  const toggle: ReactNode = enabled !== undefined && onEnabledChange && switchLabel &&
-    <Switch ariaLabel={switchLabel} checked={enabled} disabled={toggleDisabled} onCheckedChange={onEnabledChange} />;
-  return <Item muted={muted} leading={<Avatar>{logo ? <AiLogo logo={logo} size="md" /> : initials(name)}</Avatar>}
-    title={name} badges={<>{stateBadge(state)}{badge}</>} detail={detail}
-    actions={(actions || toggle) && <>{actions}{toggle}</>}>
+  return <AccountRowView name={name} detail={detail} badges={<><AccountStateBadge state={state} />{badge}</>} actions={actions} logo={logo} muted={muted}
+    enabled={enabled} switchLabel={switchLabel} onEnabledChange={onEnabledChange} toggleDisabled={toggleDisabled}>
     {children}
-  </Item>;
+  </AccountRowView>;
 }
 
 function ModelLoginRow({ login, name, detail, state, checking, locked, enabled, switchLabel, onEnabledChange, toggleDisabled, onStarted, onChecked }: {

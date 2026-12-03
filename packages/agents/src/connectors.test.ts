@@ -7,6 +7,7 @@ import { fixturesDir, login, readFixture, replaySpawn, resolved } from "../test/
 import { classify, errorMessage } from "./errors";
 import { loginConfigFiles, prepareLogin } from "./login";
 import { claudeCodeReader } from "./readers/claude-code";
+import { codexReader } from "./readers/codex";
 import { startSession } from "./session";
 import type { AgentEvent, TurnResult } from "./types";
 
@@ -85,6 +86,15 @@ describe("claude-code connector: recorded traffic through the reader and the cla
     expect(r.turns[0]!.result.text).toBe("Alfa.");
     expect(r.turns[0]!.result.costUsd).toBeUndefined();
   });
+
+  it("quota-usage: reads both windows and keeps a year-less reset as text", async () => {
+    const r = await replay(join(fixturesDir, "claude-code", "quota-usage.jsonl"));
+    const windows = claudeCodeReader.quota!(r.turns[0]!.result.text);
+    expect(windows).toEqual([
+      { kind: "five_hour", usedPercent: 0, resetsAt: null, resetText: null },
+      { kind: "weekly", usedPercent: 100, resetsAt: null, resetText: "Dec 4, 9:00 PM GMT+1" },
+    ]);
+  });
 });
 
 describe("shipped connector files", () => {
@@ -93,6 +103,14 @@ describe("shipped connector files", () => {
     const files = readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
     expect(files).toEqual(["claude-code.json", "codex.json", "opencode.json", "pi.json"]);
     for (const f of files) expect({ file: f, errors: parseConnector(JSON.parse(readFileSync(join(dir, f), "utf8"))).errors }).toEqual({ file: f, errors: [] });
+  });
+
+  it("name the local quota commands only where the adapter provides one", () => {
+    const read = (name: string) => parseConnector(JSON.parse(readFileSync(join(dir, name), "utf8"))).connector!;
+    expect(read("claude-code.json").quotaCommand).toBe("/usage");
+    expect(read("codex.json").quotaCommand).toBe("/status");
+    expect(read("opencode.json").quotaCommand).toBeNull();
+    expect(read("pi.json").quotaCommand).toBeNull();
   });
 
   it("describe provider discovery in the opencode and pi connector files", () => {
@@ -120,6 +138,21 @@ describe("codex and opencode connectors: recorded traffic through their readers"
     expect(turn.result).toMatchObject({ stopReason: "end_turn", usage: { input: 226, output: 47, cacheRead: 26752, cacheWrite: 0 } });
     expect(turn.result.error).toBeUndefined();
     expect(r.turns.flatMap((t) => t.events)).toContainEqual(expect.objectContaining({ type: "account", email: "user@example.com" }));
+  });
+
+  it("codex quota-status: reads the principal group from the recorded adapter output", async () => {
+    const r = await replay(join(fixturesDir, "codex", "quota-status.jsonl"), "codex");
+    expect(codexReader.quota!(r.turns[0]!.result.text)).toEqual([
+      { kind: "five_hour", usedPercent: 4, resetsAt: null, resetText: "05:49" },
+      { kind: "weekly", usedPercent: 32, resetsAt: null, resetText: "14:14 on Dec 9" },
+    ]);
+  });
+
+  it("codex quota-status: leaves a window missing from the principal group unavailable", async () => {
+    const r = await replay(join(fixturesDir, "codex", "quota-status-partial.synthetic.jsonl"), "codex");
+    expect(codexReader.quota!(r.turns[0]!.result.text)).toEqual([
+      { kind: "five_hour", usedPercent: 20, resetsAt: null, resetText: "15:40" },
+    ]);
   });
 
   it("opencode free model limit: the shipped connector rule makes it quota, not a harness error", () => {

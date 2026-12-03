@@ -1,0 +1,7 @@
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "@agentclientprotocol/claude-agent-acp", "title": "Claude Agent", "version": "0.108.0"}, "agentCapabilities": {}}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": "/tmp", "mcpServers": []}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "quota-meta"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": {"sessionId": "quota-meta", "prompt": [{"type": "text", "text": "/usage"}]}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "quota-meta", "update": {"sessionUpdate": "usage_update", "_meta": {"_claude/rateLimit": {"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0.38, "resetsAt": 1764000000}, "seven_day": {"utilization": 61, "resetsAt": 1765000000}}}}}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn", "usage": {"inputTokens": 0, "outputTokens": 0, "cachedReadTokens": 0, "cachedWriteTokens": 0}}}}

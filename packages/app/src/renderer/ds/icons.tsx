@@ -57,6 +57,7 @@ export const TrashIcon = icon(<path d="M2.75 4.25h10.5M6.25 4.25V2.75h3.5v1.5M4 
 export const LockIcon = icon(<><rect x="3.25" y="7" width="9.5" height="6.75" rx="1.5" /><path d="M5.5 7V4.75a2.5 2.5 0 0 1 5 0V7M8 10v1.25" /></>);
 export const RefreshIcon = icon(<><path d="M13.25 8A5.25 5.25 0 1 1 11.6 4.2" /><path d="M13.25 2.5v3h-3" /></>);
 export const ClockIcon = icon(<><circle cx="8" cy="8" r="6.25" /><path d="M8 4.5V8l2.25 1.5" /></>);
+export const UsageIcon = icon(<><path d="M2.75 12.5a5.25 5.25 0 1 1 10.5 0" /><path d="m8 8 3.25-2.75" /><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none" /></>);
 export const InfoIcon = icon(<><circle cx="8" cy="8" r="6.25" /><path d="M8 7.25V11" /><circle cx="8" cy="5" r="0.4" fill="currentColor" /></>);
 export const CheckCircleIcon = icon(<><circle cx="8" cy="8" r="6.25" /><path d="m5.5 8.25 1.75 1.75 3.25-3.75" /></>);
 export const SparkIcon = icon(<path d="M8 1.75c.4 3.1 1.6 4.65 5.25 5.25-3.65.6-4.85 2.15-5.25 5.25-.4-3.1-1.6-4.65-5.25-5.25C6.4 6.4 7.6 4.85 8 1.75ZM12.75 11.5c.15 1.15.6 1.6 1.5 1.75-.9.15-1.35.6-1.5 1.75-.15-1.15-.6-1.6-1.5-1.75.9-.15 1.35-.6 1.5-1.75Z" />);

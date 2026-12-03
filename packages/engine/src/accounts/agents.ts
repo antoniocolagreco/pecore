@@ -178,8 +178,10 @@ export class AgentServices {
     return l;
   }
 
-  async ensureProbeDir(l: LoginInfo): Promise<void> {
-    await ensurePrivateDir(join(l.configDir, "probe"));
+  async ensureProbeDir(l: LoginInfo): Promise<string> {
+    const dir: string = join(l.configDir, "probe");
+    await ensurePrivateDir(dir);
+    return dir;
   }
 
   async writeLoginFiles(files: { path: string; content: string }[]): Promise<void> {

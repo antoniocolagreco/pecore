@@ -10,6 +10,7 @@
   "sessionConfig": [["mode", "bypassPermissions"], ["model", "{model}"], ["effort", "{effort}"]],
   "sessionMeta": { "claudeCode": { "options": { "strictMcpConfig": true } } },
   "reader": "claude-code",
+  "quotaCommand": "/usage",
   "errors": [],
   "loginCommand": ["{harnessPath}", "auth", "login", "--claudeai"],
   "loginUrlPattern": "https://\\S+",
