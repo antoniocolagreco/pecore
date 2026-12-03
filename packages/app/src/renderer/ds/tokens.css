@@ -108,7 +108,7 @@
   --material-border: rgb(0 0 0 / 0.1);
   --material-highlight: inset 0 0.5px 0 rgb(255 255 255 / 0.7);
   --popover-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 12px 32px -6px rgb(0 0 0 / 0.22), 0 4px 10px -4px rgb(0 0 0 / 0.1);
-  --blur: blur(28px) saturate(190%);
+  --blur: blur(14px) saturate(100%);
 }
 
 :root[data-theme="dark"] {
