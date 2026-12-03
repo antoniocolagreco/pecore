@@ -380,7 +380,7 @@ export function DeleteTemplateButton({
 	const navigate = useNavigate();
 	const [deleting, setDeleting] = useState(false);
 	const isRecipe: boolean = path.startsWith("templates/recipes/");
-	const label: string = isRecipe ? "Delete recipe" : "Delete node";
+	const label: string = isRecipe ? "Delete workflow" : "Delete node";
 	const name: string = path.slice("templates/nodes/".length, -5);
 	const usage = useData(
 		(): Promise<string[]> =>
@@ -415,7 +415,7 @@ export function DeleteTemplateButton({
 			if (!isRecipe) usage.reload();
 			throw error;
 		}
-		await navigate(isRecipe ? "/templates?tab=recipes" : "/templates", {
+		await navigate(isRecipe ? "/workflows" : "/nodes", {
 			replace: true,
 			state: restorePageScroll,
 		});
@@ -724,8 +724,8 @@ function Inputs({
 			The data this command works on, produced by earlier nodes of the job. For
 			example, a command that opens a pull request needs the spec to write its
 			description. Pick the kinds of data it needs: a required one must exist or
-			the recipe cannot be saved; an optional one is used only if it exists. In
-			the recipe you then choose which node it comes from, with Reads from.
+			the workflow cannot be saved; an optional one is used only if it exists. In
+			the workflow you then choose which node it comes from, with Reads from.
 			{typesHelp}
 		</FieldHelp>
 	);
@@ -771,7 +771,7 @@ function Inputs({
 				(next, rest) => onChange(rest, next),
 			)}
 			<Text tone="muted">
-				The recipe chooses where each input comes from. The script receives a
+				The workflow chooses where each input comes from. The script receives a
 				JSON object on stdin with one key per input type, for example{" "}
 				<code>jq '.spec'</code>.
 			</Text>
@@ -1657,7 +1657,7 @@ function NodeFile({
 		iface === "decision" ? (
 			<>
 				Each choice is a button in Notifications and a result you can connect in
-				the recipe. For example, yes can continue to the next node and no can go
+				the workflow. For example, yes can continue to the next node and no can go
 				to End. Turn on Allow a note where the person may write a note with the
 				answer.
 			</>
@@ -1672,7 +1672,7 @@ function NodeFile({
 	) : (
 		<>
 			A result is one way this node can end, such as success or needs_fix. In
-			the recipe, each result can lead to a different next node. The command or
+			the workflow, each result can lead to a different next node. The command or
 			agent must end with one of these names.
 		</>
 	);
@@ -1680,7 +1680,7 @@ function NodeFile({
 		<>
 			What the next nodes receive when this node ends with this result, such as
 			a spec or a code analysis. Choose None if they need nothing. A node
-			receives it only if it reads this node in the recipe.{typesHelp}
+			receives it only if it reads this node in the workflow.{typesHelp}
 		</>
 	);
 	const resultLabel: string =
@@ -1715,7 +1715,7 @@ function NodeFile({
 			width={pageWidth}
 			back={
 				newTemplate || path.startsWith("templates/")
-					? { to: "/templates", label: "Back to templates" }
+					? { to: "/nodes", label: "Back to nodes" }
 					: undefined
 			}
 			actions={
@@ -1762,7 +1762,7 @@ function NodeFile({
 											</Text>
 											<Text>
 												Connect a repository and select a Git hosting account in
-												Project Settings, then add a delivery recipe in Recipes.
+												Project Settings, then add a delivery workflow in Workflows.
 											</Text>
 											<Inline>
 												<Link to="/settings?section=accounts">
@@ -1788,7 +1788,7 @@ function NodeFile({
 														error={nameError}
 														labelAction={help(
 															"Name",
-															"Shown on the node card, in recipes and in jobs.",
+															"Shown on the node card, in workflows and in jobs.",
 														)}
 														onValueChange={(title) =>
 															creation

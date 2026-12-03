@@ -12,7 +12,7 @@ import { EmptyState, ErrorText } from "../ds/feedback";
 export const queueKindLabel: Record<QueueItemView["kind"], string> = {
   "human-node": "Human step",
   "engine-node": "Engine node",
-  "recipe-change": "Recipe change",
+  "recipe-change": "Workflow change",
   import: "Import",
   services: "Services",
   ticket: "Untrusted ticket",

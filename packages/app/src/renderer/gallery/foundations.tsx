@@ -91,7 +91,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
     items: [
       <>Every page uses <code>Page</code>: the title at the top left, the actions at the top right. The visual shell is in <code>ds/page.tsx</code>; the app container adds scroll restoration. Fixed-width content inside a full-width page uses <code>PageContent</code>.</>,
       <>One main action, primary style with an icon (“New job”). Every other action is secondary or ghost.</>,
-      <>Work definitions (nodes, recipes, knowledge, project settings) have Save at the top right, disabled until something changes. App preferences save by themselves.</>,
+      <>Work definitions (nodes, workflows, knowledge, project settings) have Save at the top right, disabled until something changes. App preferences save by themselves.</>,
       <>Full-width pages use the whole content column. Forms, wizards and fixed-width tab content are narrow and centred, with their buttons at the bottom; a full-width page keeps its title, actions and tabs full width. Only editors with a work area fill the window height.</>,
       <>Each setting is changed on one page; other pages show it read-only with a link to that page.</>,
     ],
@@ -187,7 +187,7 @@ const colorGroups: { title: string; kind: "fill" | "text" | "line" | "shadow"; t
     kind: "line",
     tokens: [
       { name: "--separator", use: "dividers, card outlines, table rows" },
-      { name: "--recipe-grid", use: "recipe editor grid, quieter than --separator in dark themes" },
+      { name: "--recipe-grid", use: "workflow editor grid, quieter than --separator in dark themes" },
       { name: "--control-border", use: "field and button borders" },
       { name: "--control-border-hover", use: "hovered field borders" },
       { name: "--ring", use: "keyboard focus ring" },
@@ -532,7 +532,7 @@ export function Surfaces() {
         </Example>
       </div>
       <div className={g.wide}>
-        <Example caption="Node cards (recipes and templates)">
+        <Example caption="Node cards (nodes and workflows)">
           <div className={g.row}>
             <BoundaryCard boundary="start" />
             <NodeCard icon={<SparkIcon size="md" />} title="Write the fix" kind="agent" />

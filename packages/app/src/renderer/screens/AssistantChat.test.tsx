@@ -115,7 +115,7 @@ it("uploads a selected attachment and sends the draft when Enter is pressed", as
   expect(await screen.findByText("Review this")).toBeTruthy();
 });
 
-const assistantWelcome: string[] = ["Create a new project", "Create a new node", "Create a new recipe"];
+const assistantWelcome: string[] = ["Create a new project", "Create a new node", "Create a new workflow"];
 
 it("shows the Assistant welcome with its avatar and suggestions", async () => {
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);
@@ -618,7 +618,7 @@ it("shows the Project Manager's initial in its colour in the chat header", async
   expect(avatar.querySelector("svg")).toBeNull();
 });
 
-const managerWelcome: string[] = ["Inspect repository structure", "Create a new recipe", "Check recent jobs"];
+const managerWelcome: string[] = ["Inspect repository structure", "Create a new workflow", "Check recent jobs"];
 
 it("shows the Project Manager welcome with its avatar, project name and suggestions", async () => {
   projects = [shop];
@@ -896,7 +896,7 @@ it("lists a project's recipe once, exposes the active option and sends it with t
   expect(api.call).not.toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/recipes" } });
   expect(api.call).not.toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/nodes" } });
   await user.click(options[0]!);
-  expect(screen.getByTitle("Recipe: reviewed (project Shop)")).toBeTruthy();
+  expect(screen.getByTitle("Workflow: reviewed (project Shop)")).toBeTruthy();
   expect(editor.getAttribute("aria-expanded")).toBe("false");
   await user.type(editor, "Check it");
   await user.keyboard("{Enter}");

@@ -59,7 +59,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const navigate = useNavigate();
   const { state } = useLocation();
   const { page: inspectorPage } = usePageScroll("recipe.inspector");
-  const recipesSearch = (state as { recipesSearch?: string } | null)?.recipesSearch ?? "?tab=recipes";
+  const recipesSearch = (state as { recipesSearch?: string } | null)?.recipesSearch ?? "?tab=workflows";
   const scope: string = newTemplate ? "templates" : project ? `projects/${project}` : path.slice(0, path.lastIndexOf("/recipes/"));
   const creation = useMemo<NewDefinition | undefined>(() => newTemplate || project ? {
     content: JSON.stringify({ name: "", title: "", description: "", icon: defaultDefinitionIcon.recipe, nodes: {}, edges: [], ends: [] }, null, 2) + "\n",
@@ -110,7 +110,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const recipeTemplates = useTemplates("recipes", !!project);
   const nodeTemplates = useTemplates("nodes", !!project);
   const importRecipe = useAction(async () => {
-    if (!project || !recipeTemplate || (file.dirty && !window.confirm("Replace your unsaved draft with this template?"))) return;
+    if (!project || !recipeTemplate || (file.dirty && !window.confirm("Replace your unsaved draft with this workflow?"))) return;
     await call("instantiate", { body: { kind: "recipe", name: recipeTemplate, project } });
     setDestination(`${scope}/recipes/${recipeTemplate}.json`);
   });
@@ -363,9 +363,9 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const recipeOptions = templateOptions(recipeTemplates.data);
   const nodeOptions = templateOptions(nodeTemplates.data).filter(({ value }) => !palette.some((item) => object(item.value).name === value));
   const title: string = definitionTitle(string(draft?.name) || path.split("/").at(-1)?.replace(/\.json$/, "") || "", draft?.title);
-  return <Page fillHeight title={creation ? "New Recipe" : title || "Recipe editor"}
-    back={projectId ? { to: { pathname: `/projects/${encodeURIComponent(projectId)}`, search: recipesSearch }, label: "Back to recipes" }
-      : !knowledgeMode && scope === "templates" ? { to: "/templates?tab=recipes", label: "Back to templates" } : undefined} actions={<>
+  return <Page fillHeight title={creation ? "New Workflow" : title || "Workflow editor"}
+    back={projectId ? { to: { pathname: `/projects/${encodeURIComponent(projectId)}`, search: recipesSearch }, label: "Back to workflows" }
+      : !knowledgeMode && scope === "templates" ? { to: "/workflows", label: "Back to workflows" } : undefined} actions={<>
     {!knowledgeMode && !creation && scope === "templates" && <DeleteTemplateButton path={path} sha256={file.sha256} title={title}
       disabled={!editable || duplicate.busy || file.dirty} />}
     {!knowledgeMode && !creation && scope === "templates" && <Button loading={duplicate.busy} disabled={!editable || !file.ready || !draft || file.dirty}
@@ -375,8 +375,8 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     {file.feedback}
     {knowledgeMode && <>{projectFile.feedback}<ErrorText error={knowledgeFiles.error} /></>}
     <ErrorText error={duplicate.error} />
-    {project && <Card padded><FieldRow fields={1} action={<Button loading={importRecipe.busy} disabled={!editable || !recipeTemplate} onClick={() => void importRecipe.run()}>Import template</Button>}>
-      <Select label="Recipe template" value={recipeTemplate} onValueChange={setRecipeTemplate} options={recipeOptions} disabled={!editable || !recipeOptions.length} placeholder="Choose a template" />
+    {project && <Card padded><FieldRow fields={1} action={<Button loading={importRecipe.busy} disabled={!editable || !recipeTemplate} onClick={() => void importRecipe.run()}>Import workflow</Button>}>
+      <Select label="Workflow template" value={recipeTemplate} onValueChange={setRecipeTemplate} options={recipeOptions} disabled={!editable || !recipeOptions.length} placeholder="Choose a workflow" />
     </FieldRow><ErrorText error={recipeTemplates.error ?? importRecipe.error} /></Card>}
     {file.ready && <EditorCanvasPanel>
       {draft ? <>
@@ -395,7 +395,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
             layout={graphLayout} automatic={withRecipeBoundaries(automatic, start)}
             start={recipeStart} editable={editable} inspectable={knowledgeMode} selected={selected} onSelect={setSelected}
             onConnect={connect} onReconnect={reconnect} onDelete={deleteConnections} onLayout={(next) => update({ layout: next })} />
-           <EditorInspector bodyRef={inspectorPage} title={selected ? definitionTitle(string(selectedNode.use) || selected, nodeValue.title) : knowledgeMode ? "Knowledge" : "Recipe settings"}
+           <EditorInspector bodyRef={inspectorPage} title={selected ? definitionTitle(string(selectedNode.use) || selected, nodeValue.title) : knowledgeMode ? "Knowledge" : "Workflow settings"}
             actions={selected && !knowledgeMode ? <IconButton label="Remove node" icon={<TrashIcon />} disabled={!editable} onClick={removeSelected} /> : undefined}
            >
             {knowledgeMode ? <Stack>
@@ -483,7 +483,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
             </Stack>}
            </EditorInspector>
         </EditorWorkspace>
-      </> : <ErrorText error="Unable to read the recipe definition." />}
+      </> : <ErrorText error="Unable to read the workflow definition." />}
       <DefinitionErrors errors={file.errors} showPath={false} />
     </EditorCanvasPanel>}
     <Dialog open={!!connection} onOpenChange={(open) => { if (!open) setConnection(undefined); }} title={connection?.reconnect ? "Reconnect nodes" : "Connect nodes"}

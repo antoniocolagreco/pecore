@@ -137,7 +137,7 @@ export function Domain() {
             <EditorCanvasPanel>
               <EditorWorkspace>
                 <Card padded><EmptyState title="The graph canvas goes here." /></Card>
-                <EditorInspector title="Recipe settings">
+                <EditorInspector title="Workflow settings">
                   <Stack>
                     <Text tone="muted">Fields for the selected node sit in the inspector.</Text>
                     <Button icon={<BranchIcon />}>Base-change step</Button>
@@ -149,7 +149,7 @@ export function Domain() {
         </Example>
       </div>
       <div className={g.wide}>
-        <Example caption="Recipe palette">
+        <Example caption="Workflow palette">
           <RecipePalette nodes={paletteNodes} disabled={false} loading={false} onAdd={() => undefined} />
         </Example>
       </div>

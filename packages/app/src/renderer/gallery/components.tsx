@@ -143,7 +143,7 @@ export function Artifacts() {
 
 export function JobGraphs() {
   return (
-    <Section title="Job graph and controls" note="The recipe graph with node run states, and the controls that act on a job.">
+    <Section title="Job graph and controls" note="The workflow graph with node run states, and the controls that act on a job.">
       <div className={g.wide}>
         <Example caption="Job graph">
           <JobGraph recipe={recipe} definitions={definitions} runs={[]} selected={null} onSelect={() => undefined} connected icons={undefined} agents={undefined} />
@@ -178,7 +178,7 @@ export function Shell() {
                     <tr><td>Improve project setup</td><td>Needs you</td></tr>
                     <tr><td>Update build checks</td><td>Done</td></tr>
                     <tr><td>Review job diagnostics</td><td>Queued</td></tr>
-                    <tr><td>Add recipe templates</td><td>Done</td></tr>
+                    <tr><td>Add workflow templates</td><td>Done</td></tr>
                   </tbody>
                 </TextTable>
               </Page>
