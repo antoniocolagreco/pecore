@@ -36,8 +36,8 @@ In **Settings > Accounts > Git hosting**, add or select the account for your pro
 | AWS CodeCommit | Install the AWS CLI. Select CodeCommit and enter an AWS profile with the repository's region and read and push access. Use the repository's HTTPS clone URL. | Push a branch to an existing repository. |
 
 1. In **New project**, choose **Existing repository** or **New repository**. Select the **Forge account**, enter the repository URL and set the base branch, for example `main` or `dev`. You can also set the repository and account in an existing project's settings.
-2. In the project's **Recipes** tab, add **Feature to PR** or **Bug Fix to PR**. Run a job with that recipe.
-3. The recipe commits and runs **Git Push** with the project account. **Open PR** opens or updates the PR on GitHub and the MR on GitLab. On private Git and CodeCommit it verifies the pushed branch.
+2. In the project's **Workflows** tab, add **Feature to PR** or **Bug Fix to PR**. Run a job with that workflow.
+3. The workflow commits and runs **Git Push** with the project account. **Open PR** opens or updates the PR on GitHub and the MR on GitLab. On private Git and CodeCommit it verifies the pushed branch.
 
 Use the supplied Repository nodes as they are. They select the project's Git hosting account. For a custom Repository node, select **Project account** or a specific account and supply a shell script. The script runs in an empty directory with inputs as JSON on stdin. In Project Manager chat, actions that write to the host ask for confirmation.
 

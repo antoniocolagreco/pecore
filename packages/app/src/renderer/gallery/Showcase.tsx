@@ -234,7 +234,7 @@ export function Showcase({ standalone = false }: { standalone?: boolean }) {
 
       <Section title="Select and combobox" note="The select opens over its trigger with the chosen item aligned, as on macOS. Type to jump; the combobox filters.">
         <Example caption="Select">
-          <Select label="Recipe" options={recipes} value={recipe} onValueChange={setRecipe} placeholder="Choose a recipe" />
+          <Select label="Workflow" options={recipes} value={recipe} onValueChange={setRecipe} placeholder="Choose a workflow" />
           <span className={g.output}>value: {String(recipe)}</span>
         </Example>
         <Example caption="Groups, details, disabled item">
@@ -634,7 +634,7 @@ function MoreComponents() {
           </Button>
         </Example>
         <Example caption="Tooltip">
-          <Tooltip content="Runs the recipe from the first step" shortcut="Enter"><Button>Run</Button></Tooltip>
+          <Tooltip content="Runs the workflow from the first step" shortcut="Enter"><Button>Run</Button></Tooltip>
         </Example>
       </Section>
 
@@ -707,7 +707,7 @@ function MoreComponents() {
             value={tab}
             onValueChange={setTab}
             tabs={[
-              { value: "graph", label: "Graph", content: <span className={g.output}>The recipe graph goes here.</span> },
+              { value: "graph", label: "Graph", content: <span className={g.output}>The workflow graph goes here.</span> },
               { value: "history", label: "History", content: <span className={g.output}>Every attempt with its logs.</span> },
               { value: "diff", label: "Changes", content: <span className={g.output}>The diff against the target branch.</span> },
             ]}
@@ -737,7 +737,7 @@ function MoreComponents() {
         footer={<><Button onClick={() => setDialog(false)}>Cancel</Button><Button variant="primary" onClick={() => setDialog(false)}>Create</Button></>}
       >
         <TextField label="Name" defaultValue="space-game" autoFocus />
-        <Select label="Recipe" options={recipes} defaultValue="feature" />
+        <Select label="Workflow" options={recipes} defaultValue="feature" />
       </Dialog>
       <Dialog
         open={confirm}

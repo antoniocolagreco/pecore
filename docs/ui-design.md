@@ -6,7 +6,7 @@
 
 ## Problem
 
-PE/CORE runs many jobs at once, each through a recipe graph of agents, checks, reviews and deliveries. The user leaves it working and comes back. They need two answers at once: what waits for them, and what was delivered.
+PE/CORE runs many jobs at once, each through a workflow graph of agents, checks, reviews and deliveries. The user leaves it working and comes back. They need two answers at once: what waits for them, and what was delivered.
 
 ## Goals
 
@@ -17,7 +17,7 @@ PE/CORE runs many jobs at once, each through a recipe graph of agents, checks, r
 *   **Safe confirmations:** a confirmation approves exactly what the user saw.
 *   **Minimal:** nothing on screen that the user does not need to act or decide.
 *   **Small screens:** everything works in a 1024×720 window.
-*   **The user controls what leaves the app:** outside a recipe, nothing is posted to an outside service without the user's approval or order.
+*   **The user controls what leaves the app:** outside a workflow, nothing is posted to an outside service without the user's approval or order.
 
 ## Non-goals
 
@@ -31,6 +31,7 @@ PE/CORE runs many jobs at once, each through a recipe graph of agents, checks, r
 
 *   **Factory:** the home screen, a summary dashboard.
 *   **Notifications:** the items to decide (open `human_queue` rows, except `agent-question`, answered in chat) and the notification log. Its counter counts items to decide plus unseen notifications.
+*   **Workflow:** a recipe template as the desktop app calls it. The engine, API, project files and CLI still use "recipe".
 *   Agents, the Assistant and Project Managers use the app user's harness logins.
 *   **Check node:** a node named in another node's `requires`.
 *   **Back edge:** an edge to a node that already ran in the job, for example `review` to `code`.
@@ -40,8 +41,8 @@ PE/CORE runs many jobs at once, each through a recipe graph of agents, checks, r
 
 | Screen | Placement |
 |---|---|
-| Factory, Jobs, Notifications, Projects, Templates, Agents, Settings, Showcase | centre, menu items |
-| Job view, project page, recipe editor, node editor | detail pages |
+| Factory, Jobs, Notifications, Projects, Nodes, Workflows, Agents, Settings, Showcase | centre, menu items |
+| Job view, project page, workflow editor, node editor | detail pages |
 | New project wizard | full page |
 | Assistant or Project Manager chat | right panel on every screen |
 
@@ -51,9 +52,9 @@ PE/CORE runs many jobs at once, each through a recipe graph of agents, checks, r
 
 *   Window: menu on the left, page in the centre, chat on the right. The chat starts at 35% of the width (at least 340 px) and never exceeds the smaller of 640 px and 40% of the window. Drag its left edge or use the arrow keys on it to resize.
 *   The menu starts collapsed, collapses again below 1024 px, and the top-left button toggles it. Collapsed, it shows icons with their names on hover. Expanded, it shows "PE/CORE".
-*   One list, no group titles: Factory, Projects, Jobs, Notifications, Templates, Agents, Settings, Showcase. Under it, the open page's sub-navigation: Projects, Templates, Settings or Showcase sections.
+*   One list, no group titles: Factory, Projects, Jobs, Notifications, Nodes, Workflows, Agents, Settings, Showcase. Under it, the open page's sub-navigation: Projects, Settings or Showcase sections.
 *   Back and Forward (mouse buttons, Alt+Left/Right, Cmd+[ and Cmd+]) restore the filters, search, tab, expanded sections and scroll of that visit. A new visit starts with the page defaults.
-*   A project's recipes, nodes and settings are reached through Projects.
+*   A project's workflows and settings are reached through Projects.
 
 ### Top bar, tray and command palette
 
@@ -61,7 +62,7 @@ PE/CORE runs many jobs at once, each through a recipe graph of agents, checks, r
 *   The top bar stays in place and blurs the main-panel content as it scrolls underneath.
 *   A system notification appears only when the window is not focused.
 *   Tray: number of running jobs and items to decide; "Open PE/CORE" and "Quit". Closing the window keeps the app and its jobs running.
-*   Command palette (Cmd+K or Ctrl+K): search jobs, projects, recipes, nodes and templates; run the selected job's controls; open any screen.
+*   Command palette (Cmd+K or Ctrl+K): search jobs, projects, workflows and nodes; run the selected job's controls; open any screen.
 
 ## Factory
 
@@ -79,7 +80,7 @@ PE/CORE runs many jobs at once, each through a recipe graph of agents, checks, r
 ## Job view
 
 *   Header: title, project, branch, state, "why is it waiting" line, controls. A notice when the base branch changed.
-*   **Graph** tab: the recipe graph at its saved `layout`, each node as the Templates node card with its state, step name and round under it. Back edges are curved arrows with the round count. The running node pulses. Nodes with no run are Pending. A node between periodic checks shows "Waiting · next check 14:32", and the job lists show the same time.
+*   **Graph** tab: the workflow graph at its saved `layout`, each node as the node card used in Nodes with its state, step name and round under it. Back edges are curved arrows with the round count. The running node pulses. Nodes with no run are Pending. A node between periodic checks shows "Waiting · next check 14:32", and the job lists show the same time.
 *   **History** tab: node runs in order, for example "test · round 1 · failure · 0m 42s".
 *   **Request** tab: the full request and its attachments. Every node receives the request.
 *   The selected node shows its latest run, earlier runs, duration, attempts, tokens, cost, artifacts and the attempt log.
@@ -114,7 +115,7 @@ Each control has a tooltip saying what it does.
 
 ### Which chat
 
-*   One panel on the right of every screen, no page of its own. Inside a project (its page, sub-pages and its recipe and node editors) and on a job's page it shows that project's Project Manager; elsewhere the Assistant. Each chat keeps its history. Switching page switches the conversation and discards unsent text.
+*   One panel on the right of every screen, no page of its own. Inside a project (its page, sub-pages and its workflow and node editors) and on a job's page it shows that project's Project Manager; elsewhere the Assistant. Each chat keeps its history. Switching page switches the conversation and discards unsent text.
 *   The Assistant reads every project but does no project work. Asked for it ("add a job to Shop to fix the login"), it passes the order to Shop's Project Manager and says so in one line, never "done". The order appears in the Project Manager's chat from "Assistant". The Project Manager's final reply, or its failure, appears in the Assistant's chat under its name and project ("**Aura** Shop").
 *   Each project gets the first free Project Manager name and colour from the 18 hues.
 
@@ -124,23 +125,23 @@ Each control has a tooltip saying what it does.
 *   User messages sit in a neutral bubble. Assistant replies have no bubble and no name. Messages have no avatars and no timestamps. A Project Manager message in the Assistant's chat shows its name and project above a bubble tinted with its colour; an order from the Assistant in a Project Manager's chat shows "Assistant" above an accent-tinted bubble. Such messages longer than 280 characters are cut at a word with "Show more".
 *   The reply streams as it is written, finished blocks stay still and new blocks fade in once. Animated dots show the agent is working. While the user follows the bottom, the chat scrolls smoothly; scrolling up stops the follow. Reduced motion removes the fade and the smooth scroll.
 *   A running, failed or interrupted message shows its state. A failed message shows the provider's own error text, never a raw error object.
-*   An empty chat shows the avatar, "Welcome", a subtitle and three suggestions that send their text: the Assistant offers "Create a new project", "Show running jobs" and "Review notifications"; a Project Manager offers "Inspect repository structure", "Create a new recipe" and "Check recent jobs".
+*   An empty chat shows the avatar, "Welcome", a subtitle and three suggestions that send their text: the Assistant offers "Create a new project", "Show running jobs" and "Review notifications"; a Project Manager offers "Inspect repository structure", "Create a new workflow" and "Check recent jobs".
 *   The header shows the Assistant's icon or the Project Manager's avatar, Compact, and Clear (after confirmation).
 
 ### Composer
 
 *   Enter sends, Shift+Enter adds a line; the cursor stays in the box after sending.
 *   Files: the clip button, paste (for example a screenshot) or drop anywhere on the panel. Any type, up to 10 MB each, shown as square tiles with a remove button. When the model cannot read images, an image is refused with the reason.
-*   `/` opens the chat commands (today `/compact`). `@` searches the projects, jobs and recipes the chat can reach; choosing one replaces the context chip. Arrows move, Escape closes and keeps the text, a failed search shows its reason.
+*   `/` opens the chat commands (today `/compact`). `@` searches the projects, jobs and workflows the chat can reach; choosing one replaces the context chip. Arrows move, Escape closes and keeps the text, a failed search shows its reason.
 *   Context chip: one reference with its scope, such as "Project Shop" or "Node Write Code (project Shop)". It follows the current screen; pinning keeps it; removing it sends the next message with no context. "Ask the AI" from an editor focuses the chat with that object as context.
 
 ### Actions and cards
 
-*   What the agent did appears under its reply. A change (create a job, answer a question, add a node or recipe, comment on a ticket, pass an order) gets a card linking to its result. Reads become one grey line: "Read: projects, job status". A refused tool call shows no card; the agent retries or explains.
+*   What the agent did appears under its reply. A change (create a job, answer a question, add a node or workflow, comment on a ticket, pass an order) gets a card linking to its result. Reads become one grey line: "Read: projects, job status". A refused tool call shows no card; the agent retries or explains.
 *   An action that changes a remote shows a card with its inputs, account and target; Approve runs it once, Reject dismisses it. Reads run directly.
 *   "Change project" lists each change as "old → new" with Confirm and Reject. A deletion card shows the project, folder and what is removed; a project with no remote also asks for its name to be typed.
 *   Choices from an agent are a form card: radio buttons, checkboxes, short text, "Other" on every choice question, and a "Recommended" badge. Send posts the answers as the user's message. A skipped form shows "Not answered".
-*   A job agent's question appears in the Project Manager's chat as "Agent question" with a link to the job. The Project Manager answers when the project's knowledge, recipes or ticket decide it; otherwise the question waits in Notifications.
+*   A job agent's question appears in the Project Manager's chat as "Agent question" with a link to the job. The Project Manager answers when the project's knowledge, workflows or ticket decide it; otherwise the question waits in Notifications.
 *   The Assistant and the Project Manager read tickets, Confluence, Jira, Linear, GitHub and GitLab links on the connected accounts without a card, choosing the account the link names, else the project's tracker account, else the only one that fits. A ticket link, web pages and files sent together become one job request.
 
 ### Compaction
@@ -157,17 +158,17 @@ Each control has a tooltip saying what it does.
 
 ### Project page
 
-*   Header: name, base branch chip, and the open tab's actions. Tabs: Jobs (default), Settings, Variables, Recipes, Knowledge, PM. Jobs and Knowledge are full width; the others are centred.
-*   **Jobs:** the project's jobs and New job, a dialog with Title, What to do and Recipe. Recipe is preset and locked when the project has one; with none, the dialog says to add one in Recipes.
+*   Header: name, base branch chip, and the open tab's actions. Tabs: Jobs (default), Settings, Variables, Workflows, Knowledge, PM. Jobs and Knowledge are full width; the others are centred.
+*   **Jobs:** the project's jobs and New job, a dialog with Title, What to do and Workflow. Workflow is preset and locked when the project has one; with none, the dialog says to add one in Workflows.
 *   **Settings:** form panels. General: name and base branch. Source & Tracker: Repository (Local only or Existing remote), its forge account and URL, and the Tracker account. The forge account lists the accounts on the repository's host and selects the only match. Paths & Runtime: folder (moving to an empty folder) and Compose file (relative, empty for automatic detection). Danger Zone: Delete project. The Project Manager colour comes from the colour picker; a name or colour used by another project blocks Save. Account pickers label options `Provider · Technology · Account · Site`. Actions: Export, Discard, Save.
-*   **Variables:** project variables recipes can reference. Discard and Save.
-*   **Recipes:** the selected templates with links to their editors.
+*   **Variables:** project variables workflows can reference. Discard and Save.
+*   **Workflows:** the selected workflows with links to their editors.
 *   **Knowledge:** a file manager of the project's Markdown files, filling the height. New file, Upload (several `.md` files; links to files not in the project are removed and listed in a dialog), Rename, Delete file (listing links that would break) and Save. Files show as a plain sheet with Markdown highlighting, broken links in red and formatting warnings in yellow. Save is refused while a link is broken. Unsaved changes ask before switching file. Links use bare names, such as `[naming](naming.md)`. At 640 px or less the list sits above the editor.
 *   **PM:** the Project Manager's agent card, identity and context. Save.
 
 ### New project wizard
 
-1.  **Inputs:** name, repository, its host's account, folder (projects folder plus id, following the name until edited) and base branch. A host with no login shows Log in; a private host offers "Use Git credentials". The wizard assigns a free Project Manager identity and the Default Agent card. Recipes are added after creation.
+1.  **Inputs:** name, repository, its host's account, folder (projects folder plus id, following the name until edited) and base branch. A host with no login shows Log in; a private host offers "Use Git credentials". The wizard assigns a free Project Manager identity and the Default Agent card. Workflows are added after creation.
 2.  **Create:** the tasks of design.md "Project creation", each with its state. A failure undoes the done tasks, says why and returns to Inputs with the values kept. A repo created on the forge is never deleted; the page lists it.
 3.  No logins page: logins belong to the user and live in Settings > Accounts.
 
@@ -179,42 +180,42 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 *   **Export:** "Include job history", then a save dialog defaulting to `<project id>.tar.zst` in Downloads. History omits attempt logs. Possible secrets are listed with "Export anyway". The Assistant does the same and reports the path.
 *   **Delete:** names the folder and lists what is removed: folder, project directory, workdirs, project database with artifacts and logs, definitions, service containers. Remote branches and PRs stay. A project with no remote warns that its code exists only there and asks for the name to be typed. Disabled while a job runs.
 
-## Recipe editor
+## Workflow editor
 
-*   Shared recipes are edited from Templates; Duplicate copies the graph. A project's Recipes tab adds or removes templates. Opened from a project, an agent step can select Knowledge documents, which the agent receives inline.
-*   A horizontal palette, filterable by name, kind and tag, scrolls by dragging. Nodes look the same everywhere: palette, canvas and job graph use the Templates node card. The step name shows under the card when it differs from the template's. Start and End are fixed, green and red, movable on the grid.
-*   A node with Repeat shows a clock with "Checks every 30 s, up to 30 min" as tooltip, in Templates, the palette and the canvas.
+*   Shared workflows are edited from Workflows; Duplicate copies the graph. A project's Workflows tab adds or removes workflows. Opened from a project, an agent step can select Knowledge documents, which the agent receives inline.
+*   A horizontal palette, filterable by name, kind and tag, scrolls by dragging. Nodes look the same everywhere: palette, canvas and job graph use the node card from Nodes. The step name shows under the card when it differs from the template's. Start and End are fixed, green and red, movable on the grid.
+*   A node with Repeat shows a clock with "Checks every 30 s, up to 30 min" as tooltip, in Nodes, the palette and the canvas.
 *   Hovering a card shows a handle on each side; drag from it and drop on the target card. The router chooses ports, avoids obstacles and updates while cards move. Labels sit on or beside their arrow without overlapping. Success paths are green, failures red, other returns amber.
 *   Arrange lays the flow left to right with the base-change step below; it is used when no positions are saved. Save records positions in `layout`. Released cards snap to a free grid cell.
 *   Connecting to End asks for the outcome once; Success and Failure set the job result directly, other outcomes prefill one the user can change. Dragging an arrow's end moves it and keeps its outcome; dropping it on empty canvas, Delete or Backspace removes it.
 *   Inspector for a node: read-only kind (and interface), Reads from (a multi-select of steps whose latest outputs it receives), `requires`, `skipWhenUnchanged` and `maxRounds` of its outgoing edges, each with an info icon. Max rounds caps the steps of one job, repeats included; 0 means "No limit". For an agent step: Agent card (Default Agent or another) and Agent session (Job, Node, New, or the template's). Edit definition opens the shared node; Remove node removes it and its arrows.
-*   Clicking empty canvas, Start or End shows Recipe settings: Name (free text) and Base-change step. A step that produces a SHA on success can set **Unblock child jobs** ("Child jobs can start from this commit").
+*   Clicking empty canvas, Start or End shows Workflow settings: Name (free text) and Base-change step. A step that produces a SHA on success can set **Unblock child jobs** ("Child jobs can start from this commit").
 *   Validation marks the faulty node or edge with the card names; a missing input names its source and whether it is on the base-change route.
 *   The page does not scroll: canvas and inspector fill the height, and the inspector (29% of the width, at most 420 px) scrolls inside under a fixed title. On narrow pages it sits below the canvas.
 *   Git Rebase is a Command node. Check CI goes after Open PR, reads from it and connects `success`, `failure` and `timeout`; a failure step can read the CI log.
 
 ## Node editor
 
-*   Opened from a recipe or Templates. A centred page with one card. Header: node name, Delete node, Save, and Back to templates. Tabs: Edit (default) and Test; switching keeps unsaved changes. Only the fields that apply to the kind appear. Creating and editing show the same fields.
+*   Opened from a workflow or Nodes. A centred page with one card. Header: node name, Delete node, Save, and Back to nodes. Tabs: Edit (default) and Test; switching keeps unsaved changes. Only the fields that apply to the kind appear. Creating and editing show the same fields.
 *   New Node offers Agent, Command and Human; a saved node shows its kind as text, "Chosen when the node was created." A Human node offers Decision, Code review or Report review.
-*   Fields: Name (free text, such as "Jack !!! (v2)"; its only error is "Enter a name."; renaming keeps recipes working), Kind, Interface, Description, Tags, Icon, Timeout ("Stops the node if it runs longer than this."), then the groups below. Switch rows have label and description on the left, switch on the right. Groups sit in bordered boxes inside the card, with no nested panels.
+*   Fields: Name (free text, such as "Jack !!! (v2)"; its only error is "Enter a name."; renaming keeps workflows working), Kind, Interface, Description, Tags, Icon, Timeout ("Stops the node if it runs longer than this."), then the groups below. Switch rows have label and description on the left, switch on the right. Groups sit in bordered boxes inside the card, with no nested panels.
 *   **Access (Command):** Files Access sets the worktree access, with a line explaining the choice (None: empty folder; Read: the job's files, unchanged; Write: may change them and passes a diff on). Account Access: None, Project account or an enabled Git hosting account. Allow writes controls chat confirmation, never worktree access: off lets a Command with Files Access None or Read and an account run from chat without asking; on asks before each chat run; Files Access Write forces it on and always asks. Commands run as the app user; with an account they also get that account's credentials. Git Push, Open PR and Check CI use Project account with Files Access None.
 *   **Agent:** Can edit files, Agent session (Job default, Node, New, explained in its info popover), the Default Agent card, and **Tracker** access None, Read or Write with a Tracker account. Tracker writes need the user's approval in chat. Node Context, at the bottom, is a Markdown editor.
 *   **Repeat:** "Repeat while pending" runs the node again while it ends pending (CI, a deploy, a service). On: Every (sec; at least 30, or 600 for agents because each run costs tokens) and Stop after (min, counted from the first repeat). A Command also sets its Pending exit code (1-255).
 *   **Inputs (Command):** Required and Optional chip groups of the eight artifact types; a type is in one group only. The script reads a JSON object on stdin (`jq '.spec'`). Agents get labelled inputs inline; Human review loads them.
 *   **Results:** one row per way the node ends: name (normalised while typing to lowercase and underscores), what it hands on, and a remove button. Add result sits in the box footer. Use Success and Failure for ordinary results and a named result for a distinct path. A Command row with an output says where to read it: last line, JSON field, or a file. A Human row has an Allow a note switch; a Code review's Changes requested can hand on a code review. The info icon explains nodes, results and Reads from to a new user, with Review Spec as example.
-*   A Command has one Script editor and accepts a one-line script such as `npx --no-install eslint .`. Prompts and scripts save in the template catalog; the engine generates Diff.
+*   A Command has one Script editor and accepts a one-line script such as `npx --no-install eslint .`. Prompts and scripts save in the shared catalog; the engine generates Diff.
 *   Errors appear under their field in plain words; result problems appear once under the results box. Save is disabled while the draft is invalid. Save writes only changed content in the file's existing format. Saved changes affect new jobs only.
 *   Check CI starts with Repeat on and takes one check name per line (empty means all). It checks the delivered commit and waits for missing or pending checks. Open PR is read-only, uses the project's Git hosting account and links to Git hosting settings; with a private Git server or CodeCommit it follows Push directly.
 *   **Test tab:** runs the current content, saved or not, in a shared test folder that keeps changes until Reset. Inputs by artifact type, validated; a Command's required inputs block Run. Run and Stop together; Reset test folder stops the test and restores the sample project without confirmation. A running test shows a dot on the tab and stays visible when switching nodes. The result shows outcome, failure reason, outputs, file changes with diff and the log. A waiting Human node shows its question and outcome buttons; a waiting Agent shows its question and an answer field. A periodic check returns Pending after one run. Commands with an account hide Run and explain they could act on real remotes. An agent whose model the account does not offer fails naming the account. Agents with tracker access fail instead of running without tracker tools.
 
-## Templates
+## Nodes and Workflows
 
-*   Nodes and Recipes tabs, also in the sidebar. Each tab explains its templates, has New Node or New Recipe, and a search (nodes: name, kind, tag, description; recipes: name, description). Tags selected in the filter must all match.
+*   Nodes and Workflows are separate main-menu entries, each opening its own catalogue. Each page explains its entries, has New Node or New Workflow, and a search (nodes: name, kind, tag, description; workflows: name, description). Tags selected in the filter must all match.
 *   A grid of entries: a square card (large icon, two-line title as typed, a left stripe in the kind colour or accent) with its description. An agent node's badge shows its agent card's name and colour, truncated with the full name on hover.
-*   No Empty recipe ships: New Recipe starts empty. Human Code Review and Human Report Review ship.
-*   Delete node and Delete recipe are in the editor and confirm. Delete node is disabled while in use, with the references as tooltip.
-*   Icons: `node-<name>.svg` or `recipe-<name>.svg` from the shared library, a default otherwise, or one picked from a grid. The Assistant saves new SVGs in `templates/icons/` and mentions icons only when creating a template or asked.
+*   No empty workflow ships: New Workflow starts empty. Human Code Review and Human Report Review ship.
+*   Delete node and Delete workflow are in the editor and confirm. Delete node is disabled while in use, with the references as tooltip.
+*   Icons: `node-<name>.svg` or `recipe-<name>.svg` from the shared library, a default otherwise, or one picked from a grid. The Assistant saves new SVGs in `templates/icons/` and mentions icons only when creating a node, workflow or asked.
 
 ## Agents
 
@@ -250,9 +251,9 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 
 ### Page layout
 
-1.  **Saving:** work definitions (nodes, recipes, knowledge files, project settings, variables, a project's PM) have an explicit Save at the top right, disabled until something changes; leaving with changes asks first. "Saved" shows for three seconds. Settings save by themselves.
+1.  **Saving:** work definitions (nodes, workflows, knowledge files, project settings, variables, a project's PM) have an explicit Save at the top right, disabled until something changes; leaving with changes asks first. "Saved" shows for three seconds. Settings save by themselves.
 2.  **Actions:** the main action is primary, with an icon, at the top right of the title. Every other action is secondary. A destructive action never sits in the header: it goes in a Danger Zone, the last panel.
-3.  **Width:** full-width pages for tables, lists and graphs (Factory, Jobs, Projects, Notifications, a project, a job). Centred pages for forms and reading (Settings, node editor, wizards, a project's centred tabs), title and tabs staying full width. Only the recipe editor and Knowledge fill the height.
+3.  **Width:** full-width pages for tables, lists and graphs (Factory, Jobs, Projects, Notifications, a project, a job). Centred pages for forms and reading (Settings, node editor, wizards, a project's centred tabs), title and tabs staying full width. Only the workflow editor and Knowledge fill the height.
 4.  **One place:** each setting changes on one page; others show it read-only with a link.
 5.  **Form pages:** a stack of titled panels with a one-line description. A read-only detail can be a chip by the title. Two or three short choices use a Segmented control; choices needing explanations use radio buttons.
 
@@ -275,7 +276,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 
 ### Design system
 
-*   Every control and visual component lives in `packages/app/src/renderer/ds/`; a screen only composes them. Screen CSS only places elements and never sets colour, font, spacing or border; `pnpm lint` fails otherwise. The recipe canvas is the one page-specific drawing surface.
+*   Every control and visual component lives in `packages/app/src/renderer/ds/`; a screen only composes them. Screen CSS only places elements and never sets colour, font, spacing or border; `pnpm lint` fails otherwise. The workflow canvas is the one page-specific drawing surface.
 *   The Showcase (menu item, or `pnpm showcase` in a browser) is the reference for people and agents: rules, tokens, icons, every component, and a theme preview. No page may contain a component, variant or pattern missing from the Showcase. A UI change starts in `ds/` and the Showcase, in the same commit.
 *   One component per kind: `Button` (`variant="link"` for links), `List`, `Chip`, `Card`, `Section`, `ReadOnlyField`, `Dialog`, `EmptyState`, `Alert`, `Table` or `TextTable`, `Details`, `PasswordField`. No native buttons or inputs. Selects and comboboxes look the same; a select's menu opens below the field, or above when there is no room.
 *   Labels sit above their control through the field layout. A colour is chosen with the colour picker from the 18 hues.
@@ -325,7 +326,7 @@ The first matching row wins.
 *   The chat is always on the right, never a page of its own, so the user asks about what is open.
 *   Every shown value comes from engine state, an artifact, a saved definition or a deterministic computation; a missing value is shown as missing, never filled by an LLM.
 *   Job lists have no model or harness columns; those belong to node runs.
-*   Stacked jobs are indented trees; graphs show recipes only.
+*   Stacked jobs are indented trees; graphs show workflows only.
 *   Closing the window keeps jobs running; Quit confirms with the number of jobs it interrupts; after a restart Factory offers "Play interrupted jobs".
 *   A decision approves the snapshot the user saw, by its hash; a changed item cannot be approved.
 *   Delete of a job or project is local and confirms; Stop does not.
@@ -335,7 +336,7 @@ The first matching row wins.
 | Option | Reason |
 |---|---|
 | Chat as the home screen | The home must show what needs the user. |
-| Chat on its own page | Asking about the open job or recipe needs the chat next to it. |
+| Chat on its own page | Asking about the open job or workflow needs the chat next to it. |
 | shadcn/ui and Tailwind | Themes must be CSS variable tokens with plain CSS Modules. |
 | A separate graph of stacked jobs | A job has one parent, so indented rows show stacks. |
 | Automatic layout only | Positions must stay where the user put them. |
@@ -356,4 +357,4 @@ The first matching row wins.
 
 *   One window, one user, one machine. English only.
 *   "Merged" is shown only for succeeded jobs with children.
-*   Recipe positions live only in the recipe file; a recipe without `layout` is laid out automatically once.
+*   Workflow positions live only in the recipe file; a workflow without `layout` is laid out automatically once.

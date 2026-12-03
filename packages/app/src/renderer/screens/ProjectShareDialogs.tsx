@@ -41,7 +41,7 @@ export function ProjectImportDialog({ onClose, onImported }: { onClose(): void; 
   if (imported) return (
     <Dialog open onOpenChange={(open) => { if (!open) onImported(imported.id); }} title="Project imported" width={600}
       footer={<Button variant="primary" onClick={() => onImported(imported.id)}>Open project</Button>}>
-      <Alert tone="accent">These templates differ from the archive. The project uses the versions already in Templates.</Alert>
+      <Alert tone="accent">These definitions differ from the archive. The project uses the versions already in Nodes and Workflows.</Alert>
       <ul>{imported.differences.map((path) => <li key={path}>{path}</li>)}</ul>
     </Dialog>
   );

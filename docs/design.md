@@ -88,7 +88,6 @@ None offers together: several providers in one pipeline through their own harnes
 *   **More connectors:** Antigravity and other ACP harnesses each need a connector file, a reader and recorded fixtures, with no engine change.
 *   **Notification channel** outside the app.
 *   **Nodes:** discovering routine checks (clippy, typecheck, tests) from the repository.
-*   **Templates:** a recipe catalogue with nodes browsed only in the recipe editor.
 
 ## Product interface
 

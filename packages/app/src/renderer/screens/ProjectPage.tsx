@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { accountEnabled, accountLabel, activeJiraAccountLabel, appName, forgeHost } from "@pecore/schemas";
 import type { DefinitionEntry, ForgeAccount, Project, ProjectForgeView, ProjectView, TrackerProvider } from "@pecore/schemas";
 import { ProjectManagerSettings } from "./Agents";
@@ -34,9 +34,9 @@ import { ProjectExportDialog } from "./ProjectShareDialogs";
 
 const pageSize: number = 100;
 
-function Recipes({ id }: { id: string }) {
+function Workflows({ id }: { id: string }) {
   const connected: boolean = useConnected();
-  const { search: recipesSearch } = useLocation();
+  const recipesSearch: string = "?tab=workflows";
   const icons = useDefinitionIcons();
   const dir: string = `projects/${id}/recipes`;
   const templatesDir: string = "templates/recipes";
@@ -65,8 +65,8 @@ function Recipes({ id }: { id: string }) {
     <Stack>
       <ErrorText error={entries.error ?? available.error} />
       {entries.loading && !entries.data ? <Spinner /> :
-        files.length === 0 && !entries.error ? <EmptyState title="No recipes selected" /> : (
-          <Card padded><ItemList label="Recipes">{files.slice(start, start + pageSize).map(({ path, value, errors }) => {
+        files.length === 0 && !entries.error ? <EmptyState title="No workflows selected" /> : (
+          <Card padded><ItemList label="Workflows">{files.slice(start, start + pageSize).map(({ path, value, errors }) => {
             const name: string = string(object(value).name);
             const title: string = definitionTitle(name, object(value).title);
             return <Item key={path} leading={<DefinitionIcon icons={icons.data} type="recipe" name={name} selected={string(object(value).icon)} size="sm" />}
@@ -81,7 +81,7 @@ function Recipes({ id }: { id: string }) {
       </Inline>}
       <FieldRow fields={1} action={<Button disabled={!connected || add.busy || !name} onClick={() => void add.run()}>Add to project</Button>}>
         <Select
-          label="Add from templates"
+          label="Add from catalog"
           value={name || null}
           disabled={!connected || add.busy || templates.length === 0}
           onValueChange={(v) => setName(v ?? "")}
@@ -89,7 +89,7 @@ function Recipes({ id }: { id: string }) {
             const template: string = path.slice(templatesDir.length + 1, -5);
             return { value: template, label: definitionTitle(template, object(value).title) };
           })}
-          placeholder="Choose a template"
+          placeholder="Choose a workflow"
         />
       </FieldRow>
       <ErrorText error={add.error ?? remove.error} />
@@ -216,7 +216,7 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
           </Columns>}
           {value.remote && <ErrorText error={accounts.error} />}
           {value.remote && accounts.data && forgeAccounts.length === 0 && <Alert tone="warning">No Git hosting account yet. Use Log in on this project page for the repository's host.</Alert>}
-          {repo && (value.remote ? value.url.trim() !== repo.url : true) && <Alert tone="accent">Changing the remote keeps your local files and the old repository. Review the project's recipes for the new setup.</Alert>}
+          {repo && (value.remote ? value.url.trim() !== repo.url : true) && <Alert tone="accent">Changing the remote keeps your local files and the old repository. Review the project's workflows for the new setup.</Alert>}
           <Select label="Tracker account" value={value.tracker} disabled={disabled}
             description="Used by the Project Manager and by Agent nodes set to Project account."
             options={[{ value: "project.account", label: "Use repository account" }, ...trackerAccounts,
@@ -366,7 +366,7 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
   return (
     <form id="project-variables" onSubmit={(event) => { event.preventDefault(); if (dirty && !disabled) void save.run(); }}>
       <Stack>
-      <Section plain title="Project variables" description={<>Here you declare variables that every node of a recipe can use, such as a folder or a port. Write <code>{"{project.vars.port}"}</code> in a recipe and the job uses this project's <code>port</code>. These are not environment variables (<code>.env</code>).</>}>
+      <Section plain title="Project variables" description={<>Here you declare variables that every node of a workflow can use, such as a folder or a port. Write <code>{"{project.vars.port}"}</code> in a workflow and the job uses this project's <code>port</code>. These are not environment variables (<code>.env</code>).</>}>
         <VariableTable label="Project variables" keyLabel="Name" rows={rows} disabled={disabled} onChange={set} />
       </Section>
       <ErrorText error={save.error ?? file.error} />
@@ -409,8 +409,8 @@ function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
         <TextField label="Title" required autoFocus value={title} onValueChange={setTitle} disabled={disabled} placeholder="e.g. Add dark mode" />
         <TextArea label="What to do" required value={text} onValueChange={setText} disabled={disabled} placeholder="Describe the change, as in a ticket." />
         {recipes.data && names.length === 0
-          ? <Alert tone="warning">This project has no recipes. Add one in the Recipes tab.</Alert>
-          : <Select label="Recipe" value={recipe} onValueChange={setChosen} disabled={disabled || names.length < 2} options={recipeOptions} />}
+          ? <Alert tone="warning">This project has no workflows. Add one in the Workflows tab.</Alert>
+          : <Select label="Workflow" value={recipe} onValueChange={setChosen} disabled={disabled || names.length < 2} options={recipeOptions} />}
         <ErrorText error={recipes.error ?? create.error} />
         </Stack>
       </form>
@@ -440,7 +440,7 @@ function ProjectDetails({ id }: { id: string }) {
   const navigate = useNavigate();
   const [query] = useSearchParams();
   const tab: string | null = query.get("tab");
-  const [activeTab, setActiveTab] = useViewState("project.tab", tab === "recipes" || tab === "variables" || tab === "knowledge" || tab === "project-manager" ? tab : "jobs");
+  const [activeTab, setActiveTab] = useViewState("project.tab", tab === "workflows" || tab === "variables" || tab === "knowledge" || tab === "project-manager" ? tab : "jobs");
   const [deleting, setDeleting] = useState<boolean>(false);
   const [confirmName, setConfirmName] = useState<string>("");
   const [exporting, setExporting] = useState<boolean>(false);
@@ -506,7 +506,7 @@ function ProjectDetails({ id }: { id: string }) {
                 ),
               },
               { value: "variables", label: "Variables", content: <PageContent><Card padded><ProjectVariables id={id} onSaved={data.reload} /></Card></PageContent> },
-              { value: "recipes", label: "Recipes", content: <PageContent><Card padded><Recipes id={id} /></Card></PageContent> },
+              { value: "workflows", label: "Workflows", content: <PageContent><Card padded><Workflows id={id} /></Card></PageContent> },
               { value: "knowledge", label: "Knowledge", content: <KnowledgeBase id={id} /> },
               { value: "project-manager", label: "PM", content: <PageContent><ProjectManagerSettings project={id} /></PageContent> },
             ]}
