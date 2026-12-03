@@ -5,7 +5,7 @@
 - `dev` is the default and shared development branch. Start each task from the latest `dev` and merge back into it.
 - `prod` holds the code approved for release. A release is a pull request from `dev` to `prod`.
 - One branch per fix, improvement or feature, named `<type>/<short-description>` in lowercase with hyphens, with the issue number first when there is one (`fix/185-protected-logins`).
-- Parallel work uses its own Git worktree outside the repository folder (`../pecore-<name>`), because `pnpm dev` restarts the app when files inside the repository change.
+- Create Git worktrees for parallel development under `~/Projects/workdirs`, for example `~/Projects/workdirs/pecore-<name>`.
 
 | Type | Use | Example |
 | --- | --- | --- |

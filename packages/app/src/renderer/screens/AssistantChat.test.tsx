@@ -711,7 +711,7 @@ it("tints left-aligned bubbles with the speaker colour and keeps their text read
 
 it("uses one tinted avatar style for Project Managers and the Assistant", () => {
   expect(avatarStyles).toMatch(/\.avatar \{[^}]*background: color-mix\(in srgb, var\(--pm\) 14%, transparent\);/s);
-  expect(avatarStyles).toMatch(/\.avatar \{[^}]*color: var\(--pm\);/s);
+  expect(avatarStyles).toMatch(/\.avatar \{[^}]*color: color-mix\(in srgb, var\(--pm\) 50%, var\(--text\)\);/s);
   expect(avatarStyles).not.toMatch(/\.avatar \{[^}]*border:/s);
   expect(avatarStyles).not.toMatch(/\.avatar \{[^}]*box-shadow:/s);
 });

@@ -35,6 +35,7 @@ When creating or changing UI components, styles, layouts, or interactions, follo
 
 ## Working Rules
 
+- **Development worktrees:** create them under `~/Projects/workdirs`.
 - **Fix the cause:** find why the problem happens before changing code. If the same pattern exists elsewhere, fix the shared code, not one copy.
 - **No regressions:** before finishing, list every page, component, caller and test the change touches and check each still works. Never weaken or delete a test to make it pass.
 - **Stay in scope:** change only what the issue asks; report other problems instead of fixing them.
