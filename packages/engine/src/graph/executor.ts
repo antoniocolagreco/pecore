@@ -638,7 +638,7 @@ export class JobExecutor {
       { jobId: job.id, type: "job.state_changed", payload: { state: "waiting", reason: "human" } },
     ]);
     this.ctx.changed(job.id);
-    this.ctx.notify({ kind: "needs-user", title: job.title, body, jobId: job.id });
+    if (item.kind !== "agent-question") this.ctx.notify({ kind: "needs-user", title: job.title, body, jobId: job.id });
     return itemId;
   }
 

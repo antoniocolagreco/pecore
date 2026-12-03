@@ -141,6 +141,7 @@ export const EventBody = z.discriminatedUnion("type", [
     "queue.added",
     z.object({ itemId: z.string(), kind: QueueKind, subject: z.unknown(), subjectHash: z.string(), choices: z.array(z.string()) }),
   ),
+  ev("queue.escalated", z.object({ itemId: z.string() })),
   ev(
     "queue.resolved",
     z.object({ itemId: z.string(), state: z.enum(["resolved", "cancelled"]), choice: z.string().nullable(), note: z.string().nullable() }),

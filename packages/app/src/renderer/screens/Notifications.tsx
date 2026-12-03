@@ -1,7 +1,7 @@
 import { appName } from "@pecore/schemas";
 import { useEffect } from "react";
 import { Link, useParams } from "react-router";
-import type { NotificationView, ProjectView, QueueItemView } from "@pecore/schemas";
+import type { NotificationView, PendingQuestionView, ProjectView, QueueItemView } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
@@ -43,17 +43,25 @@ export function Notifications() {
   const { id } = useParams();
   const connected: boolean = useConnected();
   const queue = useData(() => call("listQueue", { query: { state: "open" } }), [], (m) => m.type === "queue.updated");
+  const questions = useData(() => call("listQuestions"), [], (m) => m.type === "queue.updated" || m.type === "chat.changed");
   const notifications = useData(() => call("listNotifications"), [], (m) => m.type === "notify");
   const projects = useData(() => call("listProjects"), [], (m) => m.type === "project.updated" || m.type === "definition.changed");
   const jobs = useData(() => call("listJobs", { query: {} }), [], (m) => m.type === "job.updated" || m.type === "project.updated");
   const names: Map<string, string> = new Map(projects.data?.map((entry) => [entry.id, entry.project?.name ?? entry.id]));
   const titles: Map<string, string> = new Map(jobs.data?.map((job) => [job.id, job.title]));
-  const items: QueueItemView[] = (queue.data ?? []).filter((item) => item.kind !== "agent-question")
-    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  const items: QueueItemView[] = (queue.data ?? []).filter((item) => item.kind !== "agent-question");
+  const decisions = [
+    ...items.map((item) => ({ kind: "item" as const, createdAt: item.createdAt, id: item.id, item })),
+    ...(questions.data ?? []).map((question) => ({ kind: "question" as const, createdAt: question.createdAt, id: question.id, question })),
+  ].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   const log: NotificationView[] = notifications.data ?? [];
   const unseen: boolean = log.some(({ seen }) => !seen);
-  const jobTitle = (item: QueueItemView): string | null => item.jobId ? titles.get(item.jobId) ?? (item.jobId === "project-setup" ? "Project setup" : item.jobId) : null;
-  const loading: boolean = (queue.loading && !queue.data) || (notifications.loading && !notifications.data);
+  const jobTitle = (jobId: string | null): string | null => jobId ? titles.get(jobId) ?? (jobId === "project-setup" ? "Project setup" : jobId) : null;
+  const questionLink = (question: PendingQuestionView): string => {
+    const parameter: string = question.kind === "pm-question" ? "chatAction" : "chatQuestion";
+    return `/projects/${encodeURIComponent(question.projectId)}?${parameter}=${encodeURIComponent(question.id)}`;
+  };
+  const loading: boolean = (queue.loading && !queue.data) || (questions.loading && !questions.data) || (notifications.loading && !notifications.data);
 
   useEffect(() => {
     if (connected && unseen) void call("markNotificationsSeen");
@@ -61,8 +69,8 @@ export function Notifications() {
 
   return (
     <Page title="Notifications">
-      <ErrorText error={queue.error ?? notifications.error ?? projects.error ?? jobs.error} />
-      {!loading && items.length === 0 && log.length === 0 && !id ? (
+      <ErrorText error={queue.error ?? questions.error ?? notifications.error ?? projects.error ?? jobs.error} />
+      {!loading && decisions.length === 0 && log.length === 0 && !id ? (
         <Card padded>
           <EmptyState icon={<BellIcon size="md" />} title="Nothing new">
             Decisions you need to make and updates from {appName} show up here.
@@ -73,10 +81,14 @@ export function Notifications() {
           <Card padded={false}>
             <NavList label="Notifications">
               {loading && [0, 1, 2].map((i) => <NavItem key={i} link={null} title={<Skeleton width="50%" />} detail={<Skeleton width="80%" height={10} />} />)}
-              {items.map((item) => (
-                <NavItem key={item.id} link={connected ? <Link to={`/notifications/${item.id}`} /> : null} current={item.id === id}
-                  marker={<NavMarker label="Needs you" />} title={queueKindLabel[item.kind]} aside={duration(Date.now() - item.createdAt)}
-                  detail={<>{names.get(item.projectId) ?? item.projectId}{jobTitle(item) && ` · ${jobTitle(item)}`}</>} />
+              {decisions.map((entry) => entry.kind === "item" ? (
+                <NavItem key={entry.id} link={connected ? <Link to={`/notifications/${entry.id}`} /> : null} current={entry.id === id}
+                  marker={<NavMarker label="Needs you" />} title={queueKindLabel[entry.item.kind]} aside={duration(Date.now() - entry.item.createdAt)}
+                  detail={<>{names.get(entry.item.projectId) ?? entry.item.projectId}{jobTitle(entry.item.jobId) && ` · ${jobTitle(entry.item.jobId)}`}</>} />
+              ) : (
+                <NavItem key={entry.id} link={connected ? <Link to={questionLink(entry.question)} /> : null}
+                  marker={<NavMarker label="Needs you" />} title={entry.question.text} aside={duration(Date.now() - entry.question.createdAt)}
+                  detail={<>{names.get(entry.question.projectId) ?? entry.question.projectId}{jobTitle(entry.question.jobId) && ` · ${jobTitle(entry.question.jobId)}`} · {entry.question.kind === "pm-question" ? "Project Manager" : "Agent question"}</>} />
               ))}
               {log.map((n) => <NotificationRow key={n.id} notification={n} to={notificationLink(n, projects.data)} current={!!id && n.target?.item === id}
                 connected={connected} reload={notifications.reload} />)}

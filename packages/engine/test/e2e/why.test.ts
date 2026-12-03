@@ -76,7 +76,7 @@ describe("why (G13): one blocking reason per waiting reason, through GET /jobs/:
         { jobId: id, type: "job.state_changed", payload: { state: "waiting", reason: "human" } },
       ]);
       const why = await call("whyJob", { params: { id } });
-      expect(why.reasons[0]?.text).toContain(`Node ask waits for your ${humanInterface === "decision" ? "decision" : "review"} in the Inbox`);
+      expect(why.reasons[0]?.text).toContain(`Node ask waits for your ${humanInterface === "decision" ? "decision" : "review"} in Notifications`);
     }
     await close();
   });

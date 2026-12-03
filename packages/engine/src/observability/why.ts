@@ -1,4 +1,4 @@
-import type { WhyReason, WhyView } from "@pecore/schemas";
+import type { QueueKind, WhyReason, WhyView } from "@pecore/schemas";
 import type { JobRow, ProjectContext } from "../graph/executor";
 
 type WaitingRun = {
@@ -14,6 +14,7 @@ const reason = (r: Partial<WhyReason> & Pick<WhyReason, "reason" | "text">): Why
   nodeRunId: null,
   until: null,
   queueItemId: null,
+  queueKind: null,
   account: null,
   jobId: null,
   ...r,
@@ -52,9 +53,9 @@ function runReason(ctx: ProjectContext, r: WaitingRun): WhyReason {
     case "rate_limit":
       return reason({ ...base, account, reason: "rate_limit", text: `Node ${n} waits for the rate limit of account ${account ?? "?"}` });
     case "human": {
-      const item = ctx.db.db.prepare("SELECT kind, subject ->> '$.interface' AS human_interface FROM human_queue WHERE id = ?").get(r.queue_item_id) as { kind: string; human_interface: string | null } | undefined;
+      const item = ctx.db.db.prepare("SELECT kind, subject ->> '$.interface' AS human_interface FROM human_queue WHERE id = ?").get(r.queue_item_id) as { kind: QueueKind; human_interface: string | null } | undefined;
       const response: string = item?.kind === "agent-question" ? "answer" : item?.human_interface === "decision" ? "decision" : "review";
-      return reason({ ...base, reason: "human", text: `Node ${n} waits for your ${response} in the Inbox` });
+      return reason({ ...base, queueKind: item?.kind ?? null, reason: "human", text: `Node ${n} waits for your ${response} in Notifications` });
     }
     case "services":
       return reason({ ...base, reason: "services", text: `Node ${n} waits for the job's services to be healthy` });

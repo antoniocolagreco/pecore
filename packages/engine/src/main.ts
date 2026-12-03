@@ -5,10 +5,10 @@ import { cpus, homedir } from "node:os";
 import { join } from "node:path";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
-import { appName, assistantAgentId, BuiltInHarness, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, Hue, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
+import { appName, assistantAgentId, BuiltInHarness, ChatForm, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, Hue, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
 import { connectedProvidersResult, offeredModels, readQuota, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
-import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, UsageAccount, UsageHarness, UsageView, WhyView } from "@pecore/schemas";
+import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, PendingQuestionView, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, UsageAccount, UsageHarness, UsageView, WhyView } from "@pecore/schemas";
 import type { AccountDiscovery } from "@pecore/schemas";
 import { HttpError } from "./api/server";
 import type { CompleteProjectImportBody, ExportProjectBody, ExportProjectResult, ImportProjectBody, ImportProjectPreview, ImportProjectResult } from "@pecore/schemas";
@@ -185,6 +185,7 @@ export class Engine extends EventEmitter {
       if (creation) this.creating.set(id, { step: creation.step, error: "the app quit during project creation" });
     }
     for (const { executor } of this.projects.values()) await executor.recoverAfterRestart();
+    this.escalateOpenQuestions();
     for (const { ctx } of this.projects.values()) await resumeOrders(ctx);
     if (this.settings.servicesRuntime !== null && this.projects.size > 0) {
       const live = (jobId: string) => [...this.projects.values()].some(({ executor }) => executor.jobs().some((j) => j.id === jobId && !isFinal(j.state)));
@@ -1140,7 +1141,61 @@ export class Engine extends EventEmitter {
 
   notificationCount(): number {
     const open: number = [...this.projects.values()].reduce((n, { ctx }) => n + (ctx.db.db.prepare("SELECT COUNT(*) AS n FROM human_queue WHERE state = 'open' AND kind != 'agent-question'").get() as { n: number }).n, 0);
-    return open + this.chats.unseenNotifications();
+    return open + this.pendingQuestions().length + this.chats.unseenNotifications();
+  }
+
+  pendingQuestions(): PendingQuestionView[] {
+    const out: PendingQuestionView[] = [];
+    for (const [projectId, { ctx }] of this.projects) {
+      const rows = ctx.db.db.prepare("SELECT id, job_id, subject, created_at FROM human_queue WHERE kind = 'agent-question' AND state = 'open' AND escalated_at IS NOT NULL").all() as {
+        id: string; job_id: string | null; subject: string; created_at: number;
+      }[];
+      for (const row of rows) {
+        const subject = JSON.parse(row.subject) as { question?: unknown };
+        if (typeof subject.question !== "string" || !subject.question.trim()) continue;
+        out.push({ id: row.id, projectId, jobId: row.job_id, kind: "agent-question", text: subject.question, createdAt: row.created_at });
+      }
+    }
+    for (const chat of this.chats.chats()) {
+      if (!chat.project || !this.projects.has(chat.project)) continue;
+      for (const action of this.chats.actions(chat.id)) {
+        if (action.tool !== "ask_user") continue;
+        const target = action.target as { state?: unknown; form?: unknown } | null;
+        if (target?.state !== "awaiting_answer") continue;
+        const form = ChatForm.safeParse(target.form);
+        if (!form.success) continue;
+        out.push({
+          id: action.id, projectId: chat.project, jobId: null, kind: "pm-question",
+          text: form.data.questions.map(({ prompt }) => prompt).join(" · "), createdAt: action.createdAt,
+        });
+      }
+    }
+    return out.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }
+
+  escalateQuestion(project: string, itemId: string, notify = true): boolean {
+    const p = this.projects.get(project);
+    if (!p) return false;
+    const row = p.ctx.db.db.prepare("SELECT job_id, kind, state, subject, escalated_at FROM human_queue WHERE id = ?").get(itemId) as {
+      job_id: string | null; kind: string; state: string; subject: string; escalated_at: number | null;
+    } | undefined;
+    if (!row || row.kind !== "agent-question" || row.state !== "open" || row.escalated_at !== null) return false;
+    p.ctx.db.append([{ jobId: row.job_id, type: "queue.escalated", payload: { itemId } }]);
+    if (notify) {
+      const job = row.job_id ? p.ctx.db.db.prepare("SELECT title FROM jobs WHERE id = ?").get(row.job_id) as { title: string } | undefined : undefined;
+      const subject = JSON.parse(row.subject) as { question?: unknown; node?: unknown };
+      const question: string = typeof subject.question === "string" ? subject.question : "An agent has a question.";
+      const node: string | null = typeof subject.node === "string" ? subject.node : null;
+      this.alert({ kind: "needs-user", title: job?.title ?? "Agent question", body: node ? `${node}: ${question}` : question });
+    }
+    return true;
+  }
+
+  private escalateOpenQuestions(): void {
+    for (const [projectId, { ctx }] of this.projects) {
+      const rows = ctx.db.db.prepare("SELECT id FROM human_queue WHERE kind = 'agent-question' AND state = 'open' AND escalated_at IS NULL").all() as { id: string }[];
+      for (const row of rows) this.escalateQuestion(projectId, row.id, false);
+    }
   }
 
   notifications(): Notification[] {
@@ -1149,6 +1204,10 @@ export class Engine extends EventEmitter {
 
   notify(n: { kind: string; title: string; body: string; target?: NotificationTarget }): void {
     this.chats.addNotification(n);
+    this.alert(n);
+  }
+
+  private alert(n: { kind: string; title: string; body: string }): void {
     this.emit("notify", { kind: n.kind, title: n.title, body: n.body });
     this.live({ type: "notify", kind: n.kind, title: n.title, body: n.body });
   }

@@ -30,7 +30,7 @@ PE/CORE runs many jobs at once, each through a workflow graph of agents, checks,
 ## Terms
 
 *   **Factory:** the home screen, a summary dashboard.
-*   **Notifications:** the items to decide (open `human_queue` rows, except `agent-question`, answered in chat) and the notification log. Its counter counts items to decide plus unseen notifications.
+*   **Notifications:** the items to decide (open `human_queue` rows except a job agent's question until the Project Manager escalates it, plus the Project Manager's own waiting questions) and the notification log. Its counter counts items to decide plus unseen notifications.
 *   **Workflow:** a recipe template as the desktop app calls it. The engine, API, project files and CLI still use "recipe".
 *   Agents, the Assistant and Project Managers use the app user's harness logins.
 *   **Check node:** a node named in another node's `requires`.
@@ -113,8 +113,9 @@ Each control has a tooltip saying what it does.
 
 ## Notifications
 
-*   One list for all projects. First the items to decide, oldest first, with a dot: kind, project, job, age. Then the notification log, newest first: title, text, age; a row opens its job or item, and its trash button deletes it. Opening the page marks notifications seen. Empty: "Nothing new".
-*   The detail pane appears only for an open item to decide. It renders the item's `subject` snapshot, never a file read at decision time, and sends the decision with its sha256. If the item is resolved or cancelled meanwhile (for example by a base change), the detail locks and links to the new item, if any.
+*   One list for all projects. First the items to decide, oldest first, with a dot: kind, project, job when there is one, age. Then the notification log, newest first: title, text, age; a row opens its job or item, and its trash button deletes it. Opening the page marks notifications seen. Empty: "Nothing new".
+*   A Project Manager question shows its question and opens the Project Manager chat at it. It stays in the list until answered, skipped or no longer needed. A job agent's question appears only after the Project Manager leaves it for the user; a question the Project Manager answers adds no item and sends no alert.
+*   The detail pane appears only for an open queue item to decide. It renders the item's `subject` snapshot, never a file read at decision time, and sends the decision with its sha256. If the item is resolved or cancelled meanwhile (for example by a base change), the detail locks and links to the new item, if any.
 *   **Human review:** the title is the node's interface (Decision, Code review, Report review), each its own component. Code review shows the diff with risky hunks first; the user comments on lines, and Request changes sends all comments and an optional note as one code review. Report review shows the selected outputs. Decision shows the read outputs. One button per outcome, and a note field when an outcome takes a note.
 *   **Round limit:** shows which edge reached its limit; allow one more round or end the job.
 *   **Comment to post:** project, ticket and the exact text proposed by the Project Manager, with Post and Reject.
@@ -150,7 +151,7 @@ Each control has a tooltip saying what it does.
 *   An action that changes a remote shows a card with its inputs, account and target; Approve runs it once, Reject dismisses it. Reads run directly.
 *   "Change project" lists each change as "old → new" with Confirm and Reject. A deletion card shows the project, folder and what is removed; a project with no remote also asks for its name to be typed.
 *   Choices from an agent are a form card: radio buttons, checkboxes, short text, "Other" on every choice question, and a "Recommended" badge. Send posts the answers as the user's message. A skipped form shows "Not answered".
-*   A job agent's question appears in the Project Manager's chat as "Agent question" with a link to the job. The Project Manager answers when the project's knowledge, workflows or ticket decide it; otherwise the question waits in Notifications.
+*   A job agent's question appears in the Project Manager's chat as "Agent question" with a link to the job. The Project Manager answers when the project's knowledge, workflows or ticket decide it; otherwise the question becomes one item in Notifications and the job waits for the user's answer.
 *   The Assistant and the Project Manager read tickets, Confluence, Jira, Linear, GitHub and GitLab links on the connected accounts without a card, choosing the account the link names, else the project's tracker account, else the only one that fits. A ticket link, web pages and files sent together become one job request.
 
 ### Compaction
@@ -310,7 +311,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 | Failed | `failed`, with its reason | failed |
 | Stopped | `stopped` | inactive |
 
-Needs you opens: for `human`, `confirmation`, `round_limit` the item to decide (an `agent-question` opens its chat); for `auth` the account, or Settings > Accounts for a harness login; for `parent_failed` the parent job. The Notifications counter counts items, not jobs.
+Needs you opens: for `human`, `confirmation`, `round_limit` the item to decide (an escalated `agent-question` opens its Project Manager chat); for `auth` the account, or Settings > Accounts for a harness login; for `parent_failed` the parent job. The Notifications counter counts items, not jobs.
 
 ## Node run states
 

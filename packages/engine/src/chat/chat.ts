@@ -85,8 +85,8 @@ const ExportProposal = ProjectExportOptions.extend({
   findings: ExportFinding.array(),
 });
 
-function messageView({ id, role, text, context, createdAt, state, error, replyTo, sender }: ChatTurn): ChatMessageView {
-  return { id, role, text, context, createdAt, state, error, replyTo, ...(sender ? { sender } : {}) };
+function messageView({ id, role, text, context, createdAt, state, error, replyTo, sender, orderId }: ChatTurn): ChatMessageView {
+  return { id, role, text, context, createdAt, state, error, replyTo, ...(sender ? { sender } : {}), ...(sender === "job" ? { questionId: orderId } : {}) };
 }
 
 function attachmentName({ id, path }: ChatAttachment): string {
@@ -476,7 +476,7 @@ export class AgentChats {
   }
 
   askPm(project: string, itemId: string): void {
-    if (this.closed || !this.configuration(project)) return;
+    if (this.closed) return;
     const ctx = this.engine.projects.get(project)?.ctx;
     const item = ctx?.db.db.prepare("SELECT job_id AS jobId, subject, subject_hash AS hash FROM human_queue WHERE id = ? AND kind = 'agent-question' AND state = 'open'").get(itemId) as { jobId: string; subject: string; hash: string } | undefined;
     if (!item) return;
@@ -723,6 +723,12 @@ export class AgentChats {
     this.live({ type: "chat.changed", project: this.project(chatId) });
   }
 
+  private questionTurnEnded(message: ChatTurn): void {
+    if (message.sender !== "job") return;
+    const project: string | null = this.project(message.chatId);
+    if (project) this.engine.escalateQuestion(project, message.orderId);
+  }
+
   private async streamReply(session: Session, active: ActiveTurn): Promise<void> {
     const { id, chatId } = active.message;
     for await (const event of session.events) {
@@ -842,6 +848,7 @@ export class AgentChats {
       })();
       active.reply = null;
       this.changed(chatId);
+      this.questionTurnEnded(message);
       if (message.sender === "assistant") this.changed(assistantChat);
       this.compactLater(chatId);
       const firstLine: string = result.text.trim().split("\n")[0]!.slice(0, 120);
@@ -860,6 +867,7 @@ export class AgentChats {
         })();
         this.changed(chatId);
         if (message.sender === "assistant") this.changed(assistantChat);
+        this.questionTurnEnded(message);
       }
     } finally {
       active.accepting = false;

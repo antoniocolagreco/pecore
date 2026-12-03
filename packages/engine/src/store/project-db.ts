@@ -224,6 +224,9 @@ export class ProjectDb {
         );
         return;
       }
+      case "queue.escalated":
+        run("UPDATE human_queue SET escalated_at = @at WHERE id = @id", { id: e.payload.itemId, at });
+        return;
       case "queue.resolved":
         run("UPDATE human_queue SET state = @state, choice = @choice, note = @note, resolved_at = @at WHERE id = @id", {
           id: e.payload.itemId,
