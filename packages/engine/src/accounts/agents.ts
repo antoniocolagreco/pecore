@@ -68,13 +68,18 @@ async function assertNoSymlink(path: string): Promise<void> {
 async function ensurePrivateDir(path: string): Promise<void> {
   const parent: string = dirname(path);
   if (parent !== path) await ensurePrivateDir(parent);
-  const info = await pathInfo(path);
-  if (info?.isSymbolicLink()) throw new Error(`symlink: ${path}`);
-  if (info) {
-    if (!info.isDirectory()) throw new Error(`not a directory: ${path}`);
-    return;
+  let info = await pathInfo(path);
+  if (!info) {
+    try {
+      await mkdir(path, { mode: 0o700 });
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      info = await lstat(path);
+    }
   }
-  await mkdir(path, { mode: 0o700 });
+  if (info.isSymbolicLink()) throw new Error(`symlink: ${path}`);
+  if (!info.isDirectory()) throw new Error(`not a directory: ${path}`);
 }
 
 async function writeFileAtomic(path: string, content: string): Promise<void> {
