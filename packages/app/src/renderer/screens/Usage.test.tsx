@@ -79,7 +79,10 @@ it("refreshes from the button with the existing logins", async () => {
     throw new Error(`Unexpected route ${route}`);
   });
   renderUsage();
-  await screen.findByText("Claude Code");
+  expect(screen.getByRole("heading", { name: "Usage" })).toBeTruthy();
+  expect(await screen.findByText("Claude Code")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Claude Code" })).toBeNull();
+  expect(screen.queryByText("Anthropic")).toBeNull();
   await waitFor(() => expect(calls("refreshUsage")).toBe(1));
   await waitFor(() => expect(calls("getUsage")).toBe(2));
   await userEvent.setup().click(screen.getByRole("button", { name: /Refresh/ }));

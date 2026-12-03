@@ -12,7 +12,7 @@ import { Button } from "../ds/button";
 import { Item, ItemList } from "../ds/data";
 import { Alert, Badge, Card, EmptyState, ErrorText, Skeleton } from "../ds/feedback";
 import { RefreshIcon, UsageIcon } from "../ds/icons";
-import { Inline, Stack } from "../ds/layout";
+import { Stack } from "../ds/layout";
 import { QuotaWindows } from "../ds/quota";
 import { Text } from "../ds/text";
 
@@ -46,14 +46,14 @@ function unavailableText(account: UsageAccount): string {
   return "Quota unavailable. The provider did not report quota.";
 }
 
-function UsageAccountRow({ account, connector }: { account: UsageAccount; connector: string }) {
+function UsageAccountRow({ account, connector, name }: { account: UsageAccount; connector: string; name: string }) {
   const logo = harnessLogo(connector);
   const staleNote: string | null = account.errorKind === "not_reported" && account.windows.length > 0 && account.readAt !== null
     ? `Last snapshot kept from ${dateTime(account.readAt)}.`
     : null;
   const showWindows: boolean = account.windows.length > 0 || account.errorKind !== "read_failed";
   return <AccountRow
-    name={account.provider}
+    name={name}
     logo={logo}
     badges={<><AccountStateBadge state={accountState(account)} />{quotaBadge(account)}</>}
     detail={accountDetail(account) || undefined}
@@ -96,18 +96,15 @@ export function Usage() {
     <ErrorText error={usage.error ?? refresh.error} />
     {usage.loading && !data && <Stack gap="field">
       {[0, 1].map((index) => <Card key={index} padded>
-        <Stack gap="field">
-          <Skeleton width="30%" height={20} />
-          <ItemList>
-            {[0, 1].map((row) => <Item key={row} leading={<Skeleton width={32} height={32} />}
-              title={<Skeleton width="40%" />} detail={<Skeleton width="65%" />}>
-              <Stack gap="item">
-                <Skeleton width="100%" height={8} />
-                <Skeleton width="80%" />
-              </Stack>
-            </Item>)}
-          </ItemList>
-        </Stack>
+        <ItemList>
+          {[0, 1].map((row) => <Item key={row} leading={<Skeleton width={32} height={32} />}
+            title={<Skeleton width="40%" />} detail={<Skeleton width="65%" />}>
+            <Stack gap="item">
+              <Skeleton width="100%" height={8} />
+              <Skeleton width="80%" />
+            </Stack>
+          </Item>)}
+        </ItemList>
       </Card>)}
     </Stack>}
     {data && data.harnesses.length === 0 && <Card padded>
@@ -117,15 +114,14 @@ export function Usage() {
       </EmptyState>
     </Card>}
     {data && data.harnesses.length > 0 && <Stack gap="field">
-      {data.harnesses.map((harness) => <Card key={harness.connector} title={harness.title} headingLevel={2}>
-        {harness.accounts.length > 0
-          ? <ItemList label={`${harness.title} accounts`}>
-            {harness.accounts.map((account) => <UsageAccountRow key={account.id} account={account} connector={harness.connector} />)}
-          </ItemList>
-          : <Inline justify="between">
-            <Text size="sm" tone="muted">Not connected</Text>
-            <Button size="sm" onClick={() => void navigate("/settings?section=accounts")}>Open AI tools</Button>
-          </Inline>}
+      {data.harnesses.map((harness) => <Card key={harness.connector} padded>
+        <ItemList label={`${harness.title} accounts`}>
+          {harness.accounts.length > 0
+            ? harness.accounts.map((account) => <UsageAccountRow key={account.id} account={account} connector={harness.connector}
+              name={harness.accounts.length === 1 ? harness.title : `${harness.title} · ${account.provider}`} />)
+            : <AccountRow name={harness.title} logo={harnessLogo(harness.connector)} detail="Not connected"
+              actions={<Button size="sm" onClick={() => void navigate("/settings?section=accounts")}>Open AI tools</Button>} />}
+        </ItemList>
       </Card>)}
     </Stack>}
   </Page>;
