@@ -9,20 +9,22 @@ afterEach(cleanup);
 
 function ControlledArtifact({ artifact, content }: { artifact: Pick<Artifact, "type">; content: string }) {
   const [pages, setPages] = useState<Readonly<Record<string, number>>>({});
-  const [collapsedFiles, setCollapsedFiles] = useState<ReadonlySet<number>>(() => new Set<number>());
+  const [collapsedFiles, setCollapsedFiles] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [limit, setLimit] = useState(30);
   return <ArtifactView artifact={artifact} content={content} view="artifact"
-    pages={pages}
-    onPageChange={(list, page) => setPages((current) => ({ ...current, [list]: page }))}
-    collapsedFiles={collapsedFiles}
-    onCollapseChange={(index, collapsed) => setCollapsedFiles((current) => {
-      const next = new Set(current);
-      if (collapsed) next.add(index);
-      else next.delete(index);
-      return next;
-    })}
-    limit={limit}
-    onLimitChange={setLimit} />;
+    state={{
+      pages,
+      onPageChange: (list, page) => setPages((current) => ({ ...current, [list]: page })),
+      collapsedFiles,
+      onCollapseChange: (name, collapsed) => setCollapsedFiles((current) => {
+        const next = new Set(current);
+        if (collapsed) next.add(name);
+        else next.delete(name);
+        return next;
+      }),
+      limit,
+      onLimitChange: setLimit,
+    }} />;
 }
 
 it("keeps a disconnected pull request URL as plain text", () => {

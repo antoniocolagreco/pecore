@@ -66,7 +66,7 @@ export function ArtifactLoader({ artifact, analysis, onComment, scope = "" }: { 
       {file.data && artifactKey(file.data.artifact) === key
         ? <ArtifactView key={artifact.sha256} view={view}
             artifact={artifact} content={file.data.content} analysis={analysisFile.data} linked={connected} onComment={onComment}
-            {...state} />
+            state={state} />
         : file.loading && <ArtifactLoading />}
     </ArtifactStack>
   );

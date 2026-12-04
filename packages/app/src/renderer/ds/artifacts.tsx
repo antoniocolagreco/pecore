@@ -59,9 +59,17 @@ function ArtifactList<T>({ view, pages, onPageChange, items, render }: {
 
 export type ReviewLine = { file: string; line: number };
 
+export type ArtifactViewState = {
+  pages: Readonly<Record<string, number>>;
+  onPageChange(list: string, page: number): void;
+  collapsedFiles: ReadonlySet<string>;
+  onCollapseChange(name: string, collapsed: boolean): void;
+  limit: number;
+  onLimitChange(limit: number): void;
+};
+
 export function ArtifactView({
-  artifact, content, analysis, linked = true, onComment, view = "",
-  pages, onPageChange, collapsedFiles, onCollapseChange, limit, onLimitChange,
+  artifact, content, analysis, linked = true, onComment, view = "", state,
 }: {
   artifact: Pick<Artifact, "type">;
   content: string;
@@ -69,31 +77,25 @@ export function ArtifactView({
   linked?: boolean;
   onComment?: ((line: ReviewLine) => void) | undefined;
   view?: string;
-  pages: Readonly<Record<string, number>>;
-  onPageChange(list: string, page: number): void;
-  collapsedFiles: ReadonlySet<number>;
-  onCollapseChange(index: number, collapsed: boolean): void;
-  limit: number;
-  onLimitChange(limit: number): void;
+  state: ArtifactViewState;
 }) {
   switch (artifact.type) {
     case "diff":
-      return <DiffView content={content} risk={analysis} onComment={onComment}
-        collapsedFiles={collapsedFiles} onCollapseChange={onCollapseChange} limit={limit} onLimitChange={onLimitChange} />;
+      return <DiffView content={content} risk={analysis} onComment={onComment} state={state} />;
     case "spec": {
       const spec = SpecArtifact.safeParse(json(content));
       if (!spec.success) return <Plain content={content} />;
-      return <><h3>{spec.data.feature}</h3><ArtifactList view={view} pages={pages} onPageChange={onPageChange} items={spec.data.scenarios} render={({ name, given, when, then, examples }, index) => <>
+      return <><h3>{spec.data.feature}</h3><ArtifactList view={view} pages={state.pages} onPageChange={state.onPageChange} items={spec.data.scenarios} render={({ name, given, when, then, examples }, index) => <>
         <strong>{name}</strong>
         <p>Given {given.join(" · ")}</p><p>When {when}</p><p>Then {then.join(" · ")}</p>
-        {examples && <ArtifactList view={`${view}:examples:${index}`} pages={pages} onPageChange={onPageChange} items={examples} render={(example) => <>{Object.entries(example).map(([key, value]) => `${key} = ${value}`).join(" · ")}</>} />}
+        {examples && <ArtifactList view={`${view}:examples:${index}`} pages={state.pages} onPageChange={state.onPageChange} items={examples} render={(example) => <>{Object.entries(example).map(([key, value]) => `${key} = ${value}`).join(" · ")}</>} />}
       </>} /></>;
     }
     case "code_review": {
       const review = CodeReviewArtifact.safeParse(json(content));
       return review.success ? <>
         <Markdown linked={linked}>{review.data.body}</Markdown>
-        <ArtifactList view={view} pages={pages} onPageChange={onPageChange} items={review.data.comments} render={({ file, line, hunk, text }) => (
+        <ArtifactList view={view} pages={state.pages} onPageChange={state.onPageChange} items={review.data.comments} render={({ file, line, hunk, text }) => (
           <><code>{line === undefined ? `${file} · Hunk ${(hunk ?? 0) + 1}` : `${file}:${line}`}</code><Markdown linked={linked}>{text}</Markdown></>
         )} />
       </> : <Plain content={content} />;
@@ -102,7 +104,7 @@ export function ArtifactView({
       const result = CodeAnalysisArtifact.safeParse(json(content));
       return result.success ? <>
         <Markdown linked={linked}>{result.data.summary}</Markdown>
-        <ArtifactList view={view} pages={pages} onPageChange={onPageChange} items={result.data.hunks} render={({ file, hunk, level, text }) => (
+        <ArtifactList view={view} pages={state.pages} onPageChange={state.onPageChange} items={result.data.hunks} render={({ file, hunk, level, text }) => (
           <><code>{file} · Hunk {hunk + 1}</code> · {level}<Markdown linked={linked}>{text}</Markdown></>
         )} />
       </> : <Plain content={content} />;

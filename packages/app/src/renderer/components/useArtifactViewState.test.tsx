@@ -9,12 +9,12 @@ afterEach(cleanup);
 
 function View({ label }: { label: string }) {
   const state = useArtifactViewState("artifact:test");
-  const toggle = (index: number): void => state.onCollapseChange(index, !state.collapsedFiles.has(index));
+  const toggle = (name: string): void => state.onCollapseChange(name, !state.collapsedFiles.has(name));
   return <div>
     <span>{label}</span>
     <button onClick={() => state.onPageChange("scenarios", 2)}>Page: {state.pages.scenarios ?? 0}</button>
-    <button onClick={() => toggle(1)}>File 1: {state.collapsedFiles.has(1) ? "collapsed" : "open"}</button>
-    <button onClick={() => toggle(2)}>File 2: {state.collapsedFiles.has(2) ? "collapsed" : "open"}</button>
+    <button onClick={() => toggle("index.ts")}>File index.ts: {state.collapsedFiles.has("index.ts") ? "collapsed" : "open"}</button>
+    <button onClick={() => toggle("style.css")}>File style.css: {state.collapsedFiles.has("style.css") ? "collapsed" : "open"}</button>
     <button onClick={() => state.onLimitChange(state.limit + 30)}>Limit: {state.limit}</button>
   </div>;
 }
@@ -27,18 +27,18 @@ it("restores pages, collapsed files and limits on Back and Forward", async () =>
   ]);
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
 
-  await user.click(screen.getByRole("button", { name: "File 1: open" }));
-  await user.click(screen.getByRole("button", { name: "File 2: open" }));
-  await user.click(screen.getByRole("button", { name: "File 1: collapsed" }));
-  expect(screen.getByRole("button", { name: "File 1: open" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "File 2: collapsed" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "File index.ts: open" }));
+  await user.click(screen.getByRole("button", { name: "File style.css: open" }));
+  await user.click(screen.getByRole("button", { name: "File index.ts: collapsed" }));
+  expect(screen.getByRole("button", { name: "File index.ts: open" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "File style.css: collapsed" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Page: 0" }));
   await user.click(screen.getByRole("button", { name: "Limit: 30" }));
 
   await act(() => router.navigate("/second"));
   await act(() => router.navigate(-1));
   expect(screen.getByRole("button", { name: "Page: 2" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "File 1: open" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "File 2: collapsed" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "File index.ts: open" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "File style.css: collapsed" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Limit: 60" })).toBeTruthy();
 });

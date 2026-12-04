@@ -122,7 +122,7 @@ export function Artifacts() {
     <Section title="Artifacts and code" note="A diff with risky hunks first, a read-only code snapshot and the artifact viewer for specs, reviews and pull requests.">
       <div className={g.wide}>
         <Example caption="Diff">
-          <DiffView content={diff} collapsedFiles={state.collapsedFiles} onCollapseChange={state.onCollapseChange} limit={state.limit} onLimitChange={state.onLimitChange} />
+          <DiffView content={diff} state={state} />
         </Example>
       </div>
       <div className={g.wide}>
@@ -131,13 +131,13 @@ export function Artifacts() {
         </Example>
       </div>
       <Example caption="Spec artifact">
-        <ArtifactView artifact={{ type: "spec" }} content={spec} {...state} />
+        <ArtifactView artifact={{ type: "spec" }} content={spec} view="showcase:spec" state={state} />
       </Example>
       <Example caption="Code review artifact">
-        <ArtifactView artifact={{ type: "code_review" }} content={review} {...state} />
+        <ArtifactView artifact={{ type: "code_review" }} content={review} view="showcase:review" state={state} />
       </Example>
       <Example caption="Pull request artifact">
-        <ArtifactView artifact={{ type: "pull_request" }} content={request} {...state} />
+        <ArtifactView artifact={{ type: "pull_request" }} content={request} state={state} />
       </Example>
     </Section>
   );

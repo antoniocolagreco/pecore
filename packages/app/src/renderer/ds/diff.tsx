@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { CodeAnalysisArtifact } from "@pecore/schemas";
+import type { ArtifactViewState } from "./artifacts";
 import { Button } from "./button";
 import { CodeBlock } from "./data";
 import { ChevronDownIcon } from "./icons";
@@ -165,15 +166,12 @@ function FileBlock({ file, hunks, onComment, open, onToggle }: {
 }
 
 export function DiffView({
-  content, risk, onComment, collapsedFiles, onCollapseChange, limit, onLimitChange,
+  content, risk, onComment, state,
 }: {
   content: string;
   risk?: CodeAnalysisArtifact | undefined;
   onComment?: ((line: { file: string; line: number }) => void) | undefined;
-  collapsedFiles: ReadonlySet<number>;
-  onCollapseChange(index: number, collapsed: boolean): void;
-  limit: number;
-  onLimitChange(limit: number): void;
+  state: Pick<ArtifactViewState, "collapsedFiles" | "onCollapseChange" | "limit" | "onLimitChange">;
 }) {
   const files = useMemo(() => parsePatch(content), [content]);
   const risky = new Map((risk?.hunks ?? []).filter((h) => h.level === "risky").map((h) => [`${h.file}\0${h.hunk}`, h.text]));
@@ -189,14 +187,14 @@ export function DiffView({
       <Text tone="muted">
         {files.length} file{files.length === 1 ? "" : "s"} changed{risky.size ? ` · ${risky.size} risky hunk${risky.size === 1 ? "" : "s"} shown first` : ""}
       </Text>
-      {blocks.slice(0, limit).map((b) => {
-        const open: boolean = !collapsedFiles.has(b.index);
+      {blocks.slice(0, state.limit).map((b) => {
+        const open: boolean = !state.collapsedFiles.has(b.file.name);
         return <FileBlock key={`${b.file.name}:${b.index}`} file={b.file} hunks={b.hunks}
           open={open}
-          onToggle={() => onCollapseChange(b.index, open)}
+          onToggle={() => state.onCollapseChange(b.file.name, open)}
           onComment={onComment && ((line) => onComment({ file: b.file.name, line }))} />;
       })}
-      {blocks.length > limit ? <Button onClick={() => onLimitChange(limit + 30)}>Show {Math.min(30, blocks.length - limit)} more files</Button> : null}
+      {blocks.length > state.limit ? <Button onClick={() => state.onLimitChange(state.limit + 30)}>Show {Math.min(30, blocks.length - state.limit)} more files</Button> : null}
     </div>
   );
 }

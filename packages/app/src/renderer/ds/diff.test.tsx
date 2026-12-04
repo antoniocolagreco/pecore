@@ -10,18 +10,20 @@ function ControlledDiff({ content, onComment }: {
   content: string;
   onComment?: ((line: { file: string; line: number }) => void) | undefined;
 }) {
-  const [collapsedFiles, setCollapsedFiles] = useState<ReadonlySet<number>>(() => new Set<number>());
+  const [collapsedFiles, setCollapsedFiles] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [limit, setLimit] = useState(30);
   return <DiffView content={content} onComment={onComment}
-    collapsedFiles={collapsedFiles}
-    onCollapseChange={(index, collapsed) => setCollapsedFiles((current) => {
-      const next = new Set(current);
-      if (collapsed) next.add(index);
-      else next.delete(index);
-      return next;
-    })}
-    limit={limit}
-    onLimitChange={setLimit} />;
+    state={{
+      collapsedFiles,
+      onCollapseChange: (name, collapsed) => setCollapsedFiles((current) => {
+        const next = new Set(current);
+        if (collapsed) next.add(name);
+        else next.delete(name);
+        return next;
+      }),
+      limit,
+      onLimitChange: setLimit,
+    }} />;
 }
 
 function file(name: string, line: string): string {
@@ -30,6 +32,10 @@ function file(name: string, line: string): string {
 
 function files(count: number): string {
   return Array.from({ length: count }, (_, index) => file(`file-${index}.ts`, `export const value${index} = ${index};`)).join("");
+}
+
+function expanded(name: string): string | null {
+  return screen.getByRole("button", { name: new RegExp(name) }).getAttribute("aria-expanded");
 }
 
 it("passes the file and line for every line chosen for review", async () => {
@@ -46,7 +52,6 @@ it("collapses each file independently", async () => {
   const content: string = [file("index.ts", "export const index = 1;"), file("style.css", "body { margin: 0; }"), file("app.ts", "export const app = 1;")].join("");
   render(<ControlledDiff content={content} />);
   const user = userEvent.setup();
-  const expanded = (name: string): string | null => screen.getByRole("button", { name: new RegExp(name) }).getAttribute("aria-expanded");
 
   await user.click(screen.getByRole("button", { name: /index.ts/ }));
   expect(expanded("index.ts")).toBe("false");
@@ -61,6 +66,19 @@ it("collapses each file independently", async () => {
   await user.click(screen.getByRole("button", { name: /index.ts/ }));
   expect(expanded("index.ts")).toBe("true");
   expect(expanded("style.css")).toBe("false");
+  expect(expanded("app.ts")).toBe("true");
+});
+
+it("keeps a collapsed file collapsed when the patch reorders files", async () => {
+  const first: string = [file("index.ts", "export const index = 1;"), file("style.css", "body { margin: 0; }"), file("app.ts", "export const app = 1;")].join("");
+  const second: string = [file("style.css", "body { margin: 0; }"), file("index.ts", "export const index = 1;"), file("app.ts", "export const app = 1;")].join("");
+  const { rerender } = render(<ControlledDiff content={first} />);
+  const user = userEvent.setup();
+
+  await user.click(screen.getByRole("button", { name: /style.css/ }));
+  rerender(<ControlledDiff content={second} />);
+  expect(expanded("style.css")).toBe("false");
+  expect(expanded("index.ts")).toBe("true");
   expect(expanded("app.ts")).toBe("true");
 });
 
