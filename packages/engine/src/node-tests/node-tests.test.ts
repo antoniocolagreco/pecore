@@ -218,6 +218,22 @@ const review = Node.parse({
   params: { type: "object", properties: { question: { type: "string", default: "Not the review text" } } },
 });
 
+async function expectMypyConfig(files: readonly (readonly [string, string])[], expected: "" | "."): Promise<void> {
+  const { root, home, call, close } = await shippedSampleSetup();
+  try {
+    const prepare = await call("runNodeTest", { body: { node: command({ name: "prepare", script: "true" }), inputs: {}, sidecars: {} } });
+    expect((await finished(call, prepare.id)).state).toBe("completed");
+    const folder: string = join(home, "test", "repo");
+    await rm(join(folder, "pyproject.toml"));
+    for (const [name, content] of files) await writeFile(join(folder, name), content);
+    await fakeTool(root, "mypy", expected === "." ? '[ "$#" -eq 1 ] && [ "$1" = "." ] || exit 2' : '[ "$#" -eq 0 ] || exit 2');
+    expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
+  } finally {
+    vi.unstubAllEnvs();
+    await close();
+  }
+}
+
 describe("node tests", { timeout: 15_000 }, () => {
   it("shows pending from one Command check", async () => {
     const { call, close } = await setup();
@@ -445,7 +461,7 @@ describe("node tests", { timeout: 15_000 }, () => {
   it("runs Mypy with a path when the project has no mypy config", async () => {
     const { root, home, call, close } = await shippedSampleSetup();
     try {
-      await fakeTool(root, "mypy", '[ "$1" = "." ] || exit 2\nexit 0');
+      await fakeTool(root, "mypy", '[ "$#" -eq 1 ] && [ "$1" = "." ] || exit 2');
       expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
       await rm(join(home, "test", "repo", "pyproject.toml"));
       expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
@@ -456,27 +472,23 @@ describe("node tests", { timeout: 15_000 }, () => {
   }, 30_000);
 
   it.each([
-    ["runs Mypy without a path when pyproject.toml files are set", "pyproject.toml", "[tool.mypy]\nfiles = [\"src\"]\n", ""],
-    ["runs Mypy with a path when pyproject.toml files are empty", "pyproject.toml", "[tool.mypy]\nfiles = []\n", "."],
-    ["keeps mypy . when mypy.ini configures files", "mypy.ini", "[mypy]\nfiles = src\n", "."],
-    ["keeps mypy . when .mypy.ini configures files", ".mypy.ini", "[mypy]\nfiles = src\n", "."],
-    ["keeps mypy . when setup.cfg configures files", "setup.cfg", "[mypy]\nfiles = src\n", "."],
-  ] as const)("%s", async (_case, file, content, expected) => {
-    const { root, home, call, close } = await shippedSampleSetup();
-    try {
-      const prepare = await call("runNodeTest", { body: { node: command({ name: "prepare", script: "true" }), inputs: {}, sidecars: {} } });
-      expect((await finished(call, prepare.id)).state).toBe("completed");
-      const folder: string = join(home, "test", "repo");
-      if (file !== "pyproject.toml") await rm(join(folder, "pyproject.toml"));
-      await writeFile(join(folder, file), content);
-      const args: string = join(root, "mypy-args");
-      await fakeTool(root, "mypy", `printf '%s\\n' "$@" > '${args}'`);
-      expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
-      expect((await readFile(args, "utf8")).trimEnd()).toBe(expected);
-    } finally {
-      vi.unstubAllEnvs();
-      await close();
-    }
+    ["honours pyproject.toml files", [["pyproject.toml", "[tool.mypy]\nfiles = [\"src\"]\n"]], ""],
+    ["accepts spaces in the [tool.mypy] header", [["pyproject.toml", "[ tool.mypy ]\nfiles = [\"src\"]\n"]], ""],
+    ["accepts a dotted tool.mypy.files key", [["pyproject.toml", "tool.mypy.files = [\"src\"]\n"]], ""],
+    ["accepts a quoted files key", [["pyproject.toml", "[tool.mypy]\n\"files\" = [\"src\"]\n"]], ""],
+    ["accepts a multi-line files array", [["pyproject.toml", "[tool.mypy]\nfiles = [\n  \"src\",\n]\n"]], ""],
+    ["accepts CRLF configs", [["pyproject.toml", "[tool.mypy]\r\nfiles = [\"src\"]\r\n"]], ""],
+    ["falls back when [tool.mypy] has no files", [["pyproject.toml", "[tool.mypy]\nstrict = true\n"]], "."],
+    ["ignores files in another section", [["pyproject.toml", "[tool.ruff]\nfiles = [\"src\"]\n"]], "."],
+    ["falls back for an empty files array", [["pyproject.toml", "[tool.mypy]\nfiles = []\n"]], "."],
+    ["falls back for a multi-line empty files array", [["pyproject.toml", "[tool.mypy]\nfiles = [\n]\n"]], "."],
+    ["falls back for an empty files string", [["pyproject.toml", "[tool.mypy]\nfiles = \"\"\n"]], "."],
+    ["honours mypy.ini files", [["mypy.ini", "[mypy]\nfiles = src\n"]], ""],
+    ["honours .mypy.ini files", [[".mypy.ini", "[mypy]\nfiles = src\n"]], ""],
+    ["honours setup.cfg files", [["setup.cfg", "[mypy]\nfiles = src\n"]], ""],
+    ["gives mypy.ini precedence over pyproject.toml", [["mypy.ini", "[mypy]\nstrict = true\n"], ["pyproject.toml", "[tool.mypy]\nfiles = [\"tests\"]\n"]], "."],
+  ] as const)("%s", async (_case, files, expected) => {
+    await expectMypyConfig(files, expected);
   }, 30_000);
 
   it("resets after a commit and a deleted file", async () => {
