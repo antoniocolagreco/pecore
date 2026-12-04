@@ -616,18 +616,6 @@ export class JobExecutor {
     }
   }
 
-  private requiresMet(jobId: string, recipe: Recipe, nodeId: string, current: string, nodes: Map<string, Node>): boolean {
-    const runs = this.runs(jobId).filter((r) => r.state === "completed");
-    for (const req of recipe.nodes[nodeId]!.requires) {
-      const last = runs.filter((r) => r.node === req).at(-1);
-      if (!last) return false;
-      const node = this.nodeFor(recipe, req, nodes);
-      const ok: boolean = isHumanNode(node) ? node.interface !== "decision" && last.outcome === "approved" : last.outcome === "success";
-      if (!ok || last.files_hash_before !== current || last.files_hash_after !== current) return false;
-    }
-    return true;
-  }
-
   private waitForHuman(job: JobRow, run: NodeRunRow, item: QueueItem, body: string, events: NewEvent[] = []): string {
     const itemId: string = ulid();
     assertTransition(this.job(job.id).state, "waiting", { archived: job.archived === 1 });
@@ -681,10 +669,6 @@ export class JobExecutor {
     const question = node.kind === "agent" ? this.agentQuestion(job.id, run.id) : null;
     const continuation: (QuestionSubject & AgentContinuation) | null = question?.answer != null ? { ...question.subject, answer: question.answer } : null;
     const before: string = continuation?.filesHash ?? await filesHash(wd);
-    if (recipeNode.requires.length > 0 && !this.requiresMet(job.id, recipe, run.node, before, nodes)) {
-      this.complete(job.id, run.id, "stale", before, before, []);
-      return true;
-    }
 
     if (isHumanNode(node)) {
       const { question } = paramsWithDefaults(node.params, recipeNode.params);

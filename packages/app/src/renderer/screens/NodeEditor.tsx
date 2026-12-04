@@ -677,10 +677,15 @@ const filesAccessHelp: Record<FilesAccess, string> = {
 	write:
 		"Runs in the job's files and may change them. Later nodes receive the edits.",
 };
+const filesAccessOptions: { value: FilesAccess; label: string }[] = [
+	{ value: "none", label: "None" },
+	{ value: "read", label: "Read" },
+	{ value: "write", label: "Write" },
+];
 const initialNodeFields: Record<Node["kind"], Record<string, unknown>> = {
 	agent: {
 		outcomes: ["success"],
-		changesFiles: false,
+		filesAccess: "read",
 		timeoutSec: 300,
 		agent: { tier: "standard" },
 	},
@@ -1166,13 +1171,8 @@ function NodeFile({
 	const accountCommand: boolean = command && !!draft?.account;
 	const builtin: boolean =
 		!creation && accountCommand && draft?.name === "open-pr" && !draft.script;
-	const remote: boolean = accountCommand && !builtin;
-	const filesAccess: FilesAccess =
-		FilesAccess.safeParse(draft?.filesAccess).data ?? "read";
-	const writeFiles: boolean = command && filesAccess === "write";
-	const nodeParams = object(draft?.params);
-	const parameters = object(nodeParams.properties);
-	const checkNames = object(parameters.checks);
+	const parsedFilesAccess: FilesAccess | undefined = FilesAccess.safeParse(draft?.filesAccess).data;
+	const filesAccess: FilesAccess = agent && parsedFilesAccess === "none" ? "read" : parsedFilesAccess ?? "read";
 	const tracker = object(draft?.tracker);
 	const trackerAccess: string = string(tracker.access) || "none";
 	const accounts = useData(
@@ -1370,16 +1370,9 @@ function NodeFile({
 		!human && kind && errorText(prefixErrors("timeoutSec"))
 			? "Enter a number of minutes."
 			: undefined;
-	const changesFilesError = agent
-		? errorText(prefixErrors("changesFiles"))
-		: undefined;
-	const filesAccessError = command
-		? errorText(prefixErrors("filesAccess"))
-		: undefined;
+	const filesAccessError =
+		agent || command ? errorText(prefixErrors("filesAccess")) : undefined;
 	const accountError = command ? errorText(exactErrors("account")) : undefined;
-	const readOnlyError = remote
-		? errorText(prefixErrors("readOnly"))
-		: undefined;
 	const sessionError = agent
 		? errorText(prefixErrors("agentSession"))
 		: undefined;
@@ -1395,13 +1388,6 @@ function NodeFile({
 		agent && trackerAccess !== "none"
 			? errorText(exactErrors("tracker.account"))
 			: undefined;
-	const checksShown: boolean =
-		command &&
-		checkNames.type === "array" &&
-		object(checkNames.items).type === "string";
-	const checksError = checksShown
-		? errorText(prefixErrors("params.properties.checks"))
-		: undefined;
 	const intervalError = waiting
 		? errorText(prefixErrors("wait.intervalSec"))
 		: undefined;
@@ -1487,9 +1473,7 @@ function NodeFile({
 						"retry",
 						"scratchPaths",
 						"params",
-						"changesFiles",
 						"filesAccess",
-						"readOnly",
 					].includes(key);
 				}),
 			)
@@ -1932,28 +1916,17 @@ function NodeFile({
 																	)
 																}
 															/>
-															{agent && (
-																<FieldFrame error={changesFilesError}>
-																	<Switch
-																		label="Can edit files"
-																		checked={draft.changesFiles === true}
-																		disabled={!editable}
-																		detail="Allow this node to edit the job's files. PE/CORE records those edits as a diff for the nodes that read it. If this is off, edits fail the step."
-																		onCheckedChange={(checked) =>
-																			update("changesFiles", checked)
-																		}
-																	/>
-																</FieldFrame>
-															)}
-															{command && (
-																<FieldGroup label="Access">
-																	<RowList label="Access">
+															{(agent || command) && (
+																<FieldGroup label="Files Access">
+																	<RowList label="Files Access">
 																		<Stack>
 																			<FieldFrame
 																				label="Files Access"
 																				labelAction={help(
 																					"Files Access",
-																					"Worktree access. None runs in an empty folder. Read runs on the job's files without changing them. Write may change them and passes a diff to later nodes.",
+																					agent
+																						? "Worktree access. Read runs on the job's files without changing them. Write may change them and passes a diff to later nodes."
+																						: "Worktree access. None runs in an empty folder. Read runs on the job's files without changing them. Write may change them and passes a diff to later nodes.",
 																				)}
 																				description={
 																					filesAccessHelp[filesAccess]
@@ -1965,11 +1938,13 @@ function NodeFile({
 																					label="Files Access"
 																					value={filesAccess}
 																					disabled={!editable}
-																					options={[
-																						{ value: "none", label: "None" },
-																						{ value: "read", label: "Read" },
-																						{ value: "write", label: "Write" },
-																					]}
+																					options={
+																						agent
+																							? filesAccessOptions.filter(
+																									({ value }) => value !== "none",
+																								)
+																							: filesAccessOptions
+																					}
 																					onValueChange={(value) => {
 																						const next =
 																							FilesAccess.safeParse(value);
@@ -1978,6 +1953,14 @@ function NodeFile({
 																					}}
 																				/>
 																			</FieldFrame>
+																		</Stack>
+																	</RowList>
+																</FieldGroup>
+															)}
+															{command && (
+																<FieldGroup label="Account Access">
+																	<RowList label="Account Access">
+																		<Stack>
 																			<Select
 																				label="Account Access"
 																				value={string(draft.account) || "@none"}
@@ -1987,19 +1970,10 @@ function NodeFile({
 																				description="An account runs this command with its credentials and login."
 																				onValueChange={(value) => {
 																					if (value && value !== "@none")
-																						updateFields({
-																							account: value,
-																							...(accountCommand ||
-																							(draft?.name === "open-pr" &&
-																								!draft.script) ||
-																							writeFiles
-																								? {}
-																								: { readOnly: true }),
-																						});
+																						update("account", value);
 																					else
 																						updateFields({
 																							account: undefined,
-																							readOnly: undefined,
 																							probe: undefined,
 																							probeRules: undefined,
 																							mergedCheck: undefined,
@@ -2007,35 +1981,6 @@ function NodeFile({
 																						});
 																				}}
 																			/>
-																			{remote && (
-																				<FieldFrame
-																					error={readOnlyError}
-																					description="Chat confirmation only. Files Access sets the command's worktree access."
-																				>
-																					<Switch
-																						label="Allow writes"
-																						checked={
-																							writeFiles ||
-																							draft.readOnly !== true
-																						}
-																						disabled={
-																							!editable ||
-																							writeFiles
-																						}
-																						detail={
-																							writeFiles
-																								? "On: Files Access Write always asks before each chat run."
-																								: "Off: chats run it without asking. On: chats ask you before each run."
-																						}
-																						onCheckedChange={(checked) =>
-																							update(
-																								"readOnly",
-																								checked ? undefined : true,
-																							)
-																						}
-																					/>
-																				</FieldFrame>
-																			)}
 																		</Stack>
 																	</RowList>
 																</FieldGroup>
@@ -2106,36 +2051,6 @@ function NodeFile({
 																		</RowList>
 																	</FieldGroup>
 																</>
-															)}
-															{checksShown && (
-																<TextArea
-																	key={file.sha256 ?? ""}
-																	label="Checks"
-																	description="Enter one check name per line. Leave empty to wait for all checks."
-																	error={checksError}
-																	defaultValue={
-																		Array.isArray(checkNames.default)
-																			? checkNames.default
-																					.map(string)
-																					.join("\n")
-																			: ""
-																	}
-																	onValueChange={(names) =>
-																		update("params", {
-																			...nodeParams,
-																			properties: {
-																				...parameters,
-																				checks: {
-																					...checkNames,
-																					default: names
-																						.split("\n")
-																						.map((value) => value.trim())
-																						.filter(Boolean),
-																				},
-																			},
-																		})
-																	}
-																/>
 															)}
 															<DefinitionErrors
 																errors={runGroupErrors}

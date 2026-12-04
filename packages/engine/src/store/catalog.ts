@@ -9,7 +9,6 @@ type NodeRow = {
   icon: string | null;
   kind: Node["kind"];
   timeout_sec: number | null;
-  changes_files: number | null;
   retry: number | null;
   prompt: string | null;
   tier: string | null;
@@ -17,7 +16,6 @@ type NodeRow = {
   agent_tracker_access: string | null;
   agent_tracker_account: string | null;
   human_interface: string | null;
-  reads_only: number | null;
   account: string | null;
 };
 
@@ -36,7 +34,6 @@ type StepRow = {
   node: string;
   agent_id: string | null;
   agent_session: string | null;
-  skip_when_unchanged: number;
   has_params: number;
   has_agent: number;
   tier: string | null;
@@ -93,7 +90,7 @@ export class Catalog {
     if (row.kind === "agent") {
       const profiles: string[] = list("profiles");
       return Node.parse({
-        ...common, changesFiles: !!row.changes_files, ...(wait ? { wait } : {}), prompt: row.prompt, agentSession: row.agent_session ?? undefined, knowledge: list("knowledge"),
+        ...common, filesAccess: list("filesAccess")[0], ...(wait ? { wait } : {}), prompt: row.prompt, agentSession: row.agent_session ?? undefined, knowledge: list("knowledge"),
         ...(row.agent_tracker_access ? { tracker: { access: row.agent_tracker_access, account: row.agent_tracker_account } } : {}),
         agent: { tier: row.tier ?? undefined, ...(profiles.length ? { profiles } : {}), providerNot: list("providerNot") },
       });
@@ -111,7 +108,7 @@ export class Catalog {
     });
     const inputs = { inputs: list("inputs"), optionalInputs: list("optionalInputs"), outcomeRules };
     if (row.account) return Node.parse({
-      ...common, ...inputs, filesAccess, account: row.account, ...(row.reads_only ? { readOnly: true } : {}), ...(wait ? { wait } : {}),
+      ...common, ...inputs, filesAccess, account: row.account, ...(wait ? { wait } : {}),
       script: command?.script ?? undefined,
       outputRules: command?.outputRules,
       probe: probe?.command ?? (probe?.script ? { script: probe.script } : undefined), probeRules: probe?.rules,
@@ -147,15 +144,15 @@ export class Catalog {
       this.delete("nodes", name);
       const account: string | undefined = hasCommandAccount(node) ? node.account : undefined;
       this.db.prepare(`INSERT INTO catalog_nodes
-        (name, description, icon, kind, shipped, timeout_sec, changes_files, retry, prompt, tier, agent_session, human_interface,
-          account, reads_only, agent_tracker_access, agent_tracker_account)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        (name, description, icon, kind, shipped, timeout_sec, retry, prompt, tier, agent_session, human_interface,
+          account, agent_tracker_access, agent_tracker_account)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         name, node.description, node.icon ?? null, node.kind, Number(shipped),
-        "timeoutSec" in node ? node.timeoutSec : null, "changesFiles" in node ? Number(node.changesFiles) : null,
+        "timeoutSec" in node ? node.timeoutSec : null,
         "retry" in node ? node.retry : null, node.kind === "agent" ? node.prompt : null,
         node.kind === "agent" ? node.agent.tier ?? null : null, node.kind === "agent" ? node.agentSession : null,
         node.kind === "human" ? node.interface : null,
-        account ?? null, "readOnly" in node && node.readOnly ? 1 : null,
+        account ?? null,
         node.kind === "agent" ? node.tracker?.access ?? null : null, node.kind === "agent" ? node.tracker?.account ?? null : null,
       );
       if (wait) {
@@ -165,7 +162,7 @@ export class Catalog {
       this.writeLists("INSERT INTO catalog_node_lists (node, field, position, value) VALUES (?, ?, ?, ?)", [name], {
         tags: node.tags, ...("outcomes" in node ? { outcomes: node.outcomes, failOutcomes: node.failOutcomes, scratchPaths: node.scratchPaths } : {}),
         ...(node.kind === "agent" ? { knowledge: node.knowledge, profiles: node.agent.profiles, providerNot: node.agent.providerNot } : {}),
-        ...(node.kind === "command" ? { filesAccess: [node.filesAccess] } : {}),
+        ...(node.kind === "agent" || node.kind === "command" ? { filesAccess: [node.filesAccess] } : {}),
         ...("inputs" in node ? { inputs: node.inputs, optionalInputs: node.optionalInputs } : {}),
       });
       if ("outputs" in node) {
@@ -243,9 +240,9 @@ export class Catalog {
         this.strings("SELECT value FROM catalog_step_lists WHERE recipe = ? AND step = ? AND field = ? ORDER BY position", name, step.step, field);
       const profiles: string[] = step.has_agent ? list("profiles") : [];
       return [step.step, {
-        use: step.node, skipWhenUnchanged: !!step.skip_when_unchanged,
+        use: step.node,
         agentId: step.agent_id ?? undefined, agentSession: step.agent_session ?? undefined,
-        requires: list("requires"), reads: list("reads"),
+        reads: list("reads"),
         ...(step.has_params ? { params: this.params("SELECT name, value FROM catalog_step_params WHERE recipe = ? AND step = ? ORDER BY name", name, step.step) } : {}),
         ...(step.has_agent ? { agent: {
           tier: step.tier ?? undefined, ...(profiles.length ? { profiles } : {}),
@@ -282,14 +279,14 @@ export class Catalog {
 
   private saveRecipeSteps(recipe: Recipe): void {
     const insert: Database.Statement = this.db.prepare(`INSERT INTO catalog_recipe_steps
-      (recipe, step, position, node, agent_id, agent_session, skip_when_unchanged, has_params, has_agent, tier, has_provider_not)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      (recipe, step, position, node, agent_id, agent_session, has_params, has_agent, tier, has_provider_not)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     for (const [i, [id, step]] of Object.entries(recipe.nodes).entries()) {
-      insert.run(recipe.name, id, i, step.use, step.agentId ?? null, step.agentSession ?? null, Number(step.skipWhenUnchanged),
+      insert.run(recipe.name, id, i, step.use, step.agentId ?? null, step.agentSession ?? null,
         Number(step.params !== undefined), Number(step.agent !== undefined), step.agent?.tier ?? null, Number(step.agent?.providerNot !== undefined));
       this.writeParams("INSERT INTO catalog_step_params (recipe, step, name, value) VALUES (?, ?, ?, ?)", [recipe.name, id], step.params ?? {});
       this.writeLists("INSERT INTO catalog_step_lists (recipe, step, field, position, value) VALUES (?, ?, ?, ?, ?)", [recipe.name, id], {
-        reads: step.reads, requires: step.requires, profiles: step.agent?.profiles, providerNot: step.agent?.providerNot,
+        reads: step.reads, profiles: step.agent?.profiles, providerNot: step.agent?.providerNot,
       });
     }
   }

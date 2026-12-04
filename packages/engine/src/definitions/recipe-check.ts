@@ -37,11 +37,8 @@ export function recipeParameterIssues(recipe: Recipe, nodes: Map<string, Node>):
   });
 }
 
-export function nodeOutcomes(recipe: Recipe, id: string, node: Node): string[] {
-  const r = recipe.nodes[id];
-  const out: string[] = recipeNodeOutcomes(node.outcomes, "wait" in node && node.wait !== undefined);
-  if (r && r.requires.length > 0) out.push("stale");
-  return out;
+export function nodeOutcomes(node: Node): string[] {
+  return recipeNodeOutcomes(node.outcomes, "wait" in node && node.wait !== undefined);
 }
 
 export function producedOn(node: Node, outcome: string): ArtifactType[] {
@@ -51,8 +48,8 @@ export function producedOn(node: Node, outcome: string): ArtifactType[] {
   return [...new Set([...(declared ? [declared] : []), ...automaticOutputs(node)])];
 }
 
-export function producedTypes(recipe: Recipe, id: string, node: Node): ArtifactType[] {
-  return [...new Set(nodeOutcomes(recipe, id, node).flatMap((outcome) => producedOn(node, outcome)))];
+export function producedTypes(node: Node): ArtifactType[] {
+  return [...new Set(nodeOutcomes(node).flatMap((outcome) => producedOn(node, outcome)))];
 }
 
 export function availableOutputs(recipe: Recipe, byId: Map<string, Node>, includeBaseChange: boolean = true): Map<string, Set<string>> {
@@ -60,7 +57,7 @@ export function availableOutputs(recipe: Recipe, byId: Map<string, Node>, includ
   const pair = (id: string, type: ArtifactType): string => `${id}:${type}`;
   const all = new Set<string>(ids.flatMap((id) => {
     const node = byId.get(id);
-    return node ? producedTypes(recipe, id, node).map((type) => pair(id, type)) : [];
+    return node ? producedTypes(node).map((type) => pair(id, type)) : [];
   }));
   const incoming = new Map<string, { from: string; on: string }[]>(ids.map((id) => [id, []]));
   for (const e of recipe.edges) incoming.get(e.to)?.push({ from: e.from, on: e.on });
@@ -68,7 +65,7 @@ export function availableOutputs(recipe: Recipe, byId: Map<string, Node>, includ
   const entry = new Map<string, Set<string>>();
   if (recipe.start !== undefined) entry.set(recipe.start, new Set());
   if (includeBaseChange && recipe.onBaseChanged !== undefined && recipe.onBaseChanged !== recipe.start) {
-    entry.set(recipe.onBaseChanged, new Set([...(startNode && recipe.start !== undefined ? producedTypes(recipe, recipe.start, startNode).map((type) => pair(recipe.start!, type)) : [])]));
+    entry.set(recipe.onBaseChanged, new Set([...(startNode && recipe.start !== undefined ? producedTypes(startNode).map((type) => pair(recipe.start!, type)) : [])]));
   }
   const avail = new Map<string, Set<string>>(ids.map((id) => [id, entry.has(id) && incoming.get(id)!.length === 0 ? new Set(entry.get(id)) : new Set(all)]));
   let changed = true;
@@ -104,13 +101,13 @@ function readIssues(recipe: Recipe, resolved: Map<string, Node>, live: Set<strin
     const path: string = `nodes.${id}.reads`;
     for (const read of reads) {
       const source: Node | undefined = resolved.get(read);
-      if (source && producedTypes(recipe, read, source).length === 0) issues.push({ path, message: `${stepTitle(recipe, read)} produces no output for ${title} to read. Remove it from Reads from.` });
+      if (source && producedTypes(source).length === 0) issues.push({ path, message: `${stepTitle(recipe, read)} produces no output for ${title} to read. Remove it from Reads from.` });
     }
     if (!("inputs" in node)) continue;
     for (const type of [...node.inputs, ...node.optionalInputs]) {
       const providers: string[] = reads.filter((read) => {
         const source: Node | undefined = resolved.get(read);
-        return source !== undefined && producedTypes(recipe, read, source).includes(type);
+        return source !== undefined && producedTypes(source).includes(type);
       });
       if (providers.length > 1) issues.push({ path, message: `${providers.map((step) => stepTitle(recipe, step)).join(" and ")} produce the same input for ${title} (${type}). Select one source in Reads from.` });
       if (!node.inputs.includes(type)) continue;
@@ -177,7 +174,7 @@ export function checkRecipe(recipe: Recipe, nodes: Map<string, Node>, remote: bo
   const edgeKeys = new Set(recipe.edges.map((e) => `${e.from}:${e.on}`));
   const endKeys = new Set((recipe.ends ?? []).map((e) => `${e.from}:${e.on}`));
   for (const [i, e] of recipe.edges.entries()) {
-    const outcomes = nodeOutcomes(recipe, e.from, resolved.get(e.from)!);
+    const outcomes = nodeOutcomes(resolved.get(e.from)!);
     if (!outcomes.includes(e.on)) issues.push({ path: `edges.${i}.on`, message: `${stepTitle(recipe, e.from)} has no ${outcomeTitle(e.on)} outcome. Choose another outcome for this connection.` });
   }
   const live = reachable(recipe);
@@ -185,9 +182,9 @@ export function checkRecipe(recipe: Recipe, nodes: Map<string, Node>, remote: bo
   const canEnd = new Set<string>();
   for (const [index, end] of (recipe.ends ?? []).entries()) {
     const node = resolved.get(end.from)!;
-    if (nodeOutcomes(recipe, end.from, node).includes(end.on)) canEnd.add(end.from);
+    if (nodeOutcomes(node).includes(end.on)) canEnd.add(end.from);
     else issues.push({ path: `ends.${index}.on`, message: `${stepTitle(recipe, end.from)} has no ${outcomeTitle(end.on)} outcome. Choose another outcome for this connection to End.` });
-    if (end.result === "succeeded" && (end.on === "stale" || node.failOutcomes.includes(end.on))) {
+    if (end.result === "succeeded" && node.failOutcomes.includes(end.on)) {
       issues.push({ path: `ends.${index}.result`, message: `${stepTitle(recipe, end.from)} reports ${outcomeTitle(end.on)} as a failure. Choose another result for this connection to End.` });
     }
   }
@@ -201,7 +198,7 @@ export function checkRecipe(recipe: Recipe, nodes: Map<string, Node>, remote: bo
     }
   }
   for (const id of live) {
-    const outcomes: string[] = nodeOutcomes(recipe, id, resolved.get(id)!);
+    const outcomes: string[] = nodeOutcomes(resolved.get(id)!);
     const missing: string[] = outcomes.filter((outcome) => {
       const key: string = `${id}:${outcome}`;
       return !edgeKeys.has(key) && !endKeys.has(key);

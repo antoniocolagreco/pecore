@@ -4,7 +4,7 @@
   "kind": "agent",
   "agent": { "tier": "standard" },
   "tracker": { "access": "read-write", "account": "project.account" },
-  "changesFiles": false,
+  "filesAccess": "read",
   "timeoutSec": 300,
   "retry": 0,
   "prompt": "link-pr-on-ticket.md",

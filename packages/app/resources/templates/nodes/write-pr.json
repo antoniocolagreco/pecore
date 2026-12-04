@@ -7,6 +7,6 @@
   "agent": { "tier": "standard" },
   "outcomes": ["success"],
   "outputs": { "success": "pull_request" },
-  "changesFiles": false,
+  "filesAccess": "read",
   "timeoutSec": 300
 }

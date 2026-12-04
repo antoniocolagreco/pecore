@@ -8,6 +8,6 @@
   "agent": { "tier": "standard" },
   "outcomes": ["success"],
   "outputs": { "success": "code_analysis" },
-  "changesFiles": false,
+  "filesAccess": "read",
   "timeoutSec": 1200
 }
