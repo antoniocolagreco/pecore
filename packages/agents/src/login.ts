@@ -57,7 +57,41 @@ function providerCommand({ connector: c, login }: { connector: ResolvedConnector
   return { argv: command.map((arg) => fill(arg, c, { home: login.home, ...(file === null ? {} : { path: file }) })), env };
 }
 
-export type ProvidersResult = { providers: string[] } | null;
+export type ProvidersResult = { providers: string[]; ids?: string[] } | null;
+
+function parseProviderResults(output: string, pattern: string | null): { providers: string[]; ids?: string[] } {
+  const trimmed: string = output.trim();
+  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+    try {
+      const value: unknown = JSON.parse(trimmed);
+      const entries: unknown = Array.isArray(value) ? value : typeof value === "object" && value !== null && Array.isArray((value as { providers?: unknown }).providers) ? (value as { providers: unknown[] }).providers : null;
+      if (Array.isArray(entries)) {
+        const providers: string[] = [];
+        const ids: string[] = [];
+        let complete: boolean = true;
+        for (const entry of entries) {
+          if (!entry || typeof entry !== "object") {
+            complete = false;
+            continue;
+          }
+          const id: unknown = (entry as { id?: unknown }).id;
+          const name: unknown = (entry as { name?: unknown }).name;
+          const stable: string | undefined = typeof id === "string" && id.trim() ? id.trim() : undefined;
+          const label: string | undefined = typeof name === "string" && name.trim() ? name.trim() : stable;
+          if (stable) ids.push(stable);
+          else complete = false;
+          if (label) providers.push(label);
+        }
+        const uniqueProviders: string[] = [...new Set(providers)];
+        const uniqueIds: string[] = [...new Set(ids)];
+        return { providers: uniqueProviders, ...(complete ? { ids: uniqueIds } : {}) };
+      }
+    } catch {
+      /* fall through to the text format */
+    }
+  }
+  return { providers: parseProviderNames(output, pattern) };
+}
 
 export async function connectedProvidersResult(p: LoginProbeParams): Promise<ProvidersResult> {
   try {
@@ -74,7 +108,7 @@ export async function connectedProvidersResult(p: LoginProbeParams): Promise<Pro
       const exit = await Promise.race([proc.exited, delay(requestTimeoutMs, null, { signal: timeout.signal })]);
       if (exit === null) await proc.stop();
       if (exit?.code !== 0) return null;
-      return { providers: parseProviderNames(stdout, p.connector.providers?.pattern ?? null) };
+      return parseProviderResults(stdout, p.connector.providers?.pattern ?? null);
     } finally {
       timeout.abort();
     }
@@ -92,7 +126,7 @@ export type LoginState = { state: "logged_in"; email: string; plan?: string; mod
 type ConfigOption = { id: string; category?: string; currentValue?: unknown; options?: { value: string; name?: string }[] };
 type SessionOptions = { sessionId?: string; configOptions?: ConfigOption[]; models?: { availableModels?: unknown; currentModelId?: unknown } };
 type LoginProbeParams = { connector: ResolvedConnector; login: Login; spawn: Spawn };
-export type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean };
+export type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean; complete: boolean; modelsKnown: boolean };
 
 export function probeSession(p: LoginProbeParams & { model?: string }): Promise<SessionProbe> {
   return withLoginStart(p.login, () => probeSessionUnlocked(p));
@@ -118,6 +152,7 @@ async function probeSessionUnlocked(p: LoginProbeParams & { model?: string }): P
       : [];
     const initial: ConfigOption[] = s?.configOptions ?? [];
     const model: ConfigOption | undefined = initial.find((option) => option.category === "model");
+    const modelsKnown: boolean = s !== undefined && (initial.some((option) => option.category === "model") || (p.connector.reader === "codex" && Array.isArray(availableModels)));
     const current: unknown = model?.currentValue ?? s?.models?.currentModelId;
     const defaultModel: string | null = typeof current === "string" && current ? current : null;
     let options: ConfigOption[] = initial;
@@ -135,7 +170,7 @@ async function probeSessionUnlocked(p: LoginProbeParams & { model?: string }): P
         }
       }
     }
-    return { state, options, models, defaultModel, modelAvailable };
+    return { state, options, models, defaultModel, modelAvailable, complete: s !== undefined, modelsKnown };
   } finally {
     await closeClient(conn.client);
   }

@@ -375,7 +375,7 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
     *   Two directories holding copies of the same tokens invalidate each other at the first refresh, because refresh tokens are one-use. So PE/CORE never reads, copies or moves a harness token, and the user logs in through the harness's own command. Anthropic's terms also forbid apps to collect or intermediate Claude credentials.
     *   Codex keeps its login in a file (`cli_auth_credentials_store = "file"`) for a managed login. On macOS Claude Code logs in to the Keychain; a managed login creates and unlocks its own Keychain before login and start. Antigravity needs a desktop keyring.
 *   A login is one model account in one config directory. Login state and `auth` waits belong to the login; quota cooldowns belong to the account.
-*   **Login checks** (`loginCheck` in the connector). `identity`: the account the harness reports when a session starts (Claude Code and Codex send it in `auth/status_update` or `_auth/status_update`), or a JSON status command checked before any session (`claude auth status --json`). `models`: logged in when the model list is not empty, from a command (OpenCode) or the ACP session (Pi). OpenCode and Pi also carry their connected provider names (`opencode auth list`; `jq -r 'keys[]'` on Pi's `auth.json`), so no key ever reaches the app.
+*   **Login checks** (`loginCheck` in the connector). `identity`: the account the harness reports when a session starts (Claude Code and Codex send it in `auth/status_update` or `_auth/status_update`), or a JSON status command checked before any session (`claude auth status --json`). `models`: logged in when the model list is not empty, from a command (OpenCode) or the ACP session (Pi). OpenCode and Pi also carry their connected provider names (`opencode auth list --format json`; `jq -r 'keys[]'` on Pi's `auth.json`), so no key ever reaches the app. OpenCode's JSON list also gives the stable provider IDs used to match model prefixes.
 *   After each harness login, and in the background after start, the engine checks every login and compares the reported email with the account's, ignoring case. A mismatch warns and makes jobs wait with reason `auth`.
 *   ACP reports a missing login as error `-32000` starting with "Authentication required", which waits with `auth`. An unmatched error first triggers a login check (5.4).
 *   `profiles` rows hold a model account, model and effort; the GUI lists what the connector offers (`listOptions`). `tier_profiles` orders profiles in tiers `frontier`, `strong`, `standard`, `cheap`: the first available profile that fits is used, later ones are backups. Recipes refer to tiers, which have the same names on every machine.
@@ -540,8 +540,13 @@ checkLogin({ connector, login, spawn }): Promise<
   | { state: "logged_in"; email: string; plan?: string; providers?: string[] }
   | { state: "logged_out"; providers?: string[] }
   | { state: "unknown"; providers?: string[] }>;
-connectedProvidersResult({ connector, login, spawn }): Promise<{ providers: string[] } | null>;
-listOptions({ connector, login, spawn }): Promise<{ models: string[]; efforts: string[] } | null>;
+connectedProvidersResult({ connector, login, spawn }): Promise<{ providers: string[]; ids?: string[] } | null>;
+listOptions({ connector, login, spawn }): Promise<{
+  models: string[];
+  efforts: string[];
+  defaultModel: string | null;
+  names?: Record<string, string>;
+} | null>;
 readQuota({ connector, login, spawn, cwd }): Promise<UsageWindow[] | null>;
 startSession({ connector, login, spawn, cwd, model, effort?, resumeId?, mcpServers? }): Promise<Session>;
 
@@ -572,7 +577,8 @@ type UsageWindow = {
 ```
 
 *   `RawLine` is one attempt log item, stored after redaction. `AgentEvent` is `text`, `tool_call`, `permission`, `account`, `quota` or `usage`. A connector failure before the prompt returns the error and its traffic, classified like a turn error.
-*   `checkLogin` reads only the state. The engine reads provider names separately with `connectedProvidersResult` (`null` on failure) after a login and in the background.
+*   `checkLogin` reads only the state. The engine reads provider names separately with `connectedProvidersResult` (`null` on failure) after a login and in the background; the result also carries stable provider IDs when the source provides them.
+*   A model list is **verified** when its command or ACP session completes, even when the list is empty. `null` means no verified result: the command failed, the session probe failed, or the session did not report model options. A failed connected-provider read also leaves provider-filtered availability unknown. Automatic setup, the model picker and chat preflight use the same verified result. A verified empty list offers no models; when there is no verified result, availability is unknown and chat does not reject the saved model. A failed refresh keeps the last verified list, and a response that started earlier never replaces a newer verified one.
 *   The engine adds to `env` only `HOME`, `PATH`, `LANG` and the `PECORE_*` variables.
 
 #### 5.2 ACP session
@@ -619,7 +625,7 @@ The engine decides in order:
 *   Built-in: Claude Code (`@agentclientprotocol/claude-agent-acp`), Codex (`@agentclientprotocol/codex-acp`), OpenCode (native), Pi (`pi-acp`, which starts the user's `pi` through `PI_ACP_PI_COMMAND` and reports no identity). A new native ACP harness needs only a connector file.
 *   A connector names a reader in `@pecore/agents` that maps its `_meta` usage, quota and account data; unknown fields are absent. `quotaCommand` names the local command and the same reader parses its text: Claude Code uses `/usage`, Codex `/status`; OpenCode and Pi have none.
 *   Claude Code: `ENABLE_CLAUDEAI_MCP_SERVERS=false` keeps the user's claude.ai connectors (mail, calendar, drive) out of sessions, and `strictMcpConfig` limits a session to the MCP servers PE/CORE passes. The adapter loads the user's Claude Code settings, so agents use the user's instructions, plugins and hooks without MCP servers. The adapter also reads the repository's `CLAUDE.md`. `DISABLE_AUTOUPDATER=1` keeps a session from changing the user's installation.
-*   OpenCode: logins and `opencode models` run with `--standalone`, a private server per command, because OpenCode's background service uses one port for all sessions. Its login runs `opencode auth login opencode --method device --standalone` and connects OpenCode's own service; other providers are set up inside OpenCode. `OPENCODE_DISABLE_CLAUDE_CODE=1` stops it from reading Claude Code's instructions and skills.
+*   OpenCode: logins and `opencode models` run with `--standalone`, a private server per command, because OpenCode's background service uses one port for all sessions. Its login runs `opencode auth login opencode --method device --standalone` and connects OpenCode's own service; other providers are set up inside OpenCode. Provider discovery reads `opencode auth list --standalone --format json`, so models are matched to stable provider IDs rather than display names; the text format remains a fallback. When a provider cannot be matched, availability stays unknown instead of being offered. `OPENCODE_DISABLE_CLAUDE_CODE=1` stops it from reading Claude Code's instructions and skills.
 *   Pi: its login offers the provider list Pi prints and runs `pi auth login <provider>` in a pseudo-terminal.
 
 #### 5.7 Process
@@ -638,7 +644,7 @@ The engine decides in order:
 
 *   The first account of each harness is the user's existing login: PE/CORE only checks it. A second account needs one login per account, once.
 *   Log in in a Settings row asks `GET /connectors/:connector/login-providers` (Pi's provider list; empty starts at once), then `POST /connectors/:connector/login`. The engine uses the row's login, the connector's existing login, or creates the account; it writes the `prepareLogin` files as the target user, runs `before` and `command` through `spawn`, and streams the output line by line (text without a line break for 200 ms too, such as a key prompt). The GUI shows the first `urlPattern` match and, when `readsCode`, a field whose code goes to stdin (`POST /logins/:id/code`). Then the engine checks the login. Each attempt has an id, so stale progress is ignored. `POST /logins/:id/stop` cancels with no completion event and no check.
-*   `checkLogin` and `listOptions` run `initialize` and `session/new` with no prompt, so no tokens are spent, in `<configDir>/probe/`. With `identityField` the status command runs instead and no session starts. With no account notification and no command the state is `unknown`: runs are allowed and the GUI marks the login unverified. `listOptions` returns the `model` and `thought_level` options, or the command's models; for a command check with provider names, only those providers' models.
+*   `checkLogin` and `listOptions` run `initialize` and `session/new` with no prompt, so no tokens are spent, in `<configDir>/probe/`. With `identityField` the status command runs instead and no session starts. With no account notification and no command the state is `unknown`: runs are allowed and the GUI marks the login unverified. `listOptions` returns the `model` and `thought_level` options, or a command's models. A command that succeeds with no models is a verified empty list, not a failed lookup. A Pi session that reports model options with no entries is also a verified empty list; a failed or incomplete session probe has no verified result. For a command check with provider names, only models of the connected providers remain available; OpenCode matches their stable IDs when `auth list` provides them.
 *   Session starts, checks and probes of one login run one at a time, and a probe waits for its process to exit before being stopped. Claude Code's `.oauth_refresh.lock` serializes refreshes among live sessions; the engine waits for a refresh in progress before stopping a harness process (section 1), so a kill cannot lose a rotated refresh token.
 
 ### 6. Assistant and Project Manager
@@ -850,7 +856,7 @@ Each row of `events` has `id` (ULID), `job_id`, `type`, `payload` (JSON) and `at
 | `errors` | `{ pattern, in: "error" \| "text", kind, resetAt, resetFormat }` rules (5.4) |
 | `loginCommand` | the harness's login command; Pi runs inside `script` for a pseudo-terminal, the chosen provider passed as `PECORE_LOGIN_PROVIDER`, never shell text |
 | `loginProviders` | how to list the providers a login asks for, or `null` |
-| `providers` | how to read connected provider names (a command with an optional pattern, or a file read with `{path}`), or `null` |
+| `providers` | how to read connected provider names and stable IDs (a command with an optional pattern, or a file read with `{path}`), or `null` |
 | `loginUrlPattern`, `loginReadsCode` | the login URL regex; whether a code is read on stdin |
 | `loginCheck` | `identity`, or `models` from a `command` with `pattern` or from the `session` |
 | `beforeLogin`, `beforeStart` | commands run as the app user before the first login and every start, only for managed logins under `PECORE_HOME/harness/` |

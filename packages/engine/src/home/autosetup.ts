@@ -1,12 +1,13 @@
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
-import { connectedProvidersResult, harnessVersion, listOptions, offeredModels, satisfies } from "@pecore/agents";
+import { harnessVersion, listOptions, satisfies } from "@pecore/agents";
 import type { ResolvedConnector, Spawn } from "@pecore/agents";
 import { Compaction, ModelAccount, TierName, accountEnabled, agentKindColor, builtInAgentNames, defaultAgentColor, defaultAgentId } from "@pecore/schemas";
 import type { AgentDefinition, BuiltInHarness, NodeAgent, Profile, Profiles, SetupView, Tiers } from "@pecore/schemas";
 import { spawnFor } from "../accounts/agents";
 import type { AgentServices, LoginInfo } from "../accounts/agents";
+import { availableOptions } from "../accounts/model-availability";
 import { validateGlobal } from "../definitions/load";
 import type { DefinitionError, Global } from "../definitions/load";
 import type { Configuration } from "../store/configuration";
@@ -89,16 +90,12 @@ export async function findHarness(agents: AgentServices, name: BuiltInHarness, s
   const state: LoginInfo["state"] | null = await agents.check(login).catch(() => null);
   const modelsOnly: boolean = connector.loginCheck.kind === "models";
   const listed: string[] | undefined = state?.state === "logged_in" ? state.models : undefined;
-  let options: Options | null = state?.state === "logged_in" || (state?.state === "unknown" && modelsOnly)
+  const options: Options | null = state?.state === "logged_in" || (state?.state === "unknown" && modelsOnly)
     ? await agents.options(login, { allowUnknownIdentity: modelsOnly, normalizeModelVariants: true, ...(listed?.length ? { models: listed } : {}) }).catch(() => null)
     : null;
-  const providerModels: boolean = connector.loginCheck.kind === "models" && connector.loginCheck.source === "command" && connector.providers !== null;
-  if (options && settings.providers && providerModels) {
-    const read = await connectedProvidersResult({ connector, login, spawn });
-    if (read !== null) options = { ...options, models: offeredModels(options.models, read.providers) };
-  }
-  harness.loggedIn = modelsOnly ? (options?.models.length ?? 0) > 0 : state?.state === "logged_in";
-  if (options && options.models.length) finding.offer = await profileOffer(options, options, { connector, login, spawn: agents.acpSpawn(login), ...(modelsOnly ? { allowUnknownIdentity: true } : {}) });
+  const available: Options | null = options && settings.providers !== false ? await availableOptions({ connector, login, spawn, options }).catch(() => null) : options;
+  harness.loggedIn = modelsOnly ? (available?.models.length ?? 0) > 0 : state?.state === "logged_in";
+  if (available && available.models.length) finding.offer = await profileOffer(available, available, { connector, login, spawn: agents.acpSpawn(login), ...(modelsOnly ? { allowUnknownIdentity: true } : {}) });
   return finding;
 }
 

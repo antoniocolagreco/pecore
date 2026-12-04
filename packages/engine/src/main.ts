@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
 import { appName, assistantAgentId, BuiltInHarness, ChatForm, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, Hue, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
-import { connectedProvidersResult, offeredModels, readQuota, satisfies } from "@pecore/agents";
+import { readQuota, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
 import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, PendingQuestionView, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, UsageAccount, UsageHarness, UsageView, WhyView } from "@pecore/schemas";
 import type { AccountDiscovery } from "@pecore/schemas";
@@ -14,6 +14,7 @@ import { HttpError } from "./api/server";
 import type { CompleteProjectImportBody, ExportProjectBody, ExportProjectResult, ImportProjectBody, ImportProjectPreview, ImportProjectResult } from "@pecore/schemas";
 import { AgentServices, spawnFor } from "./accounts/agents";
 import type { AgentPaths, LoginInfo } from "./accounts/agents";
+import { availableOptions } from "./accounts/model-availability";
 import { UsageService, usageHarnessesFrom } from "./accounts/usage";
 import { atlassianSite, checkTrackerBridge, hasTrackerTokens, setMcpHome, TrackerMcpAuthError, TrackerMcpUnavailableError, trackerIdentity } from "./accounts/atlassian";
 import { activeJiraAccount } from "./accounts/jira";
@@ -94,7 +95,8 @@ export class Engine extends EventEmitter {
   private shuttingDown: boolean = false;
   private ready: boolean = false;
   private readonly options = new Map<string, Promise<AccountOptions | null>>();
-  private readonly optionCompleteness = new Map<string, boolean>();
+  private readonly optionStates = new Map<string, { options: AccountOptions; verified: boolean; sequence: number }>();
+  private optionSequence: number = 0;
   private startupReads: Promise<void> = Promise.resolve();
   private runtimeDetection: Promise<void> = Promise.resolve();
   setupDone: Promise<void> = Promise.resolve();
@@ -946,9 +948,8 @@ export class Engine extends EventEmitter {
     if (!accountEnabled(this.account(id))) return null;
     if (refresh) {
       for (const key of [...this.options.keys()]) if (key === id || key.startsWith(id + "\n")) this.options.delete(key);
-      this.optionCompleteness.delete(id);
     }
-    const account: AccountOptions | null = await this.keptOptions(id, () => this.readAccountOptions(id));
+    const account: AccountOptions | null = await this.readOptions(id);
     if (!account || model === null) return account;
     return this.keptOptions(id + "\n" + model, async () => {
       const efforts: string[] | null = await this.readModelEfforts(id, model, account.models);
@@ -957,13 +958,36 @@ export class Engine extends EventEmitter {
   }
 
   async cachedAccountOptions(id: string): Promise<AccountOptions | null> {
-    return this.options.get(id)?.catch(() => null) ?? null;
+    return this.optionStates.get(id)?.options ?? this.options.get(id)?.catch(() => null) ?? null;
   }
 
   async chatAccountOptions(id: string): Promise<{ options: AccountOptions | null; complete: boolean }> {
     let options: AccountOptions | null = await this.cachedAccountOptions(id);
-    if (!options && this.opts.checkLogins !== false) options = await this.accountOptions(id).catch(() => null);
-    return { options, complete: this.optionCompleteness.get(id) === true };
+    if (!options && this.opts.checkLogins !== false) {
+      await this.accountOptions(id).catch(() => null);
+      options = this.optionStates.get(id)?.options ?? null;
+    }
+    return { options, complete: this.optionStates.get(id)?.verified === true };
+  }
+
+  private async readOptions(id: string): Promise<AccountOptions | null> {
+    const reading = this.options.get(id);
+    if (reading) return reading;
+    const sequence: number = ++this.optionSequence;
+    let verified: boolean = false;
+    const next: Promise<AccountOptions | null> = this.readAccountOptions(id).then((options) => {
+      verified = options !== null;
+      if (options) {
+        const current = this.optionStates.get(id);
+        // A read may finish after a newer one; only a newer verified result replaces the state.
+        if (!current || sequence > current.sequence) this.optionStates.set(id, { options, verified: true, sequence });
+      }
+      return this.optionStates.get(id)?.options ?? null;
+    }).catch(() => this.optionStates.get(id)?.options ?? null);
+    this.options.set(id, next);
+    const forget = (): void => { if (!verified && this.options.get(id) === next) this.options.delete(id); };
+    next.then(forget, forget);
+    return next;
   }
 
   private keptOptions(key: string, read: () => Promise<AccountOptions | null>): Promise<AccountOptions | null> {
@@ -982,14 +1006,8 @@ export class Engine extends EventEmitter {
       await this.agents!.ensureProbeDir(l);
       const options = await this.agents!.options(l, { allowUnknownIdentity: true }).catch(() => null);
       if (options) {
-        const providerModels: boolean = connector.loginCheck.kind === "models" && connector.loginCheck.source === "command" && connector.providers !== null;
-        const read = providerModels ? await connectedProvidersResult({ connector, login: l, spawn: spawnFor() }) : null;
-        const complete: boolean = !providerModels || read !== null;
-        const providers: string[] = read?.providers ?? [];
-        const models: string[] = providerModels && read !== null && providers.length > 0
-          ? offeredModels(options.models, providers) : options.models;
-        this.optionCompleteness.set(id, complete);
-        return { models, efforts: options.efforts, ...(options.names ? { names: options.names } : {}) };
+        const available = await availableOptions({ connector, login: l, spawn: spawnFor(), options }).catch(() => null);
+        if (available) return { models: available.models, efforts: available.efforts, ...(available.names ? { names: available.names } : {}) };
       }
     }
     return null;

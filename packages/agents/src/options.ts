@@ -2,22 +2,34 @@ import { modelVariant } from "./connectors";
 import { listLoginModels, modelsFromSession, probeSession } from "./login";
 import type { Login, ResolvedConnector, Spawn } from "./types";
 
-type Options = { models: string[]; efforts: string[]; defaultModel: string | null; names?: Record<string, string> };
+export type ModelOptions = { models: string[]; efforts: string[]; defaultModel: string | null; names?: Record<string, string> };
+export type ProviderMatch = { models: string[]; complete: boolean };
 
 function providerName(provider: string): string {
   return provider.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
-export function offeredModels(models: string[], providers: string[]): string[] {
-  const names: string[] = providers.map(providerName).filter(Boolean);
-  if (!names.length) return [];
-  return models.filter((model) => {
-    const prefix: string = (model.split("/")[0] ?? "").toLowerCase();
-    return names.includes(prefix);
-  });
+function modelProvider(model: string): string {
+  return (model.split("/")[0] ?? "").toLowerCase();
 }
 
-export async function listOptions(p: { connector: ResolvedConnector; login: Login; spawn: Spawn; model?: string; models?: string[]; allowUnknownIdentity?: boolean; normalizeModelVariants?: boolean }): Promise<Options | null> {
+export function matchProviderModels(models: string[], providers: string[], ids?: string[]): ProviderMatch {
+  if (ids !== undefined) {
+    const stable: Set<string> = new Set(ids.map((id) => id.trim().toLowerCase()).filter(Boolean));
+    return { models: models.filter((model) => stable.has(modelProvider(model))), complete: true };
+  }
+  const names: string[] = [...new Set(providers.map(providerName).filter(Boolean))];
+  if (!names.length) return { models: [], complete: true };
+  const listed: Set<string> = new Set(names);
+  const matched: string[] = models.filter((model) => listed.has(modelProvider(model)));
+  return { models: matched, complete: matched.length > 0 || models.length === 0 };
+}
+
+export function offeredModels(models: string[], providers: string[], ids?: string[]): string[] {
+  return matchProviderModels(models, providers, ids).models;
+}
+
+export async function listOptions(p: { connector: ResolvedConnector; login: Login; spawn: Spawn; model?: string; models?: string[]; allowUnknownIdentity?: boolean; normalizeModelVariants?: boolean }): Promise<ModelOptions | null> {
   const check = p.connector.loginCheck;
   const command: boolean = check.kind === "models" && check.source === "command";
   let probe: Awaited<ReturnType<typeof probeSession>> | null;
@@ -41,10 +53,21 @@ export async function listOptions(p: { connector: ResolvedConnector; login: Logi
     }
   }
   const named: { names?: Record<string, string> } = Object.keys(names).length ? { names } : {};
-  const models: string[] = command
-    ? p.models ?? await listLoginModels(p).then((listed) => listed ?? []).catch(() => [])
-    : check.kind === "models" ? probe ? modelsFromSession(probe) : [] : values("model");
-  if (command && models.length === 0) return null;
+  let models: string[];
+  if (command) {
+    if (p.models !== undefined) {
+      models = p.models;
+    } else {
+      const listed: string[] | null = await listLoginModels(p).catch(() => null);
+      if (listed === null) return null;
+      models = listed;
+    }
+  } else if (check.kind === "models") {
+    if (!probe?.complete || !probe.modelsKnown) return null;
+    models = modelsFromSession(probe);
+  } else {
+    models = values("model");
+  }
   if (check.kind === "models" && check.source === "session" && !state) return null;
   const efforts: string[] = values("thought_level");
   const defaultId: string | null = defaultModel && (!models.length || models.includes(defaultModel)) ? defaultModel : models[0] ?? sessionModels[0] ?? null;
