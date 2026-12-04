@@ -165,9 +165,74 @@ it("reports a failed restore when a chat Read replaces the Git directory", async
     saveAccountCommand(t, "chat-read-git-replaced", "read",
       "d=$(git rev-parse --path-format=absolute --git-dir); rm -rf \"$d\"; mkdir \"$d\"; printf 'keep\\n' > \"$d/keep\"");
     await expect(callNodeTool(t.engine, "demo", "chat-read-git-replaced", { jobId: job }))
-      .rejects.toThrow(/READ_ONLY_VIOLATION[\s\S]*Restore failed: The Git directory[\s\S]*was replaced; it was left for Reset\./);
+      .rejects.toThrow(/READ_ONLY_VIOLATION[\s\S]*Restore failed: The Git directory[\s\S]*was replaced; it was left untouched and its changes were not restored\./);
     expect(await readFile(join(gitDir, "keep"), "utf8")).toBe("keep\n");
     expect(await readdir(gitDir)).toEqual(["keep"]);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("reports a failed restore when a Read changes a replacement Git directory", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const gitDir: string = (await gitWork(workdir, ["rev-parse", "--path-format=absolute", "--git-dir"])).trim();
+    saveAccountCommand(t, "chat-read-git-copied", "read",
+      "d=$(git rev-parse --path-format=absolute --git-dir); cp -a \"$d\" \"$d-copy\"; rm -rf \"$d\"; mv \"$d-copy\" \"$d\"; printf 'keep\\n' > \"$d/keep\"");
+    const failure: unknown = await callNodeTool(t.engine, "demo", "chat-read-git-copied", { jobId: job }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain("READ_ONLY_VIOLATION");
+    expect((failure as Error).message).toContain("restoring them failed. Restore failed: The Git directory");
+    expect((failure as Error).message).toContain("was replaced; it was left untouched and its changes were not restored.");
+    expect(await readFile(join(gitDir, "keep"), "utf8")).toBe("keep\n");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("reports a failed restore when a failed write changed the Git directory", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const gitDir: string = (await gitWork(workdir, ["rev-parse", "--path-format=absolute", "--git-dir"])).trim();
+    saveAccountCommand(t, "chat-write-git-replaced", "write",
+      "d=$(git rev-parse --path-format=absolute --git-dir); cp -a \"$d\" \"$d-copy\"; rm -rf \"$d\"; mv \"$d-copy\" \"$d\"; printf 'keep\\n' > \"$d/keep\"; printf 'changed\\n' > failed.txt; exit 1",
+      {
+        outcomes: ["success", "failure"], failOutcomes: ["failure"],
+        outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: 1, outcome: "failure" }],
+      });
+    const failure: unknown = await approve(t, "chat-write-git-replaced", job).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain("did not complete");
+    expect((failure as Error).message).toContain("Restore failed: The Git directory");
+    expect((failure as Error).message).toContain("was replaced; it was left untouched and its changes were not restored.");
+    expect(await readFile(join(gitDir, "keep"), "utf8")).toBe("keep\n");
+    expect(await readFile(join(workdir, "failed.txt"), "utf8")).toBe("changed\n");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("does not report changes restored when the diff fails and restore is refused", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const gitDir: string = (await gitWork(workdir, ["rev-parse", "--path-format=absolute", "--git-dir"])).trim();
+    saveAccountCommand(t, "chat-write-git-bare", "write",
+      "d=$(git rev-parse --path-format=absolute --git-dir); rm -rf \"$d\"; git init -q --bare \"$d\"; git --git-dir=\"$d\" config core.bare false; printf 'keep\\n' > \"$d/keep\"; printf 'changed\\n' > changed.txt");
+    const failure: unknown = await approve(t, "chat-write-git-bare", job).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain("The diff could not be read");
+    expect((failure as Error).message).toContain("changes were not restored");
+    expect((failure as Error).message).toContain("Restore failed: The Git directory");
+    expect((failure as Error).message).toContain("was replaced; it was left untouched and its changes were not restored.");
+    expect((failure as Error).message).not.toContain("changes were restored.");
+    expect(await readFile(join(gitDir, "keep"), "utf8")).toBe("keep\n");
+    expect(await readFile(join(workdir, "changed.txt"), "utf8")).toBe("changed\n");
   } finally {
     await t.close();
   }

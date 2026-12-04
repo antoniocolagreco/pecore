@@ -1,5 +1,6 @@
 import { lstat } from "node:fs/promises";
 import { isAbsolute, join, matchesGlob, relative, resolve } from "node:path";
+import { errorMessage } from "../errors";
 import { baseEnv, run } from "../runners/process";
 import { gitWork, gitWorkResult } from "./git-as";
 import { removeFilesAs } from "./fs-as";
@@ -66,7 +67,7 @@ export type WorkdirState = {
   status: string;
   gitPath: string;
   gitDir: string;
-  gitDirId: string;
+  gitDirId: string | null;
   git: PathSnapshot;
   roots: string[];
   configPath: string;
@@ -219,12 +220,7 @@ async function restorePath(roots: string[], path: string, snapshot: PathSnapshot
 }
 
 async function restoreGitEntry(roots: string[], path: string, snapshot: PathSnapshot): Promise<void> {
-  if (snapshot.kind !== "dir") {
-    await restorePath(roots, path, snapshot);
-    return;
-  }
-  await assertNoSymlinkParents(roots, path);
-  if (await pathKind(path) !== "dir") throw new Error(`The Git directory ${path} is missing or is not a directory; it was left for Reset.`);
+  if (snapshot.kind !== "dir") await restorePath(roots, path, snapshot);
 }
 
 async function rootSnapshots(roots: string[], paths: string[]): Promise<RootSnapshot[]> {
@@ -287,7 +283,6 @@ export async function workdirState(workdir: string): Promise<WorkdirState> {
   const configPath: string = (await gitWork(workdir, ["rev-parse", "--path-format=absolute", "--git-path", "config"])).trim();
   const gitDir: string = (await gitWork(workdir, ["rev-parse", "--path-format=absolute", "--git-dir"])).trim();
   const gitDirId: string | null = await pathIdentity(gitDir);
-  if (gitDirId === null) throw new Error(`Could not read the Git directory ${gitDir}.`);
   const commonDir: string = (await gitWork(workdir, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
   const roots: string[] = [...new Set([workdir, gitDir, commonDir].map((root) => resolve(root)))];
   const index: string = await gitWork(workdir, ["ls-files", "--stage", "-z"]);
@@ -321,8 +316,17 @@ export function workdirStateChanged(before: WorkdirState, after: WorkdirState): 
 
 async function assertGitDirectory(state: WorkdirState): Promise<void> {
   const current: string | null = await pathIdentity(state.gitDir);
-  if (current === null) throw new Error(`The Git directory ${state.gitDir} is missing; it was left for Reset.`);
-  if (current !== state.gitDirId) throw new Error(`The Git directory ${state.gitDir} was replaced; it was left for Reset.`);
+  if (current === null) throw new Error(`The Git directory ${state.gitDir} is missing; it was left untouched and its changes were not restored.`);
+  if (current !== state.gitDirId) throw new Error(`The Git directory ${state.gitDir} was replaced; it was left untouched and its changes were not restored.`);
+}
+
+export async function restoreWorkdirOrDetail(workdir: string, state: WorkdirState): Promise<string> {
+  try {
+    await restoreWorkdir(workdir, state);
+    return "";
+  } catch (error) {
+    return `Restore failed: ${errorMessage(error)}`;
+  }
 }
 
 export async function restoreWorkdir(workdir: string, state: WorkdirState): Promise<void> {

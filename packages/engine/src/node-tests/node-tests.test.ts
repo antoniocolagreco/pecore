@@ -835,7 +835,7 @@ describe("node tests", { timeout: 15_000 }, () => {
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
       expect(await finished(call, id)).toMatchObject({
         state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [],
-        error: expect.stringContaining("was left for Reset"),
+        error: expect.stringContaining("Use Reset to restore the test folder."),
       });
     } finally {
       await close();
@@ -852,7 +852,8 @@ describe("node tests", { timeout: 15_000 }, () => {
       const view = await finished(call, id);
       expect(view).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [] });
       expect(view.error).toContain("could not be checked");
-      expect(view.error).toContain("is missing; it was left for Reset.");
+      expect(view.error).toContain("is missing; it was left untouched and its changes were not restored.");
+      expect(view.error).toContain("Use Reset to restore the test folder.");
       await expect(lstat(join(home, "test", "repo", ".git"))).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       await close();
@@ -870,7 +871,8 @@ describe("node tests", { timeout: 15_000 }, () => {
       const view = await finished(call, id);
       expect(view).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [] });
       expect(view.error).toContain("could not be checked");
-      expect(view.error).toContain("was replaced; it was left for Reset.");
+      expect(view.error).toContain("was replaced; it was left untouched and its changes were not restored.");
+      expect(view.error).toContain("Use Reset to restore the test folder.");
       const repo: string = join(home, "test", "repo");
       expect((await lstat(join(repo, ".git"))).isSymbolicLink()).toBe(true);
       expect(await readFile(join(repo, "external-git", "keep"), "utf8")).toBe("outside\n");
@@ -890,7 +892,8 @@ describe("node tests", { timeout: 15_000 }, () => {
       const view = await finished(call, id);
       expect(view).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [] });
       expect(view.error).toContain("The Git directory");
-      expect(view.error).toContain("was replaced; it was left for Reset.");
+      expect(view.error).toContain("was replaced; it was left untouched and its changes were not restored.");
+      expect(view.error).toContain("Use Reset to restore the test folder.");
       const repo: string = join(home, "test", "repo");
       expect(await readdir(join(repo, ".git"))).toEqual(["keep"]);
       expect(await readFile(join(repo, ".git", "keep"), "utf8")).toBe("keep\n");
@@ -910,7 +913,8 @@ describe("node tests", { timeout: 15_000 }, () => {
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
       const view = await finished(call, id);
       expect(view).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [] });
-      expect(view.error).toContain("was replaced; it was left for Reset.");
+      expect(view.error).toContain("was replaced; it was left untouched and its changes were not restored.");
+      expect(view.error).toContain("Use Reset to restore the test folder.");
       const repo: string = join(home, "test", "repo");
       expect((await gitWork(repo, ["config", "--local", "--get", "pecore.marker"])).trim()).toBe("replacement");
       expect(await readFile(join(repo, ".git", "keep"), "utf8")).toBe("keep\n");

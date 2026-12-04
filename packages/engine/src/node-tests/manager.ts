@@ -8,6 +8,7 @@ import type { AccountOptions, AgentNode, ArtifactType, CommandNode, FailureReaso
 import type { AgentQuestion } from "../runners/agent";
 import type { AgentServices } from "../accounts/agents";
 import { nodeSidecars } from "../definitions/load";
+import { errorMessage } from "../errors";
 import { homePaths } from "../home/layout";
 import { logEvents } from "../observability/log-events";
 import type { LogLine } from "../observability/logs";
@@ -17,7 +18,7 @@ import type { CommandInput } from "../runners/command";
 import { humanItem, humanResult } from "../runners/human";
 import { paramsWithDefaults } from "../runners/placeholders";
 import { baseEnv, killJobProcesses, run, stopGroup } from "../runners/process";
-import { deleteScratch, restoreWorkdir, workdirState, workdirStateChanged } from "../workdir/files-hash";
+import { deleteScratch, restoreWorkdirOrDetail, workdirState, workdirStateChanged } from "../workdir/files-hash";
 import type { WorkdirState } from "../workdir/files-hash";
 import { readFileAs, writeFileAs } from "../workdir/fs-as";
 import { gitWork, gitWorkResult } from "../workdir/git-as";
@@ -83,10 +84,6 @@ function asyncExists(path: string): Promise<boolean> {
     () => true,
     () => false,
   );
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export class NodeTestManager {
@@ -433,15 +430,13 @@ export class NodeTestManager {
           try {
             afterState = await workdirState(test.folder);
           } catch (error) {
-            try {
-              await restoreWorkdir(test.folder, test.beforeState);
-            } catch (restoreError) {
-              throw new Error(`${errorMessage(restoreError)} ${errorMessage(error)}`, { cause: restoreError });
-            }
+            const restoreDetail: string = await restoreWorkdirOrDetail(test.folder, test.beforeState);
+            if (restoreDetail) throw new Error(`${restoreDetail} Use Reset to restore the test folder. ${errorMessage(error)}`, { cause: error });
             throw error;
           }
           if (workdirStateChanged(test.beforeState, afterState)) {
-            await restoreWorkdir(test.folder, test.beforeState);
+            const restoreDetail: string = await restoreWorkdirOrDetail(test.folder, test.beforeState);
+            if (restoreDetail) throw new Error(`${restoreDetail} Use Reset to restore the test folder.`);
             if (state === "completed") {
               test.failureReason = "READ_ONLY_VIOLATION";
               test.error = "The node changed files but is marked read-only.";

@@ -2,7 +2,7 @@ import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/tmp";
-import { filesHash, deleteScratch, recordGit, restoreState, restoreWorkdir, undoInterrupted, workdirState, workdirStateChanged } from "./files-hash";
+import { filesHash, deleteScratch, recordGit, restoreState, restoreWorkdir, restoreWorkdirOrDetail, undoInterrupted, workdirState, workdirStateChanged } from "./files-hash";
 import { gitWork } from "./git-as";
 import { branchHead, createLocalRepo } from "./repo";
 import { addWorktree, removeWorktree } from "./worktrees";
@@ -46,7 +46,7 @@ describe("workdir state", () => {
     await gitWork(wd, ["update-ref", "refs/tags/extra", "HEAD"]);
     await gitWork(wd, ["config", "--local", "user.name", "Changed"]);
 
-    await restoreWorkdir(wd, before);
+    expect(await restoreWorkdirOrDetail(wd, before)).toBe("");
 
     expect(await workdirStateChanged(before, await workdirState(wd))).toBe(false);
     expect(await readFile(join(wd, "tracked.txt"), "utf8")).toBe("before\n");
@@ -95,8 +95,10 @@ describe("workdir state", () => {
     await mkdir(join(wd, ".git"));
     await writeFile(join(wd, ".git", "keep"), "keep\n");
 
-    await expect(restoreWorkdir(wd, before)).rejects.toThrow("was replaced; it was left for Reset.");
+    const detail: string = await restoreWorkdirOrDetail(wd, before);
 
+    expect(detail).toContain("Restore failed: The Git directory");
+    expect(detail).toContain("was replaced; it was left untouched and its changes were not restored.");
     expect(await readdir(join(wd, ".git"))).toEqual(["keep"]);
     expect(await readFile(join(wd, ".git", "keep"), "utf8")).toBe("keep\n");
     expect(await readFile(join(wd, "tracked.txt"), "utf8")).toBe("after\n");
@@ -108,7 +110,7 @@ describe("workdir state", () => {
     await writeFile(join(wd, "tracked.txt"), "after\n");
     await rm(join(wd, ".git"), { recursive: true });
 
-    await expect(restoreWorkdir(wd, before)).rejects.toThrow("is missing; it was left for Reset.");
+    await expect(restoreWorkdir(wd, before)).rejects.toThrow("is missing; it was left untouched and its changes were not restored.");
 
     await expect(lstat(join(wd, ".git"))).rejects.toMatchObject({ code: "ENOENT" });
     expect(await readFile(join(wd, "tracked.txt"), "utf8")).toBe("after\n");
@@ -122,7 +124,7 @@ describe("workdir state", () => {
     await mkdir(before.gitDir);
     await writeFile(join(before.gitDir, "keep"), "keep\n");
 
-    await expect(restoreWorkdir(wd, before)).rejects.toThrow("was replaced; it was left for Reset.");
+    await expect(restoreWorkdir(wd, before)).rejects.toThrow("was replaced; it was left untouched and its changes were not restored.");
 
     expect(await readdir(before.gitDir)).toEqual(["keep"]);
     expect(await readFile(join(before.gitDir, "keep"), "utf8")).toBe("keep\n");
