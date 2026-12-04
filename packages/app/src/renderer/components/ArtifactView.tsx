@@ -6,6 +6,7 @@ import { useConnected } from "../api/live";
 import { ArtifactChanged, ArtifactLoading, ArtifactStack, ArtifactView } from "../ds/artifacts";
 import type { ReviewLine } from "../ds/artifacts";
 import { ErrorText } from "../ds/feedback";
+import { useViewState } from "./useViewState";
 
 export { diffFiles } from "../ds/diff";
 export type { ReviewLine } from "../ds/artifacts";
@@ -44,6 +45,10 @@ export function latestAnalysis(artifacts: Artifact[], filesHash: string | null):
 export function ArtifactLoader({ artifact, analysis, onComment, scope = "" }: { artifact: Artifact; analysis?: Artifact | undefined; onComment?: ((line: ReviewLine) => void) | undefined; scope?: string }) {
   const connected: boolean = useConnected();
   const key: string = artifactKey(artifact);
+  const view: string = `${scope}:${key}`;
+  const [pages, setPages] = useViewState<Readonly<Record<string, number>>>(`artifact.pages:${view}`, {});
+  const [open, setOpen] = useViewState<Readonly<Record<string, boolean>>>(`diff.open:${view}`, {});
+  const [limit, setLimit] = useViewState(`diff.limit:${view}`, 30);
   const file = useData(async () => {
     const r = await readArtifact(artifact);
     const bytes: Uint8Array<ArrayBuffer> = r.encoding === "base64" ? Uint8Array.from(atob(r.content), (char) => char.charCodeAt(0)) : new TextEncoder().encode(r.content);
@@ -61,7 +66,11 @@ export function ArtifactLoader({ artifact, analysis, onComment, scope = "" }: { 
       <ErrorText error={file.error ?? analysisFile.error} />
       {changed ? <ArtifactChanged /> : null}
       {file.data && artifactKey(file.data.artifact) === key
-        ? <ArtifactView key={artifact.sha256} view={`${scope}:${key}`} artifact={artifact} content={file.data.content} analysis={analysisFile.data} linked={connected} onComment={onComment} />
+        ? <ArtifactView key={artifact.sha256} view={view}
+            artifact={artifact} content={file.data.content} analysis={analysisFile.data} linked={connected} onComment={onComment}
+            pages={pages} onPageChange={(list, page) => setPages((current) => ({ ...current, [list]: page }))}
+            open={open} onOpenChange={(fileKey, next) => setOpen((current) => ({ ...current, [fileKey]: next }))}
+            limit={limit} onLimitChange={setLimit} />
         : file.loading && <ArtifactLoading />}
     </ArtifactStack>
   );

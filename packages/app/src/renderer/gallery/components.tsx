@@ -116,11 +116,16 @@ const flow: HarnessLoginFlow = {
 };
 
 export function Artifacts() {
+  const [pages, setPages] = useState<Record<string, number>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [limit, setLimit] = useState(30);
+  const onPageChange = (view: string, page: number): void => setPages((current) => ({ ...current, [view]: page }));
+  const onOpenChange = (key: string, next: boolean): void => setOpen((current) => ({ ...current, [key]: next }));
   return (
     <Section title="Artifacts and code" note="A diff with risky hunks first, a read-only code snapshot and the artifact viewer for specs, reviews and pull requests.">
       <div className={g.wide}>
         <Example caption="Diff">
-          <DiffView content={diff} />
+          <DiffView content={diff} open={open} onOpenChange={onOpenChange} limit={limit} onLimitChange={setLimit} />
         </Example>
       </div>
       <div className={g.wide}>
@@ -129,10 +134,10 @@ export function Artifacts() {
         </Example>
       </div>
       <Example caption="Spec artifact">
-        <ArtifactView artifact={{ type: "spec" }} content={spec} />
+        <ArtifactView artifact={{ type: "spec" }} content={spec} pages={pages} onPageChange={onPageChange} />
       </Example>
       <Example caption="Code review artifact">
-        <ArtifactView artifact={{ type: "code_review" }} content={review} />
+        <ArtifactView artifact={{ type: "code_review" }} content={review} pages={pages} onPageChange={onPageChange} />
       </Example>
       <Example caption="Pull request artifact">
         <ArtifactView artifact={{ type: "pull_request" }} content={request} />

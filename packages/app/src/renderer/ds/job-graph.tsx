@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { BaseEdge, MarkerType, Position, ReactFlow } from "@xyflow/react";
 import type { Edge, EdgeProps, Node, ReactFlowInstance } from "@xyflow/react";
-import { defaultAgentId, Node as NodeDefinition, Recipe } from "@pecore/schemas";
+import { defaultAgentId, definitionTitle, Node as NodeDefinition, Recipe, templateTitle } from "@pecore/schemas";
 import type { NodeAgent, NodeRunView } from "@pecore/schemas";
-import { definitionTitle, templateTitle } from "../components/templateTitle";
 import { DefinitionIcon } from "./definition-icon";
 import { BoundaryCard, NodeCard, recipeNodeKind } from "./node-card";
 import { nodeRunState, StateLabel, toneColor } from "./states";

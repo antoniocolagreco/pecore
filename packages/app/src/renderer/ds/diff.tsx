@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import type { CodeAnalysisArtifact } from "@pecore/schemas";
-import { useViewState } from "../components/useViewState";
 import { Button } from "./button";
 import { CodeBlock } from "./data";
 import { ChevronDownIcon } from "./icons";
@@ -141,14 +140,19 @@ function HunkTable({ hunk, risk, onComment }: { hunk: Hunk; risk: string | undef
   );
 }
 
-function FileBlock({ view, file, hunks, onComment }: { view: string; file: PatchFile; hunks: { hunk: Hunk; risk: string | undefined }[]; onComment: ReviewLine | undefined }) {
-  const [open, setOpen] = useViewState(`diff.open:${view}`, true);
+function FileBlock({ file, hunks, onComment, open, onOpenChange }: {
+  file: PatchFile;
+  hunks: { hunk: Hunk; risk: string | undefined }[];
+  onComment: ReviewLine | undefined;
+  open: boolean;
+  onOpenChange(): void;
+}) {
   const adds = file.hunks.reduce((n, h) => n + h.lines.filter((l) => l.startsWith("+")).length, 0);
   const dels = file.hunks.reduce((n, h) => n + h.lines.filter((l) => l.startsWith("-")).length, 0);
   const binary = file.hunks.length === 0;
   return (
     <section className={s.file}>
-      <button type="button" className={s.fileHeader} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className={s.fileHeader} aria-expanded={open} onClick={onOpenChange}>
         <ChevronDownIcon style={open ? undefined : { rotate: "-90deg" }} />
         <span className={s.fileName}>{file.name || "patch"}</span>
         <span className={s.adds}>+{adds}</span>
@@ -160,8 +164,18 @@ function FileBlock({ view, file, hunks, onComment }: { view: string; file: Patch
   );
 }
 
-export function DiffView({ view = "", content, risk, onComment }: { view?: string; content: string; risk?: CodeAnalysisArtifact | undefined; onComment?: ((line: { file: string; line: number }) => void) | undefined }) {
-  const [limit, setLimit] = useViewState(`diff.limit:${view}`, 30);
+export function DiffView({
+  view = "", content, risk, onComment, limit = 30, onLimitChange, open = {}, onOpenChange,
+}: {
+  view?: string;
+  content: string;
+  risk?: CodeAnalysisArtifact | undefined;
+  onComment?: ((line: { file: string; line: number }) => void) | undefined;
+  limit?: number;
+  onLimitChange?(limit: number): void;
+  open?: Readonly<Record<string, boolean>>;
+  onOpenChange?(file: string, open: boolean): void;
+}) {
   const files = useMemo(() => parsePatch(content), [content]);
   const risky = new Map((risk?.hunks ?? []).filter((h) => h.level === "risky").map((h) => [`${h.file}\0${h.hunk}`, h.text]));
   const blocks = files
@@ -176,10 +190,14 @@ export function DiffView({ view = "", content, risk, onComment }: { view?: strin
       <Text tone="muted">
         {files.length} file{files.length === 1 ? "" : "s"} changed{risky.size ? ` · ${risky.size} risky hunk${risky.size === 1 ? "" : "s"} shown first` : ""}
       </Text>
-      {blocks.slice(0, limit).map((b) => (
-        <FileBlock key={`${b.file.name}:${b.index}`} view={`${view}:${b.file.name}:${b.index}`} file={b.file} hunks={b.hunks} onComment={onComment && ((line) => onComment({ file: b.file.name, line }))} />
-      ))}
-      {blocks.length > limit ? <Button onClick={() => setLimit(limit + 30)}>Show {Math.min(30, blocks.length - limit)} more files</Button> : null}
+      {blocks.slice(0, limit).map((b) => {
+        const key = `${view}:${b.file.name}:${b.index}`;
+        return <FileBlock key={`${b.file.name}:${b.index}`} file={b.file} hunks={b.hunks}
+          open={open[key] ?? true}
+          onOpenChange={onOpenChange ? () => onOpenChange(key, !(open[key] ?? true)) : () => undefined}
+          onComment={onComment && ((line) => onComment({ file: b.file.name, line }))} />;
+      })}
+      {blocks.length > limit ? <Button onClick={() => onLimitChange?.(limit + 30)}>Show {Math.min(30, blocks.length - limit)} more files</Button> : null}
     </div>
   );
 }
