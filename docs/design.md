@@ -689,7 +689,7 @@ The Assistant manages what is global: templates and projects themselves. Each pr
 *   `pecore.db` holds `jobs`, `node_runs` (state, waiting reason, files hashes), `attempts` (profile, harness version, model, tokens, cost), `human_queue`, `artifacts`, and effect events.
 *   `attempt_logs` holds one row per ACP message, stderr line or command output, with direction, time and payload. Deleting a job deletes its logs.
 *   The GUI shows each node's state, round, waiting reason, duration, tokens and cost, and one click opens attempts, artifacts and the raw log. `pecore job why <id>` prints the blocking reasons.
-*   Notifications cover finished jobs, jobs that need the user, expired logins, failed parents, auto-setup changes, exposed login files and Project Manager reports, stored in the notification log. Project Manager questions and escalated agent questions are pending items until answered, skipped or resolved. Assistant replies use the unread marker and a native notification only. Native notifications are sent only while the window is unfocused; the OS handles do-not-disturb.
+*   Notifications cover finished jobs, jobs that need the user, expired logins, failed parents, auto-setup changes, exposed login files, Project Manager questions, escalated agent questions and Project Manager reports. A Project Manager question and an escalated agent question are one pending item until answered, skipped or resolved; an escalation also records one notification log row. Assistant replies use the unread marker and a native notification only. Native notifications are sent only while the window is unfocused; the OS handles do-not-disturb.
 
 ### 10. Stack
 
@@ -816,7 +816,7 @@ Each row of `events` has `id` (ULID), `job_id`, `type`, `payload` (JSON) and `at
 | `attempt.session_started` | ACP session id, `resumed` | `attempts` |
 | `attempt.ended` | end reason, model, tokens, cost | `attempts` |
 | `effect.requested`, `.completed`, `.failed` | node, command hash, result | none |
-| `queue.added`, `queue.resolved` | kind, subject, choice, note | `human_queue` |
+| `queue.added`, `queue.escalated`, `queue.resolved` | kind, subject, choice, note, escalation time | `human_queue` |
 | `ticket.seen` | source, ticket id | `tickets_seen` |
 
 | Table | Columns |
@@ -826,7 +826,7 @@ Each row of `events` has `id` (ULID), `job_id`, `type`, `payload` (JSON) and `at
 | `catalog_node_waits` | `node`, `interval_sec`, `timeout_sec` |
 | `attempts` | `id`, `node_run_id`, `profile`, `connector`, `harness_version`, `connector_version`, `model`, `account`, `agent_id`, `agent_session`, `session_id`, `resumed`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write`, `cost`, `end_reason`, `log_omitted`, `started_at`, `ended_at` |
 | `attempt_logs` | `attempt_id`, `sequence`, `direction`, `at`, `payload` |
-| `human_queue` | `id`, `job_id`, `kind`, `subject` (a snapshot of everything the user must see, never re-read at decision time), `subject_hash`, `state` (`open`, `resolved`, `cancelled`), `choices`, `choice`, `note`, `created_at`, `resolved_at` |
+| `human_queue` | `id`, `job_id`, `kind`, `subject` (a snapshot of everything the user must see, never re-read at decision time), `subject_hash`, `state` (`open`, `resolved`, `cancelled`), `choices`, `choice`, `note`, `escalated_at`, `created_at`, `resolved_at` |
 | `tickets_seen` | `source`, `ticket_id`, `seen_at` |
 
 `chats.db` also holds `chats`, `messages` (with `context` references and `reply_to`), `attachments`, `actions` (the chat cards: tool and target), and `notifications` (the last 500).

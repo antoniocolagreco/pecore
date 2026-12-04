@@ -29,6 +29,7 @@ import {
   ChatThinking, ChatThread, ChatTitle, ChatTool, ChatToolbar, ChatTriggerMenu, ChatWelcome,
 } from "../ds/chat";
 import { Inline } from "../ds/layout";
+import { Text } from "../ds/text";
 import { TextField } from "../ds/field";
 import { BookIcon, BoxIcon, BranchIcon, ClipIcon, ClockIcon, CompactIcon, FolderIcon, SparkIcon, TrashIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
@@ -360,8 +361,33 @@ function FormCard({ action, form, connected }: { action: ChatActionView; form: C
   );
 }
 
-function DelegationCard({ project, error, connected }: { project: string; error: string; connected: boolean }) {
-  const entry: ProjectEntry | undefined = useContext(ChatContext).projects.get(project);
+function AgentQuestionCard({ message, connected, reload }: { message: ChatMessageView; connected: boolean; reload(): void }) {
+  const question = message.question!;
+  const [answer, setAnswer] = useState<string>("");
+  const submit = useAction(async () => {
+    await call("answerQueue", { params: { id: question.itemId }, body: { choice: "answer", note: answer.trim(), hash: question.hash } });
+    setAnswer("");
+    reload();
+  });
+  const open: boolean = question.state === "open";
+  return (
+    <ChatActionCard label="Agent question">
+      <ChatActionHead><SparkIcon /><strong>Agent question</strong>
+        <ChatActionMeta>{open ? "Waiting for your answer" : question.state === "resolved" ? "Answered" : "Cancelled"}</ChatActionMeta>
+      </ChatActionHead>
+      <Text>{question.question}</Text>
+      {open && <Inline>
+        <TextField size="sm" ariaLabel="Answer the agent question" placeholder="Your answer" value={answer}
+          disabled={!connected || submit.busy} onValueChange={setAnswer} />
+        <Button size="sm" variant="primary" disabled={!connected || submit.busy || !answer.trim()} loading={submit.busy}
+          onClick={() => void submit.run()}>Answer</Button>
+      </Inline>}
+      <ErrorText error={submit.error} />
+    </ChatActionCard>
+  );
+}
+
+function DelegationCard({ project, error, connected }: { project: string; error: string; connected: boolean }) {  const entry: ProjectEntry | undefined = useContext(ChatContext).projects.get(project);
   const name: string = entry?.pm?.name ?? "the Project Manager";
   return (
     <ChatActionCard>
@@ -571,7 +597,8 @@ function Message({ message, attachments, actions, connected, reload, working = f
           {label.detail && <ChatProject>{label.detail}</ChatProject>}
         </ChatMeta>}
         {job && (connected ? <Link to={`/jobs/${encodeURIComponent(job)}`}>Open job {job}</Link> : <span>Job {job}</span>)}
-        {ticket === undefined && sender !== "job" && bubble}
+        {ticket === undefined && (sender !== "job" || !message?.question) && bubble}
+        {sender === "job" && message?.question && <AgentQuestionCard message={message} connected={connected} reload={reload} />}
         {state && <StateLabel info={state} />}
         {ticket === undefined && sender !== "job" && long && <ChatMore><Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show more"}</Button></ChatMore>}
         {attachments.length > 0 && <ChatAttachmentList label="Message attachments">

@@ -151,7 +151,7 @@ Each control has a tooltip saying what it does.
 *   An action that changes a remote shows a card with its inputs, account and target; Approve runs it once, Reject dismisses it. Reads run directly.
 *   "Change project" lists each change as "old → new" with Confirm and Reject. A deletion card shows the project, folder and what is removed; a project with no remote also asks for its name to be typed.
 *   Choices from an agent are a form card: radio buttons, checkboxes, short text, "Other" on every choice question, and a "Recommended" badge. Send posts the answers as the user's message. A skipped form shows "Not answered".
-*   A job agent's question appears in the Project Manager's chat as "Agent question" with a link to the job. The Project Manager answers when the project's knowledge, workflows or ticket decide it; otherwise the question becomes one item in Notifications and the job waits for the user's answer.
+*   A job agent's question appears in the Project Manager's chat as "Agent question" with a link to the job. The card shows the question and an answer field; answering resumes the job. The Project Manager answers when the project's knowledge, workflows or ticket decide it; otherwise the question becomes one item in Notifications and waits for the user.
 *   The Assistant and the Project Manager read tickets, Confluence, Jira, Linear, GitHub and GitLab links on the connected accounts without a card, choosing the account the link names, else the project's tracker account, else the only one that fits. A ticket link, web pages and files sent together become one job request.
 
 ### Compaction

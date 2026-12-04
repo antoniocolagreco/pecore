@@ -508,6 +508,7 @@ export class Engine extends EventEmitter {
     }
     if (loaded.errors.length) this.projectErrors.set(id, loaded.errors);
     else this.projectErrors.delete(id);
+    this.escalateOpenQuestions(id);
     this.live({ type: "project.updated", projectId: id });
     return loaded.errors;
   }
@@ -1072,7 +1073,7 @@ export class Engine extends EventEmitter {
       for (const e of events) {
         if (e.type.startsWith("node_run.") && e.jobId !== null && "nodeRunId" in e.payload) this.live({ type: "node_run.updated", projectId: id, jobId: e.jobId, nodeRunId: e.payload.nodeRunId });
         if (e.type.startsWith("job.") && e.jobId !== null) this.live({ type: "job.updated", projectId: id, jobId: e.jobId });
-        if (e.type === "queue.added" || e.type === "queue.resolved") this.live({ type: "queue.updated", projectId: id, itemId: e.payload.itemId });
+        if (e.type === "queue.added" || e.type === "queue.resolved" || e.type === "queue.escalated") this.live({ type: "queue.updated", projectId: id, itemId: e.payload.itemId });
       }
       if (events.some((e) => e.type === "job.state_changed" && e.payload.state === "waiting")) this.wakeNodeWaitWatch();
     };
@@ -1181,20 +1182,24 @@ export class Engine extends EventEmitter {
     } | undefined;
     if (!row || row.kind !== "agent-question" || row.state !== "open" || row.escalated_at !== null) return false;
     p.ctx.db.append([{ jobId: row.job_id, type: "queue.escalated", payload: { itemId } }]);
+    this.live({ type: "questions.changed" });
     if (notify) {
       const job = row.job_id ? p.ctx.db.db.prepare("SELECT title FROM jobs WHERE id = ?").get(row.job_id) as { title: string } | undefined : undefined;
       const subject = JSON.parse(row.subject) as { question?: unknown; node?: unknown };
       const question: string = typeof subject.question === "string" ? subject.question : "An agent has a question.";
       const node: string | null = typeof subject.node === "string" ? subject.node : null;
-      this.alert({ kind: "needs-user", title: job?.title ?? "Agent question", body: node ? `${node}: ${question}` : question });
+      this.notify({ kind: "needs-user", title: job?.title ?? "Agent question", body: node ? `${node}: ${question}` : question, target: { project, job: row.job_id, item: null } }, true);
     }
     return true;
   }
 
-  private escalateOpenQuestions(): void {
-    for (const [projectId, { ctx }] of this.projects) {
+  private escalateOpenQuestions(projectId?: string): void {
+    const entries: [string, LoadedProject][] = projectId
+      ? [...this.projects.entries()].filter(([id]) => id === projectId)
+      : [...this.projects.entries()];
+    for (const [id, { ctx }] of entries) {
       const rows = ctx.db.db.prepare("SELECT id FROM human_queue WHERE kind = 'agent-question' AND state = 'open' AND escalated_at IS NULL").all() as { id: string }[];
-      for (const row of rows) this.escalateQuestion(projectId, row.id, false);
+      for (const row of rows) this.escalateQuestion(id, row.id, false);
     }
   }
 
@@ -1202,8 +1207,8 @@ export class Engine extends EventEmitter {
     return this.chats.notifications();
   }
 
-  notify(n: { kind: string; title: string; body: string; target?: NotificationTarget }): void {
-    this.chats.addNotification(n);
+  notify(n: { kind: string; title: string; body: string; target?: NotificationTarget }, seen = false): void {
+    this.chats.addNotification(n, Date.now(), seen);
     this.alert(n);
   }
 

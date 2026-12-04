@@ -1584,6 +1584,61 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
     }
   }, 60000);
 
+  it("clears a Project Manager question skipped by the next message", async () => {
+    const resumed = [{ expect: "session/resume" }, { send: { jsonrpc: "2.0", id: "$id", result: {} } }];
+    const t = await setup(() => [init()], {
+      pm: (root) => [
+        [...init(), ...newSession, { expect: "session/prompt" }, { dump: join(root, "skip.json") }, { waitFile: join(root, "skip-done") }, ...replyWith("Pick one.")],
+        [...init(), ...resumed, { expect: "session/prompt" }, ...replyWith("Noted.")],
+      ],
+    });
+    try {
+      await t.call("sendProjectChatMessage", { params: { id: "demo" }, body: { text: "Ask me" } });
+      await until(() => existsSync(join(t.root, "skip.json")));
+      const form = { questions: [{ id: "how", prompt: "How do you want to start?", kind: "text" }] };
+      const m = mcp(tokenFileOf(intakeChat(t)));
+      expect((await m.tool("ask_user", form)).result?.isError).toBeUndefined();
+      m.close();
+      await writeFile(join(t.root, "skip-done"), "");
+      await until(async () => (await t.call("listQuestions")).length === 1);
+      await t.call("sendProjectChatMessage", { params: { id: "demo" }, body: { text: "Never mind" } });
+      expect(await t.call("listQuestions")).toEqual([]);
+      expect((await t.call("getStatus")).notifications).toBe(0);
+      expect((await t.call("getProjectChat", { params: { id: "demo" } })).actions.find(({ tool }) => tool === "ask_user")?.target)
+        .toMatchObject({ state: "skipped" });
+    } finally {
+      await t.close();
+    }
+  }, 60000);
+
+  it("escalates open agent questions on restart and after a project reload", async () => {
+    const t = await setup(() => [init()]);
+    let again: Awaited<ReturnType<typeof t.open>> | null = null;
+    let closed: boolean = false;
+    try {
+      const { ctx } = t.engine.project("demo");
+      const ask = (itemId: string, question: string) => ctx.db.append([{
+        jobId: null, type: "queue.added",
+        payload: { itemId, kind: "agent-question", subject: { question, node: "ask" }, subjectHash: "hash", choices: ["answer"] },
+      }]);
+      ask("reload-question", "Which cache?");
+      await t.engine.reloadProject("demo");
+      expect(await t.call("listQuestions")).toEqual([{ id: "reload-question", projectId: "demo", jobId: null, kind: "agent-question", text: "Which cache?", createdAt: expect.any(Number) }]);
+
+      ask("startup-question", "Which database?");
+      await t.close();
+      closed = true;
+      again = await t.open();
+      expect(await again.call("listQuestions")).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: "startup-question", text: "Which database?" }),
+      ]));
+      expect((await again.call("getStatus")).notifications).toBe(2);
+    } finally {
+      if (again) await again.close();
+      else if (!closed) await t.close();
+    }
+  }, 60000);
+
   it("answers a job agent's question from project context without alerting the user", async () => {
     const resumed = [{ expect: "session/resume" }, { send: { jsonrpc: "2.0", id: "$id", result: {} } }];
     const t = await setup(() => [
@@ -1665,7 +1720,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect(question).toEqual({ id: item.id, projectId: "demo", jobId, kind: "agent-question", text: "Which database?", createdAt: expect.any(Number) });
       expect((await t.call("getStatus")).notifications).toBe(1);
       expect(system.filter(({ kind }) => kind === "needs-user")).toEqual([{ kind: "needs-user", title: "Fix", body: "ask: Which database?" }]);
-      expect((await t.call("listNotifications")).filter(({ kind }) => kind === "needs-user")).toEqual([]);
+      expect((await t.call("listNotifications")).filter(({ kind }) => kind === "needs-user")).toEqual([expect.objectContaining({ kind: "needs-user", title: "Fix", seen: true })]);
       expect((ctx.db.db.prepare("SELECT escalated_at FROM human_queue WHERE id = ?").get(item.id) as { escalated_at: number | null }).escalated_at).not.toBeNull();
 
       await t.call("answerQueue", { params: { id: item.id }, body: { choice: "answer", note: "Postgres", hash: item.subject_hash } });

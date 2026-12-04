@@ -113,7 +113,7 @@ it("opens an escalated agent question in its Project Manager chat", async () => 
     if (route === "listJobs") return [asking];
     if (route === "listProjects") return [];
     if (route === "getStatus") return { interrupted: 0, notifications: 1 };
-    if (route === "whyJob") return { reasons: [{ queueItemId: "question-1", queueKind: "agent-question" }] };
+    if (route === "whyJob") return { reasons: [{ queueItemId: "question-1", queueKind: "agent-question", queueEscalated: true }] };
     throw new Error(`Unexpected route ${route}`);
   });
   function ProjectChat() {

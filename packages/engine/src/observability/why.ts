@@ -15,6 +15,7 @@ const reason = (r: Partial<WhyReason> & Pick<WhyReason, "reason" | "text">): Why
   until: null,
   queueItemId: null,
   queueKind: null,
+  queueEscalated: null,
   account: null,
   jobId: null,
   ...r,
@@ -53,9 +54,12 @@ function runReason(ctx: ProjectContext, r: WaitingRun): WhyReason {
     case "rate_limit":
       return reason({ ...base, account, reason: "rate_limit", text: `Node ${n} waits for the rate limit of account ${account ?? "?"}` });
     case "human": {
-      const item = ctx.db.db.prepare("SELECT kind, subject ->> '$.interface' AS human_interface FROM human_queue WHERE id = ?").get(r.queue_item_id) as { kind: QueueKind; human_interface: string | null } | undefined;
-      const response: string = item?.kind === "agent-question" ? "answer" : item?.human_interface === "decision" ? "decision" : "review";
-      return reason({ ...base, queueKind: item?.kind ?? null, reason: "human", text: `Node ${n} waits for your ${response} in Notifications` });
+      const item = ctx.db.db.prepare("SELECT kind, escalated_at, subject ->> '$.interface' AS human_interface FROM human_queue WHERE id = ?").get(r.queue_item_id) as { kind: QueueKind; escalated_at: number | null; human_interface: string | null } | undefined;
+      const escalated: boolean = item?.escalated_at != null;
+      const text: string = item?.kind === "agent-question"
+        ? escalated ? `Node ${n} waits for your answer in Notifications` : `Node ${n} waits for the Project Manager's answer`
+        : `Node ${n} waits for your ${item?.human_interface === "decision" ? "decision" : "review"} in Notifications`;
+      return reason({ ...base, queueKind: item?.kind ?? null, queueEscalated: item?.kind === "agent-question" ? escalated : null, reason: "human", text });
     }
     case "services":
       return reason({ ...base, reason: "services", text: `Node ${n} waits for the job's services to be healthy` });

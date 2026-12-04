@@ -161,6 +161,7 @@ export const LiveMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("log.line"), attemptId: z.string(), event: LogEvent }),
   z.object({ type: z.literal("login.progress"), loginId: z.string(), attempt: z.number().int().nonnegative().optional(), text: z.string(), url: z.string().nullable(), done: z.boolean(), readsCode: z.boolean() }),
   z.object({ type: z.literal("chat.changed"), project: ProjectId.nullable() }),
+  z.object({ type: z.literal("questions.changed") }),
   z.object({ type: z.literal("notify"), kind: z.string(), title: z.string(), body: z.string() }),
 ]);
 export type LiveMessage = z.infer<typeof LiveMessage>;
@@ -210,6 +211,14 @@ export const ChatReference = z.strictObject({
 export type ChatReference = z.infer<typeof ChatReference>;
 export const ChatSender = z.enum(["assistant", "pm", "job"]);
 export type ChatSender = z.infer<typeof ChatSender>;
+export const ChatQuestionView = z.object({
+  itemId: z.string(),
+  jobId: z.string().nullable(),
+  question: z.string(),
+  hash: z.string(),
+  state: z.enum(["open", "resolved", "cancelled"]),
+});
+export type ChatQuestionView = z.infer<typeof ChatQuestionView>;
 export const ChatMessageView = z.object({
   id: z.string(),
   role: z.enum(["user", "assistant"]),
@@ -222,6 +231,7 @@ export const ChatMessageView = z.object({
   ticket: z.string().optional(),
   sender: ChatSender.optional(),
   questionId: z.string().optional(),
+  question: ChatQuestionView.optional(),
 });
 export type ChatMessageView = z.infer<typeof ChatMessageView>;
 export const ChatAttachmentView = z.object({
@@ -449,6 +459,7 @@ export const WhyReason = z.object({
   until: z.number().nullable(),
   queueItemId: z.string().nullable(),
   queueKind: QueueKind.nullable(),
+  queueEscalated: z.boolean().nullable(),
   account: z.string().nullable(),
   jobId: z.string().nullable(),
 });

@@ -41,11 +41,11 @@ it("shows Project Manager questions and opens each in its project chat", async (
     <Routes><Route path="/notifications/:id?" element={<Notifications />} /></Routes>
   </MemoryRouter>, { wrapper: ViewHistoryProvider });
 
-  expect(await screen.findByText("Which database?")).toBeTruthy();
-  expect(screen.getByText("Which cache?")).toBeTruthy();
+  expect(await screen.findByText("Project Manager question")).toBeTruthy();
+  expect(screen.getByText("Agent question")).toBeTruthy();
   expect(screen.getByText("Human step")).toBeTruthy();
-  expect(screen.getByText((_, element) => element?.tagName === "SPAN" && element.textContent === "Demo · Fix login · Agent question")).toBeTruthy();
-  expect(screen.getByText((_, element) => element?.tagName === "SPAN" && element.textContent === "Demo · Project Manager")).toBeTruthy();
-  expect(screen.getByRole("link", { name: /Which database\?/ }).getAttribute("href")).toBe("/projects/demo?chatAction=action-1");
-  expect(screen.getByRole("link", { name: /Which cache\?/ }).getAttribute("href")).toBe("/projects/demo?chatQuestion=question-1");
+  expect(screen.getByText((_, element) => element?.tagName === "SPAN" && element.textContent === "Demo · Which database?")).toBeTruthy();
+  expect(screen.getByText((_, element) => element?.tagName === "SPAN" && element.textContent === "Demo · Fix login · Which cache?")).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Project Manager question/ }).getAttribute("href")).toBe("/projects/demo?chatAction=action-1");
+  expect(screen.getByRole("link", { name: /Agent question/ }).getAttribute("href")).toBe("/projects/demo?chatQuestion=question-1");
 });

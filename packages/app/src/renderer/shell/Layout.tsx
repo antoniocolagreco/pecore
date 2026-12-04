@@ -49,7 +49,7 @@ export function Layout() {
     narrow.addEventListener("change", collapse);
     return () => narrow.removeEventListener("change", collapse);
   }, []);
-  const status = useData(() => call("getStatus"), [], (m) => m.type === "queue.updated" || m.type === "job.updated" || m.type === "notify" || m.type === "chat.changed");
+  const status = useData(() => call("getStatus"), [], (m) => m.type === "queue.updated" || m.type === "job.updated" || m.type === "notify" || m.type === "questions.changed");
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const pause = useAction(() => (status.data?.globalPause ? call("playAll") : call("pauseAll")).then(status.reload));
   const st = status.data;

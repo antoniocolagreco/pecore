@@ -199,12 +199,12 @@ export class ChatsDb {
     this.db.prepare("UPDATE actions SET target = ? WHERE id = ?").run(JSON.stringify(target), id);
   }
 
-  addNotification(n: { kind: string; title: string; body: string; target?: unknown }, now = Date.now()): string {
+  addNotification(n: { kind: string; title: string; body: string; target?: unknown }, now = Date.now(), seen = false): string {
     const id = ulid(now);
     this.db.transaction(() => {
       this.db
-        .prepare("INSERT INTO notifications (id, kind, title, body, target, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(id, n.kind, n.title, n.body, n.target === undefined ? null : JSON.stringify(n.target), now);
+        .prepare("INSERT INTO notifications (id, kind, title, body, target, seen, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(id, n.kind, n.title, n.body, n.target === undefined ? null : JSON.stringify(n.target), seen ? 1 : 0, now);
       this.db.prepare("DELETE FROM notifications WHERE id NOT IN (SELECT id FROM notifications ORDER BY id DESC LIMIT ?)").run(notificationsKept);
     })();
     return id;
