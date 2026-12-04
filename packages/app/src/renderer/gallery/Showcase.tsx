@@ -12,7 +12,7 @@ import { AccountRow, AccountStateBadge } from "../ds/account-row";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, Chip, Chips, RadioGroup, Switch } from "../ds/choice";
 import { Details, IndentedCell, ItemList, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
-import { Alert, Badge, Card, Count, EmptyState, ErrorText, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
+import { Badge, Card, Count, EmptyState, ErrorText, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
 import { FieldFrame, FieldLabel, PasswordField, ReadOnlyField, SearchField, TextArea, TextField } from "../ds/field";
 import { ArrowUpIcon, BellIcon, BookIcon, BoxIcon, ChatIcon, FolderIcon, InboxIcon, LinkIcon, MonitorIcon, MoonIcon, MoreIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, SparkIcon, StopIcon, SunIcon, TrashIcon } from "../ds/icons";
 import { Dialog, Menu, ToastViewport, Tooltip, usePersistentErrorToast, useToasts } from "../ds/overlay";
@@ -532,7 +532,7 @@ function MoreComponents() {
         </Example>
       </Section>
 
-      <Section title="Status and feedback" note="Badges for job states, counters, alerts for every message with the right tone, progress and loading placeholders.">
+      <Section title="Status and feedback" note="Badges for job states, counters, inline errors, progress and loading placeholders. Page messages are toasts.">
         <Example caption="Job states">
           <div className={g.row}>
             <StateBadge state="running" />
@@ -572,18 +572,12 @@ function MoreComponents() {
         <Example caption="Quota unavailable">
           <QuotaWindows windows={[]} />
         </Example>
-        <Example caption="Alerts">
-          <div className={g.stack}>
-            <Alert tone="accent" title="Accounts were checked">Claude Code and Codex are working.</Alert>
-            <Alert tone="warning" title="Log in to github.com" actions={<Button size="sm" variant="primary">Log in</Button>}>The project's Git host has no login yet. Logging in adds the account.</Alert>
-            <Alert tone="danger" title="Codex is logged out">Jobs that use it wait until you log in again.</Alert>
-            <Alert tone="success">PE/CORE set up Claude Code and Codex: 8 profiles added.</Alert>
-            <ErrorText error="The job could not start." />
-          </div>
+        <Example caption="Inline error">
+          <ErrorText error="The job could not start." />
         </Example>
       </Section>
 
-      <Section title="Login panel" note="The Settings rows show this panel. Output stays under Details, Cancel stops the login, and the outcome is an alert.">
+      <Section title="Login panel" note="The Settings rows show this panel. Output stays under Details, Cancel stops the login, and a failure is an inline error.">
         <Example caption="Waiting for the browser">
           <LoginPanel
             show
@@ -636,7 +630,7 @@ function MoreComponents() {
         </Example>
       </Section>
 
-      <Section title="Overlays" note="Dialogs scale in over a blurred backdrop; toasts stack and expand on hover, swipe right to dismiss.">
+      <Section title="Overlays" note="Dialogs scale in over a blurred backdrop; toasts stack and expand on hover, swipe right to dismiss. An error the user must act on stays until it is fixed or dismissed.">
         <Example caption="Dialog">
           <div className={g.row}>
             <Button onClick={() => setDialog(true)}>New project…</Button>
@@ -647,9 +641,22 @@ function MoreComponents() {
           <div className={g.row}>
             <Button
               icon={<BellIcon />}
-              onClick={() => toasts.add({ title: "Job finished", description: `“Fix login redirect loop” is ready for review.` })}
+              onClick={() => toasts.add({ title: "Job finished", description: `“Fix login redirect loop” is ready for review.`, type: "success" })}
             >
-              Show a toast
+              Success toast
+            </Button>
+            <Button
+              onClick={() => toasts.add({
+                title: "Log in to github.com", description: "The project's Git host has no login yet.", type: "warning", timeout: 0,
+                actionProps: { children: "Log in", onClick: () => undefined },
+              })}
+            >
+              Actionable toast
+            </Button>
+            <Button
+              onClick={() => toasts.add({ title: "Workflow issue", description: "GitHub PR needs the spec from Review Spec.", type: "danger", timeout: 0, priority: "high" })}
+            >
+              Persistent error
             </Button>
           </div>
         </Example>

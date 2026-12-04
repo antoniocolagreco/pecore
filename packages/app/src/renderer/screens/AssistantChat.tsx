@@ -1,6 +1,5 @@
 import { ChatConfirmationRow, ChatForm, ChatImageMime, ExportFinding, ImportProjectPreview, chatAttachmentMaxBytes, chatCompactCommand, chatFormProblem, hueVar } from "@pecore/schemas";
 import type { ChatActionView, ChatAttachmentView, ChatDetail, ChatFormAnswer, ChatFormAnswers, ChatFormQuestion, ChatMessageView, ChatReference, ChatSender, DefinitionEntry, JobView, ProjectManagerIdentity, ProjectView } from "@pecore/schemas";
-import { errorMessage } from "@pecore/agents/error-message";
 import { AssistantAvatar, ProjectManagerAvatar } from "../ds/project-manager";
 import { Fragment, Children, createContext, forwardRef, memo, useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps, ReactNode, RefObject } from "react";
@@ -15,11 +14,10 @@ import { useImportSelection } from "../components/ProjectShare";
 import { ExportFindings, ImportSelectionFields, ProjectSecurityReview } from "../ds/project-share";
 import { StateLabel } from "../ds/states";
 import type { StateInfo } from "../ds/states";
-import { ErrorText } from "../ds/feedback";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, RadioGroup } from "../ds/choice";
 import { CodeBlock, TextTable } from "../ds/data";
-import { Alert, Badge, DropOverlay, Spinner } from "../ds/feedback";
+import { Badge, DropOverlay, ErrorText, Spinner } from "../ds/feedback";
 import {
   ChatActionCard, ChatActionHead, ChatActionMeta, ChatAttachmentImage, ChatAttachmentList, ChatAttachmentName, ChatAttachmentTile,
   ChatAuthor, ChatBody, ChatBubble, ChatColorSwatch, ChatCompaction, ChatComposerArea, ChatComposerBar, ChatComposerForm,
@@ -28,7 +26,8 @@ import {
   ChatMeta, ChatMore, ChatPane, ChatProject, ChatReads, ChatRegion, ChatSendButton, ChatSpeaker, ChatSuggestion, ChatSuggestions,
   ChatThinking, ChatThread, ChatTitle, ChatTool, ChatToolbar, ChatTriggerMenu, ChatWelcome,
 } from "../ds/chat";
-import { Inline } from "../ds/layout";
+import { Inline, Stack } from "../ds/layout";
+import { Text } from "../ds/text";
 import { TextField } from "../ds/field";
 import { BookIcon, BoxIcon, BranchIcon, ClipIcon, ClockIcon, CompactIcon, FolderIcon, SparkIcon, TrashIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
@@ -1106,7 +1105,10 @@ function Chat({ project }: { project: string | null }) {
         <ChatTitle>{title}</ChatTitle>
       </ChatToolbar>
       {detail.error && <ChatFootnote><ErrorText error={detail.error} /></ChatFootnote>}
-      {markRead.error && <ChatFootnote><Alert tone="danger" actions={<Button size="sm" disabled={!connected || markRead.busy} onClick={() => void markRead.run()}>Mark as read</Button>}>{errorMessage(markRead.error)}</Alert></ChatFootnote>}
+      {markRead.error && <ChatFootnote><Inline>
+        <ErrorText error={markRead.error} />
+        <Button size="sm" disabled={!connected || markRead.busy} onClick={() => void markRead.run()}>Mark as read</Button>
+      </Inline></ChatFootnote>}
       <ChatHistory ref={history} onScroll={(event) => {
         const pane: HTMLDivElement = event.currentTarget;
         if (followWritten.current !== null && Math.abs(pane.scrollTop - followWritten.current) <= 1) return;
@@ -1133,11 +1135,11 @@ function Chat({ project }: { project: string | null }) {
         </ChatThread>}
       </ChatHistory>
       {ready === false && connected && (
-        <ChatFootnote>
-          <Alert tone="warning" title={`No model for ${agent}`} actions={<Link to={project === null ? "/agents/edit/assistant" : `/agents/edit/${encodeURIComponent(configured?.kind === "pm" ? configured.cardId : "agent-default")}`}>Open agent card</Link>}>
-            Choose a provider and model.
-          </Alert>
-        </ChatFootnote>
+        <ChatFootnote><Stack gap="item">
+          <Text tone="warning" weight="strong">No model for {agent}</Text>
+          <Text>Choose a provider and model.</Text>
+          <Link to={project === null ? "/agents/edit/assistant" : `/agents/edit/${encodeURIComponent(configured?.kind === "pm" ? configured.cardId : "agent-default")}`}>Open agent card</Link>
+        </Stack></ChatFootnote>
       )}
       {chat && <Composer ref={composer} connected={connected} ready={ready === true && !clear.busy} supportsImages={chat.supportsImages} reload={detail.reload} autoFocus={project === null}
         dropTarget={pane} project={project} projects={projectList.data ?? []} compactBusy={compact.busy} onCompact={() => void compact.run()}

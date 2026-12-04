@@ -10,7 +10,7 @@ import { dateTime } from "../components/ui";
 import { AccountRow, AccountStateBadge } from "../ds/account-row";
 import { Button } from "../ds/button";
 import { Item, ItemList } from "../ds/data";
-import { Alert, Badge, Card, EmptyState, ErrorText, Skeleton } from "../ds/feedback";
+import { Badge, Card, EmptyState, ErrorText, Skeleton } from "../ds/feedback";
 import { RefreshIcon, UsageIcon } from "../ds/icons";
 import { Stack } from "../ds/layout";
 import { QuotaWindows } from "../ds/quota";
@@ -61,11 +61,12 @@ function UsageAccountRow({ account, connector, name }: { account: UsageAccount; 
     <Stack gap="field">
       {showWindows && <QuotaWindows windows={account.windows} unavailable={unavailableText(account)} />}
       {staleNote && <Text size="sm" tone="muted">{staleNote}</Text>}
-      {account.errorKind === "read_failed" && <Alert tone="warning" title={account.windows.length > 0 ? "Quota not updated" : "Quota unavailable"}>
-        {account.readAt === null
+      {account.errorKind === "read_failed" && <Stack gap="item">
+        <Text tone="warning" weight="strong">{account.windows.length > 0 ? "Quota not updated" : "Quota unavailable"}</Text>
+        <Text>{account.readAt === null
           ? "Quota read failed. Try Refresh."
-          : `Quota read failed. Showing the last read at ${dateTime(account.readAt)}.`}
-      </Alert>}
+          : `Quota read failed. Showing the last read at ${dateTime(account.readAt)}.`}</Text>
+      </Stack>}
     </Stack>
   </AccountRow>;
 }

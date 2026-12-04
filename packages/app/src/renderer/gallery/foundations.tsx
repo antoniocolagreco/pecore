@@ -11,7 +11,7 @@ import { Button, IconButton } from "../ds/button";
 import { Page, PageContent } from "../ds/page";
 import { FieldHelp } from "../ds/overlay";
 import { Switch } from "../ds/choice";
-import { Alert, Badge, Card, Section as FormSection } from "../ds/feedback";
+import { Badge, Card, ErrorText, Section as FormSection } from "../ds/feedback";
 import { FieldFrame, FieldGroup, FieldLabel, TextField } from "../ds/field";
 import { Columns, FieldRow, RowList, Stack } from "../ds/layout";
 import * as icons from "../ds/icons";
@@ -60,7 +60,7 @@ const rules: { title: string; items: ReactNode[] }[] = [
   {
     title: "Components",
     items: [
-      <>Build screens only from <code>ds/</code> (this page). The <code>Page</code> visual shell, <code>PageContent</code> and <code>pageWidth</code> live in <code>ds/page.tsx</code>; the app container <code>components/Page.tsx</code> adds scroll restoration. Every other visual component, domain ones included, lives in <code>ds/</code>. Screens only compose them. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, fields one under another are <code>Stack</code>, fields side by side are <code>Columns</code>, a row of fields with a remove action is <code>FieldRow</code>, buttons in a row are <code>Inline</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, a notice is <code>Alert</code>, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
+      <>Build screens only from <code>ds/</code> (this page). The <code>Page</code> visual shell, <code>PageContent</code> and <code>pageWidth</code> live in <code>ds/page.tsx</code>; the app container <code>components/Page.tsx</code> adds scroll restoration. Every other visual component, domain ones included, lives in <code>ds/</code>. Screens only compose them. One component per kind: a button is <code>Button</code> (<code>variant="link"</code> for a link inside text or a table), a pick list is <code>List</code> with <code>ListItem</code>, an on/off tag is <code>Chip</code>, a frame is <code>Card</code>, fields one under another are <code>Stack</code>, fields side by side are <code>Columns</code>, a row of fields with a remove action is <code>FieldRow</code>, buttons in a row are <code>Inline</code>, a read-only value is <code>ReadOnlyField</code>, a popup is <code>Dialog</code>, an empty list is <code>EmptyState</code>, an inline error is <code>ErrorText</code>, a page message is a toast, a table is <code>Table</code> or <code>TextTable</code>, a label and value list is <code>Details</code>.</>,
       <>No screen CSS sets a colour, font, spacing or border. It only places elements. No native <code>&lt;button&gt;</code>, <code>&lt;input&gt;</code>, <code>&lt;select&gt;</code> or <code>&lt;textarea&gt;</code> in screens. A colour is chosen with <code>ColorPicker</code>: one of the 18 hues.</>,
       <>Before writing a new component, look here. If one is close, extend it in <code>ds/</code> instead of copying it into a screen.</>,
       <>A new or changed component is added to this page in the same commit.</>,
@@ -79,10 +79,11 @@ const rules: { title: string; items: ReactNode[] }[] = [
   {
     title: "Messages",
     items: [
-      <>Every message for the user is an <code>Alert</code> with its tone: <code>accent</code> for information, <code>success</code> for success, <code>warning</code> for warnings, <code>danger</code> for errors, <code>neutral</code> for neutral statuses.</>,
-      <>A healthy, lasting state is a row, an icon or a badge, never an <code>Alert</code>. An <code>Alert</code> marks a problem or the result of an action the user just took.</>,
+      <>Every page message is a toast with its tone: <code>accent</code> for information, <code>success</code> for success, <code>warning</code> for warnings, <code>danger</code> for errors, <code>neutral</code> for neutral statuses. Toasts carry one action when the user must act.</>,
+      <>A healthy, lasting state is a row, an icon or a badge, never a toast. A toast marks a problem or the result of an action the user just took.</>,
       <>A save confirmation (“Saved”) disappears three seconds after the save.</>,
-      <>Use <code>ErrorText</code> for an error: it renders the danger <code>Alert</code> and shows the error's message, never a raw JSON object or an <code>Error</code> object.</>,
+      <>An actionable error and a validation message stay until the user fixes them or dismisses the toast. Updating the same message reuses its toast and never duplicates it.</>,
+      <>Use <code>ErrorText</code> for an inline error, such as under a form or in a dialog: it shows the error's message, never a raw JSON object or an <code>Error</code> object.</>,
       <>Inline validation stays under its field with the field's <code>error</code> prop. Descriptions, help text and empty states are not messages.</>,
     ],
   },
@@ -500,7 +501,7 @@ export function Surfaces() {
           </FieldGroup>
         </Card>
       </Example>
-      <Example caption="Rows in a box with a remove action (RowList, FieldRow) and one error alert">
+      <Example caption="Rows in a box with a remove action (RowList, FieldRow) and one inline error">
         <Card padded>
           <Stack>
             <FieldLabel action={<FieldHelp title="Results">A result is one way this node can end.</FieldHelp>}>Results</FieldLabel>
@@ -515,7 +516,7 @@ export function Surfaces() {
                 <Select label="Output" value="" options={[{ value: "", label: "None" }]} />
               </FieldRow>
             </RowList>
-            <Alert tone="danger">Result “success” is used twice.</Alert>
+            <ErrorText error="Result “success” is used twice." />
           </Stack>
         </Card>
       </Example>

@@ -8,9 +8,9 @@ import { isFinal } from "../components/JobControls";
 import { jobState } from "../ds/states";
 import { ErrorText } from "../ds/feedback";
 import { Page } from "../components/Page";
-import { Button } from "../ds/button";
 import { Stat, Stats } from "../ds/data";
-import { Alert } from "../ds/feedback";
+import { useToastMessage } from "../ds/overlay";
+import type { ToastMessage } from "../ds/overlay";
 import { JobTable, useJobs } from "./Jobs";
 
 const labels: string[] = ["Needs you", "Failed", "Working", "Waiting"];
@@ -26,6 +26,14 @@ export function Factory() {
     status.reload();
     jobs.reload();
   });
+  const interrupted: number = status.data?.interrupted ?? 0;
+  const interruptedToast: ToastMessage | null = interrupted > 0 ? {
+    id: "factory-interrupted", title: `Jobs were interrupted when ${appName} closed`,
+    description: `${interrupted} ${interrupted === 1 ? "job is" : "jobs are"} waiting to continue.`,
+    tone: "warning", timeout: 0,
+    action: { label: "Play interrupted jobs", onClick: () => void play.run(), disabled: !connected || play.busy },
+  } : null;
+  useToastMessage(interruptedToast);
   const counters: { label: string; value: string | number | undefined; to: string }[] = [
     { label: "Notifications", value: status.data?.notifications, to: "/notifications" },
     ...labels.map((label) => ({ label, value: jobs.data && !jobs.loading ? visible.filter((job) => jobState(job).label === label).length : undefined, to: `/jobs?${new URLSearchParams({ label })}` })),
@@ -45,11 +53,6 @@ export function Factory() {
       </Stats>
       <ErrorText error={status.error} />
       <ErrorText error={jobs.error} />
-      {(status.data?.interrupted ?? 0) > 0 && (
-        <Alert tone="warning" title={`Jobs were interrupted when ${appName} closed`} actions={<Button disabled={!connected || play.busy} onClick={() => void play.run()}>Play interrupted jobs</Button>}>
-          {status.data?.interrupted} {status.data?.interrupted === 1 ? "job is" : "jobs are"} waiting to continue.
-        </Alert>
-      )}
       <ErrorText error={play.error} />
       <JobTable jobs={visible.filter((job) => !isFinal(job))} factory loading={jobs.loading} />
     </Page>

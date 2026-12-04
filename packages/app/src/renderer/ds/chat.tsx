@@ -3,9 +3,10 @@ import type { ComponentProps, CSSProperties, ReactNode, Ref } from "react";
 import type { ChatConfirmationRow } from "@pecore/schemas";
 import { Button, IconButton } from "./button";
 import { Details, listItemClass, dataStyles } from "./data";
-import { Alert, Spinner } from "./feedback";
+import { ErrorText, Spinner } from "./feedback";
 import type { Tone } from "./feedback";
 import { ArrowUpIcon, ArrowUpRightIcon, XIcon } from "./icons";
+import { Text } from "./text";
 import s from "./chat.module.css";
 
 export function ChatRegion({ label, children }: { label?: string; children: ReactNode }) {
@@ -264,8 +265,8 @@ export function ChatConfirmation({ title, rows, status, pending, disabled, busy,
       <Details label={`${title} details`}>
         {rows.map(({ label, value }) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}
       </Details>
-      {status && <Alert tone={statusTone(status)}>{status}</Alert>}
-      {error && <Alert tone="danger">{error}</Alert>}
+      {status && <Text tone={statusTone(status) === "warning" || statusTone(status) === "danger" ? "warning" : "muted"}>{status}</Text>}
+      {error && <ErrorText error={error} />}
       {children}
       {pending && <div className={s.confirmationActions}>
         {destructive ? <>

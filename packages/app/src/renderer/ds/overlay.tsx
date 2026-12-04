@@ -4,8 +4,8 @@ import { Popover } from "@base-ui/react/popover";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
 import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from "react";
-import { useEffect, useId } from "react";
-import { AlertIcon, BellIcon, InfoIcon, XIcon } from "./icons";
+import { useEffect, useId, useRef } from "react";
+import { AlertIcon, BellIcon, CheckCircleIcon, InfoIcon, XIcon } from "./icons";
 import s from "./overlay.module.css";
 
 export function Tooltip({ content, shortcut, side = "bottom", delay, children }: { content: ReactNode; shortcut?: string; side?: "top" | "bottom" | "left" | "right"; delay?: number; children: ReactElement }) {
@@ -103,24 +103,57 @@ export function Menu({ trigger, items, align = "start" }: { trigger: ReactElemen
   );
 }
 
-function ToastList() {
-  const { toasts } = Toast.useToastManager();
-  return toasts.map((toast) => (
-    <Toast.Root key={toast.id} toast={toast} className={s.toast} swipeDirection={toast.timeout === 0 ? [] : ["right", "down"]}>
-      <Toast.Content className={s.toastContent}>
-        <span className={s.toastIcon}>{toast.type === "error" ? <AlertIcon /> : <BellIcon />}</span>
-        <div className={s.toastText}>
-          <Toast.Title className={s.toastTitle} />
-          <Toast.Description className={s.toastDescription} />
-        </div>
-        {toast.timeout !== 0 && <Toast.Close className={s.toastClose} aria-label="Dismiss"><XIcon size="xs" /></Toast.Close>}
-      </Toast.Content>
-    </Toast.Root>
-  ));
+export type ToastTone = "accent" | "success" | "warning" | "danger" | "neutral";
+export type ToastAction = { label: string; onClick(): void; disabled?: boolean };
+export type ToastMessage = {
+  id: string;
+  title: string;
+  description?: string;
+  tone?: ToastTone;
+  timeout?: number;
+  action?: ToastAction;
+  priority?: "low" | "high";
+};
+
+const toneIcons: Record<ToastTone, ReactNode> = {
+  accent: <InfoIcon />,
+  success: <CheckCircleIcon />,
+  warning: <AlertIcon />,
+  danger: <AlertIcon />,
+  neutral: <BellIcon />,
+};
+
+function toastTone(type: string | undefined): ToastTone {
+  if (type === "success" || type === "warning" || type === "danger" || type === "neutral") return type;
+  if (type === "error") return "danger";
+  return "accent";
 }
 
+function ToastList() {
+  const { toasts } = Toast.useToastManager();
+  return toasts.map((toast) => {
+    const tone: ToastTone = toastTone(toast.type);
+    return (
+      <Toast.Root key={toast.id} toast={toast} className={s.toast} swipeDirection={toast.timeout === 0 ? [] : ["right", "down"]}>
+        <Toast.Content className={s.toastContent}>
+          <span className={s.toastIcon}>{toneIcons[tone]}</span>
+          <div className={s.toastText}>
+            <Toast.Title className={s.toastTitle} />
+            <Toast.Description className={s.toastDescription} />
+          </div>
+          {toast.actionProps && <Toast.Action className={s.toastAction} />}
+          <Toast.Close className={s.toastClose} aria-label="Dismiss"><XIcon size="xs" /></Toast.Close>
+        </Toast.Content>
+      </Toast.Root>
+    );
+  });
+}
+
+const toastManager = Toast.createToastManager();
+
 export function ToastProvider({ children }: { children: ReactNode }) {
-  return <Toast.Provider limit={3} timeout={6000}>{children}</Toast.Provider>;
+  useEffect(() => () => toastManager.close(), []);
+  return <Toast.Provider toastManager={toastManager} limit={6} timeout={6000}>{children}</Toast.Provider>;
 }
 
 export function ToastViewport() {
@@ -129,12 +162,68 @@ export function ToastViewport() {
 
 export const useToasts = Toast.useToastManager;
 
-export function usePersistentErrorToast(title: string, description: string | null): void {
-  const id: string = useId();
-  const { add, close } = useToasts();
+function toastSignature(message: ToastMessage): string {
+  return [
+    message.id,
+    message.title,
+    message.description ?? "",
+    message.tone ?? "",
+    message.timeout ?? "",
+    message.priority ?? "",
+    message.action?.label ?? "",
+    message.action?.disabled ? "1" : "0",
+  ].join("\u0000");
+}
+
+export function useToastMessages(messages: readonly ToastMessage[]): void {
+  const latest = useRef<readonly ToastMessage[]>(messages);
+  latest.current = messages;
+  const actions = useRef<Map<string, ToastAction>>(new Map());
+  const actionMap = new Map<string, ToastAction>();
+  for (const message of messages) if (message.action) actionMap.set(message.id, message.action);
+  actions.current = actionMap;
+  const active = useRef<Set<string>>(new Set());
+  const signature: string = messages.map(toastSignature).join("\u0001");
+
   useEffect(() => {
-    if (description) add({ id, title, description, type: "error", timeout: 0 });
-    else close(id);
-  }, [add, close, description, id, title]);
-  useEffect(() => () => close(id), [close, id]);
+    const { add, close } = toastManager;
+    const current: readonly ToastMessage[] = latest.current;
+    const next: Set<string> = new Set(current.map(({ id }) => id));
+    for (const message of current) {
+      const action: ToastAction | undefined = actions.current.get(message.id);
+      add({
+        id: message.id,
+        title: message.title,
+        description: message.description,
+        type: message.tone ?? "accent",
+        timeout: message.timeout,
+        priority: message.priority,
+        actionProps: action ? {
+          children: action.label,
+          disabled: action.disabled,
+          onClick: () => actions.current.get(message.id)?.onClick(),
+        } : undefined,
+      });
+    }
+    for (const id of [...active.current]) {
+      if (next.has(id)) continue;
+      close(id);
+      active.current.delete(id);
+    }
+    active.current = next;
+  }, [signature]);
+
+  useEffect(() => () => {
+    for (const id of [...active.current]) toastManager.close(id);
+    active.current.clear();
+  }, []);
+}
+
+export function useToastMessage(message: ToastMessage | null): void {
+  useToastMessages(message ? [message] : []);
+}
+
+export function usePersistentErrorToast(title: string, description: string | null, action?: ToastAction): void {
+  const id: string = useId();
+  useToastMessage(description ? { id, title, description, tone: "danger", timeout: 0, action } : null);
 }

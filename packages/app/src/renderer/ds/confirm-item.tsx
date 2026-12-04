@@ -5,7 +5,7 @@ import type { CodeReviewArtifact, QueueItemView } from "@pecore/schemas";
 import { Button } from "./button";
 import { CodeSnapshot } from "./code-snapshot";
 import { CodeBlock, Details, Item, ItemList } from "./data";
-import { Alert, EmptyState, ErrorText } from "./feedback";
+import { EmptyState, ErrorText } from "./feedback";
 import { FieldGroup, TextArea } from "./field";
 import { Inline, Stack } from "./layout";
 import { Dialog } from "./overlay";
@@ -91,7 +91,7 @@ function Subject({ item, connected, onComment, renderArtifact }: { item: QueueIt
     case "outbound":
       return (
         <>
-          <Alert tone="accent">The Project Manager wants to post this on ticket {String(subject.ticketId)} of {item.projectId}. Nothing is posted until you choose post.</Alert>
+          <Text tone="warning">The Project Manager wants to post this on ticket {String(subject.ticketId)} of {item.projectId}. Nothing is posted until you choose post.</Text>
           <Snapshot value={subject.text} />
         </>
       );
@@ -135,13 +135,11 @@ export function ConfirmItemDetail({ item, replacement, connected, locked, submit
   return (
     <Stack>
       {locked && (
-        <Alert
-          tone={item.state === "cancelled" ? "neutral" : "success"}
-          actions={replacement && connected && <Link to={`/notifications/${replacement.id}`}>Open newest item</Link>}
-        >
-          {item.state === "cancelled" ? "Item cancelled." : `Item resolved${item.choice ?? submitted ? ` (${item.choice ?? submitted})` : ""}.`}
-          {item.note && <div>{item.note}</div>}
-        </Alert>
+        <Stack>
+          <Text weight="strong">{item.state === "cancelled" ? "Item cancelled." : `Item resolved${item.choice ?? submitted ? ` (${item.choice ?? submitted})` : ""}.`}</Text>
+          {item.note && <Text>{item.note}</Text>}
+          {replacement && connected && <Link to={`/notifications/${replacement.id}`}>Open newest item</Link>}
+        </Stack>
       )}
       <Text size="lg" weight="strong">{title}</Text>
       <Subject item={item} connected={connected} onComment={onComment} renderArtifact={renderArtifact} />

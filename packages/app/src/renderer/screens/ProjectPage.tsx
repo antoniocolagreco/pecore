@@ -12,17 +12,17 @@ import { definitionTitle } from "../components/templateTitle";
 import { useDefinitionIcons } from "../components/useDefinitionIcons";
 import { DefinitionIcon } from "../ds/definition-icon";
 import { PageActions, PageActionsSlot } from "../components/PageActions";
-import { ErrorText } from "../ds/feedback";
 import { PageContent } from "../ds/page";
 import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";
 import { Button, IconButton } from "../ds/button";
 import { Item, ItemList, Table, Tabs } from "../ds/data";
-import { Alert, Badge, Card, EmptyState, Section, Spinner } from "../ds/feedback";
+import { Badge, Card, EmptyState, ErrorText, Section, Spinner } from "../ds/feedback";
 import { FieldFrame, TextArea, TextField } from "../ds/field";
 import { Columns, Disclosure, FieldRow, Inline, Stack } from "../ds/layout";
 import { BranchIcon, FolderIcon, LinkIcon, PlusIcon, TrashIcon } from "../ds/icons";
-import { Dialog } from "../ds/overlay";
+import { Dialog, useToastMessage } from "../ds/overlay";
+import type { ToastMessage } from "../ds/overlay";
 import { Select } from "../ds/select";
 import { Text } from "../ds/text";
 import { Segmented } from "../ds/values";
@@ -153,6 +153,23 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
   };
   const value: SettingsForm | null = draft?.values ?? current;
   const dirty: boolean = draft !== null && JSON.stringify(draft.values) !== JSON.stringify(current);
+  const missingForge: boolean = !!value?.remote && !!accounts.data && forgeAccounts.length === 0;
+  const remoteChanged: boolean = !!repo && !!value && (value.remote ? value.url.trim() !== repo.url : true);
+  const savedToast: ToastMessage | null = savedAt !== null && value && !dirty
+    ? { id: `project-saved:${id}`, title: "Saved", tone: "success", timeout: 3000 }
+    : null;
+  const forgeToast: ToastMessage | null = missingForge ? {
+    id: `project-forge:${id}`, title: "No Git hosting account",
+    description: "Use Log in on this project page for the repository's host.", tone: "warning", timeout: 0,
+  } : null;
+  const remoteToast: ToastMessage | null = remoteChanged ? {
+    id: `project-remote:${id}`, title: "Remote changed",
+    description: "Changing the remote keeps your local files and the old repository. Review the project's workflows for the new setup.",
+    tone: "accent", timeout: 0,
+  } : null;
+  useToastMessage(savedToast);
+  useToastMessage(forgeToast);
+  useToastMessage(remoteToast);
   const set = (changes: Partial<SettingsForm>): void => {
     if (file.data && value) setDraft({ values: { ...value, ...changes }, sha256: draft?.sha256 ?? file.data.sha256 });
   };
@@ -215,8 +232,6 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
               placeholder={account ? `https://${account.host}/owner/name.git` : undefined} />
           </Columns>}
           {value.remote && <ErrorText error={accounts.error} />}
-          {value.remote && accounts.data && forgeAccounts.length === 0 && <Alert tone="warning">No Git hosting account yet. Use Log in on this project page for the repository's host.</Alert>}
-          {repo && (value.remote ? value.url.trim() !== repo.url : true) && <Alert tone="accent">Changing the remote keeps your local files and the old repository. Review the project's workflows for the new setup.</Alert>}
           <Select label="Tracker account" value={value.tracker} disabled={disabled}
             description="Used by the Project Manager and by Agent nodes set to Project account."
             options={[{ value: "project.account", label: "Use repository account" }, ...trackerAccounts,
@@ -236,7 +251,6 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
         {deleteNotice}
       </Section>
       <ErrorText error={save.error} />
-      {savedAt && !dirty && <Alert tone="success">Saved</Alert>}
       <PageActions>
         <Button variant="danger" disabled={!dirty || disabled} onClick={() => setDraft(null)}>Discard</Button>
         {headerActions}
@@ -361,6 +375,10 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
     file.reload();
     onSaved();
   });
+  const variablesSavedToast: ToastMessage | null = saved
+    ? { id: `project-variables-saved:${id}`, title: "Saved", tone: "success", timeout: 3000 }
+    : null;
+  useToastMessage(variablesSavedToast);
   if (!rows) return file.loading ? <Spinner /> : <ErrorText error={file.error ?? "Unable to read the project definition."} />;
   const disabled: boolean = !connected || save.busy;
   return (
@@ -371,7 +389,6 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
       </Section>
       <ErrorText error={save.error ?? file.error} />
       <Inline><Button icon={<PlusIcon />} disabled={disabled} onClick={() => set([...rows, newVariable()])}>Add variable</Button></Inline>
-      {saved && <Alert tone="success">Saved</Alert>}
       <PageActions>
         <Button variant="danger" disabled={!dirty || disabled} onClick={() => { setDraft(null); save.clear(); }}>Discard</Button>
         <Button type="submit" form="project-variables" variant="primary" disabled={!dirty || disabled} loading={save.busy}>Save</Button>
@@ -409,7 +426,7 @@ function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
         <TextField label="Title" required autoFocus value={title} onValueChange={setTitle} disabled={disabled} placeholder="e.g. Add dark mode" />
         <TextArea label="What to do" required value={text} onValueChange={setText} disabled={disabled} placeholder="Describe the change, as in a ticket." />
         {recipes.data && names.length === 0
-          ? <Alert tone="warning">This project has no workflows. Add one in the Workflows tab.</Alert>
+          ? <Text tone="warning">This project has no workflows. Add one in the Workflows tab.</Text>
           : <Select label="Workflow" value={recipe} onValueChange={setChosen} disabled={disabled || names.length < 2} options={recipeOptions} />}
         <ErrorText error={recipes.error ?? create.error} />
         </Stack>
@@ -424,15 +441,15 @@ function ForgeLoginNotice({ forge, onLoggedIn }: { forge: ProjectForgeView; onLo
   const progress = login.progress;
   const running: boolean = !!login.loginId && !progress?.done;
   if (!forge.login && !(login.loginId && forge.state !== "logged_in")) return null;
-  return <Alert tone="warning" title={`Log in to ${forge.host}`} actions={
-    <Button size="sm" loading={login.busy} disabled={!connected || running} onClick={() => login.start(forge.host)}>Log in</Button>
-  }>
-    <Stack>
-      <span>The project's Git host has no login yet. Logging in adds the account and lets jobs push branches and open pull requests there.</span>
-      {login.loginId && <AccountLoginOutput id={login.loginId} progress={progress} running={running} openUrl />}
-      <ErrorText error={login.error} />
-    </Stack>
-  </Alert>;
+  return <Stack>
+    <Text weight="strong" tone="warning">Log in to {forge.host}</Text>
+    <Text>The project's Git host has no login yet. Logging in adds the account and lets jobs push branches and open pull requests there.</Text>
+    <Inline>
+      <Button size="sm" loading={login.busy} disabled={!connected || running} onClick={() => login.start(forge.host)}>Log in</Button>
+    </Inline>
+    {login.loginId && <AccountLoginOutput id={login.loginId} progress={progress} running={running} openUrl />}
+    <ErrorText error={login.error} />
+  </Stack>;
 }
 
 function ProjectDetails({ id }: { id: string }) {
@@ -463,6 +480,12 @@ function ProjectDetails({ id }: { id: string }) {
   const folder: string | null = project?.folder ?? null;
   const localOnly: boolean = project?.repo === null;
   const deleteReady: boolean = !localOnly || confirmName.trim() === project?.name;
+  const creatingToast: ToastMessage | null = view?.creating ? {
+    id: `project-creating:${id}`, title: "Project not fully created",
+    description: "Resume creation to finish setting it up.", tone: "warning", timeout: 0,
+    action: connected ? { label: "Resume creation", onClick: () => void navigate(`/projects/new?resume=${id}`) } : undefined,
+  } : null;
+  useToastMessage(creatingToast);
   return (
     <Page title={project?.name ?? id} titleExtra={project?.baseBranch ? <Badge><BranchIcon />{project.baseBranch}</Badge> : undefined} fillHeight={activeTab === "knowledge"} actions={project && !view?.creating && <>
       <Inline ref={setActionSlot} />
@@ -474,7 +497,7 @@ function ProjectDetails({ id }: { id: string }) {
       {data.loading && !view && <Spinner />}
       {view?.errors.map(({ file, path, message }, index) => <ErrorText key={index} error={`${file}${path ? ` · ${path}` : ""}: ${message}`} />)}
       {view?.forge && <ForgeLoginNotice forge={view.forge} onLoggedIn={data.reload} />}
-      {view?.creating ? <Alert tone="warning" actions={connected && <Link to={`/projects/new?resume=${id}`}>Resume creation</Link>}>This project was not fully created.</Alert> : project && (
+      {!view?.creating && project && (
         <PageActionsSlot.Provider value={actionSlot}>
           <Tabs
             value={activeTab}
@@ -499,7 +522,7 @@ function ProjectDetails({ id }: { id: string }) {
                       onDelete={() => { setConfirmName(""); setDeleting(true); }}
                       deleteNotice={<>
                         <ErrorText error={jobs.error} />
-                        {running && <Alert tone="warning">Stop the running jobs, in the Jobs tab, before deleting this project.</Alert>}
+                        {running && <Text tone="warning">Stop the running jobs, in the Jobs tab, before deleting this project.</Text>}
                       </>}
                     />
                   </PageContent>
@@ -527,7 +550,7 @@ function ProjectDetails({ id }: { id: string }) {
               {folder
                 ? <span>Folder: <Text mono size="sm">{folder}</Text></span>
                 : <span>This project has no folder on this computer.</span>}
-              {localOnly && <Alert tone="warning">{folder ? `The code in ${folder} exists only there and will be lost.` : "The project has no remote repository. Its code exists only in PE/CORE and will be lost."}</Alert>}
+              {localOnly && <Text tone="warning">{folder ? `The code in ${folder} exists only there and will be lost.` : "The project has no remote repository. Its code exists only in PE/CORE and will be lost."}</Text>}
               {localOnly && <TextField label={`Type ${project.name} to confirm`} value={confirmName} onValueChange={setConfirmName} disabled={remove.busy} />}
               <ErrorText error={remove.error} />
             </Stack>

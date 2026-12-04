@@ -2,7 +2,6 @@ import { ProjectId } from "@pecore/schemas";
 import type { ArchiveReview, ExportFinding, ImportProjectPreview, ImportProjectSelection } from "@pecore/schemas";
 import { useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { Alert } from "./feedback";
 import { TextField } from "./field";
 import { Disclosure, Stack } from "./layout";
 import { Select } from "./select";
@@ -22,9 +21,8 @@ export function ProjectSecurityReview({ review }: { review: ArchiveReview }) {
   const modelReviewed: number = review.files.filter(({ modelReviewed }) => modelReviewed).length;
   return (
     <Stack>
-      <Alert tone="warning" title="Review every script and prompt before importing">
-        Scripts can contain malicious code and prompts can contain hidden instructions. This report cannot guarantee the project is safe.
-      </Alert>
+      <Text tone="warning" weight="strong">Review every script and prompt before importing</Text>
+      <Text>Scripts can contain malicious code and prompts can contain hidden instructions. This report cannot guarantee the project is safe.</Text>
       <Text>{findings} {findings === 1 ? "finding" : "findings"} · {reviewStates[review.model]}</Text>
       <Text>Static review checked {review.files.length - unreadFiles} files. The model reviewed {modelReviewed}. {unreadFiles > 0 && `${unreadFiles} binary or very large files could not be analyzed.`}</Text>
       <Disclosure summary="Files and findings" open={showDetails} onOpenChange={setShowDetails}>
@@ -71,7 +69,8 @@ export function ImportSelectionFields({ preview, fields, disabled }: {
 export function ExportFindings({ findings }: { findings: ExportFinding[] }) {
   return (
     <Stack>
-      <Alert tone="warning" title="Possible secrets in job artifacts">Review these findings before sharing the export.</Alert>
+      <Text tone="warning" weight="strong">Possible secrets in job artifacts</Text>
+      <Text>Review these findings before sharing the export.</Text>
       <BulletList>{findings.map(({ file, line, rule, fingerprint }) => <li key={fingerprint}><bdi>{file}</bdi> · Line {line} · {rule}</li>)}</BulletList>
     </Stack>
   );

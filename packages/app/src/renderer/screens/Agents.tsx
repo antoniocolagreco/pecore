@@ -13,13 +13,14 @@ import { restorePageScroll } from "../components/usePageScroll";
 import { ModelPicker } from "../components/AgentFields";
 import { AgentCard } from "../ds/agent-card";
 import { Button } from "../ds/button";
-import { Alert, Card, EmptyState, Skeleton, Spinner } from "../ds/feedback";
+import { Card, EmptyState, Skeleton, Spinner } from "../ds/feedback";
 import { FieldFrame, TextArea, TextField } from "../ds/field";
 import { CardGrid, Columns } from "../ds/layout";
 import { PlusIcon, SparkIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
 import { Select } from "../ds/select";
 import type { Option } from "../ds/select";
+import { Text } from "../ds/text";
 import { ColorPicker } from "../ds/values";
 import { Editor } from "../ds/editor";
 import { useUnsaved } from "./NodeEditor";
@@ -202,7 +203,7 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
         </Columns>}
         {agent.kind === "agent" && <>
           <ModelPicker accounts={accounts} working={workingAccounts} choice={agent.model} disabled={!editable} onChoice={(model) => changeAgent((entry) => entry.kind === "agent" ? { ...entry, model } : entry)} />
-          {!workingAccounts.length && <Alert tone="accent">Connect an AI provider in <Link to="/settings?section=accounts">Accounts</Link>.</Alert>}
+          {!workingAccounts.length && <Text tone="warning">Connect an AI provider in <Link to="/settings?section=accounts">Accounts</Link>.</Text>}
           <Columns>
             <Select label="Idle compaction" description="After 5 minutes without messages." disabled={!editable} value={String(agent.compaction.auto)}
               options={sizeOptions(compactionSizes.slice(0, -1))} onValueChange={(value) => {

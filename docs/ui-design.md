@@ -268,11 +268,12 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 
 ### Messages
 
-*   No alerts at the top of the app. App-level messages are toasts: engine disconnected ("Disconnected from the engine", controls disabled, data stale) and reconnected (views refetched, each keeping its layout with placeholders until the values return), login files readable by other users, a failed global pause or play.
-*   Toasts appear at the bottom centre of the main panel. Settings errors stay visible until the invalid value is corrected or the save succeeds.
-*   Page messages are an `Alert` with its tone: accent information, success, warning, danger errors, neutral. A healthy lasting state is a row, icon or badge, never an Alert.
+*   No alert banners. App-level and page messages are toasts with a tone: accent information, success, warning, danger errors, neutral. This includes the engine disconnected ("Disconnected from the engine", controls disabled, data stale) and reconnected states (views refetched, each keeping its layout with placeholders until the values return), login files readable by other users and a failed global pause or play.
+*   Toasts appear at the bottom centre of the main panel. An error the user must act on stays until it is fixed or dismissed. Settings errors stay visible until the invalid value is corrected or the save succeeds.
+*   A repeated message updates its toast instead of adding another. Workflow validation messages update as the errors change and disappear when their error is fixed. The canvas still marks the faulty node or edge; the node editor keeps its field and results errors inline.
 *   Errors show their message, never a raw object; a JSON-RPC error shows its `message`.
-*   Validation errors appear only after the user edited the field and left it, or tried to save. An untouched field never shows an error, and typing in one field never shows another's.
+*   Inline field validation stays under its field with the field's error. Validation errors appear only after the user edited the field and left it, or tried to save. An untouched field never shows an error, and typing in one field never shows another's.
+*   Confirmation dialogs and the Notifications inbox keep their own detail layouts; an inline error inside them uses `ErrorText`.
 
 ### States
 
@@ -287,7 +288,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 
 *   Every control and visual component lives in `packages/app/src/renderer/ds/`; a screen only composes them. Screen CSS only places elements and never sets colour, font, spacing or border; `pnpm lint` fails otherwise. The workflow canvas is the one page-specific drawing surface.
 *   The Showcase (menu item, or `pnpm showcase` in a browser) is the reference for people and agents: rules, tokens, icons, every component, and a theme preview. No page may contain a component, variant or pattern missing from the Showcase. A UI change starts in `ds/` and the Showcase, in the same commit.
-*   One component per kind: `Button` (`variant="link"` for links), `List`, `Chip`, `Card`, `Section`, `ReadOnlyField`, `Dialog`, `EmptyState`, `Alert`, `Table` or `TextTable`, `Details`, `PasswordField`. No native buttons or inputs. Selects and comboboxes look the same; a select's menu opens below the field, or above when there is no room.
+*   One component per kind: `Button` (`variant="link"` for links), `List`, `Chip`, `Card`, `Section`, `ReadOnlyField`, `Dialog`, `EmptyState`, `ErrorText`, `Table` or `TextTable`, `Details`, `PasswordField`. No native buttons or inputs. Selects and comboboxes look the same; a select's menu opens below the field, or above when there is no room.
 *   Labels sit above their control through the field layout. A colour is chosen with the colour picker from the 18 hues.
 *   **Buttons:** primary for the one main action of a view or dialog; secondary for the rest, Cancel included; ghost for minor actions in rows and toolbars; danger only for destroying data, always after confirmation; link only for navigation. A negative decision (Reject, Request changes, Stop) is secondary. Footer order: danger alone on the left, then Cancel and the primary last on the right. Labels are a verb with its object, never "OK" or "Yes"; a dialog title asks the question. An action that cannot run is disabled with the reason, not hidden.
 *   **Spacing:** components use role tokens only: `--space-label` (label to control), `--space-inline` (items in a row), `--space-gap` (toolbar and list items), `--space-field` (fields in a panel), `--space-card` (cards in a grid), `--space-panel` (panels and sections). Every padding, margin and gap uses a token; Stylelint fails on raw px.

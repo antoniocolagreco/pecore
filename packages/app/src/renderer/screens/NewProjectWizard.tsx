@@ -7,18 +7,18 @@ import { call } from "../api/client";
 import { useConnected } from "../api/live";
 import { AccountLoginOutput, useForgeLogin } from "../components/HarnessLogin";
 import { reasonLabel } from "../ds/states";
-import { ErrorText } from "../ds/feedback";
 import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";
 import { Button } from "../ds/button";
 import { RadioGroup } from "../ds/choice";
 import { Item, ItemList } from "../ds/data";
-import { Alert, Badge, Card, Section, Spinner } from "../ds/feedback";
+import { Badge, Card, ErrorText, Section, Spinner } from "../ds/feedback";
 import type { Tone } from "../ds/feedback";
 import { TextField } from "../ds/field";
 import { AlertIcon, CheckIcon } from "../ds/icons";
 import { Inline, Stack } from "../ds/layout";
 import { Select } from "../ds/select";
+import { Text } from "../ds/text";
 
 type RepoMode = "existing" | "new" | "local";
 type Inputs = { name: string; mode: RepoMode; url: string | null; account: string; folder: string | null; baseBranch: string; pm: CreateProjectBody["project"]["pm"] };
@@ -186,7 +186,7 @@ export function NewProjectWizard() {
           <CreationTasks creation={creationId ? creation.data : undefined} pending={create.busy} />
           <ErrorText error={creation.data?.error ?? creation.error ?? create.error} />
           <ErrorText error={retry.error ?? cancel.error} />
-          <Alert tone="accent">A repository created on the forge is left there when you cancel.</Alert>
+          <Text tone="muted">A repository created on the forge is left there when you cancel.</Text>
           <Inline justify="end">
             <Button disabled={!connected || busy || !creationId || !creation.data} onClick={() => creationId && void cancel.run(creationId)}>Cancel</Button>
             {creation.data?.error && <Button variant="primary" disabled={!connected || busy || !creationId} onClick={() => creationId && void retry.run(creationId)}>Retry</Button>}
@@ -228,26 +228,26 @@ export function NewProjectWizard() {
               <TextField label={inputs.mode === "new" ? "New repository URL" : "Repository URL"} required mono disabled={!connected} value={repoUrl}
                 placeholder={account ? `https://${account.host}/owner/name.git` : "https://github.com/owner/name.git"} onValueChange={(url) => update({ url })} />
               <ErrorText error={accounts.error} />
-              {!!loginHosts.length && <Alert tone="warning" title={loginHosts.length === 1 ? `Log in to ${loginHosts[0]}` : "Log in to a Git host"} actions={<>
-                {loginHosts.map((loginHost) => <Button key={loginHost} size="sm" loading={forgeLogin.busy}
-                  disabled={!connected || (!!forgeLogin.loginId && loginRunning)} onClick={() => forgeLogin.start(loginHost)}>{loginHost}</Button>)}
-              </>}>
-                <Stack>
-                  <span>The login adds the account; then choose it here.</span>
-                  {forgeLogin.loginId && <AccountLoginOutput id={forgeLogin.loginId} progress={loginProgress} running={loginRunning} openUrl />}
-                  <ErrorText error={forgeLogin.error} />
-                </Stack>
-              </Alert>}
-              {inputs.mode === "new" && available.length === 0 && !loginHosts.length && <Alert tone="warning">
+              {!!loginHosts.length && <Stack>
+                <Text tone="warning" weight="strong">{loginHosts.length === 1 ? `Log in to ${loginHosts[0]}` : "Log in to a Git host"}</Text>
+                <Text>The login adds the account; then choose it here.</Text>
+                <Inline>
+                  {loginHosts.map((loginHost) => <Button key={loginHost} size="sm" loading={forgeLogin.busy}
+                    disabled={!connected || (!!forgeLogin.loginId && loginRunning)} onClick={() => forgeLogin.start(loginHost)}>{loginHost}</Button>)}
+                </Inline>
+                {forgeLogin.loginId && <AccountLoginOutput id={forgeLogin.loginId} progress={loginProgress} running={loginRunning} openUrl />}
+                <ErrorText error={forgeLogin.error} />
+              </Stack>}
+              {inputs.mode === "new" && available.length === 0 && !loginHosts.length && <Text tone="warning">
                 Add a GitHub or GitLab login in <Link to="/settings">Settings</Link>.
-              </Alert>}
-              {inputs.mode === "existing" && !!host && hostForge === "git" && !account && <Alert tone="warning"
-                actions={<Button size="sm" loading={useGit.busy} disabled={!connected || useGit.busy} onClick={() => void useGit.run()}>Use Git credentials</Button>}>
-                <Stack>
-                  <span>This host uses your Git credentials. No login is needed.</span>
-                  <ErrorText error={useGit.error} />
-                </Stack>
-              </Alert>}
+              </Text>}
+              {inputs.mode === "existing" && !!host && hostForge === "git" && !account && <Stack>
+                <Text tone="warning" weight="strong">This host uses your Git credentials. No login is needed.</Text>
+                <Inline>
+                  <Button size="sm" loading={useGit.busy} disabled={!connected || useGit.busy} onClick={() => void useGit.run()}>Use Git credentials</Button>
+                </Inline>
+                <ErrorText error={useGit.error} />
+              </Stack>}
             </Stack>
           )}
           <TextField label="Folder" required mono disabled={!connected} value={folder} description="Your copy of the code. Each job's branch is copied here."

@@ -12,10 +12,12 @@ import { usePageScroll } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
 import { Button } from "../ds/button";
 import { List, ListItem } from "../ds/data";
-import { Alert, DropOverlay, EmptyState, Spinner } from "../ds/feedback";
+import { DropOverlay, EmptyState, Spinner } from "../ds/feedback";
 import { BulletList, Text } from "../ds/text";
 import { FileInput, TextField } from "../ds/field";
-import { Dialog } from "../ds/overlay";
+import { Stack } from "../ds/layout";
+import { Dialog, useToastMessage } from "../ds/overlay";
+import type { ToastMessage } from "../ds/overlay";
 import { DefinitionErrors, object, useDefinitionDraft } from "./NodeEditor";
 import type { NewDefinition } from "./NodeEditor";
 import { Editor, EditorSurface } from "../ds/editor";
@@ -50,11 +52,12 @@ function KnowledgeFile({ path, name, creating, names, busy, onCreated, onDirty, 
   return <KnowledgeEditor title={name} actions={<PageActions>{file.saveButton(busy)}</PageActions>} feedback={file.feedback}
     issues={(!!file.errors?.length || !!file.warnings?.length) && <>
       <DefinitionErrors errors={file.errors} />
-      {!!file.warnings?.length && <Alert tone="warning" title="Formatting warnings">
+      {!!file.warnings?.length && <Stack gap="item">
+        <Text tone="warning" weight="strong">Formatting warnings</Text>
         <BulletList label="Formatting warnings">
           {file.warnings.map((warning, index) => <li key={index}>{warning.message}</li>)}
         </BulletList>
-      </Alert>}
+      </Stack>}
     </>}>
     {file.ready ? <Editor paper content={file.content} change={file.update} disabled={busy || !file.editable} isMarkdown
       errors={file.errors} warnings={file.warnings} /> : <EditorSurface hidden />}
@@ -126,6 +129,11 @@ export function KnowledgeBase({ id }: { id: string }) {
   });
   const busy: boolean = upload.busy || confirmUpload.busy;
   const canUpload: boolean = connected && !busy && !dialog && !pendingUpload && !removedLinks.length;
+  const uploadToast: ToastMessage | null = upload.error && !pendingUpload ? {
+    id: `knowledge-upload:${id}`, title: "Upload failed", description: errorMessage(upload.error), tone: "danger", timeout: 0,
+    action: { label: "Dismiss", onClick: upload.clear },
+  } : null;
+  useToastMessage(uploadToast);
   const receiveFiles = (chosen: File[]): void => {
     if (!canUpload || !chosen.length) return;
     if (dirty) {
@@ -182,7 +190,6 @@ export function KnowledgeBase({ id }: { id: string }) {
           receiveFiles(chosen);
         }} />
         <ErrorText error={entries.error} />
-        {!pendingUpload && upload.error && <Alert tone="danger" title="Upload failed" onClose={upload.clear}>{errorMessage(upload.error)}</Alert>}
         {entries.loading && !entries.data && <Spinner />}
         {entries.data && !files.length && !selected?.creating && <Text tone="muted">No knowledge files yet.</Text>}
         <List label="Knowledge files">
@@ -211,12 +218,7 @@ export function KnowledgeBase({ id }: { id: string }) {
         <Button disabled={busy} onClick={() => setPendingUpload(undefined)}>Cancel</Button>
         <Button variant="primary" disabled={!connected || busy || (dirty && !canSave)} onClick={() => void confirmUpload.run(true)}>Save and open</Button>
       </>}>
-      {(confirmUpload.error || upload.error) && <Alert tone="danger" title="Could not open files" onClose={() => {
-        confirmUpload.clear();
-        upload.clear();
-      }}>
-        {errorMessage(confirmUpload.error ?? upload.error ?? "")}
-      </Alert>}
+      {(confirmUpload.error || upload.error) && <ErrorText error={errorMessage(confirmUpload.error ?? upload.error ?? "")} />}
     </Dialog>
     <Dialog open={dialog === "new" || dialog === "rename"} onOpenChange={(value) => { if (!value) setDialog(null); }}
       title={dialog === "rename" ? `Rename ${selected?.name ?? ""}` : "New knowledge file"}
@@ -245,7 +247,7 @@ export function KnowledgeBase({ id }: { id: string }) {
         <Button variant="danger" loading={remove.busy} disabled={!connected} onClick={() => void remove.run()}>Delete file</Button>
         <Button disabled={remove.busy} onClick={() => setDialog(null)}>Cancel</Button>
       </>}>
-      {linking.length > 0 && <Alert tone="warning">These files link to it, and their links will break: {linking.join(", ")}.</Alert>}
+      {linking.length > 0 && <Text tone="warning">These files link to it, and their links will break: {linking.join(", ")}.</Text>}
       <ErrorText error={remove.error} />
     </Dialog>
   </KnowledgePanel>;

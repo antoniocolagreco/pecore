@@ -45,7 +45,7 @@ import {
 	defaultDefinitionIcon,
 } from "../ds/definition-icon";
 import { Editor } from "../ds/editor";
-import { Alert, Badge, Card, ErrorText } from "../ds/feedback";
+import { Badge, Card, ErrorText } from "../ds/feedback";
 import {
 	FieldFrame,
 	FieldGroup,
@@ -57,7 +57,7 @@ import {
 import { PlusIcon, TrashIcon } from "../ds/icons";
 import { Columns, FieldRow, Inline, RowList, Stack } from "../ds/layout";
 import { nodeKindLabels } from "../ds/node-card";
-import { Dialog, FieldHelp } from "../ds/overlay";
+import { Dialog, FieldHelp, useToastMessages } from "../ds/overlay";
 import { pageWidth } from "../ds/page";
 import { Select } from "../ds/select";
 import { Text } from "../ds/text";
@@ -300,9 +300,7 @@ export function useDefinitionDraft(
 				)}
 				{changed && (
 					<Card padded>
-						<Alert tone="warning">
-							Changed elsewhere: reload, compare, keep mine
-						</Alert>
+						<Text weight="strong">Changed elsewhere: reload, compare, keep mine</Text>
 						<Inline>
 							<Button
 								disabled={!connected || save.busy || reload.busy}
@@ -545,6 +543,32 @@ export function DefinitionErrors({
 			))}
 		</>
 	);
+}
+
+export function DefinitionToasts({
+	errors,
+	showPath = true,
+	title = "Invalid definition",
+}: {
+	errors: RouteResult<"validateDefinition">["errors"] | undefined;
+	showPath?: boolean;
+	title?: string;
+}) {
+	const seen = new Map<string, number>();
+	useToastMessages((errors ?? []).map((error) => {
+		const key: string = `${error.file}:${error.path}:${error.message}`;
+		const occurrence: number = seen.get(key) ?? 0;
+		seen.set(key, occurrence + 1);
+		return {
+			id: `definition-error:${key}:${occurrence}`,
+			title,
+			description: (showPath && error.path ? error.path + ": " : "") + plainMessage(error.message),
+			tone: "danger" as const,
+			timeout: 0,
+			priority: "high" as const,
+		};
+	}));
+	return null;
 }
 
 type SidecarStatus = {
@@ -2447,11 +2471,7 @@ function NodeFile({
 																	})}
 																</RowList>
 																{resultProblems.length > 0 && (
-																	<Alert tone="danger">
-																		{resultProblems.map((problem) => (
-																			<div key={problem}>{problem}</div>
-																		))}
-																	</Alert>
+																	<ErrorText error={resultProblems} />
 																)}
 															</Stack>
 														</FieldGroup>
@@ -2467,9 +2487,7 @@ function NodeFile({
 												showPath={false}
 											/>
 											{sidecarDirty && sidecarName !== validSidecar && (
-												<Alert tone="warning">
-													Save the open file before switching.
-												</Alert>
+												<ErrorText error="Save the open file before switching." />
 											)}
 											{sidecarPath && (
 												<SidecarFile

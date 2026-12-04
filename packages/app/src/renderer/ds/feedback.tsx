@@ -1,16 +1,29 @@
 import { cloneElement, useId } from "react";
 import type { CSSProperties, ReactElement, ReactNode, Ref } from "react";
 import { errorMessage } from "@pecore/agents/error-message";
-import { IconButton } from "./button";
 import s from "./feedback.module.css";
-import { AlertIcon, CheckCircleIcon, InfoIcon, XIcon } from "./icons";
+import { AlertIcon, CheckCircleIcon } from "./icons";
 import type { IconSize } from "./icons";
 
 export type Tone = "neutral" | "accent" | "success" | "warning" | "danger";
 
-export function ErrorText({ error }: { error: string | Error | null | undefined }) {
+export function ErrorText({ error }: { error: string | Error | readonly string[] | null | undefined }) {
   if (!error) return null;
-  return <Alert tone="danger">{errorMessage(typeof error === "string" ? error : error.message)}</Alert>;
+  let messages: string[];
+  if (typeof error === "string") messages = [errorMessage(error)];
+  else if (error instanceof Error) messages = [errorMessage(error.message)];
+  else {
+    if (error.length === 0) return null;
+    messages = error.map((message) => errorMessage(message));
+  }
+  return (
+    <div className={s.error} role="alert">
+      <AlertIcon />
+      <div className={s.errorText}>
+        {messages.map((message, index) => <div key={index}>{message}</div>)}
+      </div>
+    </div>
+  );
 }
 
 export function Spinner({ size = "sm" }: { size?: IconSize }) {
@@ -34,30 +47,6 @@ export function Badge({ tone = "neutral", dot, pulse, iconOnly, children }: { to
 export function Count({ value, label }: { value: number; label?: string }) {
   if (value <= 0) return null;
   return <span key={value} className={s.count} aria-label={label}>{value > 99 ? "99+" : value}</span>;
-}
-
-const alertIcons: Record<Tone, ReactNode> = {
-  neutral: <InfoIcon />,
-  accent: <InfoIcon />,
-  success: <CheckCircleIcon />,
-  warning: <AlertIcon />,
-  danger: <AlertIcon />,
-};
-
-export function Alert({ tone = "accent", title, children, actions, onClose }: {
-  tone?: Tone; title?: ReactNode; children?: ReactNode; actions?: ReactNode; onClose?(): void;
-}) {
-  return (
-    <div className={`${s.alert} ${s[tone]}`} data-dismissible={onClose ? "" : undefined} role={tone === "danger" ? "alert" : "status"}>
-      {alertIcons[tone]}
-      <div className={s.alertBody}>
-        {title && <span className={s.alertTitle}>{title}</span>}
-        {children && <div className={title ? s.alertText : undefined}>{children}</div>}
-      </div>
-      {actions && <div className={s.alertActions}>{actions}</div>}
-      {onClose && <IconButton className={s.alertClose} size="sm" label="Dismiss alert" icon={<XIcon size="xs" />} onClick={onClose} />}
-    </div>
-  );
 }
 
 export function EmptyState({ icon, title, children, action, size = "default" }: { icon?: ReactNode; title: ReactNode; children?: ReactNode; action?: ReactNode; size?: "default" | "compact" }) {
