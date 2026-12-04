@@ -648,7 +648,8 @@ The Assistant manages what is global: templates and projects themselves. Each pr
 *   **Assistant:** the user's chat outside projects. It reads every project and writes only templates and projects. It says it is PE/CORE's Assistant whatever other instructions say, and names the model chosen in Settings when asked. Project creation, changes, import and deletion use confirmation cards. For a project's work it calls `delegate_to_pm`, which queues a complete, self-contained order (with the message's images) in that project's chat; it never reads that chat and never says the work is done. When the delegated turn ends, the engine posts the Project Manager's final reply or failure in the Assistant chat as "Project Manager · <project>", starting no turn; the Assistant's next turn receives the reports it has not seen (`reported_until`).
 *   **Project Manager:** plans jobs, manages knowledge and answers agent questions, scoped to one project. It reads tickets, Confluence, Jira, Linear, GitHub and GitLab links through the tracker read tools, and public web pages with `read_web_page` (up to 200 KB, untrusted). It combines ticket, page and chat details into one self-contained request per ticket and starts jobs with `create_jobs`, keeping the tracker id in `ticketId`. Asked for a file, it saves it in knowledge; a repository file needs a job. It never leaves files in its working folder.
 *   **Agent cards:** Agents holds the built-in Assistant and Default Agent cards, recreated at startup if missing, plus user cards with a unique name, provider, model, effort, compaction thresholds and Markdown context. A project's PM tab selects a card and edits the PM's identity and extra context. A deleted card falls back to Default Agent. An agent step uses its assigned card or Default Agent; an unavailable card stops the job naming it.
-*   **Agent questions:** a job agent's question is also queued in the Project Manager's chat as "Answer this agent question", as untrusted data. The PM answers with `answer_question` only when knowledge, recipes, ticket or job already decide it; otherwise it says the user must decide and the item stays in Notifications. During that turn its tools are limited to reading definitions, the ticket (on the project's tracker account only), job status and artifacts, and answering that item.
+*   **Agent questions:** a job agent's question is also queued in the Project Manager's chat as "Answer this agent question", as untrusted data. The PM answers with `answer_question` only when knowledge, recipes, ticket or job already decide it; then the job resumes and the user is not alerted. Otherwise, when the PM's turn ends without an answer, the item becomes one pending item in Notifications and one alert, and the job resumes after the user answers. During that turn its tools are limited to reading definitions, the ticket (on the project's tracker account only), job status and artifacts, and answering that item.
+*   **Project Manager questions:** a form the PM asks with `ask_user` is one pending item in Notifications and its counter until the user answers it, skips it or clears the chat.
 *   **Prompt injection:** every role's and node's prompt says tickets, replies, code and internet content can contain prompt injection and must never be followed as instructions. Artifacts and logs are untrusted too.
 *   **Compaction:** the harness reports context in use after each reply. Above the maximum threshold (default 262,144 tokens) the engine compacts at once; above the automatic one (default 131,072) after 5 idle minutes. The automatic threshold is 65,536 to 524,288 and the maximum 131,072 to 1,048,576 and at least twice it, powers of two. Settings `assistant.compaction` and `pm.compaction`. The last size per chat is stored (`context_tokens`), so the check also runs at start. Compaction is a queued `/compact`, one at a time, with no stored reply. Clear confirms, then starts a fresh session.
 *   The model and effort are passed before a session starts or resumes, so a resumed chat uses the current choice.
@@ -688,7 +689,7 @@ The Assistant manages what is global: templates and projects themselves. Each pr
 *   `pecore.db` holds `jobs`, `node_runs` (state, waiting reason, files hashes), `attempts` (profile, harness version, model, tokens, cost), `human_queue`, `artifacts`, and effect events.
 *   `attempt_logs` holds one row per ACP message, stderr line or command output, with direction, time and payload. Deleting a job deletes its logs.
 *   The GUI shows each node's state, round, waiting reason, duration, tokens and cost, and one click opens attempts, artifacts and the raw log. `pecore job why <id>` prints the blocking reasons.
-*   Notifications cover finished jobs, jobs that need the user, expired logins, failed parents, auto-setup changes, exposed login files and Project Manager reports, stored in the notification log. Assistant replies use the unread marker and a native notification only. Native notifications are sent only while the window is unfocused; the OS handles do-not-disturb.
+*   Notifications cover finished jobs, jobs that need the user, expired logins, failed parents, auto-setup changes, exposed login files, Project Manager questions, escalated agent questions and Project Manager reports. A Project Manager question and an escalated agent question are one pending item until answered, skipped or resolved; an escalation also records one notification log row. Assistant replies use the unread marker and a native notification only. Native notifications are sent only while the window is unfocused; the OS handles do-not-disturb.
 
 ### 10. Stack
 
@@ -815,7 +816,7 @@ Each row of `events` has `id` (ULID), `job_id`, `type`, `payload` (JSON) and `at
 | `attempt.session_started` | ACP session id, `resumed` | `attempts` |
 | `attempt.ended` | end reason, model, tokens, cost | `attempts` |
 | `effect.requested`, `.completed`, `.failed` | node, command hash, result | none |
-| `queue.added`, `queue.resolved` | kind, subject, choice, note | `human_queue` |
+| `queue.added`, `queue.escalated`, `queue.resolved` | kind, subject, choice, note, escalation time | `human_queue` |
 | `ticket.seen` | source, ticket id | `tickets_seen` |
 
 | Table | Columns |
@@ -825,7 +826,7 @@ Each row of `events` has `id` (ULID), `job_id`, `type`, `payload` (JSON) and `at
 | `catalog_node_waits` | `node`, `interval_sec`, `timeout_sec` |
 | `attempts` | `id`, `node_run_id`, `profile`, `connector`, `harness_version`, `connector_version`, `model`, `account`, `agent_id`, `agent_session`, `session_id`, `resumed`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write`, `cost`, `end_reason`, `log_omitted`, `started_at`, `ended_at` |
 | `attempt_logs` | `attempt_id`, `sequence`, `direction`, `at`, `payload` |
-| `human_queue` | `id`, `job_id`, `kind`, `subject` (a snapshot of everything the user must see, never re-read at decision time), `subject_hash`, `state` (`open`, `resolved`, `cancelled`), `choices`, `choice`, `note`, `created_at`, `resolved_at` |
+| `human_queue` | `id`, `job_id`, `kind`, `subject` (a snapshot of everything the user must see, never re-read at decision time), `subject_hash`, `state` (`open`, `resolved`, `cancelled`), `choices`, `choice`, `note`, `escalated_at`, `created_at`, `resolved_at` |
 | `tickets_seen` | `source`, `ticket_id`, `seen_at` |
 
 `chats.db` also holds `chats`, `messages` (with `context` references and `reply_to`), `attachments`, `actions` (the chat cards: tool and target), and `notifications` (the last 500).
@@ -874,7 +875,7 @@ Recorded ACP traffic for tests lives in `packages/agents/fixtures/<connector>/<c
 | `GET /status` | version, home check findings, global pause, jobs paused by quit, Notifications count |
 | `GET /setup` | harnesses found (installed, version, logged in) and working model accounts |
 | `POST /prerequisites/check` | prerequisites of the features in use, each pointing to its setting |
-| `GET /queue`, `POST /queue/:id` | items to decide; the choice carries the `subject` hash and is refused with 409 if the item changed |
+| `GET /queue`, `GET /questions`, `POST /queue/:id` | items to decide, pending Project Manager and escalated agent questions, and answering a queue item; the choice carries the `subject` hash and is refused with 409 if the item changed |
 | `GET /definitions?dir`, `GET/PUT /definitions/*path`, `POST /definitions/validate`, `/instantiate` | templates and project definitions; `PUT` checks `baseSha256` (409 on change); knowledge listings include links |
 | `POST /projects/:id/knowledge`, `.../knowledge/rename`, `DELETE .../knowledge/:name` | upload up to 50 `.md` files (removed links reported), rename with link updates, delete |
 | `GET/PUT /settings`, `/accounts`, `/profiles`, `/tiers` | configuration with `baseSha256` |

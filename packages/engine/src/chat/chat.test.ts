@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiClient, atlassianAccount, Node, Recipe } from "@pecore/schemas";
-import type { ChatDetail, LiveMessage } from "@pecore/schemas";
+import type { ChatDetail, LiveMessage, NodeAgent } from "@pecore/schemas";
 import { FakeForge, forgeAccount } from "../../test/fake-forge";
 import { createProjectWithRecipes } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
@@ -1540,6 +1540,193 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect((await t.call("getChat")).messages).toEqual([]);
     } finally {
       await writeFile(join(t.root, "done"), "");
+      await t.close();
+    }
+  }, 60000);
+
+  it("keeps one Project Manager question in Notifications until it is answered", async () => {
+    const resumed = [{ expect: "session/resume" }, { send: { jsonrpc: "2.0", id: "$id", result: {} } }];
+    const t = await setup(() => [init()], {
+      pm: (root) => [
+        [...init(), ...newSession, { expect: "session/prompt" }, { dump: join(root, "ask.json") }, { waitFile: join(root, "ask-done") }, ...replyWith("Pick one.")],
+        [...init(), ...resumed, { expect: "session/prompt" }, ...replyWith("Noted.")],
+      ],
+    });
+    let again: Awaited<ReturnType<typeof t.open>> | null = null;
+    let closed: boolean = false;
+    try {
+      await t.call("sendProjectChatMessage", { params: { id: "demo" }, body: { text: "Ask me" } });
+      await until(() => existsSync(join(t.root, "ask.json")));
+      const form = { title: "New project", questions: [{ id: "how", prompt: "How do you want to start?", kind: "single", options: [{ label: "From a repository", recommended: true }, { label: "Clone only" }] }] };
+      const m = mcp(tokenFileOf(intakeChat(t)));
+      expect((await m.tool("ask_user", form)).result?.isError).toBeUndefined();
+      m.close();
+      await writeFile(join(t.root, "ask-done"), "");
+      await until(async () => (await t.call("getProjectChat", { params: { id: "demo" } })).messages.some(({ text }) => text === "Pick one."));
+      const question = await until(async () => (await t.call("listQuestions"))[0]);
+      expect(question).toMatchObject({ id: expect.any(String), projectId: "demo", jobId: null, kind: "pm-question", text: "How do you want to start?" });
+      expect((await t.call("getStatus")).notifications).toBe(1);
+
+      await t.close();
+      closed = true;
+      again = await t.open();
+      expect(await again.call("listQuestions")).toEqual([question]);
+      expect((await again.call("getStatus")).notifications).toBe(1);
+      await again.call("answerProjectChatForm", {
+        params: { id: "demo", actionId: question.id },
+        body: { answers: { how: { choices: ["From a repository"], text: "" } } },
+      });
+      expect(await again.call("listQuestions")).toEqual([]);
+      expect((await again.call("getStatus")).notifications).toBe(0);
+    } finally {
+      if (again) await again.close();
+      else if (!closed) await t.close();
+    }
+  }, 60000);
+
+  it("clears a Project Manager question skipped by the next message", async () => {
+    const resumed = [{ expect: "session/resume" }, { send: { jsonrpc: "2.0", id: "$id", result: {} } }];
+    const t = await setup(() => [init()], {
+      pm: (root) => [
+        [...init(), ...newSession, { expect: "session/prompt" }, { dump: join(root, "skip.json") }, { waitFile: join(root, "skip-done") }, ...replyWith("Pick one.")],
+        [...init(), ...resumed, { expect: "session/prompt" }, ...replyWith("Noted.")],
+      ],
+    });
+    try {
+      await t.call("sendProjectChatMessage", { params: { id: "demo" }, body: { text: "Ask me" } });
+      await until(() => existsSync(join(t.root, "skip.json")));
+      const form = { questions: [{ id: "how", prompt: "How do you want to start?", kind: "text" }] };
+      const m = mcp(tokenFileOf(intakeChat(t)));
+      expect((await m.tool("ask_user", form)).result?.isError).toBeUndefined();
+      m.close();
+      await writeFile(join(t.root, "skip-done"), "");
+      await until(async () => (await t.call("listQuestions")).length === 1);
+      await t.call("sendProjectChatMessage", { params: { id: "demo" }, body: { text: "Never mind" } });
+      expect(await t.call("listQuestions")).toEqual([]);
+      expect((await t.call("getStatus")).notifications).toBe(0);
+      expect((await t.call("getProjectChat", { params: { id: "demo" } })).actions.find(({ tool }) => tool === "ask_user")?.target)
+        .toMatchObject({ state: "skipped" });
+    } finally {
+      await t.close();
+    }
+  }, 60000);
+
+  it("escalates open agent questions on restart and after a project reload", async () => {
+    const t = await setup(() => [init()]);
+    let again: Awaited<ReturnType<typeof t.open>> | null = null;
+    let closed: boolean = false;
+    try {
+      const { ctx } = t.engine.project("demo");
+      const ask = (itemId: string, question: string) => ctx.db.append([{
+        jobId: null, type: "queue.added",
+        payload: { itemId, kind: "agent-question", subject: { question, node: "ask" }, subjectHash: "hash", choices: ["answer"] },
+      }]);
+      ask("reload-question", "Which cache?");
+      await t.engine.reloadProject("demo");
+      expect(await t.call("listQuestions")).toEqual([{ id: "reload-question", projectId: "demo", jobId: null, kind: "agent-question", text: "Which cache?", createdAt: expect.any(Number) }]);
+
+      ask("startup-question", "Which database?");
+      await t.close();
+      closed = true;
+      again = await t.open();
+      expect(await again.call("listQuestions")).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: "startup-question", text: "Which database?" }),
+      ]));
+      expect((await again.call("getStatus")).notifications).toBe(2);
+    } finally {
+      if (again) await again.close();
+      else if (!closed) await t.close();
+    }
+  }, 60000);
+
+  it("answers a job agent's question from project context without alerting the user", async () => {
+    const resumed = [{ expect: "session/resume" }, { send: { jsonrpc: "2.0", id: "$id", result: {} } }];
+    const t = await setup(() => [
+      [...init(), ...newSession, { expect: "session/prompt" }, ...replyWith(JSON.stringify({ question: "Which database?" }))],
+      [...init(), ...resumed, { expect: "session/prompt" }, ...replyWith(JSON.stringify({ outcome: "done" }))],
+    ], {
+      pm: (root) => [[...init(), ...newSession, { expect: "session/prompt" }, { dump: join(root, "answer-question.json") }, { waitFile: join(root, "answer-question-done") }, ...replyWith("Answered from the ticket.")]],
+    });
+    try {
+      const system: { kind: string }[] = [];
+      t.engine.on("notify", (n: { kind: string }) => system.push(n));
+      const worker: NodeAgent = { id: "worker", kind: "agent", name: "Worker", color: "gray", model: { account: "fake", model: "m1", effort: null }, compaction: { auto: 131_072, max: 262_144 } };
+      t.engine.configuration.write({ agents: { agents: [...t.engine.agentCatalog().agents, worker] } });
+      await t.engine.reloadGlobal();
+      t.engine.catalog.saveContent("ask-question.md", "Ask one question.");
+      t.engine.catalog.saveNode(Node.parse({
+        kind: "agent", name: "ask-question", description: "Ask", prompt: "ask-question.md", outcomes: ["done"],
+        changesFiles: false, timeoutSec: 60, agent: { tier: "strong" },
+      }));
+      t.engine.catalog.saveRecipe(Recipe.parse({
+        name: "ask-question", description: "Ask", start: "ask",
+        nodes: { ask: { use: "ask-question", agentId: "worker" } },
+        ends: [{ from: "ask", on: "done", result: "succeeded" }],
+      }));
+      const { ctx, executor } = t.engine.project("demo");
+      ctx.db.definition.write({ ...ctx.project, recipes: [...(ctx.project.recipes ?? []), "ask-question"] });
+      expect(await t.engine.reloadProject("demo")).toEqual([]);
+      const jobId: string = await t.engine.createJob("demo", { title: "Fix", request: "x", recipe: "ask-question" });
+      await until(() => existsSync(join(t.root, "answer-question.json")));
+      const item = ctx.db.db.prepare("SELECT id, subject_hash FROM human_queue WHERE job_id = ? AND kind = 'agent-question' AND state = 'open'").get(jobId) as { id: string; subject_hash: string };
+      const m = mcp(tokenFileOf(intakeChat(t)));
+      expect((await m.tool("answer_question", { itemId: item.id, answer: "Postgres" })).result?.isError).toBeUndefined();
+      m.close();
+      await writeFile(join(t.root, "answer-question-done"), "");
+      await until(() => executor.job(jobId).state === "succeeded");
+      expect(await t.call("listQuestions")).toEqual([]);
+      expect(system.filter(({ kind }) => kind === "needs-user")).toEqual([]);
+    } finally {
+      await t.close();
+    }
+  }, 60000);
+
+  it("escalates an unanswered job question once and resumes the job after the user answers", async () => {
+    const resumed = [{ expect: "session/resume" }, { send: { jsonrpc: "2.0", id: "$id", result: {} } }];
+    const t = await setup(() => [
+      [...init(), ...newSession, { expect: "session/prompt" }, ...replyWith(JSON.stringify({ question: "Which database?" }))],
+      [...init(), ...resumed, { expect: "session/prompt" }, ...replyWith(JSON.stringify({ outcome: "done" }))],
+    ], {
+      pm: (root) => [[...init(), ...newSession, { expect: "session/prompt" }, { dump: join(root, "decline-question.json") }, { waitFile: join(root, "decline-question-done") }, ...replyWith("The user must decide.")]],
+    });
+    try {
+      const system: { kind: string; title: string; body: string }[] = [];
+      t.engine.on("notify", (n: { kind: string; title: string; body: string }) => system.push(n));
+      const worker: NodeAgent = { id: "worker", kind: "agent", name: "Worker", color: "gray", model: { account: "fake", model: "m1", effort: null }, compaction: { auto: 131_072, max: 262_144 } };
+      t.engine.configuration.write({ agents: { agents: [...t.engine.agentCatalog().agents, worker] } });
+      await t.engine.reloadGlobal();
+      t.engine.catalog.saveContent("ask-question.md", "Ask one question.");
+      t.engine.catalog.saveNode(Node.parse({
+        kind: "agent", name: "ask-question", description: "Ask", prompt: "ask-question.md", outcomes: ["done"],
+        changesFiles: false, timeoutSec: 60, agent: { tier: "strong" },
+      }));
+      t.engine.catalog.saveRecipe(Recipe.parse({
+        name: "ask-question", description: "Ask", start: "ask",
+        nodes: { ask: { use: "ask-question", agentId: "worker" } },
+        ends: [{ from: "ask", on: "done", result: "succeeded" }],
+      }));
+      const { ctx, executor } = t.engine.project("demo");
+      ctx.db.definition.write({ ...ctx.project, recipes: [...(ctx.project.recipes ?? []), "ask-question"] });
+      expect(await t.engine.reloadProject("demo")).toEqual([]);
+      const jobId: string = await t.engine.createJob("demo", { title: "Fix", request: "x", recipe: "ask-question" });
+      await until(() => existsSync(join(t.root, "decline-question.json")));
+      const item = ctx.db.db.prepare("SELECT id, subject_hash, escalated_at FROM human_queue WHERE job_id = ? AND kind = 'agent-question' AND state = 'open'").get(jobId) as { id: string; subject_hash: string; escalated_at: number | null };
+      expect(item.escalated_at).toBeNull();
+      expect(await t.call("listQuestions")).toEqual([]);
+      expect(system.filter(({ kind }) => kind === "needs-user")).toEqual([]);
+
+      await writeFile(join(t.root, "decline-question-done"), "");
+      const question = await until(async () => (await t.call("listQuestions"))[0]);
+      expect(question).toEqual({ id: item.id, projectId: "demo", jobId, kind: "agent-question", text: "Which database?", createdAt: expect.any(Number) });
+      expect((await t.call("getStatus")).notifications).toBe(1);
+      expect(system.filter(({ kind }) => kind === "needs-user")).toEqual([{ kind: "needs-user", title: "Fix", body: "ask: Which database?" }]);
+      expect((await t.call("listNotifications")).filter(({ kind }) => kind === "needs-user")).toEqual([expect.objectContaining({ kind: "needs-user", title: "Fix", seen: true })]);
+      expect((ctx.db.db.prepare("SELECT escalated_at FROM human_queue WHERE id = ?").get(item.id) as { escalated_at: number | null }).escalated_at).not.toBeNull();
+
+      await t.call("answerQueue", { params: { id: item.id }, body: { choice: "answer", note: "Postgres", hash: item.subject_hash } });
+      await until(() => executor.job(jobId).state === "succeeded");
+      expect(await t.call("listQuestions")).toEqual([]);
+    } finally {
       await t.close();
     }
   }, 60000);

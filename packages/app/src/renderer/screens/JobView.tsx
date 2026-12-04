@@ -6,6 +6,7 @@ import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { artifactKey, ArtifactLoader, diffFiles, latestAnalysis, readArtifact, useDelivery } from "../components/ArtifactView";
+import { projectChatQuestionLink } from "../components/chatLinks";
 import { PullRequestLink } from "../ds/artifacts";
 import { isFinal, JobControls } from "../components/JobControls";
 import { useRecipe } from "../components/useRecipe";
@@ -39,7 +40,8 @@ function deliveredBranch(runs: NodeRunView[], snapshot: ReturnType<typeof useRec
   });
 }
 
-function reasonTarget(reason: WhyReason): string | null {
+function reasonTarget(reason: WhyReason, projectId: string): string | null {
+  if (reason.queueItemId && reason.queueKind === "agent-question") return reason.queueEscalated ? projectChatQuestionLink(projectId, reason.queueItemId) : null;
   if (reason.queueItemId) return `/notifications/${encodeURIComponent(reason.queueItemId)}`;
   if (reason.account || reason.reason === "auth") {
     const query = new URLSearchParams({ section: "accounts" });
@@ -49,10 +51,10 @@ function reasonTarget(reason: WhyReason): string | null {
   return reason.jobId ? `/jobs/${encodeURIComponent(reason.jobId)}` : null;
 }
 
-function WhyLine({ reason }: { reason: WhyReason }) {
+function WhyLine({ reason, projectId }: { reason: WhyReason; projectId: string }) {
   const connected: boolean = useConnected();
   const navigate: ReturnType<typeof useNavigate> = useNavigate();
-  const target: string | null = reasonTarget(reason);
+  const target: string | null = reasonTarget(reason, projectId);
   const text: string = reason.until === null ? reason.text : `${reason.text}${reason.reason === "node_wait" ? "" : " until"} ${time(reason.until)}`;
   return <div>{target ? <Button variant="link" disabled={!connected} onClick={() => void navigate(target)}>{text}</Button> : text}</div>;
 }
@@ -227,7 +229,7 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
       <ErrorText error={whyError} />
       {reasons.length > 0 && (
         <Alert tone="warning" title={job.state === "stopped" ? "Agent unavailable" : "Why it is waiting"}>
-          {reasons.map((reason) => <WhyLine key={`${reason.reason}:${reason.nodeRunId ?? ""}`} reason={reason} />)}
+          {reasons.map((reason) => <WhyLine key={`${reason.reason}:${reason.nodeRunId ?? ""}`} reason={reason} projectId={job.projectId} />)}
         </Alert>
       )}
       {baseChanged && <Alert tone="accent">Base changed to <code>{job.base ?? job.target}</code> on <code>{job.target}</code>.</Alert>}

@@ -35,6 +35,7 @@ const itemView = (projectId: string, r: QueueDbRow): QueueItemView => ({
 
 export function queueHandlers(engine: Engine) {
   return {
+    listQuestions: async () => engine.pendingQuestions(),
     listQueue: async ({ query }) => {
       const out: QueueItemView[] = [];
       for (const [projectId, { ctx }] of engine.projects) {

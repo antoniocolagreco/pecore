@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { JobView, NodeRunView, RouteInput } from "@pecore/schemas";
-import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from "react-router";
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { Factory } from "./Factory";
@@ -104,6 +104,30 @@ it("offers recovery after a restart and takes a pending review to Notifications"
   await user.click(screen.getByRole("button", { name: "Review login" }));
   expect(await screen.findByText("Review opened")).toBeTruthy();
   expect(api.call).toHaveBeenCalledWith("whyJob", { params: { id: "parent" } });
+});
+
+it("opens an escalated agent question in its Project Manager chat", async () => {
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
+  const asking: JobView = { ...parent, id: "agent", title: "Ask database" };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "listJobs") return [asking];
+    if (route === "listProjects") return [];
+    if (route === "getStatus") return { interrupted: 0, notifications: 1 };
+    if (route === "whyJob") return { reasons: [{ queueItemId: "question-1", queueKind: "agent-question", queueEscalated: true }] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  function ProjectChat() {
+    const location = useLocation();
+    return <p>Chat opened{location.search}</p>;
+  }
+  render(<MemoryRouter initialEntries={["/"]}>
+    <Routes>
+      <Route path="/" element={<Factory />} />
+      <Route path="/projects/:id" element={<ProjectChat />} />
+    </Routes>
+  </MemoryRouter>, { wrapper: ViewHistoryProvider });
+  await user.click(await screen.findByRole("button", { name: "Ask database" }));
+  expect(await screen.findByText("Chat opened?chatQuestion=question-1")).toBeTruthy();
 });
 
 it("restores job filters and collapsed stacks after opening a job", async () => {

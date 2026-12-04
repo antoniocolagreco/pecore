@@ -18,7 +18,7 @@ const labels: string[] = ["Needs you", "Failed", "Working", "Waiting"];
 export function Factory() {
   const connected: boolean = useConnected();
   const navigate: ReturnType<typeof useNavigate> = useNavigate();
-  const status = useData(() => call("getStatus"), [], (m) => m.type === "queue.updated" || m.type === "job.updated");
+  const status = useData(() => call("getStatus"), [], (m) => m.type === "queue.updated" || m.type === "job.updated" || m.type === "questions.changed");
   const jobs = useJobs("false", null);
   const visible: JobView[] = jobs.data ?? [];
   const play = useAction(async () => {

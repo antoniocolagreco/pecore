@@ -41,7 +41,7 @@ describe("pecore CLI over the local API", () => {
 
     const w = capture();
     expect(await run(["job", "why", id], w.io, env)).toBe(0);
-    expect(w.out[0]).toBe(`${id}: waiting\n  Node human waits for your review in the Inbox`);
+    expect(w.out[0]).toBe(`${id}: waiting\n  Node human waits for your review in Notifications`);
 
     const s = capture();
     expect(await run(["job", "stop", id], s.io, env)).toBe(0);

@@ -6,7 +6,7 @@ import { monotonicFactory } from "ulid";
 import { errorMessage, probeImageSupport, startSession } from "@pecore/agents";
 import type { McpServer, PromptContent, Session, Spawn, SpawnedProcess } from "@pecore/agents";
 import { appName, ChatConfirmationRow, ChatForm, ChatImageMime, ExportFinding, NodeAgent, accountEnabled, defaultAgentId, chatFormProblem, ImportProjectPreview, ProjectExportOptions, ProjectId, chatAttachmentMaxBytes, chatCompactCommand } from "@pecore/schemas";
-import type { ChatAttachmentView, ChatDetail, ChatFormAnswer, ChatFormAnswers, ChatMessageView, ExportProjectResult, ImportProjectSelection, LiveMessage, Role, SendChatMessageBody } from "@pecore/schemas";
+import type { ChatAttachmentView, ChatDetail, ChatFormAnswer, ChatFormAnswers, ChatMessageView, ChatQuestionView, ExportProjectResult, ImportProjectSelection, LiveMessage, Role, SendChatMessageBody } from "@pecore/schemas";
 import { z } from "zod";
 import type { LoginInfo } from "../accounts/agents";
 import { definitionOperations } from "../api/routes/definitions";
@@ -85,8 +85,8 @@ const ExportProposal = ProjectExportOptions.extend({
   findings: ExportFinding.array(),
 });
 
-function messageView({ id, role, text, context, createdAt, state, error, replyTo, sender }: ChatTurn): ChatMessageView {
-  return { id, role, text, context, createdAt, state, error, replyTo, ...(sender ? { sender } : {}) };
+function messageView({ id, role, text, context, createdAt, state, error, replyTo, sender, orderId }: ChatTurn): ChatMessageView {
+  return { id, role, text, context, createdAt, state, error, replyTo, ...(sender ? { sender } : {}), ...(sender === "job" ? { questionId: orderId } : {}) };
 }
 
 function attachmentName({ id, path }: ChatAttachment): string {
@@ -330,10 +330,23 @@ export class AgentChats {
     const configuration = this.configuration(project);
     const supportsImages: boolean | null = configuration ? await this.supportsImages(configuration).catch(() => null) : false;
     const tickets = project === undefined ? undefined : this.engine.projects.get(project)?.ctx.db.db.prepare("SELECT ticket_id FROM tickets_seen WHERE order_id = ?");
+    const questions = project === undefined ? undefined : this.engine.projects.get(project)?.ctx.db.db.prepare("SELECT id, job_id, subject, subject_hash, state FROM human_queue WHERE id = ?");
     return {
       unread: this.db.unread(chatId),
       messages: this.db.messages(chatId).map((message) => {
         const view: ChatMessageView = messageView(message);
+        if (questions && message.sender === "job") {
+          const row = questions.get(message.orderId) as { id: string; job_id: string | null; subject: string; subject_hash: string; state: ChatQuestionView["state"] } | undefined;
+          if (!row) return view;
+          const subject = JSON.parse(row.subject) as { question?: unknown };
+          return {
+            ...view,
+            question: {
+              itemId: row.id, jobId: row.job_id, hash: row.subject_hash, state: row.state,
+              question: typeof subject.question === "string" ? subject.question : "",
+            },
+          };
+        }
         if (!tickets || message.role !== "user" || message.sender || message.orderId === message.id) return view;
         const row = tickets.get(message.orderId) as { ticket_id: string } | undefined;
         return { ...view, ticket: row?.ticket_id ?? message.orderId };
@@ -476,7 +489,7 @@ export class AgentChats {
   }
 
   askPm(project: string, itemId: string): void {
-    if (this.closed || !this.configuration(project)) return;
+    if (this.closed) return;
     const ctx = this.engine.projects.get(project)?.ctx;
     const item = ctx?.db.db.prepare("SELECT job_id AS jobId, subject, subject_hash AS hash FROM human_queue WHERE id = ? AND kind = 'agent-question' AND state = 'open'").get(itemId) as { jobId: string; subject: string; hash: string } | undefined;
     if (!item) return;
@@ -497,10 +510,14 @@ export class AgentChats {
     const linked: Set<string> = new Set(attachmentIds);
     if (this.db.attachments(chatId).some((attachment) => linked.has(attachment.id) && isImage(attachment))) await this.checkImages(project);
     if (this.closed) throw new HttpError("conflict", "the chat is shutting down");
+    let skipped: boolean = false;
     const message: ChatTurn = this.db.db.transaction(() => {
       for (const action of this.db.actions(chatId)) {
         const target = action.target as { state?: unknown } | null;
-        if (target?.state === "awaiting_answer" && (action.tool === "ask_user" || (target && "nodeProposal" in target))) this.db.finishAction(action.id, { ...target, state: "skipped" });
+        if (target?.state === "awaiting_answer" && (action.tool === "ask_user" || (target && "nodeProposal" in target))) {
+          this.db.finishAction(action.id, { ...target, state: "skipped" });
+          if (action.tool === "ask_user") skipped = true;
+        }
       }
       const message: ChatTurn = this.db.addMessage(chatId, "user", text, context);
       for (const attachmentId of new Set(attachmentIds)) {
@@ -508,6 +525,7 @@ export class AgentChats {
       }
       return message;
     })();
+    if (skipped) this.questionsChanged();
     this.changed(chatId);
     this.schedule(chatId);
     return messageView(message);
@@ -515,7 +533,8 @@ export class AgentChats {
 
   async answerForm(id: string, { answers }: ChatFormAnswers, project?: string): Promise<ChatMessageView> {
     const chatId: string = this.chatFor(project);
-    const target = this.db.actions(chatId).find((entry) => entry.id === id)?.target as { state?: unknown; form?: unknown; nodeProposal?: unknown; details?: unknown } | null | undefined;
+    const action = this.db.actions(chatId).find((entry) => entry.id === id);
+    const target = action?.target as { state?: unknown; form?: unknown; nodeProposal?: unknown; details?: unknown } | null | undefined;
     if (this.closed || target?.state !== "awaiting_answer") throw new HttpError("conflict", "This form is no longer waiting for an answer.");
     const form: ChatForm = ChatForm.parse(target.form);
     const problem: string | null = chatFormProblem(form, answers);
@@ -552,6 +571,7 @@ export class AgentChats {
       return this.send({ text: text + "\n\n" + result, context: [], attachmentIds: [] }, project);
     }
     this.db.finishAction(id, { state: "answered", form, answers: given });
+    if (action?.tool === "ask_user") this.questionsChanged();
     return this.send({ text, context: [], attachmentIds: [] }, project);
   }
 
@@ -680,6 +700,7 @@ export class AgentChats {
     this.db.clearChat(chatId);
     clearTimeout(this.idle.get(chatId));
     this.idle.delete(chatId);
+    if (this.project(chatId)) this.questionsChanged();
     this.changed(chatId);
     await Promise.all(attachments.map(({ path }) => rm(path, { force: true }).catch((error: unknown) => console.error("clear chat attachment:", error))));
     await this.location(chatId).then(({ cwd }) => removeAs(cwd, "files")).catch((error: unknown) => console.error("clear chat files:", error));
@@ -714,13 +735,24 @@ export class AgentChats {
     return id;
   }
 
-  finishAction(message: ChatTurn, id: string, target: unknown): void {
+  finishAction(message: ChatTurn, id: string, tool: string, target: unknown): void {
     this.db.finishAction(id, target);
+    if (tool === "ask_user") this.questionsChanged();
     this.changed(message.chatId);
+  }
+
+  private questionsChanged(): void {
+    this.live({ type: "questions.changed" });
   }
 
   private changed(chatId: string): void {
     this.live({ type: "chat.changed", project: this.project(chatId) });
+  }
+
+  private questionTurnEnded(message: ChatTurn): void {
+    if (message.sender !== "job") return;
+    const project: string | null = this.project(message.chatId);
+    if (project) this.engine.escalateQuestion(project, message.orderId);
   }
 
   private async streamReply(session: Session, active: ActiveTurn): Promise<void> {
@@ -842,6 +874,7 @@ export class AgentChats {
       })();
       active.reply = null;
       this.changed(chatId);
+      this.questionTurnEnded(message);
       if (message.sender === "assistant") this.changed(assistantChat);
       this.compactLater(chatId);
       const firstLine: string = result.text.trim().split("\n")[0]!.slice(0, 120);
@@ -860,6 +893,7 @@ export class AgentChats {
         })();
         this.changed(chatId);
         if (message.sender === "assistant") this.changed(assistantChat);
+        this.questionTurnEnded(message);
       }
     } finally {
       active.accepting = false;

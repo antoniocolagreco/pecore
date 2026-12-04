@@ -161,6 +161,7 @@ export const LiveMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("log.line"), attemptId: z.string(), event: LogEvent }),
   z.object({ type: z.literal("login.progress"), loginId: z.string(), attempt: z.number().int().nonnegative().optional(), text: z.string(), url: z.string().nullable(), done: z.boolean(), readsCode: z.boolean() }),
   z.object({ type: z.literal("chat.changed"), project: ProjectId.nullable() }),
+  z.object({ type: z.literal("questions.changed") }),
   z.object({ type: z.literal("notify"), kind: z.string(), title: z.string(), body: z.string() }),
 ]);
 export type LiveMessage = z.infer<typeof LiveMessage>;
@@ -210,6 +211,14 @@ export const ChatReference = z.strictObject({
 export type ChatReference = z.infer<typeof ChatReference>;
 export const ChatSender = z.enum(["assistant", "pm", "job"]);
 export type ChatSender = z.infer<typeof ChatSender>;
+export const ChatQuestionView = z.object({
+  itemId: z.string(),
+  jobId: z.string().nullable(),
+  question: z.string(),
+  hash: z.string(),
+  state: z.enum(["open", "resolved", "cancelled"]),
+});
+export type ChatQuestionView = z.infer<typeof ChatQuestionView>;
 export const ChatMessageView = z.object({
   id: z.string(),
   role: z.enum(["user", "assistant"]),
@@ -221,6 +230,8 @@ export const ChatMessageView = z.object({
   replyTo: z.string().nullable(),
   ticket: z.string().optional(),
   sender: ChatSender.optional(),
+  questionId: z.string().optional(),
+  question: ChatQuestionView.optional(),
 });
 export type ChatMessageView = z.infer<typeof ChatMessageView>;
 export const ChatAttachmentView = z.object({
@@ -447,6 +458,8 @@ export const WhyReason = z.object({
   nodeRunId: z.string().nullable(),
   until: z.number().nullable(),
   queueItemId: z.string().nullable(),
+  queueKind: QueueKind.nullable(),
+  queueEscalated: z.boolean().nullable(),
   account: z.string().nullable(),
   jobId: z.string().nullable(),
 });
@@ -470,6 +483,18 @@ export const QueueItemView = z.object({
   resolvedAt: z.number().nullable(),
 });
 export type QueueItemView = z.infer<typeof QueueItemView>;
+
+export const PendingQuestionKind = z.enum(["pm-question", "agent-question"]);
+export type PendingQuestionKind = z.infer<typeof PendingQuestionKind>;
+export const PendingQuestionView = z.object({
+  id: z.string(),
+  projectId: ProjectId,
+  jobId: z.string().nullable(),
+  kind: PendingQuestionKind,
+  text: z.string(),
+  createdAt: z.number(),
+});
+export type PendingQuestionView = z.infer<typeof PendingQuestionView>;
 
 export const StatusView = z.object({
   version: z.string(),
@@ -643,6 +668,7 @@ export const routes = {
   playAll: { method: "POST", path: "/play", response: Ok },
   playInterrupted: { method: "POST", path: "/play-interrupted", response: Ok },
   listQueue: { method: "GET", path: "/queue", query: ListQueueQuery, response: z.array(QueueItemView) },
+  listQuestions: { method: "GET", path: "/questions", response: z.array(PendingQuestionView) },
   answerQueue: { method: "POST", path: "/queue/:id", params: IdParams, body: QueueChoiceBody, response: Ok },
   getStatus: { method: "GET", path: "/status", response: StatusView },
   getUsage: { method: "GET", path: "/usage", response: UsageView },
