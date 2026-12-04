@@ -433,7 +433,11 @@ export class NodeTestManager {
           try {
             afterState = await workdirState(test.folder);
           } catch (error) {
-            await restoreWorkdir(test.folder, test.beforeState).catch(() => undefined);
+            try {
+              await restoreWorkdir(test.folder, test.beforeState);
+            } catch (restoreError) {
+              throw new Error(`${errorMessage(restoreError)} ${errorMessage(error)}`, { cause: restoreError });
+            }
             throw error;
           }
           if (workdirStateChanged(test.beforeState, afterState)) {

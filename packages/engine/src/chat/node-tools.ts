@@ -231,8 +231,13 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
       await deleteScratch(options.workdir, node.scratchPaths, before.tree);
       after = await workdirState(options.workdir);
     } catch (error) {
-      await restoreWorkdir(options.workdir, before).catch(() => undefined);
-      throw new Error(`READ_ONLY_VIOLATION: ${node.name} files could not be checked; its changes were not confirmed as restored. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      let restoreDetail: string = "";
+      try {
+        await restoreWorkdir(options.workdir, before);
+      } catch (restoreError) {
+        restoreDetail = ` Restore failed: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`;
+      }
+      throw new Error(`READ_ONLY_VIOLATION: ${node.name} files could not be checked; its changes were not confirmed as restored.${restoreDetail} ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     if (!nodeChangesFiles(node) && workdirStateChanged(before, after)) {
       await restoreWorkdir(options.workdir, before).catch((error: unknown) => {

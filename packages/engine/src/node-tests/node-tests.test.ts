@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cp, lstat, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -11,6 +11,7 @@ import { shippedTemplates, tempDir } from "../../test/tmp";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
 import { Engine } from "../main";
+import { gitWork, gitWorkResult } from "../workdir/git-as";
 
 const execFileP = promisify(execFile);
 const fakeAgent = fileURLToPath(new URL("../../../agents/test/fake-agent/agent.mjs", import.meta.url));
@@ -834,6 +835,7 @@ describe("node tests", { timeout: 15_000 }, () => {
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
       expect(await finished(call, id)).toMatchObject({
         state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [],
+        error: expect.stringContaining("was left for Reset"),
       });
     } finally {
       await close();
@@ -850,6 +852,7 @@ describe("node tests", { timeout: 15_000 }, () => {
       const view = await finished(call, id);
       expect(view).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [] });
       expect(view.error).toContain("could not be checked");
+      expect(view.error).toContain("is missing; it was left for Reset.");
       await expect(lstat(join(home, "test", "repo", ".git"))).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       await close();
@@ -867,9 +870,52 @@ describe("node tests", { timeout: 15_000 }, () => {
       const view = await finished(call, id);
       expect(view).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [] });
       expect(view.error).toContain("could not be checked");
+      expect(view.error).toContain("was replaced; it was left for Reset.");
       const repo: string = join(home, "test", "repo");
       expect((await lstat(join(repo, ".git"))).isSymbolicLink()).toBe(true);
       expect(await readFile(join(repo, "external-git", "keep"), "utf8")).toBe("outside\n");
+    } finally {
+      await close();
+    }
+  });
+
+  it("leaves a replacement Git directory for Reset without restoring into it", async () => {
+    const { call, close, home } = await setup();
+    try {
+      const node = command({
+        name: "read-git-replaced", filesAccess: "read",
+        script: "mv .git old-git; mkdir .git; printf 'keep\\n' > .git/keep",
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      const view = await finished(call, id);
+      expect(view).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [] });
+      expect(view.error).toContain("The Git directory");
+      expect(view.error).toContain("was replaced; it was left for Reset.");
+      const repo: string = join(home, "test", "repo");
+      expect(await readdir(join(repo, ".git"))).toEqual(["keep"]);
+      expect(await readFile(join(repo, ".git", "keep"), "utf8")).toBe("keep\n");
+      expect(await readFile(join(repo, "old-git", "HEAD"), "utf8")).toContain("ref: refs/heads/main");
+    } finally {
+      await close();
+    }
+  });
+
+  it("leaves a replacement repository in place when the Git directory changes", async () => {
+    const { call, close, home } = await setup();
+    try {
+      const node = command({
+        name: "read-git-reinitialized", filesAccess: "read",
+        script: "mv .git old-git; git init -q; git config --local pecore.marker replacement; printf 'keep\\n' > .git/keep",
+      });
+      const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: {} } });
+      const view = await finished(call, id);
+      expect(view).toMatchObject({ state: "failed", failureReason: "HARNESS_ERROR", outcome: null, outputs: [] });
+      expect(view.error).toContain("was replaced; it was left for Reset.");
+      const repo: string = join(home, "test", "repo");
+      expect((await gitWork(repo, ["config", "--local", "--get", "pecore.marker"])).trim()).toBe("replacement");
+      expect(await readFile(join(repo, ".git", "keep"), "utf8")).toBe("keep\n");
+      expect((await gitWorkResult(repo, ["rev-parse", "--verify", "-q", "refs/heads/main"])).code).not.toBe(0);
+      expect(await readFile(join(repo, "old-git", "HEAD"), "utf8")).toContain("ref: refs/heads/main");
     } finally {
       await close();
     }

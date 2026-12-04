@@ -1,8 +1,8 @@
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempDir } from "../../test/tmp";
-import { filesHash, deleteScratch, recordGit, restoreState, undoInterrupted } from "./files-hash";
+import { filesHash, deleteScratch, recordGit, restoreState, restoreWorkdir, undoInterrupted, workdirState, workdirStateChanged } from "./files-hash";
 import { gitWork } from "./git-as";
 import { branchHead, createLocalRepo } from "./repo";
 import { addWorktree, removeWorktree } from "./worktrees";
@@ -15,12 +15,118 @@ async function setup() {
   return { project, repo, base, wd };
 }
 
+async function standaloneRepo(): Promise<string> {
+  const dir: string = join(await tempDir(), "repo");
+  await mkdir(dir);
+  await gitWork(dir, ["init", "-q", "-b", "main"]);
+  await writeFile(join(dir, "tracked.txt"), "before\n");
+  await gitWork(dir, ["add", "-A"]);
+  await gitWork(dir, ["commit", "-q", "-m", "Initial commit"]);
+  return dir;
+}
+
 describe("repo.git", () => {
   it("starts with one empty commit on the base branch and excludes .pecore/", async () => {
     const { repo, base } = await setup();
     expect(await branchHead(repo, "main")).toBe(base);
     expect(await readFile(join(repo, "info", "exclude"), "utf8")).toContain(".pecore/\n");
     expect(await branchHead(repo, "factory/J1")).toBe(base);
+  });
+});
+
+describe("workdir state", () => {
+  it("restores an unchanged Git directory and its state", async () => {
+    const wd = await standaloneRepo();
+    await writeFile(join(wd, "untracked.txt"), "one\n");
+    const before = await workdirState(wd);
+    await writeFile(join(wd, "tracked.txt"), "after\n");
+    await writeFile(join(wd, "untracked.txt"), "two\n");
+    await writeFile(join(wd, "new.txt"), "new\n");
+    await gitWork(wd, ["checkout", "-q", "-b", "other"]);
+    await gitWork(wd, ["update-ref", "refs/tags/extra", "HEAD"]);
+    await gitWork(wd, ["config", "--local", "user.name", "Changed"]);
+
+    await restoreWorkdir(wd, before);
+
+    expect(await workdirStateChanged(before, await workdirState(wd))).toBe(false);
+    expect(await readFile(join(wd, "tracked.txt"), "utf8")).toBe("before\n");
+    expect(await readFile(join(wd, "untracked.txt"), "utf8")).toBe("one\n");
+    await expect(readFile(join(wd, "new.txt"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await gitWork(wd, ["symbolic-ref", "--short", "HEAD"])).trim()).toBe("main");
+  });
+
+  it("restores through a worktree Git file", async () => {
+    const { wd } = await setup();
+    const gitFile: string = await readFile(join(wd, ".git"), "utf8");
+    await writeFile(join(wd, "tracked.txt"), "before\n");
+    await gitWork(wd, ["add", "-A"]);
+    await gitWork(wd, ["commit", "-q", "-m", "Before"]);
+    const before = await workdirState(wd);
+    await writeFile(join(wd, "tracked.txt"), "after\n");
+    await writeFile(join(wd, "new.txt"), "new\n");
+    await gitWork(wd, ["checkout", "-q", "-b", "other"]);
+
+    await restoreWorkdir(wd, before);
+
+    expect(await readFile(join(wd, ".git"), "utf8")).toBe(gitFile);
+    expect(await workdirStateChanged(before, await workdirState(wd))).toBe(false);
+    expect(await readFile(join(wd, "tracked.txt"), "utf8")).toBe("before\n");
+    expect((await gitWork(wd, ["symbolic-ref", "--short", "HEAD"])).trim()).toBe("factory/J1");
+  });
+
+  it("restores a replaced worktree Git file from the captured content", async () => {
+    const { wd } = await setup();
+    const gitFile: string = await readFile(join(wd, ".git"), "utf8");
+    const before = await workdirState(wd);
+    await rm(join(wd, ".git"));
+    await writeFile(join(wd, ".git"), "gitdir: /elsewhere\n");
+
+    await restoreWorkdir(wd, before);
+
+    expect(await readFile(join(wd, ".git"), "utf8")).toBe(gitFile);
+    expect(await workdirStateChanged(before, await workdirState(wd))).toBe(false);
+  });
+
+  it("leaves a replacement Git directory untouched", async () => {
+    const wd = await standaloneRepo();
+    const before = await workdirState(wd);
+    await writeFile(join(wd, "tracked.txt"), "after\n");
+    await rm(join(wd, ".git"), { recursive: true });
+    await mkdir(join(wd, ".git"));
+    await writeFile(join(wd, ".git", "keep"), "keep\n");
+
+    await expect(restoreWorkdir(wd, before)).rejects.toThrow("was replaced; it was left for Reset.");
+
+    expect(await readdir(join(wd, ".git"))).toEqual(["keep"]);
+    expect(await readFile(join(wd, ".git", "keep"), "utf8")).toBe("keep\n");
+    expect(await readFile(join(wd, "tracked.txt"), "utf8")).toBe("after\n");
+  });
+
+  it("leaves a missing Git directory absent", async () => {
+    const wd = await standaloneRepo();
+    const before = await workdirState(wd);
+    await writeFile(join(wd, "tracked.txt"), "after\n");
+    await rm(join(wd, ".git"), { recursive: true });
+
+    await expect(restoreWorkdir(wd, before)).rejects.toThrow("is missing; it was left for Reset.");
+
+    await expect(lstat(join(wd, ".git"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(join(wd, "tracked.txt"), "utf8")).toBe("after\n");
+  });
+
+  it("leaves a replacement worktree Git directory untouched", async () => {
+    const { wd } = await setup();
+    const gitFile: string = await readFile(join(wd, ".git"), "utf8");
+    const before = await workdirState(wd);
+    await rm(before.gitDir, { recursive: true });
+    await mkdir(before.gitDir);
+    await writeFile(join(before.gitDir, "keep"), "keep\n");
+
+    await expect(restoreWorkdir(wd, before)).rejects.toThrow("was replaced; it was left for Reset.");
+
+    expect(await readdir(before.gitDir)).toEqual(["keep"]);
+    expect(await readFile(join(before.gitDir, "keep"), "utf8")).toBe("keep\n");
+    expect(await readFile(join(wd, ".git"), "utf8")).toBe(gitFile);
   });
 });
 

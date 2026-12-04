@@ -1,7 +1,7 @@
 import { Node } from "@pecore/schemas";
 import type { ForgeAccount } from "@pecore/schemas";
 import { existsSync } from "node:fs";
-import { lstat, mkdir, readFile, readlink, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, readlink, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi, afterEach } from "vitest";
 import { apiProject } from "../../test/api-project";
@@ -151,6 +151,23 @@ it("reports a failed restore when a chat Read deletes .git", async () => {
     const job: string = await waitingJob(t);
     saveAccountCommand(t, "chat-read-git-deleted", "read", "rm -rf .git");
     await expect(callNodeTool(t.engine, "demo", "chat-read-git-deleted", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("reports a failed restore when a chat Read replaces the Git directory", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
+    const gitDir: string = (await gitWork(workdir, ["rev-parse", "--path-format=absolute", "--git-dir"])).trim();
+    saveAccountCommand(t, "chat-read-git-replaced", "read",
+      "d=$(git rev-parse --path-format=absolute --git-dir); rm -rf \"$d\"; mkdir \"$d\"; printf 'keep\\n' > \"$d/keep\"");
+    await expect(callNodeTool(t.engine, "demo", "chat-read-git-replaced", { jobId: job }))
+      .rejects.toThrow(/READ_ONLY_VIOLATION[\s\S]*Restore failed: The Git directory[\s\S]*was replaced; it was left for Reset\./);
+    expect(await readFile(join(gitDir, "keep"), "utf8")).toBe("keep\n");
+    expect(await readdir(gitDir)).toEqual(["keep"]);
   } finally {
     await t.close();
   }
