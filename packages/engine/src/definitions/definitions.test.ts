@@ -337,7 +337,12 @@ describe("phase 1 gate: shipped templates", () => {
     expect(nodes.get("prettier-check")).toMatchObject({ kind: "command", script: "npx --no-install prettier --check .", filesAccess: "read" });
     expect(nodes.get("ruff-check")).toMatchObject({ kind: "command", script: "ruff check .", filesAccess: "read" });
     expect(nodes.get("ruff-format-check")).toMatchObject({ kind: "command", script: "ruff format --check .", filesAccess: "read" });
-    expect(nodes.get("mypy")).toMatchObject({ kind: "command", script: "mypy .", filesAccess: "read" });
+    expect(nodes.get("mypy")).toMatchObject({ kind: "command", filesAccess: "read" });
+    const mypy = nodes.get("mypy");
+    if (mypy?.kind !== "command") throw new Error("mypy is not a command");
+    expect(mypy.script).toContain("for file in mypy.ini .mypy.ini pyproject.toml setup.cfg; do");
+    expect(mypy.script).toContain("[tool.mypy]");
+    expect(mypy.script).toContain("exec mypy .");
     expect(nodes.get("pytest")).toMatchObject({ kind: "command", script: "pytest", filesAccess: "read" });
     expect(nodes.get("cargo-fmt-check")).toMatchObject({ kind: "command", script: "cargo fmt --all -- --check", filesAccess: "read" });
     expect(nodes.get("vitest-fails")).toMatchObject({ kind: "command", script: expect.stringContaining("vitest"), filesAccess: "read" });

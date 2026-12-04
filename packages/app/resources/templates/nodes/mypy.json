@@ -3,7 +3,7 @@
   "tags": ["check"],
   "description": "Type-check a Python project with mypy",
   "kind": "command",
-  "script": "mypy .",
+  "script": "set -eu\nsection() {\n  case \"$1\" in\n    pyproject.toml) printf '%s' '[tool.mypy]' ;;\n    *) printf '%s' '[mypy]' ;;\n  esac\n}\nhas_section() {\n  awk -v section=\"$(section \"$1\")\" '\n    {\n      line = $0\n      sub(/\\015$/, \"\", line)\n      sub(/^[[:space:]]+/, \"\", line)\n      sub(/[[:space:]]*#.*$/, \"\", line)\n      sub(/[[:space:]]+$/, \"\", line)\n    }\n    line == section { found = 1; exit }\n    END { exit found ? 0 : 1 }\n  ' \"$1\"\n}\nhas_files() {\n  awk -v section=\"$(section \"$1\")\" '\n    {\n      line = $0\n      sub(/\\015$/, \"\", line)\n      sub(/^[[:space:]]+/, \"\", line)\n      sub(/[[:space:]]*#.*$/, \"\", line)\n      sub(/[[:space:]]+$/, \"\", line)\n    }\n    line == section { in_section = 1; next }\n    line ~ /^\\[/ { in_section = 0; next }\n    in_section && line ~ /^[[:space:]]*files[[:space:]]*=/ {\n      value = line\n      sub(/^[^=]*=[[:space:]]*/, \"\", value)\n      if (value != \"\" && value !~ /^\\[[[:space:]]*\\]$/) found = 1\n    }\n    END { exit found ? 0 : 1 }\n  ' \"$1\"\n}\nfor file in mypy.ini .mypy.ini pyproject.toml setup.cfg; do\n  [ -f \"$file\" ] || continue\n  has_section \"$file\" || continue\n  if [ \"$file\" = pyproject.toml ] && has_files \"$file\"; then\n    exec mypy\n  fi\n  break\ndone\nexec mypy .",
   "outcomes": ["success", "failure"],
   "failOutcomes": ["failure"],
   "filesAccess": "read",

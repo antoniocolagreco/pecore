@@ -353,7 +353,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     const failed = JSON.stringify({ numTotalTests: 2, numFailedTests: 1, testResults: [{ status: "failed", assertionResults: [{ status: "failed", title: "fails when broken", ancestorTitles: ["greeting"], failureMessages: ["AssertionError: expected 1 to be 2"] }] }] });
     const passed = JSON.stringify({ numTotalTests: 1, numFailedTests: 0, testResults: [{ status: "passed", assertionResults: [{ status: "passed" }] }] });
     const none = JSON.stringify({ numTotalTests: 0, numFailedTests: 0, testResults: [] });
-    const transform = JSON.stringify({ numTotalTests: 1, numFailedTests: 0, testResults: [{ status: "failed", assertionResults: [] }] });
+    const transform = JSON.stringify({ numTotalTests: 1, numFailedTests: 0, testResults: [{ status: "failed", assertionResults: [], message: "Transform failed" }] });
     const both = JSON.stringify({ numTotalTests: 2, numFailedTests: 1, testResults: [{ status: "failed", assertionResults: [{ status: "failed" }] }, { status: "failed", assertionResults: [] }] });
     try {
       await fakeTool(root, "npx", vitestStub(failed, 1));
@@ -369,11 +369,23 @@ describe("node tests", { timeout: 15_000 }, () => {
       const passLog = JSON.stringify(await call("getLog", { params: { id: passing.id }, query: { view: "events" } }));
       expect(passLog).toContain("Tests: 1 total, 0 failed");
       await fakeTool(root, "npx", vitestStub(none, 1));
-      expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+      const noneRun = await runShipped(call, "vitest-fails");
+      expect(noneRun).toMatchObject({ state: "completed", outcome: "failure" });
+      const noneLog = JSON.stringify(await call("getLog", { params: { id: noneRun.id }, query: { view: "events" } }));
+      expect(noneLog).toContain("Tests: 0 total, 0 failed");
       await fakeTool(root, "npx", vitestStub(transform, 1));
-      expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+      const transformRun = await runShipped(call, "vitest-fails");
+      expect(transformRun).toMatchObject({ state: "completed", outcome: "failure" });
+      const transformLog = JSON.stringify(await call("getLog", { params: { id: transformRun.id }, query: { view: "events" } }));
+      expect(transformLog).toContain("Tests: 1 total, 0 failed");
+      expect(transformLog).toContain("Transform failed");
       await fakeTool(root, "npx", vitestStub(both, 1));
-      expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+      const bothRun = await runShipped(call, "vitest-fails");
+      expect(bothRun).toMatchObject({ state: "completed", outcome: "failure" });
+      const bothLog = JSON.stringify(await call("getLog", { params: { id: bothRun.id }, query: { view: "events" } }));
+      expect(bothLog).toContain("Tests: 2 total, 1 failed");
+      expect(bothLog).toContain("A test suite failed without a failing test");
+      expect(bothLog).toContain("FAIL");
     } finally {
       vi.unstubAllEnvs();
       await close();
@@ -437,6 +449,30 @@ describe("node tests", { timeout: 15_000 }, () => {
       expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
       await rm(join(home, "test", "repo", "pyproject.toml"));
       expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
+    } finally {
+      vi.unstubAllEnvs();
+      await close();
+    }
+  }, 30_000);
+
+  it.each([
+    ["runs Mypy without a path when pyproject.toml files are set", "pyproject.toml", "[tool.mypy]\nfiles = [\"src\"]\n", ""],
+    ["runs Mypy with a path when pyproject.toml files are empty", "pyproject.toml", "[tool.mypy]\nfiles = []\n", "."],
+    ["keeps mypy . when mypy.ini configures files", "mypy.ini", "[mypy]\nfiles = src\n", "."],
+    ["keeps mypy . when .mypy.ini configures files", ".mypy.ini", "[mypy]\nfiles = src\n", "."],
+    ["keeps mypy . when setup.cfg configures files", "setup.cfg", "[mypy]\nfiles = src\n", "."],
+  ] as const)("%s", async (_case, file, content, expected) => {
+    const { root, home, call, close } = await shippedSampleSetup();
+    try {
+      const prepare = await call("runNodeTest", { body: { node: command({ name: "prepare", script: "true" }), inputs: {}, sidecars: {} } });
+      expect((await finished(call, prepare.id)).state).toBe("completed");
+      const folder: string = join(home, "test", "repo");
+      if (file !== "pyproject.toml") await rm(join(folder, "pyproject.toml"));
+      await writeFile(join(folder, file), content);
+      const args: string = join(root, "mypy-args");
+      await fakeTool(root, "mypy", `printf '%s\\n' "$@" > '${args}'`);
+      expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
+      expect((await readFile(args, "utf8")).trimEnd()).toBe(expected);
     } finally {
       vi.unstubAllEnvs();
       await close();
