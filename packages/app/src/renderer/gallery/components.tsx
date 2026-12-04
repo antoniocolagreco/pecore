@@ -1,6 +1,7 @@
 import { Node, Recipe } from "@pecore/schemas";
 import type { JobView } from "@pecore/schemas";
 import { useState } from "react";
+import { useArtifactViewState } from "../components/useArtifactViewState";
 import writeCode from "../../../resources/templates/nodes/write-code.json";
 import reviewCode from "../../../resources/templates/nodes/review-code.json";
 import reviewSpec from "../../../resources/templates/nodes/review-spec.json";
@@ -116,16 +117,12 @@ const flow: HarnessLoginFlow = {
 };
 
 export function Artifacts() {
-  const [pages, setPages] = useState<Record<string, number>>({});
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [limit, setLimit] = useState(30);
-  const onPageChange = (view: string, page: number): void => setPages((current) => ({ ...current, [view]: page }));
-  const onOpenChange = (key: string, next: boolean): void => setOpen((current) => ({ ...current, [key]: next }));
+  const state = useArtifactViewState("showcase:artifacts");
   return (
     <Section title="Artifacts and code" note="A diff with risky hunks first, a read-only code snapshot and the artifact viewer for specs, reviews and pull requests.">
       <div className={g.wide}>
         <Example caption="Diff">
-          <DiffView content={diff} open={open} onOpenChange={onOpenChange} limit={limit} onLimitChange={setLimit} />
+          <DiffView content={diff} collapsedFiles={state.collapsedFiles} onCollapseChange={state.onCollapseChange} limit={state.limit} onLimitChange={state.onLimitChange} />
         </Example>
       </div>
       <div className={g.wide}>
@@ -134,13 +131,13 @@ export function Artifacts() {
         </Example>
       </div>
       <Example caption="Spec artifact">
-        <ArtifactView artifact={{ type: "spec" }} content={spec} pages={pages} onPageChange={onPageChange} />
+        <ArtifactView artifact={{ type: "spec" }} content={spec} {...state} />
       </Example>
       <Example caption="Code review artifact">
-        <ArtifactView artifact={{ type: "code_review" }} content={review} pages={pages} onPageChange={onPageChange} />
+        <ArtifactView artifact={{ type: "code_review" }} content={review} {...state} />
       </Example>
       <Example caption="Pull request artifact">
-        <ArtifactView artifact={{ type: "pull_request" }} content={request} />
+        <ArtifactView artifact={{ type: "pull_request" }} content={request} {...state} />
       </Example>
     </Section>
   );

@@ -10,6 +10,7 @@ import {
 	accountEnabled,
 	accountLabel,
 	activeJiraAccountLabel,
+	definitionTitle,
 	FilesAccess,
 	HumanInterface,
 	humanInterfaces,
@@ -18,6 +19,7 @@ import {
 	Name,
 	Node,
 	NodeOutputType,
+	templateTitle,
 	uniqueName,
 } from "@pecore/schemas";
 import type { ReactNode, Ref } from "react";
@@ -32,7 +34,6 @@ import {
 } from "../components/artifactLabels";
 import { NodeTestPanel } from "../components/NodeTestPanel";
 import { Page } from "../components/Page";
-import { definitionTitle, templateTitle } from "../components/templateTitle";
 import { useDefinitionIcons } from "../components/useDefinitionIcons";
 import { restorePageScroll } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";

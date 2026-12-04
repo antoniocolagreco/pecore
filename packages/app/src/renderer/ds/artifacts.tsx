@@ -36,7 +36,7 @@ function Plain({ content }: { content: string }) {
 function ArtifactList<T>({ view, pages, onPageChange, items, render }: {
   view: string;
   pages: Readonly<Record<string, number>>;
-  onPageChange?: ((view: string, page: number) => void) | undefined;
+  onPageChange(list: string, page: number): void;
   items: T[];
   render(item: T, index: number): ReactNode;
 }) {
@@ -49,8 +49,8 @@ function ArtifactList<T>({ view, pages, onPageChange, items, render }: {
       <BulletList>{items.slice(index * size, (index + 1) * size).map((item, offset) => <li key={index * size + offset}>{render(item, index * size + offset)}</li>)}</BulletList>
       {items.length > size && (
         <Inline>
-          <Button disabled={index === 0} onClick={() => onPageChange?.(view, index - 1)}>Previous</Button>
-          <Button disabled={(index + 1) * size >= items.length} onClick={() => onPageChange?.(view, index + 1)}>Show more</Button>
+          <Button disabled={index === 0} onClick={() => onPageChange(view, index - 1)}>Previous</Button>
+          <Button disabled={(index + 1) * size >= items.length} onClick={() => onPageChange(view, index + 1)}>Show more</Button>
         </Inline>
       )}
     </>
@@ -61,7 +61,7 @@ export type ReviewLine = { file: string; line: number };
 
 export function ArtifactView({
   artifact, content, analysis, linked = true, onComment, view = "",
-  pages = {}, onPageChange, open = {}, onOpenChange, limit = 30, onLimitChange,
+  pages, onPageChange, collapsedFiles, onCollapseChange, limit, onLimitChange,
 }: {
   artifact: Pick<Artifact, "type">;
   content: string;
@@ -69,17 +69,17 @@ export function ArtifactView({
   linked?: boolean;
   onComment?: ((line: ReviewLine) => void) | undefined;
   view?: string;
-  pages?: Readonly<Record<string, number>>;
-  onPageChange?: ((view: string, page: number) => void) | undefined;
-  open?: Readonly<Record<string, boolean>>;
-  onOpenChange?: ((key: string, open: boolean) => void) | undefined;
-  limit?: number;
-  onLimitChange?: ((limit: number) => void) | undefined;
+  pages: Readonly<Record<string, number>>;
+  onPageChange(list: string, page: number): void;
+  collapsedFiles: ReadonlySet<number>;
+  onCollapseChange(index: number, collapsed: boolean): void;
+  limit: number;
+  onLimitChange(limit: number): void;
 }) {
   switch (artifact.type) {
     case "diff":
-      return <DiffView view={view} content={content} risk={analysis} onComment={onComment}
-        open={open} onOpenChange={onOpenChange} limit={limit} onLimitChange={onLimitChange} />;
+      return <DiffView content={content} risk={analysis} onComment={onComment}
+        collapsedFiles={collapsedFiles} onCollapseChange={onCollapseChange} limit={limit} onLimitChange={onLimitChange} />;
     case "spec": {
       const spec = SpecArtifact.safeParse(json(content));
       if (!spec.success) return <Plain content={content} />;

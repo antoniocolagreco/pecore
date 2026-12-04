@@ -6,7 +6,7 @@ import { useConnected } from "../api/live";
 import { ArtifactChanged, ArtifactLoading, ArtifactStack, ArtifactView } from "../ds/artifacts";
 import type { ReviewLine } from "../ds/artifacts";
 import { ErrorText } from "../ds/feedback";
-import { useViewState } from "./useViewState";
+import { useArtifactViewState } from "./useArtifactViewState";
 
 export { diffFiles } from "../ds/diff";
 export type { ReviewLine } from "../ds/artifacts";
@@ -46,9 +46,7 @@ export function ArtifactLoader({ artifact, analysis, onComment, scope = "" }: { 
   const connected: boolean = useConnected();
   const key: string = artifactKey(artifact);
   const view: string = `${scope}:${key}`;
-  const [pages, setPages] = useViewState<Readonly<Record<string, number>>>(`artifact.pages:${view}`, {});
-  const [open, setOpen] = useViewState<Readonly<Record<string, boolean>>>(`diff.open:${view}`, {});
-  const [limit, setLimit] = useViewState(`diff.limit:${view}`, 30);
+  const state = useArtifactViewState(view);
   const file = useData(async () => {
     const r = await readArtifact(artifact);
     const bytes: Uint8Array<ArrayBuffer> = r.encoding === "base64" ? Uint8Array.from(atob(r.content), (char) => char.charCodeAt(0)) : new TextEncoder().encode(r.content);
@@ -68,9 +66,7 @@ export function ArtifactLoader({ artifact, analysis, onComment, scope = "" }: { 
       {file.data && artifactKey(file.data.artifact) === key
         ? <ArtifactView key={artifact.sha256} view={view}
             artifact={artifact} content={file.data.content} analysis={analysisFile.data} linked={connected} onComment={onComment}
-            pages={pages} onPageChange={(list, page) => setPages((current) => ({ ...current, [list]: page }))}
-            open={open} onOpenChange={(fileKey, next) => setOpen((current) => ({ ...current, [fileKey]: next }))}
-            limit={limit} onLimitChange={setLimit} />
+            {...state} />
         : file.loading && <ArtifactLoading />}
     </ArtifactStack>
   );

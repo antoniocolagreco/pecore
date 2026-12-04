@@ -140,19 +140,19 @@ function HunkTable({ hunk, risk, onComment }: { hunk: Hunk; risk: string | undef
   );
 }
 
-function FileBlock({ file, hunks, onComment, open, onOpenChange }: {
+function FileBlock({ file, hunks, onComment, open, onToggle }: {
   file: PatchFile;
   hunks: { hunk: Hunk; risk: string | undefined }[];
   onComment: ReviewLine | undefined;
   open: boolean;
-  onOpenChange(): void;
+  onToggle(): void;
 }) {
   const adds = file.hunks.reduce((n, h) => n + h.lines.filter((l) => l.startsWith("+")).length, 0);
   const dels = file.hunks.reduce((n, h) => n + h.lines.filter((l) => l.startsWith("-")).length, 0);
   const binary = file.hunks.length === 0;
   return (
     <section className={s.file}>
-      <button type="button" className={s.fileHeader} aria-expanded={open} onClick={onOpenChange}>
+      <button type="button" className={s.fileHeader} aria-expanded={open} onClick={onToggle}>
         <ChevronDownIcon style={open ? undefined : { rotate: "-90deg" }} />
         <span className={s.fileName}>{file.name || "patch"}</span>
         <span className={s.adds}>+{adds}</span>
@@ -165,16 +165,15 @@ function FileBlock({ file, hunks, onComment, open, onOpenChange }: {
 }
 
 export function DiffView({
-  view = "", content, risk, onComment, limit = 30, onLimitChange, open = {}, onOpenChange,
+  content, risk, onComment, collapsedFiles, onCollapseChange, limit, onLimitChange,
 }: {
-  view?: string;
   content: string;
   risk?: CodeAnalysisArtifact | undefined;
   onComment?: ((line: { file: string; line: number }) => void) | undefined;
-  limit?: number;
-  onLimitChange?(limit: number): void;
-  open?: Readonly<Record<string, boolean>>;
-  onOpenChange?(file: string, open: boolean): void;
+  collapsedFiles: ReadonlySet<number>;
+  onCollapseChange(index: number, collapsed: boolean): void;
+  limit: number;
+  onLimitChange(limit: number): void;
 }) {
   const files = useMemo(() => parsePatch(content), [content]);
   const risky = new Map((risk?.hunks ?? []).filter((h) => h.level === "risky").map((h) => [`${h.file}\0${h.hunk}`, h.text]));
@@ -191,13 +190,13 @@ export function DiffView({
         {files.length} file{files.length === 1 ? "" : "s"} changed{risky.size ? ` · ${risky.size} risky hunk${risky.size === 1 ? "" : "s"} shown first` : ""}
       </Text>
       {blocks.slice(0, limit).map((b) => {
-        const key = `${view}:${b.file.name}:${b.index}`;
+        const open: boolean = !collapsedFiles.has(b.index);
         return <FileBlock key={`${b.file.name}:${b.index}`} file={b.file} hunks={b.hunks}
-          open={open[key] ?? true}
-          onOpenChange={onOpenChange ? () => onOpenChange(key, !(open[key] ?? true)) : () => undefined}
+          open={open}
+          onToggle={() => onCollapseChange(b.index, open)}
           onComment={onComment && ((line) => onComment({ file: b.file.name, line }))} />;
       })}
-      {blocks.length > limit ? <Button onClick={() => onLimitChange?.(limit + 30)}>Show {Math.min(30, blocks.length - limit)} more files</Button> : null}
+      {blocks.length > limit ? <Button onClick={() => onLimitChange(limit + 30)}>Show {Math.min(30, blocks.length - limit)} more files</Button> : null}
     </div>
   );
 }

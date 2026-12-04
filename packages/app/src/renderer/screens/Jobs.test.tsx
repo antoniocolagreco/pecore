@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { Factory } from "./Factory";
 import { Jobs } from "./Jobs";
-import { time } from "../components/ui";
+import { time } from "../ds/format";
+import "../ds/tokens.css";
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
 
@@ -128,6 +129,29 @@ it("opens an escalated agent question in its Project Manager chat", async () => 
   </MemoryRouter>, { wrapper: ViewHistoryProvider });
   await user.click(await screen.findByRole("button", { name: "Ask database" }));
   expect(await screen.findByText("Chat opened?chatQuestion=question-1")).toBeTruthy();
+});
+
+it("indents stacked jobs at two depths", async () => {
+  const grandchild: JobView = {
+    ...child,
+    id: "grandchild",
+    title: "Add login tests",
+    parentJobId: "child",
+    updatedAt: 2000,
+  };
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"getJob">) => {
+    if (route === "listJobs") return [parent, child, grandchild];
+    if (route === "listProjects") return [];
+    if (route === "getJob") return { job: [parent, child, grandchild].find(({ id }) => id === input?.params.id), nodeRuns: [] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  render(<MemoryRouter><Jobs /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const childCell = (await screen.findByRole("button", { name: "Update login docs" })).closest("td")!;
+  const grandchildCell = screen.getByRole("button", { name: "Add login tests" }).closest("td")!;
+  expect(childCell.style.getPropertyValue("--tree-depth")).toBe("1");
+  expect(grandchildCell.style.getPropertyValue("--tree-depth")).toBe("2");
+  const step = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-4"));
+  expect(Number.parseFloat(getComputedStyle(grandchildCell).paddingInlineStart) - Number.parseFloat(getComputedStyle(childCell).paddingInlineStart)).toBeCloseTo(step);
 });
 
 it("restores job filters and collapsed stacks after opening a job", async () => {
