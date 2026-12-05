@@ -92,7 +92,7 @@ async function pathKind(path: string): Promise<"file" | "link" | "dir" | "missin
 
 async function pathIdentity(path: string): Promise<string | null> {
   const info = await lstat(path).catch(() => null);
-  return info ? `${info.dev}:${info.ino}` : null;
+  return info ? `${info.dev}:${info.ino}:${info.birthtimeMs}` : null;
 }
 
 async function readFileAt(path: string): Promise<string> {
