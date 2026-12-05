@@ -648,16 +648,19 @@ const humanFields: Record<HumanInterface, Record<string, unknown>> = {
 		interface: "decision",
 		outcomes: ["yes", "no"],
 		outputs: undefined,
+		skipWhenNoRiskSnippets: undefined,
 	},
 	"code-review": {
 		interface: "code-review",
 		outcomes: ["approved", "changes_requested", "rejected"],
-		outputs: { changes_requested: "code_review" },
+		outputs: { approved: "code_review", changes_requested: "code_review", rejected: "code_review" },
+		skipWhenNoRiskSnippets: false,
 	},
 	"report-review": {
 		interface: "report-review",
 		outcomes: ["approved", "changes_requested", "rejected"],
 		outputs: { changes_requested: "feedback" },
+		skipWhenNoRiskSnippets: undefined,
 	},
 };
 const inputTypes: ArtifactType[] = [...NodeOutputType.options, "diff"];
@@ -1620,7 +1623,7 @@ function NodeFile({
 		setType(
 			outcome,
 			checked
-				? iface === "code-review" && outcome === "changes_requested"
+				? iface === "code-review"
 					? "code_review"
 					: "feedback"
 				: undefined,
@@ -1689,7 +1692,7 @@ function NodeFile({
 	const outputHelp: ReactNode = (
 		<>
 			What the next nodes receive when this node ends with this result, such as
-			a spec or a code analysis. Choose None if they need nothing. A node
+			a spec or a code review. Choose None if they need nothing. A node
 			receives it only if it reads this node in the workflow.{typesHelp}
 		</>
 	);
@@ -1882,6 +1885,25 @@ function NodeFile({
 																	updateFields(humanFields[next.data]);
 															}}
 														/>
+													)}
+													{human && iface === "code-review" && (
+														<FieldGroup
+															label="Skip"
+															action={help(
+																"Skip",
+																"Skips this review when the latest code review has no risky snippets, so the job goes on without waiting for a person.",
+															)}
+														>
+															<Switch
+																label="Skip without risky snippets"
+																detail="The review does not appear when the Code Review artifact has no risky snippets."
+																checked={draft?.skipWhenNoRiskSnippets === true}
+																disabled={!editable}
+																onCheckedChange={(checked) =>
+																	update("skipWhenNoRiskSnippets", checked)
+																}
+															/>
+														</FieldGroup>
 													)}
 													<TextArea
 														label="Description"

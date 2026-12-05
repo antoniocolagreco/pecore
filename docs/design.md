@@ -234,8 +234,8 @@ A node template holds its defaults and its prompt or script. Recipe steps supply
 **Human**
 
 *   `interface`: `decision` (a question with outcome buttons, showing what the node reads), `code-review` (the diff from the last commit a human review approved to the current commit, risky snippets first) or `report-review` (what the node reads).
-*   Reviews have `approved`, `changes_requested` and `rejected`; a decision's outcomes are its buttons. A note produces `feedback`; a code review adds a review with author type `human` to the `code_review` artifact.
-*   A code review has a setting to skip it when the latest `code_review` has no risky snippets.
+*   Reviews have `approved`, `changes_requested` and `rejected`; a decision's outcomes are its buttons. A decision or report note produces `feedback`; a code review note is its review summary. A code review reads the latest `code_review` artifact and adds one review with author type `human` for every outcome.
+*   A code review has `skipWhenNoRiskSnippets`: when the latest `code_review` has no risky snippets, the node completes `approved` without waiting for a person and adds no review.
 
 **Periodic checks.** A waiting Agent returns `pending`; a Command maps an exit code or JSON result to `pending`. The minimum interval is 30 seconds for Commands and 600 for Agents, whose checks cost tokens. `pending` schedules another check of the same run; `timeout` is routed like any outcome.
 
@@ -350,9 +350,10 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
     *   `baseSha` is the last commit a human review approved, or the job's start. `riskSnippets[]` cover the diff from `baseSha` to the current commit, each with `location`, `description` and `riskAnalysis`.
     *   Each review has `id`, `author` (`id`, `name`, `type` human or agent), `headSha` (the commit reviewed), `verdict` (approved, changes_requested, commented), `summary`, `comments[]` (`id`, optional `location`, `body`), `changeRequests[]` (`id`, `location`, `description`, `reason`, optional `suggestedCode`, `status` open, addressed or resolved) and `createdAt`.
     *   A `location` is `path`, `side` (base or head), `startLine` and `endLine`.
-    *   Each node that changes it writes a new full version and reads the latest one. The builder marks a change request `addressed`; the reviewer marks it `resolved` or opens it again, finding it by description because lines move.
+    *   Each node that changes it writes a new full version and reads the latest one, even when its Reads do not name the earlier step. The builder marks an open change request `addressed` after a successful write; the reviewer marks it `resolved` or opens it again, finding it by description because lines move.
     *   Code is safe or risky: there is no severity.
-    *   The Code Review node reviews the whole job diff against the spec and the ticket and writes `riskSnippets` for the diff since `baseSha`.
+    *   The Code Review node reviews the whole job diff against the spec and the ticket and writes `riskSnippets` for the diff from `baseSha` to the current commit. The human review shows that diff, risky snippets first.
+    *   When a commit is created from content a human review approved, `baseSha` moves to that commit and `riskSnippets` become empty.
 
 #### 3.4 Accounts, profiles and tiers
 

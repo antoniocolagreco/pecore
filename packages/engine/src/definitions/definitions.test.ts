@@ -268,11 +268,11 @@ describe("phase 1 gate: shipped templates", () => {
       return named.length ? [[name, named]] : [];
     });
     expect(extras).toEqual([
+      ["code-review", ["approved", "changes_requested"]],
       ["git-rebase", ["rebase_conflict"]],
       ["human-code-review", ["approved", "changes_requested", "rejected"]],
       ["human-decision", ["yes", "no"]],
       ["human-report-review", ["approved", "changes_requested", "rejected"]],
-      ["review-code", ["approved", "changes_requested"]],
       ["review-spec", ["rejected"]],
       ["write-code", ["tests_disputed"]],
     ]);
@@ -285,7 +285,7 @@ describe("phase 1 gate: shipped templates", () => {
       kind: "agent", tracker: { access: "read-write", account: "project.account" }, outcomes: ["success", "failure"], failOutcomes: ["failure"],
     });
     expect(recipes.get("bugfix-to-pr")?.nodes.comment).toMatchObject({ use: "link-pr-on-ticket", reads: ["pr"] });
-    for (const name of ["brief-review", "write-tests", "write-pr"]) expect(nodes.get(name)?.outcomes).toEqual(["success"]);
+    for (const name of ["write-tests", "write-pr"]) expect(nodes.get(name)?.outcomes).toEqual(["success"]);
   });
 
   it("ships Command scripts with their node definitions and reads parameters from the environment", async () => {
@@ -374,7 +374,7 @@ describe("phase 1 gate: shipped templates", () => {
     const sessions: [string, string][] = [...nodes.values()].flatMap((node): [string, string][] =>
       node.kind === "agent" ? [[node.name, node.agentSession]] : []);
     expect(sessions.sort(([a], [b]) => a.localeCompare(b))).toEqual([
-      ["brief-review", "new"], ["link-pr-on-ticket", "job"], ["resolve-conflicts", "job"], ["review-code", "new"],
+      ["code-review", "new"], ["link-pr-on-ticket", "job"], ["resolve-conflicts", "job"],
       ["review-spec", "job"], ["write-code", "job"], ["write-pr", "job"], ["write-spec", "job"], ["write-tests", "job"],
     ]);
   });

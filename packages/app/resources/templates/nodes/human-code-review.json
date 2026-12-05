@@ -1,9 +1,10 @@
 {
   "name": "human-code-review",
   "tags": ["review"],
-  "description": "The user reviews the diff, with risky hunks first, and approves, asks for changes or rejects",
+  "description": "The user reviews the diff since the last human approval, with risky snippets first, and approves, asks for changes or rejects",
   "kind": "human",
   "interface": "code-review",
   "outcomes": ["approved", "changes_requested", "rejected"],
-  "outputs": { "changes_requested": "code_review" }
+  "outputs": { "approved": "code_review", "changes_requested": "code_review", "rejected": "code_review" },
+  "skipWhenNoRiskSnippets": false
 }

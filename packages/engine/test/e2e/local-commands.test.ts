@@ -1,5 +1,6 @@
 import { cp, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { Artifact } from "@pecore/schemas";
 import { describe, expect, it } from "vitest";
 import { gitApp, gitAppIn } from "../../src/workdir/git-as";
 import { Engine } from "../../src/main";
@@ -51,6 +52,49 @@ const nodes: Record<string, object> = {
     outcomeRules: [{ exitCode: 0, outcome: "done" }],
     timeoutSec: 60,
   },
+  "emit-empty-review": {
+    name: "emit-empty-review",
+    description: "writes a code review with no risky snippets",
+    kind: "command",
+    script: "printf '{\"baseSha\":\"%s\",\"reviews\":[],\"riskSnippets\":[]}' \"$PECORE_JOB_BASE\"",
+    outcomes: ["success"],
+    outputs: { success: "code_review" },
+    outputRules: { success: { stdoutJson: "" } },
+    filesAccess: "read",
+    outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    timeoutSec: 30,
+  },
+  "emit-current-review": {
+    name: "emit-current-review",
+    description: "writes a code review from the latest commit",
+    kind: "command",
+    script: "printf '{\"baseSha\":\"%s\",\"reviews\":[],\"riskSnippets\":[]}' \"$PECORE_JOB_COMMIT\"",
+    outcomes: ["success"],
+    outputs: { success: "code_review" },
+    outputRules: { success: { stdoutJson: "" } },
+    filesAccess: "read",
+    outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    timeoutSec: 30,
+  },
+  "touch-other": {
+    name: "touch-other",
+    description: "writes world.txt",
+    kind: "command",
+    script: "echo world > world.txt",
+    outcomes: ["done"],
+    filesAccess: "write",
+    outcomeRules: [{ exitCode: 0, outcome: "done" }],
+    timeoutSec: 30,
+  },
+  "human-skip-review": {
+    name: "human-skip-review",
+    description: "a code review that skips when nothing is risky",
+    kind: "human",
+    interface: "code-review",
+    outcomes: ["approved", "changes_requested", "rejected"],
+    outputs: { approved: "code_review", changes_requested: "code_review", rejected: "code_review" },
+    skipWhenNoRiskSnippets: true,
+  },
 };
 
 const recipes: Record<string, object> = {
@@ -97,6 +141,49 @@ const recipes: Record<string, object> = {
     start: "slow",
     nodes: { slow: { use: "slow" } },
     ends: [{ from: "slow", on: "done", result: "succeeded" }],
+  },
+  "skip-review": {
+    name: "skip-review",
+    description: "a human review skips when the code review has no risky snippets",
+    start: "write",
+    nodes: { write: { use: "touch-file" }, review: { use: "emit-empty-review" }, human: { use: "human-skip-review" } },
+    edges: [
+      { from: "write", on: "done", to: "review" },
+      { from: "review", on: "success", to: "human" },
+    ],
+    ends: [
+      { from: "human", on: "approved", result: "succeeded" },
+      { from: "human", on: "changes_requested", result: "failed" },
+      { from: "human", on: "rejected", result: "not_delivered" },
+    ],
+  },
+  "review-scope": {
+    name: "review-scope",
+    description: "a second human review shows only changes since the first approval",
+    start: "first",
+    nodes: {
+      first: { use: "touch-file" },
+      "human-first": { use: "human-code-review" },
+      commit: { use: "git-commit" },
+      second: { use: "touch-other" },
+      review: { use: "emit-current-review" },
+      "human-second": { use: "human-code-review" },
+    },
+    edges: [
+      { from: "first", on: "done", to: "human-first" },
+      { from: "human-first", on: "approved", to: "commit" },
+      { from: "human-first", on: "changes_requested", to: "first" },
+      { from: "commit", on: "success", to: "second" },
+      { from: "second", on: "done", to: "review" },
+      { from: "review", on: "success", to: "human-second" },
+      { from: "human-second", on: "changes_requested", to: "second" },
+    ],
+    ends: [
+      { from: "human-first", on: "rejected", result: "not_delivered" },
+      { from: "human-second", on: "approved", result: "succeeded" },
+      { from: "human-second", on: "rejected", result: "not_delivered" },
+      { from: "commit", on: "failure", result: "failed" },
+    ],
   },
 };
 
@@ -148,8 +235,53 @@ describe("phase 2 gate: command-only recipe on a local-only project", () => {
     ]);
     const types = project.executor.artifacts(id).map((a) => a.type);
     expect(types).toEqual(expect.arrayContaining(["diff", "log", "sha"]));
+    const reviews = project.executor.artifacts(id).filter((artifact) => artifact.type === "code_review");
+    const humanReview = reviews.find((artifact) => artifact.run === "human-0");
+    expect(humanReview).toBeDefined();
+    expect(JSON.parse(project.ctx.db.requireArtifact(humanReview!).toString("utf8"))).toMatchObject({
+      reviews: [{ author: { type: "human" }, verdict: "approved" }],
+    });
+    const commit = project.executor.artifacts(id).findLast((artifact) => artifact.type === "sha")!;
+    expect(JSON.parse(project.ctx.db.requireArtifact(reviews.at(-1)!).toString("utf8"))).toMatchObject({
+      baseSha: project.ctx.db.requireArtifact(commit).toString("utf8"),
+    });
     await engine.shutdown();
   });
+
+  it("skips a human code review when the latest code review has no risky snippets", async () => {
+    const { engine, project } = await setup("skip-review");
+    const id = await engine.createJob("demo", { title: "Skip the review", request: "x" });
+    await until(() => project.executor.job(id).state === "succeeded", 20000);
+    expect(project.ctx.db.db.prepare("SELECT count(*) FROM human_queue").pluck().get()).toBe(0);
+    const runs = project.ctx.db.db.prepare("SELECT node, state, outcome FROM node_runs ORDER BY rowid").all();
+    expect(runs).toEqual([
+      { node: "write", state: "completed", outcome: "done" },
+      { node: "review", state: "completed", outcome: "success" },
+      { node: "human", state: "completed", outcome: "approved" },
+    ]);
+    await engine.shutdown();
+  }, 30000);
+
+  it("shows a second human review only the lines changed since the last approval", async () => {
+    const { engine, project } = await setup("review-scope");
+    const id = await engine.createJob("demo", { title: "Review twice", request: "x" });
+    const item = (node: string) => project.ctx.db.db.prepare(
+      "SELECT id, subject, subject_hash FROM human_queue WHERE job_id = ? AND kind = 'human-node' AND state = 'open' AND json_extract(subject, '$.node') = ?",
+    ).get(id, node) as { id: string; subject: string; subject_hash: string } | undefined;
+    const first = await until(() => item("human-first"), 20000);
+    const firstDiff = (JSON.parse(first.subject) as { show: Artifact[] }).show.find(({ type }) => type === "diff")!;
+    expect(project.ctx.db.requireArtifact(firstDiff).toString("utf8")).toContain("+hello");
+    await project.executor.answer(first.id, "approved", null, first.subject_hash);
+
+    const second = await until(() => item("human-second"), 20000);
+    const secondDiff = (JSON.parse(second.subject) as { show: Artifact[] }).show.find(({ type }) => type === "diff")!;
+    const patch = project.ctx.db.requireArtifact(secondDiff).toString("utf8");
+    expect(patch).toContain("+world");
+    expect(patch).not.toContain("hello");
+    await project.executor.answer(second.id, "approved", null, second.subject_hash);
+    await until(() => project.executor.job(id).state === "succeeded", 20000);
+    await engine.shutdown();
+  }, 30000);
 
   it("restores the workdir and fails the job when a read-only node changes files", async () => {
     const { engine, project } = await setup("sneaky");

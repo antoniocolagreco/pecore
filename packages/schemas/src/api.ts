@@ -400,7 +400,6 @@ export const NodeTestInputs = z.object({
   spec: NodeTestInputValue.optional(),
   diff: NodeTestInputValue.optional(),
   code_review: NodeTestInputValue.optional(),
-  code_analysis: NodeTestInputValue.optional(),
   sha: NodeTestInputValue.optional(),
   pull_request: NodeTestInputValue.optional(),
   feedback: NodeTestInputValue.optional(),

@@ -373,13 +373,13 @@ it("shows a Results box with a note switch per review outcome", async () => {
   expect(screen.queryByRole("group", { name: "Required inputs" })).toBeNull();
   expect(screen.queryByRole("group", { name: "Optional inputs" })).toBeNull();
   const approved = within(results).getByRole("group", { name: "Result approved" });
-  expect(within(approved).getByRole("switch", { name: "Allow a note" }).getAttribute("aria-checked")).toBe("false");
+  expect(within(approved).getByRole("switch", { name: "Allow a note" }).getAttribute("aria-checked")).toBe("true");
   await user.click(within(approved).getByRole("switch", { name: "Allow a note" }));
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
   await waitFor(() => expect(saved).toBeDefined());
-  expect(JSON.parse(saved!)).toMatchObject({ outputs: { approved: "feedback", changes_requested: "code_review" } });
+  expect(JSON.parse(saved!)).toMatchObject({ outputs: { changes_requested: "code_review", rejected: "code_review" } });
 });
 
 it("shows a Results box with feedback for a report review", async () => {

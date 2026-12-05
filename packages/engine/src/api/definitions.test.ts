@@ -185,10 +185,10 @@ describe("definition routes", () => {
       const codeReviewer: DefinitionEntry | undefined = nodes.find(({ path }) => path === "templates/nodes/human-code-review.json");
       expect(Node.parse(codeReviewer?.value)).toMatchObject({
         name: "human-code-review",
-        description: "The user reviews the diff, with risky hunks first, and approves, asks for changes or rejects",
+        description: "The user reviews the diff since the last human approval, with risky snippets first, and approves, asks for changes or rejects",
         interface: "code-review",
         outcomes: ["approved", "changes_requested", "rejected"],
-        outputs: { changes_requested: "code_review" },
+        outputs: { approved: "code_review", changes_requested: "code_review", rejected: "code_review" },
       });
       const reportReviewer: DefinitionEntry | undefined = nodes.find(({ path }) => path === "templates/nodes/human-report-review.json");
       expect(Node.parse(reportReviewer?.value)).toMatchObject({
