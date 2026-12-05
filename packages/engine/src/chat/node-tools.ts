@@ -5,10 +5,11 @@ import { accountEnabled, ArtifactType, ChatForm, nodeChangesFiles } from "@pecor
 import type { ChatForm as Form, ForgeAccount, ServiceAccount } from "@pecore/schemas";
 import { z } from "zod";
 import { definitionHash } from "../definitions/snapshot";
+import { errorText } from "../errors";
 import { outputProblem } from "../graph/executor";
 import type { Engine } from "../main";
 import { withProjectLocation } from "../projects/location";
-import { deleteScratch, restoreWorkdir, workdirState, workdirStateChanged } from "../workdir/files-hash";
+import { deleteScratch, restoreWorkdirOrDetail, workdirState, workdirStateChanged } from "../workdir/files-hash";
 import type { WorkdirState } from "../workdir/files-hash";
 import { gitWork } from "../workdir/git-as";
 import { workdirOf } from "../workdir/worktrees";
@@ -219,9 +220,9 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
     result = await runCommandNode({
       ...options, node, outputs: outcomeOutputs(node), inlineScript: node.script, remote: true, extraEnv: env,
     });
-  } catch {
-    if (before !== null) await restoreWorkdir(options.workdir, before).catch(() => undefined);
-    throw new Error(node.name + " could not run. Check the account and node settings.");
+  } catch (error) {
+    const restoreDetail: string = before === null ? "" : await restoreWorkdirOrDetail(options.workdir, before);
+    throw new Error(`${node.name} could not run. Check the account and node settings.${restoreDetail ? ` ${restoreDetail}` : ""}`, { cause: error });
   }
   let after: WorkdirState;
   let diff: string | undefined;
@@ -231,13 +232,12 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
       await deleteScratch(options.workdir, node.scratchPaths, before.tree);
       after = await workdirState(options.workdir);
     } catch (error) {
-      await restoreWorkdir(options.workdir, before).catch(() => undefined);
-      throw new Error(`READ_ONLY_VIOLATION: ${node.name} files could not be checked; its changes were not confirmed as restored. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      const restoreDetail: string = await restoreWorkdirOrDetail(options.workdir, before);
+      throw new Error(`READ_ONLY_VIOLATION: ${node.name} files could not be checked; its changes were not confirmed as restored.${restoreDetail ? ` ${restoreDetail}` : ""} ${errorText(error)}`, { cause: error });
     }
     if (!nodeChangesFiles(node) && workdirStateChanged(before, after)) {
-      await restoreWorkdir(options.workdir, before).catch((error: unknown) => {
-        throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; restoring them failed. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-      });
+      const restoreDetail: string = await restoreWorkdirOrDetail(options.workdir, before);
+      if (restoreDetail) throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only. ${restoreDetail}`);
       throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; its changes were restored.`);
     }
     if (nodeChangesFiles(node) && options.context.job) {
@@ -247,14 +247,14 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
         diff = bounded.text;
         diffTruncated = bounded.truncated;
       } catch (error) {
-        await restoreWorkdir(options.workdir, before).catch(() => undefined);
-        throw new Error(`The diff could not be read; ${node.name} changes were restored. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        const restoreDetail: string = await restoreWorkdirOrDetail(options.workdir, before);
+        throw new Error(`The diff could not be read.${restoreDetail ? ` ${restoreDetail}` : ` ${node.name} changes were restored.`} ${errorText(error)}`, { cause: error });
       }
     }
   }
   const failed = async (message: string): Promise<never> => {
-    if (before !== null) await restoreWorkdir(options.workdir, before).catch(() => undefined);
-    const error = new Error(message + (diff !== undefined ? `\n\n${diff}` : ""));
+    const restoreDetail: string = before === null ? "" : await restoreWorkdirOrDetail(options.workdir, before);
+    const error = new Error(message + (restoreDetail ? ` ${restoreDetail}` : "") + (diff !== undefined ? `\n\n${diff}` : ""));
     throw Object.assign(error, { diffTruncated });
   };
   if (result.kind === "completed" && result.outcome === "pending") return failed(node.name + " is still pending. Run it again when the check finishes, or use it in a job.");
@@ -267,7 +267,7 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
       return { type: artifactType, content: artifactTypes[artifactType].plain ? content : JSON.parse(content) as unknown };
     });
   } catch (error) {
-    return failed(error instanceof Error ? error.message : String(error));
+    return failed(errorText(error));
   }
   return { output, ...(diff !== undefined ? { diff } : {}), ...(diffTruncated ? { diffTruncated: true } : {}) };
 }
