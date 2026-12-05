@@ -133,7 +133,7 @@ export async function connectedProviders(p: LoginProbeParams): Promise<string[]>
   return (await connectedProvidersResult(p))?.providers ?? [];
 }
 
-export type LoginState = { state: "logged_in"; email: string; plan?: string; models?: string[]; providers?: string[] } | { state: "logged_out"; providers?: string[] } | { state: "unknown"; providers?: string[] };
+export type LoginState = { state: "logged_in"; email: string; plan?: string; models?: string[]; providers?: string[] } | { state: "logged_out"; providers?: string[] } | { state: "unknown"; failure?: "error" | "unknown"; providers?: string[] };
 
 type ConfigOption = { id: string; category?: string; currentValue?: unknown; options?: { value: string; name?: string }[] };
 type SessionOptions = { sessionId?: string; configOptions?: ConfigOption[]; models?: { availableModels?: unknown; currentModelId?: unknown } };
@@ -209,9 +209,9 @@ async function checkStatusUnlocked(p: LoginProbeParams, command: string[], field
     try {
       value = JSON.parse(stdout);
     } catch {
-      return { state: "unknown" };
+      return { state: "unknown", failure: "error" };
     }
-    if (!value || typeof value !== "object") return { state: "unknown" };
+    if (!value || typeof value !== "object") return { state: "unknown", failure: "error" };
     const record = value as Record<string, unknown>;
     if (typeof record[field] !== "boolean") return { state: "unknown" };
     if (!record[field]) return { state: "logged_out" };
@@ -290,24 +290,25 @@ async function checkModels(p: LoginProbeParams): Promise<LoginState> {
   if (check.kind !== "models") return { state: "unknown" };
   if (check.source === "command") {
     const models: string[] | null = await listLoginModels(p).catch(() => null);
-    return models?.length ? { state: "logged_in", email: "", models } : { state: "unknown" };
+    return models === null ? { state: "unknown", failure: "error" } : { state: "logged_in", email: "", models };
   }
   const probe: SessionProbe | null = await probeSession(p).catch(() => null);
   if (probe?.state.state === "logged_out") return probe.state;
-  const models: string[] = probe ? modelsFromSession(probe) : [];
-  if (!models.length) return { state: "unknown" };
-  return probe?.state.state === "logged_in" ? { ...probe.state, models } : { state: "logged_in", email: "", models };
+  if (!probe) return { state: "unknown", failure: "error" };
+  if (!probe.complete || !probe.modelsKnown) return { state: "unknown", failure: "unknown" };
+  const models: string[] = modelsFromSession(probe);
+  return probe.state.state === "logged_in" ? { ...probe.state, models } : { state: "logged_in", email: "", models };
 }
 
 export async function checkLogin(p: LoginProbeParams): Promise<LoginState> {
   if (p.connector.loginCheck.kind === "models") return checkModels(p);
   const { identityCommand, identityLoggedOutText, identityField } = p.connector;
   if (identityCommand && identityField) {
-    const status: LoginState = await checkStatus(p, identityCommand, identityField).catch((): LoginState => ({ state: "unknown" }));
+    const status: LoginState = await checkStatus(p, identityCommand, identityField).catch((): LoginState => ({ state: "unknown", failure: "error" }));
     if (status.state !== "unknown") return status;
   }
   if (!identityCommand || !identityLoggedOutText) return (await probeSession(p)).state;
-  const state: LoginState = await probeSession(p).then((probe) => probe.state, () => ({ state: "unknown" }));
+  const state: LoginState = await probeSession(p).then((probe) => probe.state, () => ({ state: "unknown", failure: "error" }));
   if (state.state !== "unknown") return state;
-  return checkLoggedOut(p, identityCommand, identityLoggedOutText).catch(() => ({ state: "unknown" }));
+  return checkLoggedOut(p, identityCommand, identityLoggedOutText).catch(() => ({ state: "unknown", failure: "error" }));
 }

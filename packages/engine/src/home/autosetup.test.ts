@@ -589,7 +589,7 @@ describe("auto-setup", () => {
     }
   });
 
-  it("shows OpenCode as logged in when it lists models, since it reports no account, and as unknown when it lists none", async () => {
+  it("shows OpenCode as logged in when it lists models, since it reports no account, and keeps the verified status when a recheck fails", async () => {
     const s = await setup();
     await s.harnesses.set("opencode", opencode);
     const first = await s.start();
@@ -604,7 +604,12 @@ describe("auto-setup", () => {
       efforts: ["low", "high"],
     });
     await s.harnesses.set("opencode", { ...opencode, cliModels: undefined });
-    expect(await app.call("recheckLogin", { params: { id: (await login())!.id } })).toMatchObject({ state: "unknown", email: null });
+    expect(await app.call("recheckLogin", { params: { id: (await login())!.id } })).toMatchObject({
+      state: "unknown",
+      status: { state: "ready" },
+      email: null,
+    });
+    expect((await app.call("accountOptions", { params: { id: "opencode" }, query: {} }))?.models).toHaveLength(3);
     await app.close();
   });
 
@@ -773,11 +778,12 @@ describe("auto-setup", () => {
         await vi.waitFor(() => expect(calls).toBe(1));
         const newer = app.engine.accountOptions("opencode", null, true);
         await vi.waitFor(() => expect(calls).toBe(2));
-        resolveNew({ models: ["openrouter/new-model"], efforts: [] });
-        expect(await newer).toEqual({ models: ["openrouter/new-model"], efforts: [] });
+        resolveNew({ models: [], efforts: [] });
+        expect(await newer).toEqual({ models: [], efforts: [] });
         resolveOld({ models: ["openrouter/old-model"], efforts: [] });
-        expect(await older).toEqual({ models: ["openrouter/new-model"], efforts: [] });
-        expect(await app.engine.cachedAccountOptions("opencode")).toEqual({ models: ["openrouter/new-model"], efforts: [] });
+        expect(await older).toEqual({ models: [], efforts: [] });
+        expect(await app.engine.cachedAccountOptions("opencode")).toEqual({ models: [], efforts: [] });
+        expect((await app.engine.loginViews())[0]!.status).toEqual({ state: "no_models" });
       } finally {
         spy.mockRestore();
       }
@@ -820,6 +826,127 @@ describe("auto-setup", () => {
     });
     expect(await calls()).toBe(before);
     await app.close();
+  });
+
+  it("reports Ready only after a verified model read and keeps the identity", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", claude);
+    const app = await s.start();
+    try {
+      await app.call("getSetup");
+      expect((await app.call("listLogins")).find((item) => item.connector === "claude-code")).toMatchObject({
+        state: "logged_in",
+        status: { state: "ready" },
+        email: "dev@example.test",
+      });
+      expect((await app.call("getSetup")).workingAccounts).toEqual(["claude-code"]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("reports No models for a verified empty provider-filtered list", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", { ...opencode, cliModels: [], models: { "opencode/big-pickle": [] } });
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start();
+    try {
+      await app.call("getSetup");
+      expect((await app.call("listLogins")).find((item) => item.connector === "opencode")).toMatchObject({
+        state: "logged_in",
+        status: { state: "no_models" },
+      });
+      expect((await app.call("getSetup")).workingAccounts).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("updates the status when a recheck finds usable models", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", { ...opencode, cliModels: [], models: { "opencode/big-pickle": [] } });
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start();
+    try {
+      await app.call("getSetup");
+      const login = async () => (await app.call("listLogins")).find((item) => item.connector === "opencode")!;
+      expect(await login()).toMatchObject({ status: { state: "no_models" } });
+      await s.harnesses.set("opencode", { ...opencode, cliModels: ["opencode/big-pickle"], models: { "opencode/big-pickle": [] } });
+      expect(await app.call("recheckLogin", { params: { id: (await login())!.id } })).toMatchObject({
+        state: "logged_in",
+        status: { state: "ready" },
+      });
+      expect(await app.call("accountOptions", { params: { id: "opencode" }, query: {} })).toEqual({ models: ["opencode/big-pickle"], efforts: [] });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("reports Not ready with an error when the provider read fails", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", { ...opencode, authListExit: 1 });
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start();
+    try {
+      await app.call("getSetup");
+      expect((await app.call("listLogins")).find((item) => item.connector === "opencode")).toMatchObject({
+        state: "logged_in",
+        status: { state: "not_ready", reason: "error" },
+      });
+      expect((await app.call("getSetup")).workingAccounts).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("reports Not ready with a login when the harness is logged out", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", { ...claude, email: null });
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }] });
+    const app = await s.start();
+    try {
+      await app.call("getSetup");
+      expect((await app.call("listLogins")).find((item) => item.connector === "claude-code")).toMatchObject({
+        state: "logged_out",
+        status: { state: "not_ready", reason: "logged_out" },
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("reports Not checked before the first read and unknown or error from a failed check", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", claude);
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }] });
+    const app = await s.start(false, false);
+    try {
+      const agents = (app.engine as unknown as { agents: AgentServices }).agents;
+      const login = (await agents.logins())[0]!;
+      expect((await app.engine.loginViews())[0]).toMatchObject({ state: "unchecked", status: { state: "not_ready", reason: "unchecked" } });
+      agents.loginStates.set(login.id, { state: "unknown" });
+      expect((await app.engine.loginViews())[0]!.status).toEqual({ state: "not_ready", reason: "unknown" });
+      agents.loginStates.set(login.id, { state: "unknown", failure: "error" });
+      expect((await app.engine.loginViews())[0]!.status).toEqual({ state: "not_ready", reason: "error" });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("keeps the last verified status when a later login check fails", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", opencode);
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start(false, false);
+    try {
+      expect(await app.engine.accountOptions("opencode")).not.toBeNull();
+      const agents = (app.engine as unknown as { agents: AgentServices }).agents;
+      const login = (await agents.logins())[0]!;
+      agents.loginStates.set(login.id, { state: "unknown", failure: "error" });
+      expect((await app.engine.loginViews())[0]!.status).toEqual({ state: "ready" });
+    } finally {
+      await app.close();
+    }
   });
 
   it("offers the efforts of the chosen model, none for a model without efforts, read once until refresh", async () => {

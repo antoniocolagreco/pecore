@@ -3,11 +3,12 @@ import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { appName, accountEnabled, atlassianAccount, ForgeAccount, forgeServices, harnessLogo, harnesses, linearAccount, maxJobLimit, Settings as SettingsSchema } from "@pecore/schemas";
 import type { AiLogo as AiLogoName, ServiceAccount } from "@pecore/schemas";
-import type { Account, HarnessInfo, LiveMessage, LoginView, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
+import type { Account, HarnessInfo, HarnessStatus, LiveMessage, LoginView, RouteResult, Settings as SettingsValue } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useAutoSave, useData } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
 import { ErrorText } from "../ds/feedback";
+import type { Tone } from "../ds/feedback";
 import { pageWidth } from "../ds/page";
 import { Page } from "../components/Page";
 import { scrollToSection } from "../components/usePageScroll";
@@ -79,17 +80,32 @@ function forgeDetail(account: ForgeAccount, note?: string): ReactNode {
   return details([name, profile, codeCommitRegion(account.host), note]);
 }
 
-function loginDetail(login: LoginView, name: string, state: string): ReactNode {
+function harnessState(status: HarnessStatus): string {
+  if (status.state === "ready") return "logged_in";
+  if (status.state === "no_models") return "no_models";
+  return status.reason;
+}
+
+function loginDetail(login: LoginView, name: string, status: HarnessStatus): ReactNode {
   const parts: (string | null | undefined)[] = [];
   if (login.email) parts.push(login.email, login.plan);
-  else if (login.providers?.length) parts.push(login.providers.join(", "));
-  else if (state === "no_models" || state === "no_provider") parts.push(`Open ${name} and set up a model provider, then check again.`);
-  else if (state === "logged_out" && login.defaultDir) parts.push(`Log in with ${name} on this computer, then check again.`);
+  if (login.providers?.length) parts.push(login.providers.join(", "));
+  if (status.state === "no_models") {
+    parts.push(login.providers !== undefined && login.providers.length === 0
+      ? `Open ${name} and set up a model provider, then check again.`
+      : `${name} offers no usable models. Add one there, then check again.`);
+  } else if (status.state === "not_ready" && status.reason === "logged_out" && login.defaultDir) {
+    parts.push(`Log in with ${name} on this computer, then check again.`);
+  } else if (status.state === "not_ready" && status.reason === "error") {
+    parts.push("The model check failed. Retry.");
+  } else if (status.state === "not_ready" && status.reason === "unknown") {
+    parts.push("The account could not be verified. Check again.");
+  }
   return details(parts);
 }
 
-function canLogIn(state: string, checking: boolean): boolean {
-  return !checking && (state === "logged_out" || state === "no_models" || state === "no_provider");
+function canLogInTool(state: string, checking: boolean): boolean {
+  return !checking && (state === "logged_out" || state === "unknown");
 }
 
 function ComingSoonTools() {
@@ -100,28 +116,40 @@ function ComingSoonTools() {
   </ItemList>;
 }
 
-function AccountRow({ name, detail, state, badge, actions, logo, muted, enabled, switchLabel, onEnabledChange, toggleDisabled, children }: {
-  name: string; detail?: ReactNode; state: string; badge?: ReactNode; actions: ReactNode; logo?: AiLogoName | null; muted?: boolean;
+function AccountRow({ name, detail, state, stateTone, badge, actions, logo, muted, enabled, switchLabel, onEnabledChange, toggleDisabled, children }: {
+  name: string; detail?: ReactNode; state: string; stateTone?: Tone; badge?: ReactNode; actions: ReactNode; logo?: AiLogoName | null; muted?: boolean;
   enabled?: boolean; switchLabel?: string; onEnabledChange?(enabled: boolean): void; toggleDisabled?: boolean; children?: ReactNode;
 }) {
-  return <AccountRowView name={name} detail={detail} badges={<><AccountStateBadge state={state} />{badge}</>} actions={actions} logo={logo} muted={muted}
+  return <AccountRowView name={name} detail={detail} badges={<><AccountStateBadge state={state} tone={stateTone} />{badge}</>} actions={actions} logo={logo} muted={muted}
     enabled={enabled} switchLabel={switchLabel} onEnabledChange={onEnabledChange} toggleDisabled={toggleDisabled}>
     {children}
   </AccountRowView>;
 }
 
-function ModelLoginRow({ login, name, detail, state, checking, locked, enabled, switchLabel, onEnabledChange, toggleDisabled, onStarted, onChecked }: {
-  login: LoginView; name: string; detail: ReactNode; state: string; checking: boolean; locked: boolean; enabled: boolean; switchLabel: string;
-  onEnabledChange(enabled: boolean): void; toggleDisabled: boolean; onStarted(): void; onChecked(): void;
+function ModelLoginRow({ login, name, detail, checking, locked, enabled, switchLabel, onEnabledChange, toggleDisabled, onStarted, onChecked, onCheck }: {
+  login: LoginView; name: string; detail: ReactNode; checking: boolean; locked: boolean; enabled: boolean; switchLabel: string;
+  onEnabledChange(enabled: boolean): void; toggleDisabled: boolean; onStarted(): void; onChecked(): void; onCheck(): void;
 }) {
   const flow = useHarnessLogin(login.id, onStarted, () => onChecked());
-  const canLogin: boolean = enabled && !login.defaultDir && canLogIn(state, checking);
-  return <AccountRow name={name} logo={harnessLogo(login.connector)} detail={detail} state={enabled ? state : "disabled"} muted={!enabled}
-    enabled={enabled} switchLabel={switchLabel} onEnabledChange={onEnabledChange} toggleDisabled={toggleDisabled} actions={
-    canLogin && <Button size="sm" disabled={locked || login.running || flow.busy || flow.active}
-      onClick={() => flow.begin(login.connector, name, login.id)}>Log in</Button>
-  }>
-    <HarnessLogin flow={flow} state={login.state} name={name} running={login.running} disabled={locked} />
+  const status: HarnessStatus = login.status;
+  const state: string = harnessState(status);
+  const stateTone: Tone | undefined = status.state === "no_models" ? "warning" : status.state === "not_ready" ? "danger" : undefined;
+  let action: ReactNode = null;
+  if (enabled && !checking && status.state === "no_models") {
+    action = <Button size="sm" disabled>No models available</Button>;
+  } else if (enabled && !checking && status.state === "not_ready" && status.reason === "logged_out") {
+    if (!login.defaultDir) {
+      action = <Button size="sm" disabled={locked || login.running || flow.busy || flow.active}
+        onClick={() => flow.begin(login.connector, name, login.id)}>Log in</Button>;
+    }
+  } else if (enabled && !checking && status.state === "not_ready") {
+    action = <Button size="sm" disabled={locked || login.running} onClick={() => onCheck()}>
+      {status.reason === "error" ? "Retry" : "Check again"}
+    </Button>;
+  }
+  return <AccountRow name={name} logo={harnessLogo(login.connector)} detail={detail} state={enabled ? state : "disabled"} stateTone={stateTone} muted={!enabled}
+    enabled={enabled} switchLabel={switchLabel} onEnabledChange={onEnabledChange} toggleDisabled={toggleDisabled} actions={action}>
+    <HarnessLogin flow={flow} state={login.state} running={login.running} disabled={locked} />
   </AccountRow>;
 }
 
@@ -130,7 +158,7 @@ function MissingHarnessRow({ harness, detail, state, locked, canLogin, onChecked
   return <AccountRow name={harness.name} logo={harnessLogo(harness.id)} detail={detail} state={state} actions={
     canLogin && <Button size="sm" disabled={locked || flow.busy || flow.active} onClick={() => flow.begin(harness.id, harness.name)}>Log in</Button>
   }>
-    <HarnessLogin flow={flow} state={state} name={harness.name} disabled={locked} />
+    <HarnessLogin flow={flow} state={state} disabled={locked} />
   </AccountRow>;
 }
 
@@ -270,13 +298,12 @@ function LoginControls({ id, title, description, actions, children, accounts, st
           if (!items.length) return <AccountRow key={account.id} name={name} logo={harnessLogo(account.connector)} detail={logins.loading ? "Loading…" : "No login found."} state={enabled ? "unknown" : "disabled"} actions={null}
             enabled={enabled} switchLabel={`Enable ${name}`} onEnabledChange={(next) => changeEnabled(account, next)} toggleDisabled={toggleDisabled} muted={!enabled} />;
           return items.map((login) => {
-            const state: string = login.loginCheck === "models" && login.state === "logged_in" && Array.isArray(login.providers) && login.providers.length === 0
-              ? "no_provider" : login.loginCheck === "models" && login.state === "unknown" ? "no_models" : login.state;
-            const detail: ReactNode = enabled ? loginDetail(login, name, state) : login.email ? details([login.email]) : "";
-            return <ModelLoginRow key={login.id} login={login} name={name} detail={detail} state={state}
+            const detail: ReactNode = enabled ? loginDetail(login, name, login.status) : login.email ? details([login.email]) : "";
+            return <ModelLoginRow key={login.id} login={login} name={name} detail={detail}
               checking={checking.has(login.id) || pendingModels.has(account.id)} locked={locked}
               enabled={enabled} switchLabel={`Enable ${name}`} onEnabledChange={(next) => changeEnabled(account, next)} toggleDisabled={toggleDisabled}
-              onStarted={() => logins.reload()} onChecked={() => { logins.reload(); setup.reload(); }} />;
+              onStarted={() => logins.reload()} onChecked={() => { logins.reload(); setup.reload(); }}
+              onCheck={() => void recheck.run(login.id, true)} />;
           });
         }
         const id: string | undefined = toolRuns[account.id];
@@ -294,7 +321,7 @@ function LoginControls({ id, title, description, actions, children, accounts, st
           state={enabled ? state : "disabled"} badge={enabled ? override?.badge : undefined} muted={!enabled}
           enabled={enabled} switchLabel={`Enable ${switchName}`} onEnabledChange={(next) => changeEnabled(account, next)} toggleDisabled={toggleDisabled}
           actions={<>
-            {enabled && (account.tool === "gh" || account.tool === "glab" || account.tool === "atlassian" || account.tool === "linear") && canLogIn(state, isChecking) &&
+            {enabled && (account.tool === "gh" || account.tool === "glab" || account.tool === "atlassian" || account.tool === "linear") && canLogInTool(state, isChecking) &&
               <Button size="sm" disabled={locked || busy} onClick={() => void start.run(account)}>Log in</Button>}
             {enabled && override?.actions}
           </>}>

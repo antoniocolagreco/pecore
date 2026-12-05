@@ -562,6 +562,13 @@ const accountsFile = globalFile("accounts", Accounts);
 const profilesFile = globalFile("profiles", Profiles);
 const tiersFile = globalFile("tiers", Tiers);
 
+export const HarnessStatus = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("ready") }),
+  z.object({ state: z.literal("no_models") }),
+  z.object({ state: z.literal("not_ready"), reason: z.enum(["logged_out", "error", "unknown", "unchecked"]) }),
+]);
+export type HarnessStatus = z.infer<typeof HarnessStatus>;
+
 export const LoginView = z.object({
   id: z.string(),
   account: z.string(),
@@ -569,6 +576,7 @@ export const LoginView = z.object({
   defaultDir: z.boolean(),
   loginCheck: LoginCheckKind,
   state: z.enum(["logged_in", "logged_out", "unknown", "unchecked"]),
+  status: HarnessStatus,
   email: z.string().nullable(),
   plan: z.string().nullable(),
   providers: z.array(z.string()).optional(),

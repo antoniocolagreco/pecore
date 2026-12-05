@@ -55,17 +55,15 @@ export function AccountLoginOutput({ progress, running, connected, sending = fal
   </>;
 }
 
-function loginFailure(state: string | undefined, loginCheck: LoginView["loginCheck"] | undefined, name?: string): string | null {
+function loginFailure(state: string | undefined): string | null {
   if (state === undefined || state === "logged_in" || state === "unchecked") return null;
   if (state === "logged_out") return "The login did not complete. Try again.";
-  if (state === "no_models" || (state === "unknown" && loginCheck === "models")) return `No models yet. Set up a model provider in ${name ?? "the tool"}, then press Check.`;
   return "The login could not be verified. Press Check or log in again.";
 }
 
-export function HarnessLogin({ flow, state, name, running = false, compact = false, disabled = false, connected, onOpenUrl, onCopyUrl }: {
+export function HarnessLogin({ flow, state, running = false, compact = false, disabled = false, connected, onOpenUrl, onCopyUrl }: {
   flow: HarnessLoginFlow;
   state?: string;
-  name?: string;
   running?: boolean;
   compact?: boolean;
   disabled?: boolean;
@@ -94,7 +92,7 @@ export function HarnessLogin({ flow, state, name, running = false, compact = fal
   const finished: boolean = current?.done === true && outcomeState === "logged_in";
   const show: boolean = !cancelled && !success && (active || (current !== undefined && !finished));
   const url: string | undefined = current?.url && current.url.startsWith("https://") ? current.url : undefined;
-  const failure: string | null = check ? (!stateChanged.current && check.error ? check.error : loginFailure(outcomeState, check.view?.loginCheck, name)) : null;
+  const failure: string | null = check ? (!stateChanged.current && check.error ? check.error : loginFailure(outcomeState)) : null;
   useEffect(() => {
     setCode("");
   }, [flow.loginId, active]);

@@ -118,6 +118,7 @@ it("keeps connected providers on a login that lists no models", async () => {
     version: "2.4.0",
     email: null,
     defaultModel: "opencode/big-pickle",
+    cliModels: [],
     models: { "opencode/big-pickle": [] },
     authList: "opencode-go  OpenCode Go                 stored\nopenrouter  API key                      stored\n",
   });
@@ -134,7 +135,7 @@ it("keeps connected providers on a login that lists no models", async () => {
     state: { state: "unchecked" },
   };
   await mkdir(login.home, { recursive: true });
-  expect(await agents.check(login, { providers: true })).toEqual({ state: "unknown", providers: ["opencode-go", "openrouter"] });
+  expect(await agents.check(login, { providers: true })).toEqual({ state: "logged_in", email: "", models: [], providers: ["opencode-go", "openrouter"] });
 });
 
 it("merges the base environment into the spawned child", async () => {

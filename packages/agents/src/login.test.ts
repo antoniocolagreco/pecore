@@ -191,14 +191,24 @@ input.on("close", () => setTimeout(() => { fs.writeFileSync(${JSON.stringify(mar
     });
   });
 
-  it("models from a command: an empty model list is unknown", async () => {
+  it("models from a command: a successful empty model list is verified", async () => {
     const probe = setup();
     const connector = resolved({
       command: probe.command,
       loginCheck: { kind: "models", source: "command", command: [...probe.command, "models"], pattern: "^[A-Za-z0-9._-]+/\\S+$" },
     });
     const spawn = processSpawn({ FAKE_COMMAND_MODELS: "Loading models\nnot-a-model" });
-    expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "unknown" });
+    expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "logged_in", email: "", models: [] });
+  });
+
+  it("models from a command: a failed model read is unknown with an error", async () => {
+    const probe = setup();
+    const connector = resolved({
+      command: probe.command,
+      loginCheck: { kind: "models", source: "command", command: [...probe.command, "models"], pattern: "^[A-Za-z0-9._-]+/\\S+$" },
+    });
+    const spawn = processSpawn({ FAKE_COMMAND_MODELS: "Loading models", FAKE_COMMAND_MODELS_EXIT: "1" });
+    expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "unknown", failure: "error" });
   });
 
   it("models from a command: a successful empty list is verified, while a failed read is unavailable", async () => {
@@ -243,10 +253,11 @@ input.on("close", () => setTimeout(() => { fs.writeFileSync(${JSON.stringify(mar
     });
   });
 
-  it("models from the session: an empty model list is unknown", async () => {
+  it("models from the session: a successful empty model list is verified", async () => {
     const probe = setup();
     const connector = resolved({ command: probe.command, loginCheck: { kind: "models", source: "session", command: null, pattern: null } });
-    expect(await checkLogin({ connector, login: probe, spawn: processSpawn() })).toEqual({ state: "unknown" });
+    const spawn = processSpawn({ FAKE_MODELS: "" });
+    expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "logged_in", email: "", models: [] });
   });
 });
 

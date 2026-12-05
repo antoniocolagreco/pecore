@@ -7,6 +7,7 @@ import { parseConnector } from "./connectors";
 import { classify } from "./errors";
 import { checkLogin, listOptions, parseLoginProviders, prepareLogin, prepareLoginProviders } from "./index";
 import { piReader } from "./readers/pi";
+import type { Spawn } from "./types";
 import { replaySpawn, login, processSpawn, readFixture, resolved } from "../test/helpers";
 
 const init = [{ expect: "initialize" }, { send: { jsonrpc: "2.0", id: "$id", result: { protocolVersion: 1, agentCapabilities: {} } } }];
@@ -53,16 +54,24 @@ describe("pi connector", () => {
       FAKE_AGENT_SCRIPT: script([...init, { expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "s1", configOptions: [{ id: "model", category: "model", options: [] }] } } }]),
     });
     expect(await listOptions({ connector, login: probeLogin, spawn: empty, allowUnknownIdentity: true })).toEqual({ models: [], efforts: [], defaultModel: null });
+    expect(await checkLogin({ connector, login: probeLogin, spawn: empty })).toEqual({ state: "logged_in", email: "", models: [] });
 
     const incomplete = processSpawn({
       FAKE_AGENT_SCRIPT: script([...init, { expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "s1" } } }]),
     });
     expect(await listOptions({ connector, login: probeLogin, spawn: incomplete, allowUnknownIdentity: true })).toBeNull();
+    expect(await checkLogin({ connector, login: probeLogin, spawn: incomplete })).toEqual({ state: "unknown", failure: "unknown" });
 
     const failed = processSpawn({
       FAKE_AGENT_SCRIPT: script([...init, { expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", error: { code: -32602, message: "Invalid params" } } }]),
     });
     expect(await listOptions({ connector, login: probeLogin, spawn: failed, allowUnknownIdentity: true })).toBeNull();
+    expect(await checkLogin({ connector, login: probeLogin, spawn: failed })).toEqual({ state: "unknown", failure: "unknown" });
+
+    const unstartable: Spawn = async () => {
+      throw new Error("could not start pi");
+    };
+    expect(await checkLogin({ connector, login: probeLogin, spawn: unstartable })).toEqual({ state: "unknown", failure: "error" });
   });
 
   it("treats the adapter's Authentication required error as logged out", async () => {
