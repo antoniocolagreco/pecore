@@ -18,7 +18,7 @@ function script(steps: object[]): string {
   return file;
 }
 
-const connector = resolved({ name: "pi", title: "pi", reader: "pi", sessionConfig: [["model", "{model}"], ["thought_level", "{effort}"]] });
+const connector = resolved({ name: "pi", title: "pi", reader: "pi", sessionConfig: [["model", "{model}"], ["thought_level", "{effort}"]], loginCheck: { kind: "models", source: "session", command: null, pattern: null } });
 const configDir = mkdtempSync(join(tmpdir(), "pecore-pi-login-"));
 mkdirSync(join(configDir, "probe"), { recursive: true });
 const probeLogin = { ...login, configDir, home: configDir };
@@ -46,6 +46,23 @@ describe("pi connector", () => {
       defaultModel: "fake/model",
       names: { "fake/model": "Model", "fake/max": "Max" },
     });
+  });
+
+  it("treats an empty ACP model list as verified and a failed or incomplete probe as unavailable", async () => {
+    const empty = processSpawn({
+      FAKE_AGENT_SCRIPT: script([...init, { expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "s1", configOptions: [{ id: "model", category: "model", options: [] }] } } }]),
+    });
+    expect(await listOptions({ connector, login: probeLogin, spawn: empty, allowUnknownIdentity: true })).toEqual({ models: [], efforts: [], defaultModel: null });
+
+    const incomplete = processSpawn({
+      FAKE_AGENT_SCRIPT: script([...init, { expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "s1" } } }]),
+    });
+    expect(await listOptions({ connector, login: probeLogin, spawn: incomplete, allowUnknownIdentity: true })).toBeNull();
+
+    const failed = processSpawn({
+      FAKE_AGENT_SCRIPT: script([...init, { expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", error: { code: -32602, message: "Invalid params" } } }]),
+    });
+    expect(await listOptions({ connector, login: probeLogin, spawn: failed, allowUnknownIdentity: true })).toBeNull();
   });
 
   it("treats the adapter's Authentication required error as logged out", async () => {

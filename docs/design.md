@@ -577,7 +577,7 @@ type UsageWindow = {
 ```
 
 *   `RawLine` is one attempt log item, stored after redaction. `AgentEvent` is `text`, `tool_call`, `permission`, `account`, `quota` or `usage`. A connector failure before the prompt returns the error and its traffic, classified like a turn error.
-*   `checkLogin` reads only the state. The engine reads provider names separately with `connectedProvidersResult` (`null` on failure) after a login and in the background; the result also carries stable provider IDs when the source provides them.
+*   `checkLogin` reads only the state. The engine reads provider names separately with `connectedProvidersResult` (`null` on failure) after a login and in the background; the result also carries stable provider IDs when the source provides them. An unreadable JSON list is a failed read, not an empty provider list.
 *   A model list is **verified** when its command or ACP session completes, even when the list is empty. `null` means no verified result: the command failed, the session probe failed, or the session did not report model options. A failed connected-provider read also leaves provider-filtered availability unknown. Automatic setup, the model picker and chat preflight use the same verified result. A verified empty list offers no models; when there is no verified result, availability is unknown and chat does not reject the saved model. A failed refresh keeps the last verified list, and a response that started earlier never replaces a newer verified one.
 *   The engine adds to `env` only `HOME`, `PATH`, `LANG` and the `PECORE_*` variables.
 

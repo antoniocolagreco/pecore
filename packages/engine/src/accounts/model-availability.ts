@@ -16,5 +16,8 @@ export async function availableOptions(p: {
   if (providers === null) return null;
   const match = matchProviderModels(p.options.models, providers.providers, providers.ids);
   if (!match.complete) return null;
-  return { ...p.options, models: match.models };
+  const defaultModel: string | null = p.options.defaultModel && match.models.includes(p.options.defaultModel)
+    ? p.options.defaultModel
+    : match.models[0] ?? null;
+  return { ...p.options, models: match.models, defaultModel };
 }

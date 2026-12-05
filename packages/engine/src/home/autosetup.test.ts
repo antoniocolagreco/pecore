@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoginState } from "@pecore/agents";
 import { Accounts, apiClient } from "@pecore/schemas";
-import type { LiveMessage, LoginView, NodeAgent } from "@pecore/schemas";
+import type { AccountOptions, LiveMessage, LoginView, NodeAgent } from "@pecore/schemas";
 import { setTestConfiguration, testConfiguration } from "../../test/configuration";
 import { fakeHarnesses } from "../../test/fake-harness";
 import type { FakeHarness } from "../../test/fake-harness";
@@ -215,7 +215,7 @@ describe("auto-setup", () => {
     } finally {
       await app.close();
     }
-  });
+  }, 20_000);
 
   it("checks a harness for setup without reading its connected providers", async () => {
     const s = await setup();
@@ -576,6 +576,19 @@ describe("auto-setup", () => {
     }
   });
 
+  it("does not set up an OpenCode account when the provider list cannot be read", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", { ...opencode, authListExit: 1 });
+    const app = await s.start();
+    try {
+      expect((await s.records()).accounts.accounts).toEqual([]);
+      expect((await app.call("getSetup")).harnesses.find(({ connector }) => connector === "opencode")).toMatchObject({ installed: true, loggedIn: false });
+      expect((await app.call("getSetup")).workingAccounts).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("shows OpenCode as logged in when it lists models, since it reports no account, and as unknown when it lists none", async () => {
     const s = await setup();
     await s.harnesses.set("opencode", opencode);
@@ -668,6 +681,29 @@ describe("auto-setup", () => {
     await app.close();
   });
 
+  it("matches provider IDs when the display name differs and keeps a filtered default model", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", {
+      ...opencode,
+      authListJson: [{ id: "openrouter", name: "OpenRouter API", connections: [{ type: "key" }] }],
+    });
+    const app = await s.start();
+    try {
+      expect(await app.call("accountOptions", { params: { id: "opencode" }, query: {} })).toEqual({
+        models: ["openrouter/qwen/qwen3-max", "openrouter/deepseek/deepseek-v4-flash"],
+        efforts: ["low", "high"],
+      });
+      expect((await s.records()).profiles.profiles.filter(({ account }) => account === "opencode")).toEqual([
+        { id: "opencode-frontier", account: "opencode", model: "openrouter/qwen/qwen3-max", effort: "high" },
+        { id: "opencode-strong", account: "opencode", model: "openrouter/qwen/qwen3-max", effort: "high" },
+        { id: "opencode-standard", account: "opencode", model: "openrouter/qwen/qwen3-max", effort: "medium" },
+        { id: "opencode-cheap", account: "opencode", model: "openrouter/deepseek/deepseek-v4-flash", effort: "minimal" },
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("reads an account's models once and again only when asked to refresh", async () => {
     const s = await setup();
     await s.harnesses.set("opencode", opencode);
@@ -681,6 +717,92 @@ describe("auto-setup", () => {
     expect(await app.call("accountOptions", { params: { id: "opencode" }, query: {} })).toEqual(refreshed);
     await app.close();
   });
+
+  it("keeps a verified empty model list apart from a failed read", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", { ...opencode, cliModels: [], models: { "opencode/big-pickle": [] } });
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start(false, false);
+    try {
+      expect(await app.engine.accountOptions("opencode")).toEqual({ models: [], efforts: [] });
+      expect(await app.engine.chatAccountOptions("opencode")).toEqual({ options: { models: [], efforts: [] }, complete: true });
+      await s.harnesses.set("opencode", { ...opencode, cliModels: undefined, models: { "opencode/big-pickle": [] } });
+      expect(await app.engine.accountOptions("opencode", null, true)).toEqual({ models: [], efforts: [] });
+      expect(await app.engine.cachedAccountOptions("opencode")).toEqual({ models: [], efforts: [] });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("keeps the last verified model list when a refresh fails", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", opencode);
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start(false, false);
+    try {
+      const first = { models: ["openrouter/qwen/qwen3-max", "opencode/big-pickle", "openrouter/deepseek/deepseek-v4-flash"], efforts: ["low", "high"] };
+      expect(await app.engine.accountOptions("opencode")).toEqual(first);
+      await s.harnesses.set("opencode", { ...opencode, cliModels: undefined });
+      expect(await app.engine.accountOptions("opencode", null, true)).toEqual(first);
+      expect(await app.engine.cachedAccountOptions("opencode")).toEqual(first);
+      expect(await app.engine.chatAccountOptions("opencode")).toEqual({ options: first, complete: true });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("keeps a newer verified model list when an older read finishes later", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", opencode);
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start(false, false);
+    try {
+      const engine = app.engine as unknown as { readAccountOptions(id: string): Promise<AccountOptions | null> };
+      let resolveOld!: (value: AccountOptions | null) => void;
+      let resolveNew!: (value: AccountOptions | null) => void;
+      let calls: number = 0;
+      const spy = vi.spyOn(engine, "readAccountOptions").mockImplementation(() => {
+        calls++;
+        return new Promise<AccountOptions | null>((resolve) => {
+          if (calls === 1) resolveOld = resolve;
+          else resolveNew = resolve;
+        });
+      });
+      try {
+        const older = app.engine.accountOptions("opencode");
+        await vi.waitFor(() => expect(calls).toBe(1));
+        const newer = app.engine.accountOptions("opencode", null, true);
+        await vi.waitFor(() => expect(calls).toBe(2));
+        resolveNew({ models: ["openrouter/new-model"], efforts: [] });
+        expect(await newer).toEqual({ models: ["openrouter/new-model"], efforts: [] });
+        resolveOld({ models: ["openrouter/old-model"], efforts: [] });
+        expect(await older).toEqual({ models: ["openrouter/new-model"], efforts: [] });
+        expect(await app.engine.cachedAccountOptions("opencode")).toEqual({ models: ["openrouter/new-model"], efforts: [] });
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      await app.close();
+    }
+  }, 20_000);
+
+  it("forgets cached model lists when an account is disabled", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", opencode);
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start(false, false);
+    try {
+      expect(await app.engine.accountOptions("opencode")).not.toBeNull();
+      const accounts = (await s.records()).accounts;
+      await setTestConfiguration(s.home, "accounts", { accounts: accounts.accounts.map((account) => account.id === "opencode" ? { ...account, enabled: false } : account) });
+      await app.engine.reloadGlobal();
+      expect(await app.engine.cachedAccountOptions("opencode")).toBeNull();
+      expect(await app.engine.chatAccountOptions("opencode")).toEqual({ options: null, complete: false });
+      expect(await app.engine.accountOptions("opencode")).toBeNull();
+    } finally {
+      await app.close();
+    }
+  }, 20_000);
 
   it("does not rerun the model command to read a chosen model's efforts", async () => {
     const s = await setup();

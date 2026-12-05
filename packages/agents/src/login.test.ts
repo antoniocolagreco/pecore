@@ -13,7 +13,7 @@ const readline = require("node:readline");
 const args = process.argv.slice(2);
 if (args[0] === "models") {
   process.stdout.write((process.env.FAKE_COMMAND_MODELS ?? "") + "\n");
-  process.exit(0);
+  process.exit(Number(process.env.FAKE_COMMAND_MODELS_EXIT ?? 0));
 }
 if (args[0] === "auth" && args[1] === "status") {
   process.stdout.write((process.env.FAKE_STATUS ?? "") + "\n");
@@ -201,6 +201,26 @@ input.on("close", () => setTimeout(() => { fs.writeFileSync(${JSON.stringify(mar
     expect(await checkLogin({ connector, login: probe, spawn })).toEqual({ state: "unknown" });
   });
 
+  it("models from a command: a successful empty list is verified, while a failed read is unavailable", async () => {
+    const probe = setup();
+    const connector = resolved({
+      command: probe.command,
+      loginCheck: { kind: "models", source: "command", command: [...probe.command, "models"], pattern: "^[A-Za-z0-9._-]+/\\S+$" },
+    });
+    expect(await listOptions({
+      connector,
+      login: probe,
+      spawn: processSpawn({ FAKE_COMMAND_MODELS: "Loading models\nnot-a-model" }),
+      allowUnknownIdentity: true,
+    })).toEqual({ models: [], efforts: [], defaultModel: null });
+    expect(await listOptions({
+      connector,
+      login: probe,
+      spawn: processSpawn({ FAKE_COMMAND_MODELS: "", FAKE_COMMAND_MODELS_EXIT: "1" }),
+      allowUnknownIdentity: true,
+    })).toBeNull();
+  });
+
   it("models from the session: a non-empty model list means logged in", async () => {
     const probe = setup();
     const connector = resolved({ command: probe.command, loginCheck: { kind: "models", source: "session", command: null, pattern: null } });
@@ -288,7 +308,60 @@ describe("connected providers", () => {
     const probe = setup();
     const connector = resolved({ name: "opencode", providers: opencodeProviders });
     expect(await connectedProvidersResult({ connector, login: probe, spawn: outputSpawn("No authenticated integrations\n").spawn })).toEqual({ providers: [] });
+    expect(await connectedProvidersResult({ connector, login: probe, spawn: outputSpawn("[]").spawn })).toEqual({ providers: [], ids: [] });
     expect(await connectedProvidersResult({ connector, login: probe, spawn: outputSpawn("", 1).spawn })).toBeNull();
+  });
+
+  it("reads stable provider IDs and display names from opencode's JSON list", async () => {
+    const probe = setup();
+    const connector = resolved({ name: "opencode", providers: opencodeProviders });
+    const output = JSON.stringify([
+      { id: "opencode-go", name: "OpenCode Go", connections: [{ type: "credential" }] },
+      { id: "openrouter", name: "OpenRouter", connections: [{ type: "credential" }] },
+      { id: "opencode-go", name: "OpenCode Go", connections: [{ type: "env" }] },
+    ]);
+    expect(await connectedProvidersResult({ connector, login: probe, spawn: outputSpawn(output).spawn })).toEqual({
+      providers: ["OpenCode Go", "OpenRouter"],
+      ids: ["opencode-go", "openrouter"],
+    });
+  });
+
+  it("accepts a JSON wrapper and skips providers with no connections", async () => {
+    const probe = setup();
+    const connector = resolved({ name: "opencode", providers: opencodeProviders });
+    const wrapped = JSON.stringify({ providers: [{ id: "openrouter", name: "OpenRouter", connections: [{ type: "key" }] }] });
+    expect(await connectedProvidersResult({ connector, login: probe, spawn: outputSpawn(wrapped).spawn })).toEqual({
+      providers: ["OpenRouter"],
+      ids: ["openrouter"],
+    });
+    const disconnected = JSON.stringify([
+      { id: "opencode-go", name: "OpenCode Go", connections: [] },
+      { id: "openrouter", name: "OpenRouter", connections: [{ type: "key" }] },
+    ]);
+    expect(await connectedProvidersResult({ connector, login: probe, spawn: outputSpawn(disconnected).spawn })).toEqual({
+      providers: ["OpenRouter"],
+      ids: ["openrouter"],
+    });
+  });
+
+  it("keeps display names but omits IDs when a JSON entry has no stable ID", async () => {
+    const probe = setup();
+    const connector = resolved({ name: "opencode", providers: opencodeProviders });
+    const output = JSON.stringify([
+      { id: "opencode-go", name: "OpenCode Go", connections: [{ type: "credential" }] },
+      { name: "Unknown provider", connections: [{ type: "credential" }] },
+    ]);
+    expect(await connectedProvidersResult({ connector, login: probe, spawn: outputSpawn(output).spawn })).toEqual({
+      providers: ["OpenCode Go", "Unknown provider"],
+    });
+  });
+
+  it("treats an unreadable JSON provider list as unknown rather than empty", async () => {
+    const probe = setup();
+    const connector = resolved({ name: "opencode", providers: opencodeProviders });
+    for (const output of ["[not json", "{}", "[{}]", '[{"id":""}]']) {
+      expect(await connectedProvidersResult({ connector, login: probe, spawn: outputSpawn(output).spawn })).toBeNull();
+    }
   });
 
   it("runs a keys-only extractor for pi's auth file and never receives its values", async () => {

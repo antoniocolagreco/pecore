@@ -25,10 +25,6 @@ export function matchProviderModels(models: string[], providers: string[], ids?:
   return { models: matched, complete: matched.length > 0 || models.length === 0 };
 }
 
-export function offeredModels(models: string[], providers: string[], ids?: string[]): string[] {
-  return matchProviderModels(models, providers, ids).models;
-}
-
 export async function listOptions(p: { connector: ResolvedConnector; login: Login; spawn: Spawn; model?: string; models?: string[]; allowUnknownIdentity?: boolean; normalizeModelVariants?: boolean }): Promise<ModelOptions | null> {
   const check = p.connector.loginCheck;
   const command: boolean = check.kind === "models" && check.source === "command";
@@ -70,7 +66,9 @@ export async function listOptions(p: { connector: ResolvedConnector; login: Logi
   }
   if (check.kind === "models" && check.source === "session" && !state) return null;
   const efforts: string[] = values("thought_level");
-  const defaultId: string | null = defaultModel && (!models.length || models.includes(defaultModel)) ? defaultModel : models[0] ?? sessionModels[0] ?? null;
+  const defaultId: string | null = command
+    ? (defaultModel && models.includes(defaultModel) ? defaultModel : models[0] ?? null)
+    : (defaultModel && (!models.length || models.includes(defaultModel)) ? defaultModel : models[0] ?? sessionModels[0] ?? null);
   const offered: string[] = command || check.kind === "models" ? models : models.length || p.connector.reader !== "codex" ? models : sessionModels;
   if (p.connector.reader !== "codex" || !p.normalizeModelVariants) {
     return p.model !== undefined && !modelAvailable ? null : { models: offered, efforts, defaultModel: defaultId, ...named };

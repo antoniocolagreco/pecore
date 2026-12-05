@@ -1,6 +1,6 @@
 export { checkLogin, connectedProviders, connectedProvidersResult, loginConfigFiles, parseLoginProviders, prepareLogin, prepareLoginProviders } from "./login";
 export type { LoginState, ProvidersResult } from "./login";
-export { listOptions, matchProviderModels, offeredModels } from "./options";
+export { listOptions, matchProviderModels } from "./options";
 export type { ModelOptions, ProviderMatch } from "./options";
 export { checkPrerequisites, harnessVersion, satisfies } from "./prerequisites";
 export { probeImageSupport, startSession } from "./session";

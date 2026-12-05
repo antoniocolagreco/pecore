@@ -59,36 +59,48 @@ function providerCommand({ connector: c, login }: { connector: ResolvedConnector
 
 export type ProvidersResult = { providers: string[]; ids?: string[] } | null;
 
-function parseProviderResults(output: string, pattern: string | null): { providers: string[]; ids?: string[] } {
+function parseProviderResults(output: string, pattern: string | null): { providers: string[]; ids?: string[] } | null {
   const trimmed: string = output.trim();
   if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+    let value: unknown;
     try {
-      const value: unknown = JSON.parse(trimmed);
-      const entries: unknown = Array.isArray(value) ? value : typeof value === "object" && value !== null && Array.isArray((value as { providers?: unknown }).providers) ? (value as { providers: unknown[] }).providers : null;
-      if (Array.isArray(entries)) {
-        const providers: string[] = [];
-        const ids: string[] = [];
-        let complete: boolean = true;
-        for (const entry of entries) {
-          if (!entry || typeof entry !== "object") {
-            complete = false;
-            continue;
-          }
-          const id: unknown = (entry as { id?: unknown }).id;
-          const name: unknown = (entry as { name?: unknown }).name;
-          const stable: string | undefined = typeof id === "string" && id.trim() ? id.trim() : undefined;
-          const label: string | undefined = typeof name === "string" && name.trim() ? name.trim() : stable;
-          if (stable) ids.push(stable);
-          else complete = false;
-          if (label) providers.push(label);
-        }
-        const uniqueProviders: string[] = [...new Set(providers)];
-        const uniqueIds: string[] = [...new Set(ids)];
-        return { providers: uniqueProviders, ...(complete ? { ids: uniqueIds } : {}) };
-      }
+      value = JSON.parse(trimmed);
     } catch {
-      /* fall through to the text format */
+      return null;
     }
+    const entries: unknown = Array.isArray(value)
+      ? value
+      : typeof value === "object" && value !== null && Array.isArray((value as { providers?: unknown }).providers)
+        ? (value as { providers: unknown[] }).providers
+        : null;
+    if (!Array.isArray(entries)) return null;
+    const providers: string[] = [];
+    const ids: string[] = [];
+    let valid: number = 0;
+    let complete: boolean = true;
+    for (const entry of entries) {
+      if (!entry || typeof entry !== "object") {
+        complete = false;
+        continue;
+      }
+      const record = entry as { id?: unknown; name?: unknown; connections?: unknown };
+      const stable: string | undefined = typeof record.id === "string" && record.id.trim() ? record.id.trim() : undefined;
+      const label: string | undefined = typeof record.name === "string" && record.name.trim() ? record.name.trim() : stable;
+      if (!stable && !label) {
+        complete = false;
+        continue;
+      }
+      valid++;
+      if (Array.isArray(record.connections) && record.connections.length === 0) continue;
+      if (stable) ids.push(stable);
+      else complete = false;
+      if (label) providers.push(label);
+    }
+    if (!valid && entries.length) return null;
+    const uniqueProviders: string[] = [...new Set(providers)];
+    const uniqueIds: string[] = [...new Set(ids)];
+    if (!complete && !uniqueProviders.length) return null;
+    return { providers: uniqueProviders, ...(complete ? { ids: uniqueIds } : {}) };
   }
   return { providers: parseProviderNames(output, pattern) };
 }

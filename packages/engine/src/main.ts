@@ -95,7 +95,7 @@ export class Engine extends EventEmitter {
   private shuttingDown: boolean = false;
   private ready: boolean = false;
   private readonly options = new Map<string, Promise<AccountOptions | null>>();
-  private readonly optionStates = new Map<string, { options: AccountOptions; verified: boolean; sequence: number }>();
+  private readonly optionStates = new Map<string, { options: AccountOptions; sequence: number }>();
   private optionSequence: number = 0;
   private startupReads: Promise<void> = Promise.resolve();
   private runtimeDetection: Promise<void> = Promise.resolve();
@@ -552,6 +552,9 @@ export class Engine extends EventEmitter {
     this.profiles = value.profiles;
     this.tiers = value.tiers;
     for (const id of this.checkStates.keys()) if (!value.accounts.accounts.some((account) => account.id === id)) this.checkStates.delete(id);
+    const available = new Set(value.accounts.accounts.filter((account) => account.kind === "model" && accountEnabled(account)).map((account) => account.id));
+    for (const id of [...this.optionStates.keys()]) if (!available.has(id)) this.optionStates.delete(id);
+    for (const key of [...this.options.keys()]) if (!available.has(key.split("\n")[0]!)) this.options.delete(key);
   }
 
   private loginView(l: LoginInfo): LoginView {
@@ -958,16 +961,20 @@ export class Engine extends EventEmitter {
   }
 
   async cachedAccountOptions(id: string): Promise<AccountOptions | null> {
+    const account = this.account(id);
+    if (!account || !accountEnabled(account)) return null;
     return this.optionStates.get(id)?.options ?? this.options.get(id)?.catch(() => null) ?? null;
   }
 
   async chatAccountOptions(id: string): Promise<{ options: AccountOptions | null; complete: boolean }> {
+    const account = this.account(id);
+    if (!account || !accountEnabled(account)) return { options: null, complete: false };
     let options: AccountOptions | null = await this.cachedAccountOptions(id);
     if (!options && this.opts.checkLogins !== false) {
       await this.accountOptions(id).catch(() => null);
       options = this.optionStates.get(id)?.options ?? null;
     }
-    return { options, complete: this.optionStates.get(id)?.verified === true };
+    return { options, complete: this.optionStates.has(id) };
   }
 
   private async readOptions(id: string): Promise<AccountOptions | null> {
@@ -977,10 +984,11 @@ export class Engine extends EventEmitter {
     let verified: boolean = false;
     const next: Promise<AccountOptions | null> = this.readAccountOptions(id).then((options) => {
       verified = options !== null;
-      if (options) {
+      const account = this.account(id);
+      if (options && account && accountEnabled(account)) {
         const current = this.optionStates.get(id);
         // A read may finish after a newer one; only a newer verified result replaces the state.
-        if (!current || sequence > current.sequence) this.optionStates.set(id, { options, verified: true, sequence });
+        if (!current || sequence > current.sequence) this.optionStates.set(id, { options, sequence });
       }
       return this.optionStates.get(id)?.options ?? null;
     }).catch(() => this.optionStates.get(id)?.options ?? null);

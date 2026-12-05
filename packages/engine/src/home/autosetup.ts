@@ -46,7 +46,7 @@ async function profileOffer(options: Options, base: Options | null, probe: Effor
   }
   const models: string[] = [...new Set([frontier, options.defaultModel, cheap])];
   const efforts: Map<string, string[] | undefined> = new Map(await Promise.all(models.map(async (model): Promise<[string, string[] | undefined]> => {
-    const selected: Options | null = probe && model !== base?.defaultModel
+    const selected: Options | null = probe
       ? await listOptions({ ...probe, model, models: options.models, normalizeModelVariants: true }).catch(() => null) : base;
     const offered: string[] | undefined = selected?.efforts ?? base?.efforts;
     return [model, offered && [...new Set(offered.filter((effort) => effort && effort !== "default"))]];
@@ -93,7 +93,7 @@ export async function findHarness(agents: AgentServices, name: BuiltInHarness, s
   const options: Options | null = state?.state === "logged_in" || (state?.state === "unknown" && modelsOnly)
     ? await agents.options(login, { allowUnknownIdentity: modelsOnly, normalizeModelVariants: true, ...(listed?.length ? { models: listed } : {}) }).catch(() => null)
     : null;
-  const available: Options | null = options && settings.providers !== false ? await availableOptions({ connector, login, spawn, options }).catch(() => null) : options;
+  const available: Options | null = options && settings.providers ? await availableOptions({ connector, login, spawn, options }).catch(() => null) : options;
   harness.loggedIn = modelsOnly ? (available?.models.length ?? 0) > 0 : state?.state === "logged_in";
   if (available && available.models.length) finding.offer = await profileOffer(available, available, { connector, login, spawn: agents.acpSpawn(login), ...(modelsOnly ? { allowUnknownIdentity: true } : {}) });
   return finding;

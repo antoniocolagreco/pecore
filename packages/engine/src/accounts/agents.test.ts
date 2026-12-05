@@ -6,7 +6,7 @@ import { Accounts } from "@pecore/schemas";
 import { fakeHarnesses } from "../../test/fake-harness";
 import { tempDir } from "../../test/tmp";
 import { appUser } from "../runners/process";
-import { offeredModels } from "@pecore/agents";
+import { matchProviderModels } from "@pecore/agents";
 import { AgentServices, spawnFor } from "./agents";
 import type { LoginInfo } from "./agents";
 
@@ -22,11 +22,13 @@ function services(home: string): AgentServices {
   return new AgentServices({ connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Accounts.parse({ accounts: [] }));
 }
 
-it("offers only the models whose provider the login has connected", () => {
+it("matches only the models whose provider the login has connected", () => {
   const models: string[] = ["opencode/beam-free", "opencode-go/deepseek-v4.1-flash", "openai/gpt-6", "openrouter/qwen/qwen3-max"];
-  expect(offeredModels(models, ["OpenCode Go", "OpenRouter"])).toEqual(["opencode-go/deepseek-v4.1-flash", "openrouter/qwen/qwen3-max"]);
-  expect(offeredModels(models, ["opencode"])).toEqual(["opencode/beam-free"]);
-  expect(offeredModels(models, [])).toEqual([]);
+  expect(matchProviderModels(models, ["OpenCode Go", "OpenRouter"])).toEqual({ models: ["opencode-go/deepseek-v4.1-flash", "openrouter/qwen/qwen3-max"], complete: true });
+  expect(matchProviderModels(models, ["opencode"])).toEqual({ models: ["opencode/beam-free"], complete: true });
+  expect(matchProviderModels(models, [])).toEqual({ models: [], complete: true });
+  expect(matchProviderModels(models, ["OpenCode Console"])).toEqual({ models: [], complete: false });
+  expect(matchProviderModels(models, ["OpenCode Console", "OpenRouter"], ["openrouter"])).toEqual({ models: ["openrouter/qwen/qwen3-max"], complete: true });
 });
 
 it("passes the app user's XDG config home to login commands", async () => {
