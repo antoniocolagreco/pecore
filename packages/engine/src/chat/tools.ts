@@ -395,12 +395,12 @@ export function chatTools(engine: Engine): {
           const selected = (await listTrackerRead(engine, project)).find((tool) => tool.name === name);
           if (!selected) throw new Error(`unknown tool ${name}`);
           const output = await callTrackerReadTool(engine, project, selected, input ?? {});
-          chats.finishAction(message, actionId, output.target);
+          chats.finishAction(message, actionId, name, output.target);
           return textResult(output.value);
         }
         if (access === "project" && project && name.startsWith(nodeToolPrefix)) {
           const output = await callNodeTool(engine, project, name.slice(nodeToolPrefix.length), input ?? {});
-          chats.finishAction(message, actionId, output.target);
+          chats.finishAction(message, actionId, name, output.target);
           return textResult(output.value);
         }
         if (!allowed(access, name)) throw new Error(`unknown tool ${name}`);
@@ -413,11 +413,11 @@ export function chatTools(engine: Engine): {
         const fields = input !== null && typeof input === "object" ? input as Record<string, unknown> : {};
         if (access === "question" && name === "answer_question" && fields.itemId !== message.orderId) throw new Error("answer only the question in the current message");
         const output: ToolOutput = await tools[name]!.run(input ?? {}, message);
-        chats.finishAction(message, actionId, output.target ?? { state: output.isError ? "failed" : "completed" });
+        chats.finishAction(message, actionId, name, output.target ?? { state: output.isError ? "failed" : "completed" });
         return textResult(output.value, output.isError);
       } catch (error) {
         const messageText: string = error instanceof Error ? error.message : String(error);
-        chats.finishAction(message, actionId, { state: error instanceof ToolAuthError ? "login_needed" : "rejected", error: messageText });
+        chats.finishAction(message, actionId, name, { state: error instanceof ToolAuthError ? "login_needed" : "rejected", error: messageText });
         return textResult({ error: messageText }, true);
       }
     },

@@ -104,6 +104,7 @@ CREATE TABLE human_queue (
   choices TEXT NOT NULL,
   choice TEXT,
   note TEXT,
+  escalated_at INTEGER,
   created_at INTEGER NOT NULL,
   resolved_at INTEGER
 );

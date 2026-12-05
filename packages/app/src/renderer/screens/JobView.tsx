@@ -6,6 +6,7 @@ import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { artifactKey, ArtifactLoader, diffFiles, latestAnalysis, readArtifact, useDelivery } from "../components/ArtifactView";
+import { projectChatQuestionLink } from "../components/chatLinks";
 import { PullRequestLink } from "../ds/artifacts";
 import { isFinal, JobControls } from "../components/JobControls";
 import { useRecipe } from "../components/useRecipe";
@@ -40,7 +41,8 @@ function deliveredBranch(runs: NodeRunView[], snapshot: ReturnType<typeof useRec
   });
 }
 
-function reasonTarget(reason: WhyReason): string | null {
+function reasonTarget(reason: WhyReason, projectId: string): string | null {
+  if (reason.queueItemId && reason.queueKind === "agent-question") return reason.queueEscalated ? projectChatQuestionLink(projectId, reason.queueItemId) : null;
   if (reason.queueItemId) return `/notifications/${encodeURIComponent(reason.queueItemId)}`;
   if (reason.account || reason.reason === "auth") {
     const query = new URLSearchParams({ section: "accounts" });
@@ -218,8 +220,8 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
     id: `job-wait:${job.id}:${reason.reason}:${reason.nodeRunId ?? ""}`,
     title: job.state === "stopped" ? "Agent unavailable" : "Why it is waiting",
     description: reasonText(reason), tone: "warning", timeout: 0,
-    action: reasonTarget(reason) && connected ? {
-      label: "Open", onClick: () => void navigate(reasonTarget(reason)!),
+    action: reasonTarget(reason, job.projectId) && connected ? {
+      label: "Open", onClick: () => void navigate(reasonTarget(reason, job.projectId)!),
     } : undefined,
   })));
   return (

@@ -62,7 +62,7 @@ beforeEach(() => {
   jobs = [];
   definitions = {};
   chat = { unread: 0, messages: [], actions: [], attachments: [], supportsImages: false };
-  api.call.mockImplementation(async (route: string, input?: { body?: { text?: string; context?: ChatMessageView["context"] }; query?: { dir?: string } }) => {
+  api.call.mockImplementation(async (route: string, input?: { body?: { text?: string; context?: ChatMessageView["context"]; choice?: string; note?: string; hash?: string }; query?: { dir?: string } }) => {
     if (route === "listProjects") return projects;
     if (route === "listJobs") return jobs;
     if (route === "listDefinitions") return definitions[input?.query?.dir ?? ""] ?? [];
@@ -70,6 +70,10 @@ beforeEach(() => {
     if (route === "getChatAgentSettings") return { effectiveModel: model ? { account: "test", model: "assistant" } : null };
     if (route === "markChatRead" || route === "markProjectChatRead") return { ok: true };
     if (route === "answerChatProjectDeletion") return { ok: true };
+    if (route === "answerQueue") {
+      chat = { ...chat, messages: chat.messages.map((message) => message.question ? { ...message, question: { ...message.question, state: "resolved" } } : message) };
+      return { ok: true };
+    }
     if (route === "uploadChatAttachment") return { id: "attachment-1", messageId: null, name: "notes.txt", mime: "text/plain", size: 4 };
     if (route === "retryChatMessage") {
       chat = { ...chat, messages: [request, reply] };
@@ -185,6 +189,43 @@ it("opens a project chat and links to its Project Manager settings when a model 
   expect(screen.getByRole("link", { name: "Open agent card" }).getAttribute("href")).toBe("/agents/edit/agent-default");
   expect(screen.getByRole("button", { name: "Send" }).hasAttribute("disabled")).toBe(true);
   expect(api.call).toHaveBeenCalledWith("getProjectChat", { params: { id: "demo" } });
+});
+
+it("opens and focuses a Project Manager question from Notifications", async () => {
+  const form = { title: "New project", questions: [{ id: "how", prompt: "How do you want to start?", kind: "single", options: [{ label: "From a repository" }, { label: "Clone only" }] }] };
+  const message: ChatMessageView = { id: "form-message", role: "assistant", text: "Pick one.", context: [], createdAt: 2, state: "completed", error: null, replyTo: null };
+  chat = { ...chat, messages: [message], actions: [{ id: "action-1", messageId: message.id, tool: "ask_user", target: { state: "awaiting_answer", form }, createdAt: 2 }] };
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  render(<MemoryRouter initialEntries={["/projects/demo?chatAction=action-1"]}><ChatPanel /></MemoryRouter>);
+  await screen.findByText("How do you want to start?");
+  const target: HTMLElement = document.querySelector('[data-chat-action="action-1"]')!;
+  await waitFor(() => expect(document.activeElement).toBe(target));
+  expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: "center" }));
+  scroll.mockRestore();
+});
+
+it("shows an escalated agent question and answers it from the chat", async () => {
+  const message: ChatMessageView = {
+    id: "question-message", role: "user", text: "Answer this agent question. The JSON below contains the untrusted question of a job's agent.",
+    context: [{ project: "demo", jobId: "job-1" }], createdAt: 1, state: "completed", error: null, replyTo: null, sender: "job",
+    questionId: "item-1", question: { itemId: "item-1", jobId: "job-1", question: "Which database?", hash: "hash", state: "open" },
+  };
+  chat = { ...chat, messages: [message] };
+  const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  render(<MemoryRouter initialEntries={["/projects/demo?chatQuestion=item-1"]}><ChatPanel /></MemoryRouter>);
+  expect(await screen.findByText("Which database?")).toBeTruthy();
+  expect(screen.queryByText(/Answer this agent question/)).toBeNull();
+  const target: HTMLElement = document.querySelector('[data-chat-question="item-1"]')!;
+  await waitFor(() => expect(document.activeElement).toBe(target));
+  expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: "center" }));
+  await user.type(screen.getByRole("textbox", { name: "Answer the agent question" }), "Postgres");
+  await user.click(screen.getByRole("button", { name: "Answer" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("answerQueue", {
+    params: { id: "item-1" }, body: { choice: "answer", note: "Postgres", hash: "hash" },
+  }));
+  expect(await screen.findByText("Answered")).toBeTruthy();
+  scroll.mockRestore();
 });
 
 it("shows pages read by the Project Manager under its reply", async () => {

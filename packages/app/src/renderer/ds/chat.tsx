@@ -35,11 +35,11 @@ export function ChatThread({ children }: { children: ReactNode }) {
   return <div className={s.thread}>{children}</div>;
 }
 
-export function ChatMessage({ side = "start", tint, forwarded, children }: {
-  side?: "start" | "end"; tint?: string | null; forwarded?: boolean; children: ReactNode;
+export function ChatMessage({ side = "start", tint, forwarded, questionId, children }: {
+  side?: "start" | "end"; tint?: string | null; forwarded?: boolean; questionId?: string; children: ReactNode;
 }) {
   const className: string = [s.message, side === "end" ? s.user : s.assistant, tint ? s.tinted : "", forwarded ? s.forwarded : ""].filter(Boolean).join(" ");
-  return <article className={className} style={tint ? { "--bubble-tint": tint } as CSSProperties : undefined}>{children}</article>;
+  return <article className={className} style={tint ? { "--bubble-tint": tint } as CSSProperties : undefined} data-chat-question={questionId}>{children}</article>;
 }
 
 export function ChatBody({ align = "start", children }: { align?: "start" | "end"; children: ReactNode }) {
@@ -85,8 +85,8 @@ export function ChatReads({ children }: { children: ReactNode }) {
   return <div className={s.reads}>Read: {children}</div>;
 }
 
-export function ChatActionCard({ label, children }: { label?: string; children: ReactNode }) {
-  return <section className={s.action} aria-label={label}>{children}</section>;
+export function ChatActionCard({ label, actionId, children }: { label?: string; actionId?: string; children: ReactNode }) {
+  return <section className={s.action} aria-label={label} data-chat-action={actionId}>{children}</section>;
 }
 
 export function ChatActionHead({ children }: { children: ReactNode }) {
@@ -281,8 +281,8 @@ export function ChatConfirmation({ title, rows, status, pending, disabled, busy,
   );
 }
 
-export function ChatFormCard({ label, onSubmit, children }: { label: string; onSubmit: ComponentProps<"form">["onSubmit"]; children: ReactNode }) {
-  return <form className={`${s.action} ${s.form}`} aria-label={label} onSubmit={onSubmit}>{children}</form>;
+export function ChatFormCard({ label, actionId, onSubmit, children }: { label: string; actionId?: string; onSubmit: ComponentProps<"form">["onSubmit"]; children: ReactNode }) {
+  return <form className={`${s.action} ${s.form}`} aria-label={label} data-chat-action={actionId} onSubmit={onSubmit}>{children}</form>;
 }
 
 export function ChatMore({ children }: { children: ReactNode }) {

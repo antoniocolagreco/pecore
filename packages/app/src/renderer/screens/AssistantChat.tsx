@@ -27,6 +27,7 @@ import {
   ChatThinking, ChatThread, ChatTitle, ChatTool, ChatToolbar, ChatTriggerMenu, ChatWelcome,
 } from "../ds/chat";
 import { Inline } from "../ds/layout";
+import { Text } from "../ds/text";
 import { TextField } from "../ds/field";
 import { BookIcon, BoxIcon, BranchIcon, ClipIcon, ClockIcon, CompactIcon, FolderIcon, SparkIcon, TrashIcon } from "../ds/icons";
 import { Dialog } from "../ds/overlay";
@@ -322,7 +323,7 @@ function FormCard({ action, form, connected }: { action: ChatActionView; form: C
   const submit = useAction((decision?: "Approve" | "Reject") => api.answerForm(action.id, decision ? { answers: { decision: { choices: [decision], text: "" } } } : { answers }));
   if (state !== "awaiting_answer") {
     const given: Record<string, ChatFormAnswer> = object(target.answers) as Record<string, ChatFormAnswer>;
-    return <ChatActionCard label={form.title ?? "Questions"}>
+    return <ChatActionCard label={form.title ?? "Questions"} actionId={action.id}>
       <ChatActionHead><SparkIcon /><strong>{form.title ?? "Questions"}</strong><ChatActionMeta>{state === "answered" ? "Answered" : state === "approved" ? "Completed" : state === "cancelled" ? "Rejected" : state === "running" ? "Running" : state === "failed" ? "Failed" : state === "interrupted" ? "Interrupted" : "Not answered"}</ChatActionMeta></ChatActionHead>
       {typeof target.details === "string" && <CodeBlock>{target.details}</CodeBlock>}
       <ErrorText error={string(target.error)} />
@@ -344,7 +345,7 @@ function FormCard({ action, form, connected }: { action: ChatActionView; form: C
   const problem: string | null = chatFormProblem(form, answers);
   const busy: boolean = submit.busy || !connected;
   return (
-    <ChatFormCard label={form.title ?? "Questions"} onSubmit={(event) => {
+    <ChatFormCard label={form.title ?? "Questions"} actionId={action.id} onSubmit={(event) => {
       event.preventDefault();
       if (!busy && problem === null) void submit.run();
     }}>
@@ -358,8 +359,33 @@ function FormCard({ action, form, connected }: { action: ChatActionView; form: C
   );
 }
 
-function DelegationCard({ project, error, connected }: { project: string; error: string; connected: boolean }) {
-  const entry: ProjectEntry | undefined = useContext(ChatContext).projects.get(project);
+function AgentQuestionCard({ message, connected, reload }: { message: ChatMessageView; connected: boolean; reload(): void }) {
+  const question = message.question!;
+  const [answer, setAnswer] = useState<string>("");
+  const submit = useAction(async () => {
+    await call("answerQueue", { params: { id: question.itemId }, body: { choice: "answer", note: answer.trim(), hash: question.hash } });
+    setAnswer("");
+    reload();
+  });
+  const open: boolean = question.state === "open";
+  return (
+    <ChatActionCard label="Agent question">
+      <ChatActionHead><SparkIcon /><strong>Agent question</strong>
+        <ChatActionMeta>{open ? "Waiting for your answer" : question.state === "resolved" ? "Answered" : "Cancelled"}</ChatActionMeta>
+      </ChatActionHead>
+      <Text>{question.question}</Text>
+      {open && <Inline>
+        <TextField size="sm" ariaLabel="Answer the agent question" placeholder="Your answer" value={answer}
+          disabled={!connected || submit.busy} onValueChange={setAnswer} />
+        <Button size="sm" variant="primary" disabled={!connected || submit.busy || !answer.trim()} loading={submit.busy}
+          onClick={() => void submit.run()}>Answer</Button>
+      </Inline>}
+      <ErrorText error={submit.error} />
+    </ChatActionCard>
+  );
+}
+
+function DelegationCard({ project, error, connected }: { project: string; error: string; connected: boolean }) {  const entry: ProjectEntry | undefined = useContext(ChatContext).projects.get(project);
   const name: string = entry?.pm?.name ?? "the Project Manager";
   return (
     <ChatActionCard>
@@ -562,14 +588,15 @@ function Message({ message, attachments, actions, connected, reload, working = f
     <MarkdownBody text={shown} blocks={streaming ? splitMarkdownBlocks(shown) ?? [shown] : null} connected={connected} />
   </ChatBubble>;
   return (
-    <ChatMessage side={user ? "end" : "start"} tint={tint} forwarded={sender === "job"}>
+    <ChatMessage side={user ? "end" : "start"} tint={tint} forwarded={sender === "job"} questionId={sender === "job" ? message?.questionId : undefined}>
       <ChatBody align={user ? "end" : "start"}>
         {label && <ChatMeta>
           {tint ? <ChatSpeaker>{label.name}</ChatSpeaker> : <ChatAuthor>{label.name}</ChatAuthor>}
           {label.detail && <ChatProject>{label.detail}</ChatProject>}
         </ChatMeta>}
         {job && (connected ? <Link to={`/jobs/${encodeURIComponent(job)}`}>Open job {job}</Link> : <span>Job {job}</span>)}
-        {ticket === undefined && sender !== "job" && bubble}
+        {ticket === undefined && (sender !== "job" || !message?.question) && bubble}
+        {sender === "job" && message?.question && <AgentQuestionCard message={message} connected={connected} reload={reload} />}
         {state && <StateLabel info={state} />}
         {ticket === undefined && sender !== "job" && long && <ChatMore><Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show more"}</Button></ChatMore>}
         {attachments.length > 0 && <ChatAttachmentList label="Message attachments">
@@ -979,6 +1006,10 @@ function Chat({ project }: { project: string | null }) {
   const detail = useData(() => api.get(), [], (event) => event.type === "chat.changed" && event.project === project);
   const [query, setQuery] = useSearchParams();
   const definition: string | null = query.get("definition");
+  const chatAction: string | null = query.get("chatAction");
+  const chatQuestion: string | null = query.get("chatQuestion");
+  const focusKey: string | null = chatAction ? `action:${chatAction}` : chatQuestion ? `question:${chatQuestion}` : null;
+  const focused = useRef<string | null>(null);
   const [active, setActive] = useState<boolean>(() => document.visibilityState === "visible" && document.hasFocus());
   const pane = useRef<HTMLElement>(null);
   const composer = useRef<ComposerHandle>(null);
@@ -1033,6 +1064,23 @@ function Chat({ project }: { project: string | null }) {
     marked.current = lastReply;
     void markRead.run();
   }, [active, connected, chat, detail.error, lastReply, markRead.busy]);
+
+  useEffect(() => {
+    if (!focusKey) {
+      focused.current = null;
+      return;
+    }
+    const root: HTMLDivElement | null = history.current;
+    if (!chat || !root || focused.current === focusKey) return;
+    const attribute: string = chatAction ? "chatAction" : "chatQuestion";
+    const target: HTMLElement | undefined = [...root.querySelectorAll<HTMLElement>("[data-chat-action], [data-chat-question]")]
+      .find((element) => element.dataset[attribute] === (chatAction ?? chatQuestion));
+    if (!target) return;
+    focused.current = focusKey;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+  }, [chat, focusKey, chatAction, chatQuestion]);
 
   const stopFollowScroll = (): void => {
     if (followFrame.current !== null) cancelAnimationFrame(followFrame.current);

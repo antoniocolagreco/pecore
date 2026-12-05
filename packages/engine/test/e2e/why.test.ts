@@ -76,8 +76,28 @@ describe("why (G13): one blocking reason per waiting reason, through GET /jobs/:
         { jobId: id, type: "job.state_changed", payload: { state: "waiting", reason: "human" } },
       ]);
       const why = await call("whyJob", { params: { id } });
-      expect(why.reasons[0]?.text).toContain(`Node ask waits for your ${humanInterface === "decision" ? "decision" : "review"} in the Inbox`);
+      expect(why.reasons[0]?.text).toContain(`Node ask waits for your ${humanInterface === "decision" ? "decision" : "review"} in Notifications`);
     }
+    await close();
+  });
+
+  it("names the Project Manager before escalation and the user after it", async () => {
+    const { engine, call, close } = await apiProject();
+    const db = engine.project("demo").ctx.db;
+    const id = "agent-question";
+    const nodeRunId = `${id}/ask#0`;
+    const itemId = "question-1";
+    db.append([
+      job(id),
+      { jobId: id, type: "job.state_changed", payload: { state: "running", reason: null } },
+      { jobId: id, type: "node_run.created", payload: { nodeRunId, node: "ask", round: 0 } },
+      { jobId: id, type: "queue.added", payload: { itemId, kind: "agent-question", subject: { question: "Which database?" }, subjectHash: "hash", choices: ["answer"] } },
+      { jobId: id, type: "node_run.state_changed", payload: { nodeRunId, state: "waiting", waitingReason: "human", resetAt: null, queueItemId: itemId, auth: null } },
+      { jobId: id, type: "job.state_changed", payload: { state: "waiting", reason: "human" } },
+    ]);
+    expect((await call("whyJob", { params: { id } })).reasons[0]).toMatchObject({ queueKind: "agent-question", queueEscalated: false, text: expect.stringContaining("Project Manager's answer") });
+    db.append([{ jobId: id, type: "queue.escalated", payload: { itemId } }]);
+    expect((await call("whyJob", { params: { id } })).reasons[0]).toMatchObject({ queueKind: "agent-question", queueEscalated: true, text: expect.stringContaining("your answer in Notifications") });
     await close();
   });
 

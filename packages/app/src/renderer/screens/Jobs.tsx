@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
+import { projectChatQuestionLink } from "../components/chatLinks";
 import { isFinal, JobControls } from "../components/JobControls";
 import { jobState, needsYou, reasonLabel, StateLabel } from "../ds/states";
 import { dateTime, duration } from "../components/ui";
@@ -76,8 +77,10 @@ function Row({ row, factory, project, collapsed, toggle, now }: { row: JobRow; f
       else if (job.waitingReason === "parent_failed" && job.parentJobId) to = `/jobs/${encodeURIComponent(job.parentJobId)}`;
       else {
         const { reasons } = await call("whyJob", { params: { id: job.id } });
-        const item: string | null | undefined = reasons.find((reason) => reason.queueItemId)?.queueItemId;
-        if (item) to = `/notifications/${encodeURIComponent(item)}`;
+        const reason = reasons.find((entry) => entry.queueItemId);
+        const item: string | null | undefined = reason?.queueItemId;
+        if (item && reason?.queueKind === "agent-question" && reason.queueEscalated) to = projectChatQuestionLink(job.projectId, item);
+        else if (item) to = `/notifications/${encodeURIComponent(item)}`;
       }
     }
     await navigate(to);
