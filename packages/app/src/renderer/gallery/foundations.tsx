@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { agentColors } from "@pecore/schemas";
 import type { ModelAccount, NodeAgent, ProjectManagerIdentity } from "@pecore/schemas";
@@ -24,9 +24,36 @@ export function slug(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
+type ShowcaseSection = { title: string; id: string };
+
+const ShowcaseSectionsContext = createContext<{
+  sections: ShowcaseSection[];
+  register(section: ShowcaseSection): () => void;
+} | null>(null);
+
+export function ShowcaseSections({ children }: { children: ReactNode }) {
+  const [sections, setSections] = useState<ShowcaseSection[]>([]);
+  const register = useCallback((section: ShowcaseSection): (() => void) => {
+    setSections((current) => current.some((entry) => entry.id === section.id) ? current : [...current, section]);
+    return () => setSections((current) => current.filter((entry) => entry.id !== section.id));
+  }, []);
+  const value = useMemo(() => ({ sections, register }), [sections, register]);
+  return <ShowcaseSectionsContext.Provider value={value}>{children}</ShowcaseSectionsContext.Provider>;
+}
+
+export function useShowcaseSections(): ShowcaseSection[] {
+  return useContext(ShowcaseSectionsContext)?.sections ?? [];
+}
+
 export function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  const id = slug(title);
+  const register = useContext(ShowcaseSectionsContext)?.register;
+  useEffect(() => {
+    if (!register) return;
+    return register({ title, id });
+  }, [register, title, id]);
   return (
-    <section id={slug(title)} className={g.section}>
+    <section id={id} className={g.section}>
       <h2 className={g.sectionTitle}>{title}</h2>
       {note && <p className={g.sectionNote}>{note}</p>}
       <div className={g.grid}>{children}</div>
