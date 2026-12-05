@@ -966,7 +966,7 @@ Bundled under `packages/app/resources/` as data, so adding one needs no engine c
 *   **Agents:** Write Spec, Review Spec (completes the spec, asks when a decision is missing, or rejects), Write Tests (tests plus stubs that throw), Write Code (fills stubs, never edits tests), Code Review (findings, change requests and risky snippets), Delivery.
 *   **Humans:** Human Decision, Human Code Review, Human Report Review.
 *   **Git and delivery:** Git Commit, Git Push, Git Merge, Check CI, and the forge access for GitHub, GitLab, Bitbucket, private Git and CodeCommit in `templates/forges/`.
-*   **Checks:** TypeScript (Typecheck, ESLint, Biome Check, Prettier Check, Vitest, Vitest Fails), Python (Ruff Check, Ruff Format Check, Mypy, Pytest, Pytest Fails), Rust (Cargo Check, Cargo Clippy, Cargo Fmt Check, Cargo Test, Cargo Tests Fail). The "Fails" variants succeed when tests fail, to prove a bug before its fix.
+*   **Checks:** TypeScript (Typecheck, ESLint, Biome Check, Prettier Check, Vitest, Vitest Fails), Python (Ruff Check, Ruff Format Check, Mypy, Pytest, Pytest Fails), Rust (Cargo Check, Cargo Clippy, Cargo Fmt Check, Cargo Test, Cargo Tests Fail). The "Fails" variants succeed when tests fail, to prove a bug before its fix. Mypy reads `files` only from the Mypy section of the first of `mypy.ini`, `.mypy.ini`, `pyproject.toml` and `setup.cfg` that has one, and runs `mypy .` when no `files` target is set.
 *   **Recipes:** Feature to PR (3.2), Bug Fix to PR (proves the failing test first, ends with the ticket agent), Feature to Local Commit (up to Git Commit, single provider).
 *   **Connectors:** `claude-code.json` (the reference), `codex.json`, `opencode.json`, `pi.json`.
 *   **`test-project/`:** `sample/` and `upstream/` for node tests (3.1).
