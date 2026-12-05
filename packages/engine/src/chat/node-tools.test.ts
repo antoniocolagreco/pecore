@@ -184,7 +184,7 @@ it("reports a failed restore when a Read changes a replacement Git directory", a
     const failure: unknown = await callNodeTool(t.engine, "demo", "chat-read-git-copied", { jobId: job }).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toContain("READ_ONLY_VIOLATION");
-    expect((failure as Error).message).toContain("restoring them failed. Restore failed: The Git directory");
+    expect((failure as Error).message).toContain("is marked read-only. Restore failed: The Git directory");
     expect((failure as Error).message).toContain("was replaced; it was left untouched and its changes were not restored.");
     expect(await readFile(join(gitDir, "keep"), "utf8")).toBe("keep\n");
   } finally {

@@ -8,7 +8,7 @@ import type { AccountOptions, AgentNode, ArtifactType, CommandNode, FailureReaso
 import type { AgentQuestion } from "../runners/agent";
 import type { AgentServices } from "../accounts/agents";
 import { nodeSidecars } from "../definitions/load";
-import { errorMessage } from "../errors";
+import { errorText } from "../errors";
 import { homePaths } from "../home/layout";
 import { logEvents } from "../observability/log-events";
 import type { LogLine } from "../observability/logs";
@@ -164,7 +164,7 @@ export class NodeTestManager {
       this.changed(test);
       test.done = this.execute(test).catch(async (error: unknown) => {
         if (test.stopRequested) await this.finish(test, "stopped");
-        else await this.fail(test, "HARNESS_ERROR", errorMessage(error));
+        else await this.fail(test, "HARNESS_ERROR", errorText(error));
       });
       return id;
     });
@@ -254,7 +254,7 @@ export class NodeTestManager {
     this.changed(test);
     test.done = this.runAgent(test, { ...pending, answer: body.note.trim() }).catch(async (error: unknown) => {
       if (test.stopRequested) await this.finish(test, "stopped");
-      else await this.fail(test, "HARNESS_ERROR", errorMessage(error));
+      else await this.fail(test, "HARNESS_ERROR", errorText(error));
     });
   }
 
@@ -359,7 +359,7 @@ export class NodeTestManager {
     try {
       connector = await agents.resolve(account.connector);
     } catch (error) {
-      return this.fail(test, "AGENT_UNAVAILABLE", `${account.connector}: ${errorMessage(error)}`);
+      return this.fail(test, "AGENT_UNAVAILABLE", `${account.connector}: ${errorText(error)}`);
     }
     const login = await agents.login(account.id);
     test.pgid = null;
@@ -431,7 +431,7 @@ export class NodeTestManager {
             afterState = await workdirState(test.folder);
           } catch (error) {
             const restoreDetail: string = await restoreWorkdirOrDetail(test.folder, test.beforeState);
-            if (restoreDetail) throw new Error(`${restoreDetail} Use Reset to restore the test folder. ${errorMessage(error)}`, { cause: error });
+            if (restoreDetail) throw new Error(`${restoreDetail} Use Reset to restore the test folder. ${errorText(error)}`, { cause: error });
             throw error;
           }
           if (workdirStateChanged(test.beforeState, afterState)) {
@@ -451,7 +451,7 @@ export class NodeTestManager {
         }
       } catch (error) {
         test.failureReason = "HARNESS_ERROR";
-        test.error = `The node's files could not be checked: ${errorMessage(error)}`;
+        test.error = `The node's files could not be checked: ${errorText(error)}`;
         test.outcome = null;
         test.outputs = [];
         finalState = "failed";
@@ -497,7 +497,7 @@ export class NodeTestManager {
         return status && path.length ? [{ status, path: path.join("\t") }] : [];
       });
     } catch (error) {
-      test.error ??= `The file changes could not be read: ${errorMessage(error)}`;
+      test.error ??= `The file changes could not be read: ${errorText(error)}`;
     }
   }
 
@@ -556,7 +556,7 @@ export class NodeTestManager {
     try {
       await cp(join(this.opts.sampleProject, "sample"), folder, { recursive: true, dereference: true });
     } catch (error) {
-      throw new NodeTestError("bad_request", `The sample project could not be copied: ${errorMessage(error)}`);
+      throw new NodeTestError("bad_request", `The sample project could not be copied: ${errorText(error)}`);
     }
     await rm(join(folder, ".git"), { recursive: true, force: true });
     await gitWork(folder, ["init", "-q", "-b", "main"]);
@@ -594,7 +594,7 @@ export class NodeTestManager {
       if (result.timedOut) this.installProblem = problem("npm ci did not finish within 10 minutes.");
       else if (result.code !== 0) this.installProblem = problem(result.stderr.trim().split("\n").slice(-5).join("\n"));
     } catch (error) {
-      this.installProblem = problem(`npm could not start: ${errorMessage(error)}`);
+      this.installProblem = problem(`npm could not start: ${errorText(error)}`);
     }
     if (!this.installProblem) await writeFileAs(folder, installStamp, stamp);
   }

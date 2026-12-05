@@ -5,7 +5,7 @@ import { accountEnabled, ArtifactType, ChatForm, nodeChangesFiles } from "@pecor
 import type { ChatForm as Form, ForgeAccount, ServiceAccount } from "@pecore/schemas";
 import { z } from "zod";
 import { definitionHash } from "../definitions/snapshot";
-import { errorMessage } from "../errors";
+import { errorText } from "../errors";
 import { outputProblem } from "../graph/executor";
 import type { Engine } from "../main";
 import { withProjectLocation } from "../projects/location";
@@ -233,11 +233,11 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
       after = await workdirState(options.workdir);
     } catch (error) {
       const restoreDetail: string = await restoreWorkdirOrDetail(options.workdir, before);
-      throw new Error(`READ_ONLY_VIOLATION: ${node.name} files could not be checked; its changes were not confirmed as restored.${restoreDetail ? ` ${restoreDetail}` : ""} ${errorMessage(error)}`, { cause: error });
+      throw new Error(`READ_ONLY_VIOLATION: ${node.name} files could not be checked; its changes were not confirmed as restored.${restoreDetail ? ` ${restoreDetail}` : ""} ${errorText(error)}`, { cause: error });
     }
     if (!nodeChangesFiles(node) && workdirStateChanged(before, after)) {
       const restoreDetail: string = await restoreWorkdirOrDetail(options.workdir, before);
-      if (restoreDetail) throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; restoring them failed. ${restoreDetail}`);
+      if (restoreDetail) throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only. ${restoreDetail}`);
       throw new Error(`READ_ONLY_VIOLATION: ${node.name} changed files but is marked read-only; its changes were restored.`);
     }
     if (nodeChangesFiles(node) && options.context.job) {
@@ -248,7 +248,7 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
         diffTruncated = bounded.truncated;
       } catch (error) {
         const restoreDetail: string = await restoreWorkdirOrDetail(options.workdir, before);
-        throw new Error(`The diff could not be read; ${node.name} changes were ${restoreDetail ? `not restored. ${restoreDetail}` : "restored."} ${errorMessage(error)}`, { cause: error });
+        throw new Error(`The diff could not be read.${restoreDetail ? ` ${restoreDetail}` : ` ${node.name} changes were restored.`} ${errorText(error)}`, { cause: error });
       }
     }
   }
@@ -267,7 +267,7 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
       return { type: artifactType, content: artifactTypes[artifactType].plain ? content : JSON.parse(content) as unknown };
     });
   } catch (error) {
-    return failed(errorMessage(error));
+    return failed(errorText(error));
   }
   return { output, ...(diff !== undefined ? { diff } : {}), ...(diffTruncated ? { diffTruncated: true } : {}) };
 }

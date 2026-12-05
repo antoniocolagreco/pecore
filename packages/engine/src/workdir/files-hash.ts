@@ -1,6 +1,6 @@
 import { lstat } from "node:fs/promises";
 import { isAbsolute, join, matchesGlob, relative, resolve } from "node:path";
-import { errorMessage } from "../errors";
+import { errorText } from "../errors";
 import { baseEnv, run } from "../runners/process";
 import { gitWork, gitWorkResult } from "./git-as";
 import { removeFilesAs } from "./fs-as";
@@ -325,7 +325,7 @@ export async function restoreWorkdirOrDetail(workdir: string, state: WorkdirStat
     await restoreWorkdir(workdir, state);
     return "";
   } catch (error) {
-    return `Restore failed: ${errorMessage(error)}`;
+    return `Restore failed: ${errorText(error)}`;
   }
 }
 
