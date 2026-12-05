@@ -37,6 +37,7 @@ export const FailureReason = z.enum([
   "READ_ONLY_VIOLATION",
   "PROCESS_KILLED",
   "COMMAND_NOT_FOUND",
+  "STALE_REVIEW",
 ]);
 export type FailureReason = z.infer<typeof FailureReason>;
 

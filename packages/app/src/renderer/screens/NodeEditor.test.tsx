@@ -74,7 +74,7 @@ it("sets Tracker access and account on an Agent", async () => {
   const path: string = "templates/nodes/read-jira-mcp.json";
   const node: Node = Node.parse({
     kind: "agent", name: "read-jira-mcp", description: "Read Jira", prompt: "read-jira-mcp.md",
-    changesFiles: false, timeoutSec: 120, outcomes: ["success"], agent: { tier: "standard" },
+    filesAccess: "read", timeoutSec: 120, outcomes: ["success"], agent: { tier: "standard" },
   });
   api.call.mockImplementation(async (route: string) => {
     if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
@@ -89,10 +89,13 @@ it("sets Tracker access and account on an Agent", async () => {
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: ["/edit/node/" + path] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
-  expect((await screen.findByRole("button", { name: "None" })).getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByRole("button", { name: "Write" })).toBeTruthy();
+  const access: HTMLElement = (await screen.findAllByRole("group", { name: "Files Access" }))[0]!;
+  expect(within(access).getByRole("button", { name: "Read" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(access).queryByRole("button", { name: "None" })).toBeNull();
+  expect(within(access).getByRole("button", { name: "Write" })).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: "Tracker account" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Read" }));
+  const tracker: HTMLElement = (await screen.findAllByRole("group", { name: "Tracker access" }))[0]!;
+  await user.click(within(tracker).getByRole("button", { name: "Read" }));
   await user.click(screen.getByRole("combobox", { name: "Tracker account" }));
   await user.click(await screen.findByRole("option", { name: "Jira · MCP · alice@example.test · acme.atlassian.net" }));
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
@@ -100,6 +103,28 @@ it("sets Tracker access and account on an Agent", async () => {
   await user.click(save);
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
   expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({ tracker: { access: "read", account: "atlassian" } });
+});
+
+it("shows an Agent Files Access of None as an error without pretending it is Read", async () => {
+  const node = {
+    name: "read-jira-mcp", description: "Read Jira", kind: "agent", prompt: "read-jira-mcp.md",
+    filesAccess: "none", timeoutSec: 120, outcomes: ["success"], agent: { tier: "standard" },
+  };
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
+    if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
+    if (route === "validateDefinition") {
+      const parsed = Node.safeParse(JSON.parse(input?.body.content ?? ""));
+      return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
+    }
+    if (route === "listDefinitions" || route === "getNodeTemplateUsage") return [];
+    if (route === "getActiveNodeTest") return null;
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: ["/edit/node/templates/nodes/read-jira-mcp.json"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const access: HTMLElement = (await screen.findAllByRole("group", { name: "Files Access" }))[0]!;
+  expect(within(access).queryByRole("button", { pressed: true })).toBeNull();
+  expect(await screen.findByText("Choose Read or Write for this Agent.")).toBeTruthy();
 });
 
 it("edits a Command's Files Access with no selected account", async () => {
@@ -123,10 +148,11 @@ it("edits a Command's Files Access with no selected account", async () => {
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
-  const access: HTMLElement = await screen.findByRole("group", { name: "Files Access" });
+  const access: HTMLElement = (await screen.findAllByRole("group", { name: "Files Access" }))[0]!;
   expect(within(access).getByRole("button", { name: "Write" }).getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByText("Runs in the job's files and may change them. Later nodes receive the edits.")).toBeTruthy();
   expect(screen.queryByRole("switch", { name: "Can edit files" })).toBeNull();
+  expect(screen.queryByRole("switch", { name: "Allow writes" })).toBeNull();
   expect(screen.queryByRole("switch", { name: "Use source control credentials" })).toBeNull();
   expect(screen.getByRole("combobox", { name: "Account Access" }).textContent).toBe("None");
   expect(screen.queryByRole("textbox", { name: "Check command" })).toBeNull();
@@ -141,7 +167,7 @@ it("edits a Command's Files Access with no selected account", async () => {
 });
 
 
-it("forces Allow writes on for a Command with Files Access Write and an account", async () => {
+it("keeps Files Access and Account Access separate on a Command with an account", async () => {
   const node: Node = Node.parse({
     name: "publish", description: "Publish a result", kind: "command", script: "fixture-cli publish",
     filesAccess: "write", timeoutSec: 60, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
@@ -164,10 +190,9 @@ it("forces Allow writes on for a Command with Files Access Write and an account"
   const user = userEvent.setup();
   await user.click(await screen.findByRole("combobox", { name: "Account Access" }));
   await user.click(await screen.findByRole("option", { name: "GitHub · CLI · alice · github.com" }));
-  const allowWrites = screen.getByRole<HTMLButtonElement>("switch", { name: "Allow writes" });
-  expect(allowWrites.getAttribute("aria-checked")).toBe("true");
-  expect(allowWrites.disabled || allowWrites.getAttribute("aria-disabled") === "true").toBe(true);
-  expect(screen.getByText("On: Files Access Write always asks before each chat run.")).toBeTruthy();
+  const access: HTMLElement = (await screen.findAllByRole("group", { name: "Files Access" }))[0]!;
+  expect(within(access).getByRole("button", { name: "Write" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByRole("switch", { name: "Allow writes" })).toBeNull();
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
@@ -178,10 +203,10 @@ it("forces Allow writes on for a Command with Files Access Write and an account"
   expect(JSON.parse(saved.body.content)).not.toHaveProperty("readOnly");
 });
 
-it("keeps Allow writes off after Files Access goes Read, Write and back to Read", async () => {
+it("saves Files Access after it goes Read, Write and back to Read", async () => {
   const node: Node = Node.parse({
     name: "status", description: "Read CI status", kind: "command", script: "glab ci status",
-    filesAccess: "read", account: "gh-alice", readOnly: true, timeoutSec: 60, outcomes: ["success"],
+    filesAccess: "read", account: "gh-alice", timeoutSec: 60, outcomes: ["success"],
     outcomeRules: [{ exitCode: 0, outcome: "success" }],
   });
   const path: string = "templates/nodes/status.json";
@@ -200,19 +225,19 @@ it("keeps Allow writes off after Files Access goes Read, Write and back to Read"
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: [`/edit/node/${path}`] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
-  const access: HTMLElement = await screen.findByRole("group", { name: "Files Access" });
-  const allowWrites = (): HTMLButtonElement => screen.getByRole<HTMLButtonElement>("switch", { name: "Allow writes" });
-  expect(allowWrites().getAttribute("aria-checked")).toBe("false");
+  const access: HTMLElement = (await screen.findAllByRole("group", { name: "Files Access" }))[0]!;
+  expect(within(access).getByRole("button", { name: "Read" }).getAttribute("aria-pressed")).toBe("true");
   await user.click(within(access).getByRole("button", { name: "Write" }));
-  expect(allowWrites().getAttribute("aria-checked")).toBe("true");
+  expect(within(access).getByRole("button", { name: "Write" }).getAttribute("aria-pressed")).toBe("true");
   await user.click(within(access).getByRole("button", { name: "Read" }));
-  expect(allowWrites().getAttribute("aria-checked")).toBe("false");
+  expect(within(access).getByRole("button", { name: "Read" }).getAttribute("aria-pressed")).toBe("true");
   await user.type(screen.getByRole("textbox", { name: "Description" }), " checked");
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
-  expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({ description: "Read CI status checked", filesAccess: "read", readOnly: true });
+  expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({ description: "Read CI status checked", filesAccess: "read" });
+  expect(JSON.parse(saved.body.content)).not.toHaveProperty("readOnly");
 });
 
 it("creates a Command with an optional Git hosting account", async () => {
@@ -250,7 +275,9 @@ it("creates a Command with an optional Git hosting account", async () => {
   await user.click(screen.getByRole("combobox", { name: "Account Access" }));
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["None", "Project account", "GitHub · CLI · alice · github.com"]);
   await user.click(await screen.findByRole("option", { name: "GitHub · CLI · alice · github.com" }));
-  expect(screen.getByRole("switch", { name: "Allow writes" }).getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByRole("switch", { name: "Allow writes" })).toBeNull();
+  const access: HTMLElement = (await screen.findAllByRole("group", { name: "Files Access" }))[0]!;
+  expect(within(access).getByRole("button", { name: "Read" }).getAttribute("aria-pressed")).toBe("true");
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
@@ -260,11 +287,12 @@ it("creates a Command with an optional Git hosting account", async () => {
   }));
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
   expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({
-    kind: "command", account: "gh-alice", script: "echo checked", filesAccess: "read", readOnly: true,
+    kind: "command", account: "gh-alice", script: "echo checked", filesAccess: "read",
   });
+  expect(JSON.parse(saved.body.content)).not.toHaveProperty("readOnly");
 });
 
-it("saves the Check CI names exactly as separate entries", async () => {
+it("opens Check CI without a Checks field and saves its remaining settings", async () => {
   const path: string = "templates/nodes/check-ci.json";
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
     if (route === "getDefinition") return { content: JSON.stringify(checkCi), sha256: "node-v1" };
@@ -282,16 +310,19 @@ it("saves the Check CI names exactly as separate entries", async () => {
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   expect((await screen.findByRole("combobox", { name: "Account Access" })).textContent).toBe("Project account");
-  const names: HTMLElement = screen.getByRole("textbox", { name: "Checks" });
-  await user.type(names, "unit, linux{Enter}lint");
+  expect(screen.queryByRole("textbox", { name: "Checks" })).toBeNull();
+  const access: HTMLElement = (await screen.findAllByRole("group", { name: "Files Access" }))[0]!;
+  expect(within(access).getByRole("button", { name: "None" }).getAttribute("aria-pressed")).toBe("true");
+  await user.type(screen.getByRole("textbox", { name: "Description" }), " updated");
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
-  expect(Node.parse(JSON.parse(saved.body.content))).toMatchObject({
-    kind: "command", account: "project.account", wait: { intervalSec: 30 },
-    params: { properties: { checks: { default: ["unit, linux", "lint"] } } },
+  const content = JSON.parse(saved.body.content);
+  expect(Node.parse(content)).toMatchObject({
+    kind: "command", account: "project.account", filesAccess: "none", wait: { intervalSec: 30 },
   });
+  expect(content).not.toHaveProperty("params");
 });
 
 it("creates a Command with one script editor and no script name", async () => {
@@ -504,10 +535,10 @@ it("restores the selected tab on Back and Forward", async () => {
   expect(screen.getByRole("tab", { name: "Test" }).getAttribute("aria-selected")).toBe("true");
 });
 
-it("edits the template's agent session and keeps the changesFiles field", async () => {
+it("edits the template's agent session and Files Access", async () => {
   const node: Node = Node.parse({
     name: "write-code", description: "Write the change", kind: "agent", prompt: "write-code.md", outcomes: ["done"],
-    changesFiles: false, timeoutSec: 60, agent: { tier: "standard" },
+    filesAccess: "read", timeoutSec: 60, agent: { tier: "standard" },
   });
   api.call.mockImplementation(async (route: string, input?: RouteInput<"getDefinition">) => {
     if (route === "listDefinitions") return [];
@@ -521,12 +552,12 @@ it("edits the template's agent session and keeps the changesFiles field", async 
   const router = createMemoryRouter([{ path: "/edit/node/*", element: <NodeEditor /> }], { initialEntries: ["/edit/node/templates/nodes/write-code.json"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
-  const session: HTMLElement = await screen.findByRole("combobox", { name: "Agent session" });
+  const session: HTMLElement = await screen.findByRole("combobox", { name: "Session" });
   expect(session.textContent).toContain("Job");
   expect(screen.queryByRole("button", { name: "About Description" })).toBeNull();
   expect(screen.queryByRole("button", { name: "About Icon" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "About Agent session" }));
-  const help: HTMLElement = await screen.findByRole("dialog", { name: "Agent session" });
+  await user.click(screen.getByRole("button", { name: "About Session" }));
+  const help: HTMLElement = await screen.findByRole("dialog", { name: "Session" });
   expect(help.textContent).toContain("Job: the agent, while working on this node, uses a session shared across the whole job, in every node it works on. Different agents never share a session.");
   expect(help.textContent).toContain("Node: the agent uses the same session each time it works on this node. The session is not shared outside it.");
   expect(help.textContent).toContain("New: the agent starts a new session every time it works on this node.");
@@ -535,14 +566,15 @@ it("edits the template's agent session and keeps the changesFiles field", async 
   await user.click(session);
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Job", "Node", "New"]);
   await user.click(await screen.findByRole("option", { name: "Node" }));
-  await user.click(screen.getByRole("switch", { name: "Can edit files" }));
+  const access: HTMLElement = (await screen.findAllByRole("group", { name: "Files Access" }))[0]!;
+  await user.click(within(access).getByRole("button", { name: "Write" }));
   await user.click(screen.getByRole("switch", { name: "Repeat while pending" }));
   expect(screen.getByText("At least 600 seconds. Each run of an agent costs tokens.")).toBeTruthy();
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
-  expect(JSON.parse(saved.body.content)).toMatchObject({ agentSession: "node", changesFiles: true, wait: { intervalSec: 600, timeoutSec: 1800 } });
+  expect(JSON.parse(saved.body.content)).toMatchObject({ agentSession: "node", filesAccess: "write", wait: { intervalSec: 600, timeoutSec: 1800 } });
 });
 
 it("edits a Command wait and maps a pending exit code", async () => {

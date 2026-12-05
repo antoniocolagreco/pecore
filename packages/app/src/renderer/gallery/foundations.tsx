@@ -12,10 +12,11 @@ import { Page, PageContent } from "../ds/page";
 import { FieldHelp } from "../ds/overlay";
 import { Switch } from "../ds/choice";
 import { Alert, Badge, Card, Section as FormSection } from "../ds/feedback";
-import { FieldFrame, FieldGroup, FieldLabel, TextField } from "../ds/field";
+import { FieldGroup, FieldLabel, TextField } from "../ds/field";
 import { Columns, FieldRow, RowList, Stack } from "../ds/layout";
 import * as icons from "../ds/icons";
 import { EyeIcon, EyeOffIcon, PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";import { Select } from "../ds/select";
+import { Text } from "../ds/text";
 import { NumberField, Segmented } from "../ds/values";
 import g from "./gallery.module.css";
 
@@ -428,7 +429,6 @@ export function Surfaces() {
   const [icon, setIcon] = useState("node-default");
   const [filesAccess, setFilesAccess] = useState("read");
   const [commandAccount, setCommandAccount] = useState("@none");
-  const [allowWrites, setAllowWrites] = useState(false);
   return (
     <Section title="Cards and panels" note="Surfaces are --surface with a --separator outline. Each group of related fields is a Section: title and description above, fields in its own card. Never draw a new frame with its own border and shadow in a screen.">
       <div className={g.wide}>
@@ -478,26 +478,21 @@ export function Surfaces() {
           </FieldGroup>
         </Card>
       </Example>
-      <Example caption="Command Access (FieldGroup, RowList, Segmented, Select, Switch)">
+      <Example caption="Files Access and Account Access sections (FieldGroup, Segmented, Select)">
         <Card padded>
-          <FieldGroup label="Access">
-            <RowList label="Access"><Stack>
-              <FieldFrame label="Files Access" labelAction={<FieldHelp title="Files Access">Worktree access. Choose what this command sees of the job's files.</FieldHelp>}
-                description={filesAccess === "none" ? "Runs in an empty folder." : filesAccess === "read" ? "Runs in the job's files and cannot change them." : "Runs in the job's files and passes a diff to later nodes."}>
-                <Segmented label="Files Access" value={filesAccess} options={[
-                  { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
-                ]} onValueChange={(value) => setFilesAccess(value)} />
-              </FieldFrame>
-              <Select label="Account Access" value={commandAccount} options={[
+          <Stack>
+            <FieldGroup label="Files Access" action={<FieldHelp title="Files Access">Worktree access. Choose what this node sees of the job's files.</FieldHelp>}>
+              <Segmented label="Files Access" value={filesAccess} options={[
+                { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
+              ]} onValueChange={(value) => setFilesAccess(value)} />
+              <Text tone="muted" size="sm">{filesAccess === "none" ? "Runs in an empty folder." : filesAccess === "read" ? "Runs in the job's files and cannot change them." : "Runs in the job's files and passes a diff to later nodes."}</Text>
+            </FieldGroup>
+            <FieldGroup label="Account Access">
+              <Select ariaLabel="Account Access" value={commandAccount} options={[
                 { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
               ]} onValueChange={(value) => setCommandAccount(value ?? "@none")} description="An account runs this command with its credentials and login." />
-              {commandAccount !== "@none" && <FieldFrame description="Chat confirmation only. Files Access sets the command's worktree access.">
-                <Switch label="Allow writes" checked={filesAccess === "write" || allowWrites} disabled={filesAccess === "write"}
-                  detail={filesAccess === "write" ? "On: Files Access Write always asks before each chat run." : "Off: chats run it without asking. On: chats ask you before each run."}
-                  onCheckedChange={setAllowWrites} />
-              </FieldFrame>}
-            </Stack></RowList>
-          </FieldGroup>
+            </FieldGroup>
+          </Stack>
         </Card>
       </Example>
       <Example caption="Rows in a box with a remove action (RowList, FieldRow) and one error alert">
@@ -558,7 +553,7 @@ export function Surfaces() {
           <DefinitionIconField icons={undefined} type="node" name="write-code" value={icon} disabled={false} onChange={setIcon} />
         </Example>
       </div>
-      <Example caption="Agent card">
+      <Example caption="Agent">
         <div className={g.agentPreview}><AgentCard agent={sampleAgent} account={sampleAccount} /></div>
       </Example>
       <Example caption="Project Manager and Assistant avatars">

@@ -257,7 +257,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node: Node = Node.parse({
         name: "poll", description: "Check readiness", kind: "agent", prompt: "poll.md",
-        outcomes: ["success"], changesFiles: false, timeoutSec: 60, agent: { tier: "standard" },
+        outcomes: ["success"], filesAccess: "read", timeoutSec: 60, agent: { tier: "standard" },
         wait: { intervalSec: 600, timeoutSec: 1800 },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "poll.md": "Check for readiness." } } });
@@ -619,7 +619,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node = Node.parse({
         name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
-        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: true, timeoutSec: 60,
+        outcomes: ["approved"], outputs: { approved: "code_review" }, filesAccess: "write", timeoutSec: 60,
         agent: { tier: "standard" },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: { diff: "diff --git a/a b/a\n" }, sidecars: { "review.md": "Unsaved prompt marker. Review the change." } } });
@@ -653,7 +653,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node = Node.parse({
         name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
-        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: false, timeoutSec: 60,
+        outcomes: ["approved"], outputs: { approved: "code_review" }, filesAccess: "read", timeoutSec: 60,
         agent: { tier: "standard" },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: { diff: "diff --git a/a b/a\n" }, sidecars: { "review.md": "Review the change." } } });
@@ -690,7 +690,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node = Node.parse({
         name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
-        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: false, timeoutSec: 60,
+        outcomes: ["approved"], outputs: { approved: "code_review" }, filesAccess: "read", timeoutSec: 60,
         agent: { tier: "standard" },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "review.md": "Review the change." } } });
@@ -718,7 +718,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node = Node.parse({
         name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
-        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: false, timeoutSec: 60,
+        outcomes: ["approved"], outputs: { approved: "code_review" }, filesAccess: "read", timeoutSec: 60,
         agent: { tier: "standard" },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "review.md": "Review the change." } } });
@@ -739,7 +739,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node = Node.parse({
         name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
-        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: false, timeoutSec: 60,
+        outcomes: ["approved"], outputs: { approved: "code_review" }, filesAccess: "read", timeoutSec: 60,
         agent: { tier: "standard" },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "review.md": "Review the change." } } });
@@ -978,7 +978,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node = Node.parse({
         name: "tracker", description: "Read a ticket", kind: "agent", prompt: "tracker.md",
-        outcomes: ["success"], changesFiles: false, timeoutSec: 30, agent: { tier: "standard" },
+        outcomes: ["success"], filesAccess: "read", timeoutSec: 30, agent: { tier: "standard" },
         tracker: { access: "read", account: "project.account" },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "tracker.md": "Read the ticket." } } });

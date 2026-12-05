@@ -19,8 +19,8 @@ export function AgentSessionField({ value, disabled, description, error, onChang
   error?: string;
   onChange(value: AgentSession): void;
 }) {
-  return <Select label="Agent session" value={value} disabled={disabled} description={description} error={error}
-    labelAction={<FieldHelp title="Agent session">
+  return <Select label="Session" value={value} disabled={disabled} description={description} error={error}
+    labelAction={<FieldHelp title="Session">
       Job: the agent, while working on this node, uses a session shared across the whole job, in every node it works on. Different agents never share a session.<br />
       Node: the agent uses the same session each time it works on this node. The session is not shared outside it.<br />
       New: the agent starts a new session every time it works on this node.

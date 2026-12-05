@@ -216,7 +216,7 @@ it("selects a card for the current project's PM and saves its ID", async () => {
   });
   const user = userEvent.setup();
   render(<ProjectManagerSettings project="demo" />);
-  const select: HTMLElement = await screen.findByRole("combobox", { name: "Agent card" });
+  const select: HTMLElement = await screen.findByRole("combobox", { name: "Agent" });
   await waitFor(() => expect(select.textContent).toContain("Default Agent"));
   await user.click(select);
   expect(screen.queryByRole("option", { name: "Assistant" })).toBeNull();

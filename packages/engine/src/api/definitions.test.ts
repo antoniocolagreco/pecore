@@ -11,7 +11,7 @@ import { definitionOperations } from "./routes/definitions";
 describe("definition routes", () => {
   it.each([
     { label: "Command", kind: "command", minimum: 30, fields: { script: "true", filesAccess: "read", outcomeRules: [{ exitCode: 0, outcome: "success" }] } },
-    { label: "Agent", kind: "agent", minimum: 600, fields: { prompt: "wait-check.md", agent: { tier: "standard" }, changesFiles: false } },
+    { label: "Agent", kind: "agent", minimum: 600, fields: { prompt: "wait-check.md", agent: { tier: "standard" }, filesAccess: "read" } },
   ])("refuses the $label wait interval below $minimum seconds on save", async ({ kind, minimum, fields }) => {
     const { call, close, engine } = await apiProject();
     try {
@@ -165,7 +165,7 @@ describe("definition routes", () => {
         name: "write-spec",
         outcomes: ["success"],
         outputs: { success: "spec" },
-        changesFiles: false,
+        filesAccess: "read",
       });
       expect(nodes.some(({ path }) => path === "templates/nodes/spec-writer.json")).toBe(false);
       const recipes: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/recipes" } });

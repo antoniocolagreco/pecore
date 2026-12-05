@@ -49,7 +49,7 @@ describe.skipIf(!real)("phase 6 gate: Codex and opencode connectors with the use
         prompt: "agent-x.md",
         agent: { profiles: ["p"] },
         outcomes: ["done"],
-        changesFiles: true,
+        filesAccess: "write",
         timeoutSec: 600,
       }));
       await writeFile(join(templates, "nodes", "agent-x.md"), "Create the file done.txt containing the single word ok. Do nothing else.\n");

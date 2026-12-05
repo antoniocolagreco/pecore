@@ -219,7 +219,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       t.engine.catalog.saveContent("check-tracker.md", "Check tracker access.");
       t.engine.catalog.saveNode(Node.parse({
         kind: "agent", name: "check-tracker", description: "Check tracker access", prompt: "check-tracker.md", outcomes: ["success"],
-        timeoutSec: 30, changesFiles: false, agent: { tier: "standard" },
+        timeoutSec: 30, filesAccess: "read", agent: { tier: "standard" },
         ...(access ? { tracker: { access, account: "project.account" } } : {}),
       }));
       t.engine.catalog.saveRecipe(Recipe.parse({
@@ -1244,7 +1244,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const script: string = 'printf \'{"title":"Ticket","body":"%s"}\' "$GH_TOKEN"';
       const inspect: Node = Node.parse({
         kind: "command", filesAccess: "none", timeoutSec: 120, name: "inspect-ticket", description: "Inspect a ticket", account: forge.id,
-        readOnly: true, script, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
+        script, outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }],
         outputs: { done: "pull_request" }, outputRules: { done: { stdoutJson: "" } },
       });
       await t.call("saveDefinition", { params: { path }, body: { content: JSON.stringify(inspect), baseSha256: null } });
@@ -1257,8 +1257,12 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         expect(await names()).toEqual(expect.arrayContaining(["node_inspect-ticket", "node_git-push", "search_tickets"]));
         const read = await m.tool("node_inspect-ticket", {});
         expect(read.result!.isError).toBeUndefined();
-        expect(JSON.parse(read.result!.content![0]!.text)).toEqual([{ type: "pull_request", content: { title: "Ticket", body: "[redacted]" } }]);
-        expect((await actions()).some(({ tool, target }) => tool === "node_inspect-ticket" && (target as { state: string }).state === "completed")).toBe(true);
+        expect(JSON.parse(read.result!.content![0]!.text)).toEqual({ state: "awaiting_answer" });
+        const inspectAction = (await actions()).findLast(({ tool }) => tool === "node_inspect-ticket")!;
+        await answer(inspectAction.id, "Approve");
+        await until(async () => ((await actions()).find(({ id }) => id === inspectAction.id)?.target as { state?: string } | undefined)?.state === "approved");
+        const messages = (await t.call("getProjectChat", { params: { id: project } })).messages;
+        expect(messages.some(({ text }) => text.includes("[redacted]"))).toBe(true);
 
         const writePath: string = "templates/nodes/publish-from-chat.json";
         const comments: string = join(t.root, "comments");
@@ -1656,7 +1660,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       t.engine.catalog.saveContent("ask-question.md", "Ask one question.");
       t.engine.catalog.saveNode(Node.parse({
         kind: "agent", name: "ask-question", description: "Ask", prompt: "ask-question.md", outcomes: ["done"],
-        changesFiles: false, timeoutSec: 60, agent: { tier: "strong" },
+        filesAccess: "read", timeoutSec: 60, agent: { tier: "strong" },
       }));
       t.engine.catalog.saveRecipe(Recipe.parse({
         name: "ask-question", description: "Ask", start: "ask",
@@ -1698,7 +1702,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       t.engine.catalog.saveContent("ask-question.md", "Ask one question.");
       t.engine.catalog.saveNode(Node.parse({
         kind: "agent", name: "ask-question", description: "Ask", prompt: "ask-question.md", outcomes: ["done"],
-        changesFiles: false, timeoutSec: 60, agent: { tier: "strong" },
+        filesAccess: "read", timeoutSec: 60, agent: { tier: "strong" },
       }));
       t.engine.catalog.saveRecipe(Recipe.parse({
         name: "ask-question", description: "Ask", start: "ask",

@@ -97,7 +97,7 @@ function Row({ row, factory, project, collapsed, toggle, now }: { row: JobRow; f
       </IndentedCell>
       {project && <td>{job.projectId}</td>}
       <td><StateLabel info={{ ...info, detail: job.state === "paused" ? info.detail : null }} /></td>
-      <td>{isFinal(job) ? job.failureReason ?? (job.state === "stopped" ? null : last?.outcome) ?? "—" : current?.node ?? (detail.loading ? "…" : "—")}</td>
+      <td>{isFinal(job) ? (job.failureReason ? reasonLabel(job.failureReason) : job.state === "stopped" ? null : last?.outcome) ?? "—" : current?.node ?? (detail.loading ? "…" : "—")}</td>
       <td>{job.state !== "paused" ? reasonLabel(job.waitingReason, current?.state === "waiting" ? current.resetAt : null) ?? "—" : "—"}</td>
       {!factory && <><td>{duration((isFinal(job) ? job.updatedAt : now) - job.createdAt)}</td><td>{dateTime(job.updatedAt)}</td></>}
       <td><JobControls job={job} compact /></td>

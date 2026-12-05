@@ -5,7 +5,7 @@ import { Avatar, CodeBlock, Entry, Item, ItemList, ListLabel, NavItem, NavList, 
 import { Badge, Card, DropOverlay, LinkCard, StatusDot, StatusIcon } from "../ds/feedback";
 import { FieldGroup, TextField } from "../ds/field";
 import { BellIcon, BranchIcon, FactoryIcon, FolderIcon, LinkIcon, ListIcon, PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";
-import { CardGrid, Columns, Disclosure, FieldRow, Inline, Split, Stack, Toolbar } from "../ds/layout";
+import { CardGrid, Columns, Disclosure, FieldRow, Inline, RowList, Split, Stack, Toolbar } from "../ds/layout";
 import { SearchField } from "../ds/field";
 import { Select } from "../ds/select";
 import { Sidebar, SidebarBrand, SidebarGroup, SidebarLink, PanelResizer } from "../ds/nav";
@@ -53,6 +53,35 @@ export function Layouts() {
           <FieldGroup label="On disk" error="The file changed on disk.">
             <CodeBlock>{"{\n  \"name\": \"check-ci\"\n}"}</CodeBlock>
           </FieldGroup>
+        </Card>
+      </Example>
+      <Example caption="Workflow inspector: inputs and results" double>
+        <Card padded>
+          <Stack>
+            <FieldGroup label="Inputs">
+              <RowList>
+                <FieldGroup label="Spec" action={<Badge>Required</Badge>}>
+                  <Text tone="muted" size="sm">From Review Spec</Text>
+                </FieldGroup>
+                <FieldGroup label="Log" action={<Badge>Optional</Badge>}>
+                  <Text tone="muted" size="sm">No source selected in Reads from.</Text>
+                </FieldGroup>
+              </RowList>
+            </FieldGroup>
+            <FieldGroup label="Results">
+              <RowList>
+                <FieldGroup label="Success" action={<Badge>Code analysis, Diff</Badge>}>
+                  <Inline justify="between">
+                    <Text tone="muted" size="sm">To Human</Text>
+                    <IconButton label="Remove connection from Success" icon={<TrashIcon />} />
+                  </Inline>
+                </FieldGroup>
+                <FieldGroup label="Rejected" action={<Badge>No data</Badge>}>
+                  <Text tone="muted" size="sm">No outgoing connection.</Text>
+                </FieldGroup>
+              </RowList>
+            </FieldGroup>
+          </Stack>
         </Card>
       </Example>
       <Example caption="Inline and Toolbar">

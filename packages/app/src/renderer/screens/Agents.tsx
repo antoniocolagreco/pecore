@@ -191,7 +191,7 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
   const submit = <Button type="submit" form={formId} variant="primary" disabled={!editable || !valid || (!dirty && !contextDirty)}>{saved ? "Save" : "Create"}</Button>;
   const form = <form id={formId} onSubmit={(event) => { event.preventDefault(); if (editable && valid && (dirty || contextDirty)) void save.run(); }}>
     <Card title={project ? title : "Configuration"} actions={project && <PageActions>{submit}</PageActions>}>
-        {agent.kind === "pm" && <Select label="Agent card" value={agent.cardId} options={cardOptions ?? []} disabled={!editable || !cardOptions}
+        {agent.kind === "pm" && <Select label="Agent" value={agent.cardId} options={cardOptions ?? []} disabled={!editable || !cardOptions}
           onValueChange={(cardId) => { if (cardId) changeAgent((entry) => entry.kind === "pm" ? { ...entry, cardId } : entry); }} />}
         {!fixedName && <Columns>
           <TextField label="Name" value={agent.name} disabled={!editable}
