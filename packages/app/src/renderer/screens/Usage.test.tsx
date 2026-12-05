@@ -2,16 +2,26 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { UsageAccount, UsageView } from "@pecore/schemas";
+import type { LiveMessage, UsageAccount, UsageView } from "@pecore/schemas";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { Usage } from "./Usage";
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
+const live = vi.hoisted(() => ({ listeners: new Set<(message: LiveMessage) => void>() }));
 
 vi.mock("../api/client", () => ({ call: api.call }));
-vi.mock("../api/live", () => ({ useConnected: () => true, onLive: () => () => undefined }));
+vi.mock("../api/live", () => ({
+  useConnected: () => true,
+  onLive: (listener: (message: LiveMessage) => void) => {
+    live.listeners.add(listener);
+    return () => live.listeners.delete(listener);
+  },
+}));
 
-beforeEach(() => { api.call.mockReset(); });
+beforeEach(() => {
+  api.call.mockReset();
+  live.listeners.clear();
+});
 afterEach(cleanup);
 
 function calls(route: string): number {
@@ -48,13 +58,9 @@ function renderUsage() {
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
 }
 
-it("shows cached usage first, then refreshes once", async () => {
-  let current: UsageView = usage();
-  let resolveRefresh!: (value: UsageView) => void;
-  const refreshed = new Promise<UsageView>((resolve) => (resolveRefresh = resolve));
+it("shows the stored snapshot without starting a read on opening", async () => {
   api.call.mockImplementation(async (route: string) => {
-    if (route === "getUsage") return current;
-    if (route === "refreshUsage") return refreshed;
+    if (route === "getUsage") return usage();
     throw new Error(`Unexpected route ${route}`);
   });
   renderUsage();
@@ -63,36 +69,33 @@ it("shows cached usage first, then refreshes once", async () => {
   expect(button.getAttribute("aria-busy")).toBeNull();
   expect(button.disabled).toBe(false);
   expect(calls("getUsage")).toBe(1);
-  expect(calls("refreshUsage")).toBe(1);
-  const updated: UsageView = usage([account({ windows: [
-    { kind: "five_hour", usedPercent: 45, resetsAt: null, resetText: "16:00" },
-    { kind: "weekly", usedPercent: 61, resetsAt: null, resetText: "2 Dec, 08:00" },
-  ] })]);
-  current = updated;
-  resolveRefresh(updated);
-  expect(await screen.findByText("45% used")).toBeTruthy();
-  await waitFor(() => expect(calls("getUsage")).toBe(2));
-  expect(calls("refreshUsage")).toBe(1);
+  expect(calls("refreshUsage")).toBe(0);
 });
 
-it("refreshes from the button with the existing logins", async () => {
+it("starts the reads from Refresh and reloads the snapshot", async () => {
+  let current: UsageView = usage();
   api.call.mockImplementation(async (route: string) => {
-    if (route === "getUsage" || route === "refreshUsage") return usage();
+    if (route === "getUsage") return current;
+    if (route === "refreshUsage") return current;
     throw new Error(`Unexpected route ${route}`);
   });
   renderUsage();
-  expect(screen.getByRole("heading", { name: "Usage" })).toBeTruthy();
-  expect(await screen.findByText("Claude Code")).toBeTruthy();
-  expect(screen.queryByRole("heading", { name: "Claude Code" })).toBeNull();
-  expect(screen.queryByText("Anthropic")).toBeNull();
+  expect(await screen.findByText("38% used")).toBeTruthy();
+  expect(calls("getUsage")).toBe(1);
+  current = usage([account({ windows: [
+    { kind: "five_hour", usedPercent: 45, resetsAt: null, resetText: "16:00" },
+    { kind: "weekly", usedPercent: 61, resetsAt: null, resetText: "2 Dec, 08:00" },
+  ] })]);
+  const button = screen.getByRole("button", { name: /Refresh/ }) as HTMLButtonElement;
+  await userEvent.setup().click(button);
   await waitFor(() => expect(calls("refreshUsage")).toBe(1));
-  await waitFor(() => expect(calls("getUsage")).toBe(2));
-  await userEvent.setup().click(screen.getByRole("button", { name: /Refresh/ }));
-  await waitFor(() => expect(calls("refreshUsage")).toBe(2));
-  await waitFor(() => expect(calls("getUsage")).toBe(3));
+  expect(await screen.findByText("45% used")).toBeTruthy();
+  expect(calls("getUsage")).toBe(2);
+  expect(button.disabled).toBe(false);
+  expect(button.getAttribute("aria-busy")).toBeNull();
 });
 
-it("drops Refresh while a read is already running", async () => {
+it("keeps Refresh enabled and sends every press while a read is running", async () => {
   const pending: ((value: UsageView) => void)[] = [];
   api.call.mockImplementation((route: string) => {
     if (route === "getUsage") return Promise.resolve(usage());
@@ -100,44 +103,42 @@ it("drops Refresh while a read is already running", async () => {
     return Promise.reject(new Error(`Unexpected route ${route}`));
   });
   renderUsage();
+  await screen.findByText("38% used");
+  const button = screen.getByRole("button", { name: /Refresh/ }) as HTMLButtonElement;
+  await userEvent.setup().click(button);
   await waitFor(() => expect(calls("refreshUsage")).toBe(1));
-  await userEvent.setup().click(screen.getByRole("button", { name: /Refresh/ }));
-  expect(calls("refreshUsage")).toBe(1);
-  await act(async () => { pending[0]!(usage()); });
-  await waitFor(() => expect(calls("getUsage")).toBe(2));
-  await userEvent.setup().click(screen.getByRole("button", { name: /Refresh/ }));
+  expect(button.disabled).toBe(false);
+  expect(button.getAttribute("aria-busy")).toBeNull();
+  await userEvent.setup().click(button);
   await waitFor(() => expect(calls("refreshUsage")).toBe(2));
+  expect(button.disabled).toBe(false);
+  await act(async () => { pending[0]!(usage()); });
   await act(async () => { pending[1]!(usage()); });
   await waitFor(() => expect(calls("getUsage")).toBe(3));
 });
 
-it("reads the logins again every five minutes while the page is open", async () => {
+it("reloads the snapshot when a harness finishes its read", async () => {
+  let current: UsageView = usage();
   api.call.mockImplementation(async (route: string) => {
-    if (route === "getUsage" || route === "refreshUsage") return usage();
+    if (route === "getUsage") return current;
     throw new Error(`Unexpected route ${route}`);
   });
-  const timers: (() => void)[] = [];
-  const original = window.setInterval;
-  const interval = vi.spyOn(window, "setInterval").mockImplementation((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
-    if (delay === 300_000 && typeof handler === "function") {
-      timers.push(() => handler(...args));
-      return 0;
-    }
-    return original(handler, delay, ...args);
-  });
   renderUsage();
-  await waitFor(() => expect(calls("refreshUsage")).toBe(1));
-  await waitFor(() => expect(calls("getUsage")).toBe(2));
-  expect(timers).toHaveLength(1);
-  act(() => timers[0]!());
-  await waitFor(() => expect(calls("refreshUsage")).toBe(2));
-  await waitFor(() => expect(calls("getUsage")).toBe(3));
-  interval.mockRestore();
+  expect(await screen.findByText("38% used")).toBeTruthy();
+  current = usage([account({ windows: [
+    { kind: "five_hour", usedPercent: 45, resetsAt: null, resetText: "16:00" },
+    { kind: "weekly", usedPercent: 61, resetsAt: null, resetText: "2 Dec, 08:00" },
+  ] })]);
+  act(() => {
+    for (const listener of live.listeners) listener({ type: "usage.changed", connector: "claude-code" });
+  });
+  expect(await screen.findByText("45% used")).toBeTruthy();
+  expect(calls("getUsage")).toBe(2);
 });
 
 it("keeps a failed account beside a healthy one", async () => {
   api.call.mockImplementation(async (route: string) => {
-    if (route === "getUsage" || route === "refreshUsage") return usage([
+    if (route === "getUsage") return usage([
       account({ id: "broken", errorKind: "read_failed", stale: true }),
       account({ id: "healthy" }),
     ]);
@@ -152,7 +153,7 @@ it("keeps a failed account beside a healthy one", async () => {
 
 it("shows a short unavailable note and no warning for a provider without quota", async () => {
   api.call.mockImplementation(async (route: string) => {
-    if (route === "getUsage" || route === "refreshUsage") return usage([
+    if (route === "getUsage") return usage([
       account({
         supported: false,
         readAt: null,
@@ -170,7 +171,7 @@ it("shows a short unavailable note and no warning for a provider without quota",
 
 it("shows an installed harness without an account and the empty page", async () => {
   api.call.mockImplementation(async (route: string) => {
-    if (route === "getUsage" || route === "refreshUsage") {
+    if (route === "getUsage") {
       return { harnesses: [{ connector: "pi", title: "pi", installed: true, accounts: [] }] };
     }
     throw new Error(`Unexpected route ${route}`);
@@ -182,7 +183,7 @@ it("shows an installed harness without an account and the empty page", async () 
 
   cleanup();
   api.call.mockImplementation(async (route: string) => {
-    if (route === "getUsage" || route === "refreshUsage") return { harnesses: [] };
+    if (route === "getUsage") return { harnesses: [] };
     throw new Error(`Unexpected route ${route}`);
   });
   renderUsage();

@@ -158,6 +158,7 @@ export const LiveMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("configuration.changed"), kind: z.enum(["settings", "agents", "accounts", "profiles", "tiers"]) }),
   z.object({ type: z.literal("accounts.discovery_changed") }),
   z.object({ type: z.literal("accounts.states_changed") }),
+  z.object({ type: z.literal("usage.changed"), connector: z.string() }),
   z.object({ type: z.literal("log.line"), attemptId: z.string(), event: LogEvent }),
   z.object({ type: z.literal("login.progress"), loginId: z.string(), attempt: z.number().int().nonnegative().optional(), text: z.string(), url: z.string().nullable(), done: z.boolean(), readsCode: z.boolean() }),
   z.object({ type: z.literal("chat.changed"), project: ProjectId.nullable() }),
