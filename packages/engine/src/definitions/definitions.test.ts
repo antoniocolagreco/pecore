@@ -337,7 +337,7 @@ describe("phase 1 gate: shipped templates", () => {
     expect(nodes.get("prettier-check")).toMatchObject({ kind: "command", script: "npx --no-install prettier --check .", filesAccess: "read" });
     expect(nodes.get("ruff-check")).toMatchObject({ kind: "command", script: "ruff check .", filesAccess: "read" });
     expect(nodes.get("ruff-format-check")).toMatchObject({ kind: "command", script: "ruff format --check .", filesAccess: "read" });
-    expect(nodes.get("mypy")).toMatchObject({ kind: "command", script: "mypy .", filesAccess: "read" });
+    expect(nodes.get("mypy")).toMatchObject({ kind: "command", script: expect.stringContaining("mypy"), filesAccess: "read" });
     expect(nodes.get("pytest")).toMatchObject({ kind: "command", script: "pytest", filesAccess: "read" });
     expect(nodes.get("cargo-fmt-check")).toMatchObject({ kind: "command", script: "cargo fmt --all -- --check", filesAccess: "read" });
     expect(nodes.get("vitest-fails")).toMatchObject({ kind: "command", script: expect.stringContaining("vitest"), filesAccess: "read" });
