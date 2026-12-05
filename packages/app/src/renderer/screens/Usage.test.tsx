@@ -105,7 +105,7 @@ it("keeps a failed account beside a healthy one", async () => {
   expect(screen.getAllByText("38% used").length).toBeGreaterThan(0);
 });
 
-it("shows a short unavailable note and no alert for a provider without quota", async () => {
+it("shows a short unavailable note and no warning for a provider without quota", async () => {
   api.call.mockImplementation(async (route: string) => {
     if (route === "getUsage" || route === "refreshUsage") return usage([
       account({

@@ -4,7 +4,8 @@ import { Popover } from "@base-ui/react/popover";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
 import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from "react";
-import { useEffect, useId, useRef } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useRef } from "react";
+import { Button } from "./button";
 import { AlertIcon, BellIcon, CheckCircleIcon, InfoIcon, XIcon } from "./icons";
 import s from "./overlay.module.css";
 
@@ -141,7 +142,7 @@ function ToastList() {
             <Toast.Title className={s.toastTitle} />
             <Toast.Description className={s.toastDescription} />
           </div>
-          {toast.actionProps && <Toast.Action className={s.toastAction} />}
+          {toast.actionProps && <span className={s.toastActionSlot}><Toast.Action render={<Button size="sm" variant="secondary" />} /></span>}
           <Toast.Close className={s.toastClose} aria-label="Dismiss"><XIcon size="xs" /></Toast.Close>
         </Toast.Content>
       </Toast.Root>
@@ -149,11 +150,26 @@ function ToastList() {
   });
 }
 
+type ToastWriter = Pick<ReturnType<typeof Toast.useToastManager>, "add" | "close" | "update">;
+
+const ToastWriterContext = createContext<ToastWriter | null>(null);
 const toastManager = Toast.createToastManager();
+
+function ToastWriterBridge({ children }: { children: ReactNode }) {
+  const manager = Toast.useToastManager();
+  const writer = useMemo<ToastWriter>(() => ({
+    add: manager.add,
+    close: manager.close,
+    update: manager.update,
+  }), [manager.add, manager.close, manager.update]);
+  return <ToastWriterContext.Provider value={writer}>{children}</ToastWriterContext.Provider>;
+}
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   useEffect(() => () => toastManager.close(), []);
-  return <Toast.Provider toastManager={toastManager} limit={6} timeout={6000}>{children}</Toast.Provider>;
+  return <Toast.Provider toastManager={toastManager} limit={6} timeout={6000}>
+    <ToastWriterBridge>{children}</ToastWriterBridge>
+  </Toast.Provider>;
 }
 
 export function ToastViewport() {
@@ -175,7 +191,17 @@ function toastSignature(message: ToastMessage): string {
   ].join("\u0000");
 }
 
+function actionProps(actions: { current: Map<string, ToastAction> }, id: string): Parameters<ToastWriter["add"]>[0]["actionProps"] {
+  const action: ToastAction | undefined = actions.current.get(id);
+  return action ? {
+    children: action.label,
+    disabled: action.disabled,
+    onClick: () => actions.current.get(id)?.onClick(),
+  } : undefined;
+}
+
 export function useToastMessages(messages: readonly ToastMessage[]): void {
+  const writer = useContext(ToastWriterContext) ?? toastManager;
   const latest = useRef<readonly ToastMessage[]>(messages);
   latest.current = messages;
   const actions = useRef<Map<string, ToastAction>>(new Map());
@@ -183,47 +209,80 @@ export function useToastMessages(messages: readonly ToastMessage[]): void {
   for (const message of messages) if (message.action) actionMap.set(message.id, message.action);
   actions.current = actionMap;
   const active = useRef<Set<string>>(new Set());
+  const sent = useRef<Map<string, ToastMessage>>(new Map());
+  const dismissed = useRef<Map<string, string>>(new Map());
   const signature: string = messages.map(toastSignature).join("\u0001");
 
   useEffect(() => {
-    const { add, close } = toastManager;
     const current: readonly ToastMessage[] = latest.current;
     const next: Set<string> = new Set(current.map(({ id }) => id));
     for (const message of current) {
-      const action: ToastAction | undefined = actions.current.get(message.id);
-      add({
-        id: message.id,
-        title: message.title,
-        description: message.description,
-        type: message.tone ?? "accent",
-        timeout: message.timeout,
-        priority: message.priority,
-        actionProps: action ? {
-          children: action.label,
-          disabled: action.disabled,
-          onClick: () => actions.current.get(message.id)?.onClick(),
-        } : undefined,
-      });
+      const { id } = message;
+      const dismissedSignature: string | undefined = dismissed.current.get(id);
+      if (dismissedSignature !== undefined) {
+        if (dismissedSignature === toastSignature(message)) continue;
+        dismissed.current.delete(id);
+      }
+      const previous: ToastMessage | undefined = sent.current.get(id);
+      if (!active.current.has(id) || !previous) {
+        writer.add({
+          id,
+          title: message.title,
+          description: message.description,
+          type: message.tone ?? "accent",
+          timeout: message.timeout,
+          priority: message.priority,
+          actionProps: actionProps(actions, id),
+          onClose: () => {
+            active.current.delete(id);
+            sent.current.delete(id);
+            const currentMessage: ToastMessage | undefined = latest.current.find((item) => item.id === id);
+            dismissed.current.set(id, currentMessage ? toastSignature(currentMessage) : "");
+          },
+        });
+        active.current.add(id);
+        sent.current.set(id, message);
+        continue;
+      }
+      if (toastSignature(previous) === toastSignature(message)) continue;
+      const updates: Parameters<ToastWriter["update"]>[1] = {};
+      if (previous.title !== message.title) updates.title = message.title;
+      if (previous.description !== message.description) updates.description = message.description;
+      const previousType: string = previous.tone ?? "accent";
+      const nextType: string = message.tone ?? "accent";
+      if (previousType !== nextType) updates.type = nextType;
+      if (previous.timeout !== message.timeout) updates.timeout = message.timeout;
+      if (previous.priority !== message.priority) updates.priority = message.priority;
+      if (previous.action?.label !== message.action?.label || previous.action?.disabled !== message.action?.disabled) {
+        updates.actionProps = actionProps(actions, id);
+      }
+      writer.update(id, updates);
+      sent.current.set(id, message);
     }
     for (const id of [...active.current]) {
       if (next.has(id)) continue;
-      close(id);
+      writer.close(id);
       active.current.delete(id);
+      sent.current.delete(id);
     }
-    active.current = next;
-  }, [signature]);
+    for (const id of [...dismissed.current.keys()]) {
+      if (!next.has(id)) dismissed.current.delete(id);
+    }
+  }, [signature, writer]);
 
   useEffect(() => () => {
-    for (const id of [...active.current]) toastManager.close(id);
+    for (const id of [...active.current]) writer.close(id);
     active.current.clear();
-  }, []);
+    sent.current.clear();
+    dismissed.current.clear();
+  }, [writer]);
 }
 
 export function useToastMessage(message: ToastMessage | null): void {
   useToastMessages(message ? [message] : []);
 }
 
-export function usePersistentErrorToast(title: string, description: string | null, action?: ToastAction): void {
+export function usePersistentErrorToast(title: string, description: string | null): void {
   const id: string = useId();
-  useToastMessage(description ? { id, title, description, tone: "danger", timeout: 0, action } : null);
+  useToastMessage(description ? { id, title, description, tone: "danger", timeout: 0 } : null);
 }

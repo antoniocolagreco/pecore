@@ -206,6 +206,10 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
   const info = jobState(job);
   const graph = <Graph snapshot={recipe.data} error={recipe.error} runs={nodeRuns} selection={selection} onSelect={setSelection} />;
   useToastMessage(mergeStatus ? { id: `job-merge:${job.id}`, title: "Merge check", description: mergeStatus, tone: "accent" } : null);
+  useToastMessage(merge.error ? {
+    id: `job-merge-error:${job.id}`, title: "Could not check the merge",
+    description: merge.error, tone: "danger", timeout: 0,
+  } : null);
   useToastMessage(baseChanged ? {
     id: `job-base:${job.id}`, title: "Base changed",
     description: `Base changed to ${job.base ?? job.target} on ${job.target}.`, tone: "accent", timeout: 0,
@@ -233,7 +237,6 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
         {job.mergedAt !== null && <Badge tone="success">Merged</Badge>}
       </Inline>
       <ErrorText error={error} />
-      <ErrorText error={merge.error} />
       <ErrorText error={whyError} />
       {isFinal(job) && <Result detail={detail} definitions={recipe.data} />}
       <Split aside={selected && <NodeRunDetail key={selected.id} detail={detail} run={selected} nodeName={selectedNodeName ?? selected.node}

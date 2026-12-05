@@ -2,26 +2,55 @@ import { cloneElement, useId } from "react";
 import type { CSSProperties, ReactElement, ReactNode, Ref } from "react";
 import { errorMessage } from "@pecore/agents/error-message";
 import s from "./feedback.module.css";
-import { AlertIcon, CheckCircleIcon } from "./icons";
+import { AlertIcon, CheckCircleIcon, InfoIcon } from "./icons";
 import type { IconSize } from "./icons";
 
 export type Tone = "neutral" | "accent" | "success" | "warning" | "danger";
 
-export function ErrorText({ error }: { error: string | Error | readonly string[] | null | undefined }) {
-  if (!error) return null;
-  let messages: string[];
-  if (typeof error === "string") messages = [errorMessage(error)];
-  else if (error instanceof Error) messages = [errorMessage(error.message)];
-  else {
-    if (error.length === 0) return null;
-    messages = error.map((message) => errorMessage(message));
+function messageOf(error: unknown): string {
+  if (typeof error === "string") return errorMessage(error);
+  if (error instanceof Error) return errorMessage(error.message);
+  if (error !== null && typeof error === "object" && "message" in error && typeof error.message === "string") {
+    return errorMessage(error.message);
   }
+  return errorMessage(String(error));
+}
+
+export function ErrorText({ error }: { error: unknown }) {
+  if (!error) return null;
+  const messages: string[] = Array.isArray(error)
+    ? error.map(messageOf)
+    : [messageOf(error)];
+  if (messages.length === 0) return null;
   return (
     <div className={s.error} role="alert">
       <AlertIcon />
       <div className={s.errorText}>
         {messages.map((message, index) => <div key={index}>{message}</div>)}
       </div>
+    </div>
+  );
+}
+
+const noticeIcons: Record<Tone, ReactNode> = {
+  neutral: <InfoIcon />,
+  accent: <InfoIcon />,
+  success: <CheckCircleIcon />,
+  warning: <AlertIcon />,
+  danger: <AlertIcon />,
+};
+
+export function Notice({ tone = "accent", title, action, children }: {
+  tone?: Tone; title?: ReactNode; action?: ReactNode; children?: ReactNode;
+}) {
+  return (
+    <div className={`${s.notice} ${s[tone]}`} role={tone === "danger" ? "alert" : "status"}>
+      {noticeIcons[tone]}
+      <div className={s.noticeBody}>
+        {title && <span className={s.noticeTitle}>{title}</span>}
+        {children && <div className={s.noticeText}>{children}</div>}
+      </div>
+      {action && <div className={s.noticeAction}>{action}</div>}
     </div>
   );
 }

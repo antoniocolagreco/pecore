@@ -520,11 +520,13 @@ export function Settings() {
             <ErrorText error={check.error ?? status.error} />
             {(!!checks?.length || status.data) && <ItemList label="Checks">
               {checks?.map((item) => <Item key={item.tool} leading={<StatusIcon ok={item.ok} />}
-                title={<>{item.tool}{item.version && " " + item.version}</>} detail={item.ok ? "Ready" : item.problem ?? "Check failed"}
-                actions={item.setting && connected && <Link to={settingUrl(item.setting)}>Open setting</Link>} />)}
+                title={<>{item.tool}{item.version && " " + item.version}</>} detail={item.ok ? "Ready" : undefined}
+                actions={item.setting && connected && <Link to={settingUrl(item.setting)}>Open setting</Link>}>
+                {!item.ok && <ErrorText error={item.problem ?? "Check failed."} />}
+              </Item>)}
               {status.data?.homeFindings.length === 0 && <Item leading={<StatusIcon ok />} title="Data folder" detail={`Only you can read your ${appName} data folder.`} />}
               {status.data?.homeFindings.map((finding) => <Item key={finding.path} leading={<StatusIcon ok={false} />}
-                title={`${finding.path} can be read by other users.`} detail="Any other user can read this path.">
+                title={`${finding.path} can be read by other users.`}>
                 <CodeBlock>{finding.fix.join(" ")}</CodeBlock>
               </Item>)}
             </ItemList>}

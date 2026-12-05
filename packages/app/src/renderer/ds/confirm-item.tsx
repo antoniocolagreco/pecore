@@ -5,7 +5,7 @@ import type { CodeReviewArtifact, QueueItemView } from "@pecore/schemas";
 import { Button } from "./button";
 import { CodeSnapshot } from "./code-snapshot";
 import { CodeBlock, Details, Item, ItemList } from "./data";
-import { EmptyState, ErrorText } from "./feedback";
+import { EmptyState, ErrorText, Notice } from "./feedback";
 import { FieldGroup, TextArea } from "./field";
 import { Inline, Stack } from "./layout";
 import { Dialog } from "./overlay";
@@ -91,7 +91,7 @@ function Subject({ item, connected, onComment, renderArtifact }: { item: QueueIt
     case "outbound":
       return (
         <>
-          <Text tone="warning">The Project Manager wants to post this on ticket {String(subject.ticketId)} of {item.projectId}. Nothing is posted until you choose post.</Text>
+          <Notice tone="warning">The Project Manager wants to post this on ticket {String(subject.ticketId)} of {item.projectId}. Nothing is posted until you choose post.</Notice>
           <Snapshot value={subject.text} />
         </>
       );

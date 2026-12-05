@@ -34,6 +34,10 @@ export function Factory() {
     action: { label: "Play interrupted jobs", onClick: () => void play.run(), disabled: !connected || play.busy },
   } : null;
   useToastMessage(interruptedToast);
+  useToastMessage(play.error ? {
+    id: "factory-play-error", title: "Could not play interrupted jobs",
+    description: play.error, tone: "danger", timeout: 0,
+  } : null);
   const counters: { label: string; value: string | number | undefined; to: string }[] = [
     { label: "Notifications", value: status.data?.notifications, to: "/notifications" },
     ...labels.map((label) => ({ label, value: jobs.data && !jobs.loading ? visible.filter((job) => jobState(job).label === label).length : undefined, to: `/jobs?${new URLSearchParams({ label })}` })),
@@ -53,7 +57,6 @@ export function Factory() {
       </Stats>
       <ErrorText error={status.error} />
       <ErrorText error={jobs.error} />
-      <ErrorText error={play.error} />
       <JobTable jobs={visible.filter((job) => !isFinal(job))} factory loading={jobs.loading} />
     </Page>
   );

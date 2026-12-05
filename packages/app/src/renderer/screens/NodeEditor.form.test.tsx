@@ -248,7 +248,7 @@ it("adds and removes result rows", async () => {
   expect(Node.parse(JSON.parse(saved!))).toMatchObject({ outcomes: ["failure", "result"] });
 });
 
-it("shows one alert when two results get the same name", async () => {
+it("shows one inline error when two results get the same name", async () => {
   const node = { ...poll, outcomes: ["success", "failure"] };
   stubNode(node);
   const user = renderNode("poll");
@@ -307,7 +307,7 @@ it.each(namedResults)("normalises an invalid $kind result name while typing", as
   expect(screen.queryByText(/outcomes\.\d+:/)).toBeNull();
 });
 
-it("shows a Human review output problem once in the results box alert", async () => {
+it("shows a Human review output problem once in the results box error", async () => {
   stubNode({ ...humanReview, outputs: { approved: "spec" } });
   renderNode("human-review");
   const results = await rowList("Results");
@@ -319,7 +319,7 @@ it("shows a Human review output problem once in the results box alert", async ()
   expect(screen.queryByText(/outputs\.approved:/)).toBeNull();
 });
 
-it("shows an invalid Human review result once in the results box alert", async () => {
+it("shows an invalid Human review result once in the results box error", async () => {
   const node = { ...humanReview, outcomes: ["Bad Name", "changes_requested", "rejected"] };
   stubNode(node);
   renderNode("human-review");

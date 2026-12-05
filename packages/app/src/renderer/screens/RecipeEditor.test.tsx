@@ -7,7 +7,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "@xyflow/react";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
-import { TooltipProvider } from "../ds/overlay";
+import { ToastProvider, ToastViewport, TooltipProvider } from "../ds/overlay";
 import { RecipeEditor } from "./RecipeEditor";
 import { recipeEnd, recipeStart } from "./recipeLayout";
 import type { RecipeLink } from "./recipeLayout";
@@ -36,6 +36,10 @@ vi.mock("./RecipeGraph", () => ({
   </>,
 }));
 
+function EditorTestProviders({ children }: { children: ReactNode }) {
+  return <ToastProvider><ViewHistoryProvider>{children}</ViewHistoryProvider><ToastViewport /></ToastProvider>;
+}
+
 afterEach(cleanup);
 
 it("keeps the job request out of Reads from and Requires", async () => {
@@ -59,7 +63,7 @@ it("keeps the job request out of Reads from and Requires", async () => {
     { path: "/edit/recipe/*", element: <RecipeEditor /> },
     { path: "/edit/node/*", element: <h1>Node opened</h1> },
   ], { initialEntries: ["/edit/recipe/templates/recipes/request-review.json"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Inspect review" }));
   await user.click(screen.getByRole("combobox", { name: "Requires" }));
@@ -95,8 +99,13 @@ it("shows the validation sentence and lets the user clear the base-change step",
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/route.json"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
-  await screen.findByText(message);
+  render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
+  const toast: HTMLElement = await waitFor(() => {
+    const element = document.querySelector<HTMLElement>('[data-type="danger"][role]');
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  expect(within(toast).getByText(message)).toBeTruthy();
   expect(screen.queryByText(/nodes\.pr\.reads/)).toBeNull();
   const user = userEvent.setup();
   const setting: HTMLElement = screen.getByRole("combobox", { name: "Base-change step" });
@@ -108,6 +117,40 @@ it("shows the validation sentence and lets the user clear the base-change step",
   await user.click(save);
   const request: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
   expect(JSON.parse(request.body.content)).not.toHaveProperty("onBaseChanged");
+  await waitFor(() => expect(document.querySelector('[data-type="danger"][role]')).toBeNull());
+});
+
+it("shows every workflow issue in one persistent toast", async () => {
+  const recipe: RecipeInput = {
+    name: "route", description: "Change the base branch", start: "spec",
+    nodes: { spec: { use: "review-spec" }, pr: { use: "github-pr" }, ci: { use: "check-ci" } },
+  };
+  const first: string = "GitHub PR needs the spec from Review Spec.";
+  const second: string = "Check CI needs the pull request from Open PR.";
+  api.call.mockClear();
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "listDefinitions") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "v1" };
+    if (route === "getAgents") return { value: { agents: [] } };
+    if (route === "validateDefinition") return {
+      errors: [
+        { file: "route.json", path: "nodes.pr.reads", message: first },
+        { file: "route.json", path: "nodes.ci.reads", message: second },
+      ], warnings: [],
+    };
+    if (route === "saveDefinition") return { sha256: "v2" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/route.json"] });
+  render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
+  const toast: HTMLElement = await waitFor(() => {
+    const element = document.querySelector<HTMLElement>('[data-type="danger"][role]');
+    expect(element).toBeTruthy();
+    return element!;
+  });
+  const description: HTMLElement = within(toast).getByText(first, { exact: false });
+  expect(description.textContent).toContain(second);
+  expect(document.querySelectorAll('[data-type="danger"][role]')).toHaveLength(1);
 });
 
 it("uses one outcome selection per connection and asks for a job result only for a named path to End", async () => {
@@ -134,7 +177,7 @@ it("uses one outcome selection per connection and asks for a job result only for
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/review.json"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Connect read to End" }));
   await user.click(screen.getByRole("combobox", { name: "Outcome" }));
@@ -181,7 +224,7 @@ it("inherits, overrides and resets the template's session and saves the assigned
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/review.json"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Inspect review" }));
   const session: HTMLElement = await screen.findByRole("combobox", { name: "Agent session" });
@@ -223,7 +266,7 @@ it("keeps the outcome when reconnecting Start, steps and End, and saves deletion
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/review.json"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   await screen.findByText("Base-change step");
   await user.click(screen.getByRole("button", { name: "Reconnect failure to review" }));
@@ -273,7 +316,7 @@ it("shows the wait clock and tooltip on the recipe canvas only for nodes that wa
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/waits.json"] });
-  render(<TooltipProvider><RouterProvider router={router} /></TooltipProvider>, { wrapper: ViewHistoryProvider });
+  render(<TooltipProvider><RouterProvider router={router} /></TooltipProvider>, { wrapper: EditorTestProviders });
 
   const canvas: HTMLElement = await screen.findByTestId("recipe-canvas");
   const clock: HTMLElement = within(canvas).getByLabelText("Checks every 30 s, up to 30 min");
@@ -306,7 +349,7 @@ it("creates a recipe with a free-text name and a unique file name", async () => 
     { path: "/workflows/new", element: <RecipeEditor newTemplate /> },
     { path: "/edit/recipe/*", element: <h1>Recipe saved</h1> },
   ], { initialEntries: ["/workflows/new"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/recipes" } }));
@@ -326,7 +369,7 @@ it("creates a recipe with a free-text name and a unique file name", async () => 
 it("renames a saved recipe and keeps its file name", async () => {
   stubRecipes([], { name: "ship-it", description: "Deliver the change" });
   const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/ship-it.json"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
   expect(name.value).toBe("Ship It");

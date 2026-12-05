@@ -12,10 +12,10 @@ import { AccountRow, AccountStateBadge } from "../ds/account-row";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, Chip, Chips, RadioGroup, Switch } from "../ds/choice";
 import { Details, IndentedCell, ItemList, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
-import { Badge, Card, Count, EmptyState, ErrorText, Kbd, Progress, Skeleton, Spinner } from "../ds/feedback";
+import { Badge, Card, Count, EmptyState, ErrorText, Kbd, Notice, Progress, Skeleton, Spinner } from "../ds/feedback";
 import { FieldFrame, FieldLabel, PasswordField, ReadOnlyField, SearchField, TextArea, TextField } from "../ds/field";
 import { ArrowUpIcon, BellIcon, BookIcon, BoxIcon, ChatIcon, FolderIcon, InboxIcon, LinkIcon, MonitorIcon, MoonIcon, MoreIcon, PauseIcon, PlayIcon, PlusIcon, RefreshIcon, SparkIcon, StopIcon, SunIcon, TrashIcon } from "../ds/icons";
-import { Dialog, Menu, ToastViewport, Tooltip, usePersistentErrorToast, useToasts } from "../ds/overlay";
+import { Dialog, Menu, ToastViewport, Tooltip, usePersistentErrorToast, useToastMessage, useToasts } from "../ds/overlay";
 import { Combobox, IconSelect, MultiCombobox, Select } from "../ds/select";
 import { ColorPicker, NumberField, Segmented, Slider } from "../ds/values";
 import { QuotaWindows } from "../ds/quota";
@@ -462,7 +462,13 @@ function StickyColumnDemo() {
 function MoreComponents() {
   const toasts = useToasts();
   const [showSaveError, setShowSaveError] = useState(false);
+  const [validationRun, setValidationRun] = useState(0);
   usePersistentErrorToast("Settings not saved", showSaveError ? "table settings has 9 columns but 8 values were supplied" : null);
+  useToastMessage(validationRun > 0 ? {
+    id: "showcase-validation", title: "Workflow issue",
+    description: `Run ${validationRun}: GitHub PR needs the spec from Review Spec.`,
+    tone: "warning", timeout: 0,
+  } : null);
   const [dialog, setDialog] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -573,7 +579,30 @@ function MoreComponents() {
           <QuotaWindows windows={[]} />
         </Example>
         <Example caption="Inline error">
-          <ErrorText error="The job could not start." />
+          <div className={g.stack}>
+            <ErrorText error="The job could not start." />
+            <ErrorText error={["The job could not start.", "The workflow has no start node."]} />
+          </div>
+        </Example>
+        <Example caption="Inline notices">
+          <div className={g.stack}>
+            <Notice tone="accent" title="Accounts were checked">Claude Code and Codex are working.</Notice>
+            <Notice tone="success">PE/CORE set up Claude Code and Codex: 8 profiles added.</Notice>
+            <Notice tone="warning" title="Log in to github.com" action={<Button size="sm" variant="primary">Log in</Button>}>
+              The project's Git host has no login yet.
+            </Notice>
+            <Notice tone="danger" title="Codex is logged out">Jobs that use it wait until you log in again.</Notice>
+          </div>
+        </Example>
+        <Example caption="Text tones">
+          <div className={g.stack}>
+            <Text tone="accent">Running</Text>
+            <Text tone="success">Succeeded</Text>
+            <Text tone="warning">Waiting for you</Text>
+            <Text tone="danger">Failed</Text>
+            <Text tone="neutral">Rejected</Text>
+            <Text tone="muted">Muted</Text>
+          </div>
         </Example>
       </Section>
 
@@ -658,6 +687,13 @@ function MoreComponents() {
             >
               Persistent error
             </Button>
+            <Button
+              onClick={() => toasts.add({ title: "Item resolved", description: "Nothing else waits for you.", type: "neutral" })}
+            >
+              Neutral toast
+            </Button>
+            <Button onClick={() => setValidationRun((run) => run + 1)}>Update the same toast</Button>
+            {validationRun > 0 && <Button variant="ghost" onClick={() => setValidationRun(0)}>Clear validation toast</Button>}
           </div>
         </Example>
         <Example caption="Settings save error">

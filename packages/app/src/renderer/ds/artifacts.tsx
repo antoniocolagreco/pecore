@@ -7,7 +7,7 @@ import { useViewState } from "../components/useViewState";
 import { Button } from "./button";
 import { CodeBlock, TextTable } from "./data";
 import { DiffView } from "./diff";
-import { EmptyState, ErrorText } from "./feedback";
+import { EmptyState, Notice } from "./feedback";
 import { Inline, Stack } from "./layout";
 import { BulletList, Text } from "./text";
 
@@ -113,7 +113,7 @@ export function PullRequestLink({ url, linked = true }: { url: string; linked?: 
 }
 
 export function ArtifactChanged() {
-  return <ErrorText error="This artifact differs from the version recorded for this item." />;
+  return <Notice tone="warning">This artifact differs from the version recorded for this item.</Notice>;
 }
 
 export function ArtifactStack({ children }: { children: ReactNode }) {

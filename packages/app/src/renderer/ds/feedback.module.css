@@ -126,6 +126,43 @@
   overflow-wrap: anywhere;
 }
 
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--tone);
+  font-size: var(--text-size);
+}
+
+.notice > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.noticeBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.noticeTitle {
+  color: var(--tone);
+  font-weight: 600;
+}
+
+.noticeText {
+  color: var(--text-2);
+}
+
+.noticeAction {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+}
+
 .empty {
   display: flex;
   flex-direction: column;

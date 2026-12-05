@@ -484,7 +484,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
            </EditorInspector>
         </EditorWorkspace>
       </> : <ErrorText error="Unable to read the workflow definition." />}
-      <DefinitionToasts errors={file.errors} showPath={false} title="Workflow issue" />
+      <DefinitionToasts id={`workflow-errors:${path}`} errors={file.errors} showPath={false} title="Workflow issue" />
     </EditorCanvasPanel>}
     <Dialog open={!!connection} onOpenChange={(open) => { if (!open) setConnection(undefined); }} title={connection?.reconnect ? "Reconnect nodes" : "Connect nodes"}
       description={connection && `${graphTitle(connection.from)} → ${graphTitle(connection.to)}`}

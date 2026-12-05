@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import s from "./text.module.css";
 
-export function Text({ tone, size, weight, mono, truncate, children }: {
-  tone?: "muted" | "faint" | "warning"; size?: "sm" | "md" | "lg"; weight?: "medium" | "strong"; mono?: boolean; truncate?: boolean; children: ReactNode;
+export function Text({ tone, size, weight, mono, truncate, role, children }: {
+  tone?: "muted" | "faint" | "neutral" | "accent" | "success" | "warning" | "danger"; size?: "sm" | "md" | "lg"; weight?: "medium" | "strong"; mono?: boolean; truncate?: boolean; role?: "status"; children: ReactNode;
 }) {
   const className: string = [s.text, tone && s[tone], size && s[size], weight && s[weight], mono && s.mono, truncate && s.truncate].filter(Boolean).join(" ");
-  return <span className={className}>{children}</span>;
+  return <span className={className} role={role}>{children}</span>;
 }
 
 export function BulletList({ label, children }: { label?: string; children: ReactNode }) {

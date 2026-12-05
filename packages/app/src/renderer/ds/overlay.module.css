@@ -294,7 +294,9 @@
 }
 
 .toast[data-limited] {
+  visibility: hidden;
   opacity: 0;
+  pointer-events: none;
 }
 
 .toast::after {
@@ -380,32 +382,10 @@
   overflow-wrap: anywhere;
 }
 
-.toastAction {
+.toastActionSlot {
+  display: flex;
   flex: none;
   align-self: center;
-  min-height: var(--control-h-sm);
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: var(--fill);
-  color: var(--text);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.toastAction:hover {
-  background: var(--fill-strong);
-}
-
-.toastAction:focus-visible {
-  outline: 0;
-  box-shadow: 0 0 0 3px var(--ring);
-}
-
-.toastAction:disabled {
-  color: var(--text-3);
-  cursor: default;
 }
 
 .toastClose {

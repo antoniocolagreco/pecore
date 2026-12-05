@@ -265,7 +265,7 @@ export function ChatConfirmation({ title, rows, status, pending, disabled, busy,
       <Details label={`${title} details`}>
         {rows.map(({ label, value }) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}
       </Details>
-      {status && <Text tone={statusTone(status) === "warning" || statusTone(status) === "danger" ? "warning" : "muted"}>{status}</Text>}
+      {status && <Text role="status" tone={statusTone(status)}>{status}</Text>}
       {error && <ErrorText error={error} />}
       {children}
       {pending && <div className={s.confirmationActions}>
