@@ -18,6 +18,15 @@ const opencodeConnector = fileURLToPath(new URL("../../../app/resources/connecto
 const shippedProject = join(shippedTemplates, "..", "test-project");
 const generatedSampleEntries = new Set(["node_modules", "target", "coverage", "dist", ".pytest_cache", "__pycache__", ".ruff_cache", ".mypy_cache", ".venv", ".biome", ".eslintcache"]);
 
+function providerList(ids: string[]): Record<string, unknown> {
+  return {
+    command: ["/bin/sh", "-c", `printf '%s\\n' '${JSON.stringify(ids.map((id) => ({ id, name: id })))}'`],
+    path: null,
+    defaultPath: null,
+    pattern: null,
+  };
+}
+
 const init = [{ expect: "initialize" }, { send: { jsonrpc: "2.0", id: "$id", result: { protocolVersion: 1, agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} } } } } }];
 const session = [{ expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "S1" } } }];
 const prompt = { expect: "session/prompt" };
@@ -635,7 +644,7 @@ describe("node tests", { timeout: 15_000 }, () => {
 
   it("starts an OpenCode agent with the shipped connector and the model from the Default Agent card", async () => {
     const model: string = "opencode-go/deepseek-v4.1-flash";
-    const connector = JSON.parse(await readFile(opencodeConnector, "utf8")) as Record<string, unknown>;
+    const connector = { ...(JSON.parse(await readFile(opencodeConnector, "utf8")) as Record<string, unknown>), providers: providerList(["opencode-go"]) };
     const setConfig = (id: string, value: string): object[] => [
       { expect: "session/set_config_option" },
       { send: { jsonrpc: "2.0", id: "$id", result: { configOptions: [{ id, currentValue: value }] } } },
@@ -676,7 +685,7 @@ describe("node tests", { timeout: 15_000 }, () => {
 
   it("fails an Agent node test when the account does not offer the card's model", async () => {
     const model: string = "opencode-go/deepseek-v4.1-flash";
-    const connector = JSON.parse(await readFile(opencodeConnector, "utf8")) as Record<string, unknown>;
+    const connector = { ...(JSON.parse(await readFile(opencodeConnector, "utf8")) as Record<string, unknown>), providers: providerList(["opencode-go"]) };
     const { call, close } = await setup(true, {
       model,
       models: ["opencode/deepseek-v4.1-flash-free"],

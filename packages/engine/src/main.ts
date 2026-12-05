@@ -6,14 +6,15 @@ import { join } from "node:path";
 import { definitionOperations } from "./api/routes/definitions";
 import { globalFileHandlers } from "./api/routes/settings";
 import { appName, assistantAgentId, BuiltInHarness, ChatForm, CommitAuthor, defaultAgentId, ForgeDiscovery, forgeForHost, forgeHost, forgeServices, freeProjectManager, Hue, maxJobLimit, nextForgeAccountId, projectManagerClash, projectManagers, TrackerDiscovery, withForgeHosts, accountEnabled } from "@pecore/schemas";
-import { connectedProvidersResult, offeredModels, readQuota, satisfies } from "@pecore/agents";
+import { readQuota, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
-import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, PendingQuestionView, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, UsageAccount, UsageHarness, UsageView, WhyView } from "@pecore/schemas";
+import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, HarnessStatus, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, PendingQuestionView, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, UsageAccount, UsageHarness, UsageView, WhyView } from "@pecore/schemas";
 import type { AccountDiscovery } from "@pecore/schemas";
 import { HttpError } from "./api/server";
 import type { CompleteProjectImportBody, ExportProjectBody, ExportProjectResult, ImportProjectBody, ImportProjectPreview, ImportProjectResult } from "@pecore/schemas";
 import { AgentServices, spawnFor } from "./accounts/agents";
 import type { AgentPaths, LoginInfo } from "./accounts/agents";
+import { availableOptions } from "./accounts/model-availability";
 import { UsageService, usageHarnessesFrom } from "./accounts/usage";
 import { atlassianSite, checkTrackerBridge, hasTrackerTokens, setMcpHome, TrackerMcpAuthError, TrackerMcpUnavailableError, trackerIdentity } from "./accounts/atlassian";
 import { activeJiraAccount } from "./accounts/jira";
@@ -94,8 +95,10 @@ export class Engine extends EventEmitter {
   private shuttingDown: boolean = false;
   private ready: boolean = false;
   private readonly options = new Map<string, Promise<AccountOptions | null>>();
-  private readonly optionCompleteness = new Map<string, boolean>();
+  private readonly optionStates = new Map<string, { options: AccountOptions; sequence: number }>();
+  private optionSequence: number = 0;
   private startupReads: Promise<void> = Promise.resolve();
+  private modelReads: Promise<void> = Promise.resolve();
   private runtimeDetection: Promise<void> = Promise.resolve();
   setupDone: Promise<void> = Promise.resolve();
   private modelSetupDone: Promise<void> = Promise.resolve();
@@ -213,20 +216,22 @@ export class Engine extends EventEmitter {
     if (this.opts.checkLogins !== false) {
       const loginChecks: Promise<void> = this.agents ? this.modelSetupDone.then(() => this.checkAllLogins()) : Promise.resolve();
       const accountChecks: Promise<void> = toolSetup.then(() => this.checkToolAccounts());
-      this.startupReads = Promise.all([loginChecks, accountChecks]).then(() => {
+      const modelReads: Promise<void> = loginChecks.then(async () => {
+        if (this.shuttingDown || !this.agents) return;
+        const reads: Promise<unknown>[] = this.accounts.accounts.filter(({ kind }) => kind === "model").map(({ id }) => this.accountOptions(id));
+        const chats: (ChatAgent | undefined)[] = [this.chatAgent(), ...Array.from(this.projects.keys(), (id) => this.chatAgent(id))];
+        for (const { model } of [...this.agentCatalog().agents, ...chats.filter((agent) => agent !== undefined)]) {
+          if (model) reads.push(this.accountOptions(model.account, model.model));
+        }
+        await Promise.allSettled(reads);
+        this.configurationChanged("accounts");
+      }).catch((error: unknown) => console.error("model reads:", error));
+      this.modelReads = modelReads;
+      this.startupReads = Promise.all([modelReads, accountChecks]).then(() => {
         if (!this.agents) return;
         this.configurationChanged("accounts");
         this.emit("logins");
-      }).catch((error: unknown) => console.error("login check:", error))
-        .then(async () => {
-          if (this.shuttingDown || !this.agents) return;
-          const reads: Promise<unknown>[] = this.accounts.accounts.filter(({ kind }) => kind === "model").map(({ id }) => this.accountOptions(id));
-          const chats: (ChatAgent | undefined)[] = [this.chatAgent(), ...Array.from(this.projects.keys(), (id) => this.chatAgent(id))];
-          for (const { model } of [...this.agentCatalog().agents, ...chats.filter((agent) => agent !== undefined)]) {
-            if (model) reads.push(this.accountOptions(model.account, model.model));
-          }
-          await Promise.allSettled(reads);
-        });
+      }).catch((error: unknown) => console.error("login check:", error));
     }
   }
 
@@ -446,14 +451,14 @@ export class Engine extends EventEmitter {
     const logins: LoginView[] = await this.loginViews().catch(() => []);
     const enabled: Set<string> = new Set(this.accounts.accounts.filter(accountEnabled).map(({ id }) => id));
     const working: LoginView[] = logins.filter((login) => {
-      if (!enabled.has(login.account)) return false;
+      if (!enabled.has(login.account) || login.status.state !== "ready") return false;
       const harness: SetupView["harnesses"][number] | undefined = this.setupHarnesses.find((item) => item.connector === login.connector);
-      if (!harness) return login.state === "logged_in";
-      if (login.loginCheck === "models") return login.state === "logged_in" && harness.loggedIn;
+      if (!harness || login.loginCheck === "models") return true;
       const range: string | undefined = this.agents?.connector(login.connector)?.harness.versionRange;
-      return login.state === "logged_in" && harness.version !== null && range !== undefined && satisfies(harness.version, range);
+      return harness.version !== null && range !== undefined && satisfies(harness.version, range);
     });
-    return { harnesses: this.setupHarnesses, workingAccounts: [...new Set(working.map((login) => login.account))].sort() };
+    const accountStatuses: Record<string, HarnessStatus> = Object.fromEntries(logins.map((login) => [login.account, login.status]));
+    return { harnesses: this.setupHarnesses, workingAccounts: [...new Set(working.map((login) => login.account))].sort(), accountStatuses };
   }
 
   private async usageHarnesses(): Promise<UsageHarness[]> {
@@ -550,6 +555,19 @@ export class Engine extends EventEmitter {
     this.profiles = value.profiles;
     this.tiers = value.tiers;
     for (const id of this.checkStates.keys()) if (!value.accounts.accounts.some((account) => account.id === id)) this.checkStates.delete(id);
+    const available = new Set(value.accounts.accounts.filter((account) => account.kind === "model" && accountEnabled(account)).map((account) => account.id));
+    for (const id of [...this.optionStates.keys()]) if (!available.has(id)) this.optionStates.delete(id);
+    for (const key of [...this.options.keys()]) if (!available.has(key.split("\n")[0]!)) this.options.delete(key);
+  }
+
+  private harnessStatus(l: LoginInfo): HarnessStatus {
+    const state = l.state;
+    if (state.state === "logged_out") return { state: "not_ready", reason: "logged_out" };
+    const options: AccountOptions | undefined = this.optionStates.get(l.account)?.options;
+    if (options) return options.models.length ? { state: "ready" } : { state: "no_models" };
+    if (state.state === "unchecked") return { state: "not_ready", reason: "unchecked" };
+    if (state.state === "unknown") return { state: "not_ready", reason: state.failure ?? "unknown" };
+    return { state: "not_ready", reason: "error" };
   }
 
   private loginView(l: LoginInfo): LoginView {
@@ -561,6 +579,7 @@ export class Engine extends EventEmitter {
       defaultDir: l.defaultDir,
       loginCheck: this.agents?.connector(l.connector)?.loginCheck.kind ?? "identity",
       state: s.state,
+      status: this.harnessStatus(l),
       email: s.state === "logged_in" && s.email ? s.email : null,
       plan: s.state === "logged_in" ? (s.plan ?? null) : null,
       ...("providers" in s ? { providers: s.providers ?? [] } : {}),
@@ -580,6 +599,7 @@ export class Engine extends EventEmitter {
   }
 
   async loginViews(): Promise<LoginView[]> {
+    await this.modelReads;
     return ((await this.agents?.logins()) ?? []).map((l) => this.loginView(l));
   }
 
@@ -624,13 +644,16 @@ export class Engine extends EventEmitter {
   }
 
   private async finishHarnessLogin(login: LoginInfo): Promise<string> {
+    let state: LoginState;
     try {
-      return this.loginView({ ...login, state: await this.checkLoginInfo(login) }).state;
+      state = await this.checkLoginInfo(login);
     } finally {
       await this.modelSetupDone;
       const provider = BuiltInHarness.safeParse(login.connector);
       if (provider.success) await this.setupModels([provider.data]);
     }
+    if (state.state !== "logged_out" && this.loginEnabled(login)) await this.accountOptions(login.account, null, true).catch(() => null);
+    return this.loginView({ ...login, state }).state;
   }
 
   sendLoginCode(id: string, code: string): void {
@@ -646,6 +669,7 @@ export class Engine extends EventEmitter {
     const account = this.accounts.accounts.find((entry) => entry.id === l.account);
     if (account && !accountEnabled(account)) return this.loginView(l);
     const state = await this.checkLoginInfo(l);
+    if (state.state !== "logged_out" && this.loginEnabled(l)) await this.accountOptions(l.account, null, true).catch(() => null);
     const provider = BuiltInHarness.safeParse(l.connector);
     if (provider.success) this.setupHarnesses = this.setupHarnesses.map((harness) => harness.connector === l.connector ? { ...harness, loggedIn: state.state === "logged_in" } : harness);
     this.configurationChanged("accounts");
@@ -750,6 +774,7 @@ export class Engine extends EventEmitter {
     }
     const states = [];
     for (const l of ((await this.agents?.logins()) ?? []).filter((x) => x.account === a.id)) states.push((await this.checkLoginInfo(l)).state);
+    if (states.length > 0 && !states.includes("logged_out")) await this.accountOptions(a.id, null, true).catch(() => null);
     return states.includes("logged_out") ? "logged_out" : states.length > 0 && states.every((s) => s === "logged_in") ? "logged_in" : "unknown";
   }
 
@@ -946,9 +971,8 @@ export class Engine extends EventEmitter {
     if (!accountEnabled(this.account(id))) return null;
     if (refresh) {
       for (const key of [...this.options.keys()]) if (key === id || key.startsWith(id + "\n")) this.options.delete(key);
-      this.optionCompleteness.delete(id);
     }
-    const account: AccountOptions | null = await this.keptOptions(id, () => this.readAccountOptions(id));
+    const account: AccountOptions | null = await this.readOptions(id);
     if (!account || model === null) return account;
     return this.keptOptions(id + "\n" + model, async () => {
       const efforts: string[] | null = await this.readModelEfforts(id, model, account.models);
@@ -957,13 +981,41 @@ export class Engine extends EventEmitter {
   }
 
   async cachedAccountOptions(id: string): Promise<AccountOptions | null> {
-    return this.options.get(id)?.catch(() => null) ?? null;
+    const account = this.account(id);
+    if (!account || !accountEnabled(account)) return null;
+    return this.optionStates.get(id)?.options ?? this.options.get(id)?.catch(() => null) ?? null;
   }
 
   async chatAccountOptions(id: string): Promise<{ options: AccountOptions | null; complete: boolean }> {
+    const account = this.account(id);
+    if (!account || !accountEnabled(account)) return { options: null, complete: false };
     let options: AccountOptions | null = await this.cachedAccountOptions(id);
-    if (!options && this.opts.checkLogins !== false) options = await this.accountOptions(id).catch(() => null);
-    return { options, complete: this.optionCompleteness.get(id) === true };
+    if (!options && this.opts.checkLogins !== false) {
+      await this.accountOptions(id).catch(() => null);
+      options = this.optionStates.get(id)?.options ?? null;
+    }
+    return { options, complete: this.optionStates.has(id) };
+  }
+
+  private async readOptions(id: string): Promise<AccountOptions | null> {
+    const reading = this.options.get(id);
+    if (reading) return reading;
+    const sequence: number = ++this.optionSequence;
+    let verified: boolean = false;
+    const next: Promise<AccountOptions | null> = this.readAccountOptions(id).then((options) => {
+      verified = options !== null;
+      const account = this.account(id);
+      if (options && account && accountEnabled(account)) {
+        const current = this.optionStates.get(id);
+        // A read may finish after a newer one; only a newer verified result replaces the state.
+        if (!current || sequence > current.sequence) this.optionStates.set(id, { options, sequence });
+      }
+      return this.optionStates.get(id)?.options ?? null;
+    }).catch(() => this.optionStates.get(id)?.options ?? null);
+    this.options.set(id, next);
+    const forget = (): void => { if (!verified && this.options.get(id) === next) this.options.delete(id); };
+    next.then(forget, forget);
+    return next;
   }
 
   private keptOptions(key: string, read: () => Promise<AccountOptions | null>): Promise<AccountOptions | null> {
@@ -982,14 +1034,8 @@ export class Engine extends EventEmitter {
       await this.agents!.ensureProbeDir(l);
       const options = await this.agents!.options(l, { allowUnknownIdentity: true }).catch(() => null);
       if (options) {
-        const providerModels: boolean = connector.loginCheck.kind === "models" && connector.loginCheck.source === "command" && connector.providers !== null;
-        const read = providerModels ? await connectedProvidersResult({ connector, login: l, spawn: spawnFor() }) : null;
-        const complete: boolean = !providerModels || read !== null;
-        const providers: string[] = read?.providers ?? [];
-        const models: string[] = providerModels && read !== null && providers.length > 0
-          ? offeredModels(options.models, providers) : options.models;
-        this.optionCompleteness.set(id, complete);
-        return { models, efforts: options.efforts, ...(options.names ? { names: options.names } : {}) };
+        const available = await availableOptions({ connector, login: l, spawn: spawnFor(), options }).catch(() => null);
+        if (available) return { models: available.models, efforts: available.efforts, ...(available.names ? { names: available.names } : {}) };
       }
     }
     return null;

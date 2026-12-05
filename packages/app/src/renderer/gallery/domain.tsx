@@ -163,7 +163,7 @@ export function Domain() {
       <Example caption="Agent fields">
         <Stack>
           <AgentSessionField value={session} disabled={false} onChange={setSession} />
-          <ModelPickerFields accounts={accounts} working={["claude", "codex"]} choice={choice} onChoice={setChoice} disabled={false}
+          <ModelPickerFields accounts={accounts} working={["claude"]} statuses={{ claude: { state: "ready" }, codex: { state: "no_models" } }} choice={choice} onChoice={setChoice} disabled={false}
             options={{ models: ["opus", "sonnet"], names: { opus: "Opus 5.5", sonnet: "Sonnet" } }}
             offered={{ efforts: ["low", "medium", "high"] }} loading={false} readingEfforts={false} refreshing={false} onRefresh={() => undefined} />
           <NodeCard icon={<SparkIcon size="md" />} title={agent.name} kind="agent" agent={agent} />

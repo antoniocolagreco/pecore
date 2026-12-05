@@ -6,7 +6,6 @@ import { Accounts } from "@pecore/schemas";
 import { fakeHarnesses } from "../../test/fake-harness";
 import { tempDir } from "../../test/tmp";
 import { appUser } from "../runners/process";
-import { offeredModels } from "@pecore/agents";
 import { AgentServices, spawnFor } from "./agents";
 import type { LoginInfo } from "./agents";
 
@@ -21,13 +20,6 @@ afterEach(() => {
 function services(home: string): AgentServices {
   return new AgentServices({ connectorsDir, adaptersDir: "/adapters", adapters: {} }, home, () => Accounts.parse({ accounts: [] }));
 }
-
-it("offers only the models whose provider the login has connected", () => {
-  const models: string[] = ["opencode/beam-free", "opencode-go/deepseek-v4.1-flash", "openai/gpt-6", "openrouter/qwen/qwen3-max"];
-  expect(offeredModels(models, ["OpenCode Go", "OpenRouter"])).toEqual(["opencode-go/deepseek-v4.1-flash", "openrouter/qwen/qwen3-max"]);
-  expect(offeredModels(models, ["opencode"])).toEqual(["opencode/beam-free"]);
-  expect(offeredModels(models, [])).toEqual([]);
-});
 
 it("passes the app user's XDG config home to login commands", async () => {
   process.env.XDG_CONFIG_HOME = "/tmp/pecore-xdg-home";
@@ -116,6 +108,7 @@ it("keeps connected providers on a login that lists no models", async () => {
     version: "2.4.0",
     email: null,
     defaultModel: "opencode/big-pickle",
+    cliModels: [],
     models: { "opencode/big-pickle": [] },
     authList: "opencode-go  OpenCode Go                 stored\nopenrouter  API key                      stored\n",
   });
@@ -132,7 +125,7 @@ it("keeps connected providers on a login that lists no models", async () => {
     state: { state: "unchecked" },
   };
   await mkdir(login.home, { recursive: true });
-  expect(await agents.check(login, { providers: true })).toEqual({ state: "unknown", providers: ["opencode-go", "openrouter"] });
+  expect(await agents.check(login, { providers: true })).toEqual({ state: "logged_in", email: "", models: [], providers: ["opencode-go", "openrouter"] });
 });
 
 it("merges the base environment into the spawned child", async () => {

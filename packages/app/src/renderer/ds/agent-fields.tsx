@@ -1,6 +1,6 @@
 import { AgentSession, accountEnabled, harnesses, harnessLogo, isLatestModel, modelLogo, modelName } from "@pecore/schemas";
 import type { ReactNode } from "react";
-import type { Account, ModelAccount } from "@pecore/schemas";
+import type { Account, HarnessStatus, ModelAccount } from "@pecore/schemas";
 import { AiLogo } from "./ai-logo";
 import { IconButton } from "./button";
 import { Spinner } from "./feedback";
@@ -38,9 +38,17 @@ export function harnessName(account: Account, all: Account[]): string {
   return all.filter((other) => other.kind === "model" && other.connector === account.connector).length > 1 ? `${name} · ${account.id}` : name;
 }
 
-export function ModelPickerFields({ accounts, working, choice, onChoice, disabled, options, offered, loading, readingEfforts, refreshing, onRefresh }: {
+function unavailableReason(account: ModelAccount, status: HarnessStatus | undefined): string {
+  if (!accountEnabled(account)) return "Unavailable";
+  if (status?.state === "no_models") return "No models";
+  if (status?.state === "not_ready") return status.reason === "logged_out" ? "Not logged in" : "Not ready";
+  return "Not checked";
+}
+
+export function ModelPickerFields({ accounts, working, statuses, choice, onChoice, disabled, options, offered, loading, readingEfforts, refreshing, onRefresh }: {
   accounts: ModelAccount[];
   working: string[];
+  statuses: Record<string, HarnessStatus>;
   choice: ModelChoice | null;
   onChoice(choice: ModelChoice | null): void;
   disabled: boolean;
@@ -74,7 +82,7 @@ export function ModelPickerFields({ accounts, working, choice, onChoice, disable
         const icon = <AiLogo logo={harnessLogo(item.connector)} />;
         return working.includes(item.id) && accountEnabled(item)
           ? { value: item.id, label: harnessName(item, accounts), icon }
-          : { value: item.id, label: `${harnessName(item, accounts)} · ${accountEnabled(item) ? "Not logged in" : "Unavailable"}`, icon, disabled: true };
+          : { value: item.id, label: `${harnessName(item, accounts)} · ${unavailableReason(item, statuses[item.id])}`, icon, disabled: true };
       })} />
     <FieldRow fields={1} action={<IconButton label="Read the models again" icon={<RefreshIcon />} disabled={disabled || !account || reading} onClick={onRefresh} />}>
       {reading
