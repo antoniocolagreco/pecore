@@ -31,9 +31,14 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       send({ id: message.id, error: { code: -32000, message: "Authentication required" } });
       return;
     }
+    if (process.env.FAKE_SESSION_ERROR) {
+      send({ id: message.id, error: { code: -32602, message: "Invalid params" } });
+      return;
+    }
     const models = (process.env.FAKE_MODELS ?? "").split(",").filter(Boolean);
     const names = JSON.parse(process.env.FAKE_MODEL_NAMES ?? "{}");
-    send({ id: message.id, result: { sessionId: "s1", configOptions: [{ id: "model", category: "model", currentValue: models[0], options: models.map((value) => ({ value, name: names[value] ?? value })) }] } });
+    const configOptions = [{ id: "model", category: "model", currentValue: models[0], options: models.map((value) => ({ value, name: names[value] ?? value })) }];
+    send({ id: message.id, result: { sessionId: "s1", ...(process.env.FAKE_NO_MODEL_OPTIONS ? {} : { configOptions }) } });
   } else {
     send({ id: message.id, error: { code: -32601, message: "not supported" } });
   }
@@ -101,6 +106,33 @@ describe("connector login checks", () => {
     const spawn = processSpawn({ FAKE_STATUS: JSON.stringify({ loggedIn: true, email: "ada@example.test" }) });
     expect(await checkLogin({ connector, login: { ...probe, defaultDir: false }, spawn })).toEqual({ state: "logged_in", email: "ada@example.test" });
     expect(existsSync(marker)).toBe(true);
+  });
+
+  it("identity: an empty model option is a verified empty list, while a session without model options is unavailable", async () => {
+    const probe = setup();
+    const connector = resolved({ command: probe.command, loginCheck: { kind: "identity" } });
+    expect(await listOptions({
+      connector,
+      login: probe,
+      spawn: processSpawn({ FAKE_ACCOUNT: "ada@example.test", FAKE_MODELS: "" }),
+      allowUnknownIdentity: true,
+    })).toEqual({ models: [], efforts: [], defaultModel: null });
+    expect(await listOptions({
+      connector,
+      login: probe,
+      spawn: processSpawn({ FAKE_ACCOUNT: "ada@example.test", FAKE_NO_MODEL_OPTIONS: "1" }),
+      allowUnknownIdentity: true,
+    })).toBeNull();
+  });
+
+  it("identity: a failed session is unknown with an error", async () => {
+    const probe = setup();
+    const connector = resolved({ command: probe.command, loginCheck: { kind: "identity" } });
+    expect(await checkLogin({
+      connector,
+      login: probe,
+      spawn: processSpawn({ FAKE_SESSION_ERROR: "1" }),
+    })).toEqual({ state: "unknown", failure: "error" });
   });
 
   it("starts one probe at a time for a login", async () => {

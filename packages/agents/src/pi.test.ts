@@ -66,7 +66,7 @@ describe("pi connector", () => {
       FAKE_AGENT_SCRIPT: script([...init, { expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", error: { code: -32602, message: "Invalid params" } } }]),
     });
     expect(await listOptions({ connector, login: probeLogin, spawn: failed, allowUnknownIdentity: true })).toBeNull();
-    expect(await checkLogin({ connector, login: probeLogin, spawn: failed })).toEqual({ state: "unknown", failure: "unknown" });
+    expect(await checkLogin({ connector, login: probeLogin, spawn: failed })).toEqual({ state: "unknown", failure: "error" });
 
     const unstartable: Spawn = async () => {
       throw new Error("could not start pi");

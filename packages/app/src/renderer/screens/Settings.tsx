@@ -8,12 +8,11 @@ import { call } from "../api/client";
 import { useAction, useAutoSave, useData } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
 import { ErrorText } from "../ds/feedback";
-import type { Tone } from "../ds/feedback";
 import { pageWidth } from "../ds/page";
 import { Page } from "../components/Page";
 import { scrollToSection } from "../components/usePageScroll";
 import { useViewState } from "../components/useViewState";
-import { AccountRow as AccountRowView, AccountStateBadge } from "../ds/account-row";
+import { AccountRow as AccountRowView, AccountStateBadge, HarnessStatusBadge } from "../ds/account-row";
 import { harnessName } from "../ds/agent-fields";
 import { AccountLoginOutput, HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
 import type { AccountLoginProgress } from "../ds/harness-login";
@@ -80,12 +79,6 @@ function forgeDetail(account: ForgeAccount, note?: string): ReactNode {
   return details([name, profile, codeCommitRegion(account.host), note]);
 }
 
-function harnessState(status: HarnessStatus): string {
-  if (status.state === "ready") return "logged_in";
-  if (status.state === "no_models") return "no_models";
-  return status.reason;
-}
-
 function loginDetail(login: LoginView, name: string, status: HarnessStatus): ReactNode {
   const parts: (string | null | undefined)[] = [];
   if (login.email) parts.push(login.email, login.plan);
@@ -116,11 +109,12 @@ function ComingSoonTools() {
   </ItemList>;
 }
 
-function AccountRow({ name, detail, state, stateTone, badge, actions, logo, muted, enabled, switchLabel, onEnabledChange, toggleDisabled, children }: {
-  name: string; detail?: ReactNode; state: string; stateTone?: Tone; badge?: ReactNode; actions: ReactNode; logo?: AiLogoName | null; muted?: boolean;
+function AccountRow({ name, detail, state, status, badge, actions, logo, muted, enabled, switchLabel, onEnabledChange, toggleDisabled, children }: {
+  name: string; detail?: ReactNode; state?: string; status?: HarnessStatus; badge?: ReactNode; actions: ReactNode; logo?: AiLogoName | null; muted?: boolean;
   enabled?: boolean; switchLabel?: string; onEnabledChange?(enabled: boolean): void; toggleDisabled?: boolean; children?: ReactNode;
 }) {
-  return <AccountRowView name={name} detail={detail} badges={<><AccountStateBadge state={state} tone={stateTone} />{badge}</>} actions={actions} logo={logo} muted={muted}
+  const stateBadge: ReactNode = status ? <HarnessStatusBadge status={status} /> : <AccountStateBadge state={state ?? null} />;
+  return <AccountRowView name={name} detail={detail} badges={<>{stateBadge}{badge}</>} actions={actions} logo={logo} muted={muted}
     enabled={enabled} switchLabel={switchLabel} onEnabledChange={onEnabledChange} toggleDisabled={toggleDisabled}>
     {children}
   </AccountRowView>;
@@ -132,8 +126,6 @@ function ModelLoginRow({ login, name, detail, checking, locked, enabled, switchL
 }) {
   const flow = useHarnessLogin(login.id, onStarted, () => onChecked());
   const status: HarnessStatus = login.status;
-  const state: string = harnessState(status);
-  const stateTone: Tone | undefined = status.state === "no_models" ? "warning" : status.state === "not_ready" ? "danger" : undefined;
   let action: ReactNode = null;
   if (enabled && !checking && status.state === "no_models") {
     action = <Button size="sm" disabled>No models available</Button>;
@@ -147,15 +139,15 @@ function ModelLoginRow({ login, name, detail, checking, locked, enabled, switchL
       {status.reason === "error" ? "Retry" : "Check again"}
     </Button>;
   }
-  return <AccountRow name={name} logo={harnessLogo(login.connector)} detail={detail} state={enabled ? state : "disabled"} stateTone={stateTone} muted={!enabled}
+  return <AccountRow name={name} logo={harnessLogo(login.connector)} detail={detail} state={enabled ? undefined : "disabled"} status={enabled ? status : undefined} muted={!enabled}
     enabled={enabled} switchLabel={switchLabel} onEnabledChange={onEnabledChange} toggleDisabled={toggleDisabled} actions={action}>
     <HarnessLogin flow={flow} state={login.state} running={login.running} disabled={locked} />
   </AccountRow>;
 }
 
-function MissingHarnessRow({ harness, detail, state, locked, canLogin, onChecked }: { harness: HarnessInfo; detail: string; state: string; locked: boolean; canLogin: boolean; onChecked(): void }) {
+function MissingHarnessRow({ harness, detail, state, status, locked, canLogin, onChecked }: { harness: HarnessInfo; detail: string; state: string; status?: HarnessStatus; locked: boolean; canLogin: boolean; onChecked(): void }) {
   const flow = useHarnessLogin(undefined, undefined, () => onChecked());
-  return <AccountRow name={harness.name} logo={harnessLogo(harness.id)} detail={detail} state={state} actions={
+  return <AccountRow name={harness.name} logo={harnessLogo(harness.id)} detail={detail} state={status ? undefined : state} status={status} actions={
     canLogin && <Button size="sm" disabled={locked || flow.busy || flow.active} onClick={() => flow.begin(harness.id, harness.name)}>Log in</Button>
   }>
     <HarnessLogin flow={flow} state={state} disabled={locked} />
@@ -334,11 +326,12 @@ function LoginControls({ id, title, description, actions, children, accounts, st
         const installed: boolean = state?.installed ?? false;
         const loggedIn: boolean = state?.loggedIn ?? false;
         const models: boolean = state?.loginCheck === "models";
-        const label: string = loading ? "unchecked" : !installed ? "not_installed" : models ? "no_models" : "logged_out";
+        const label: string = loading ? "unchecked" : !installed ? "not_installed" : "unknown";
+        const status: HarnessStatus | undefined = !loading && installed ? { state: "not_ready", reason: "unchecked" } : undefined;
         const detail: string = loading ? "Loading…" : !installed ? `Install ${harness.name}, then check again.`
           : models ? `Log in or set up a model provider in ${harness.name}, then check again.`
           : `Log in with ${harness.name}, then check again.`;
-        return <MissingHarnessRow key={`harness:${harness.id}`} harness={harness} detail={detail} state={label}
+        return <MissingHarnessRow key={`harness:${harness.id}`} harness={harness} detail={detail} state={label} status={status}
           locked={locked} canLogin={!loading && installed && !loggedIn} onChecked={() => { logins.reload(); setup.reload(); }} />;
       })}
       {extra?.map((row) => <AccountRow key={row.key} name={row.name} logo={row.logo} detail={row.detail} state={row.state} actions={row.actions}>

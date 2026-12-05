@@ -36,7 +36,6 @@ export async function listOptions(p: { connector: ResolvedConnector; login: Logi
     probe = null;
   }
   if (probe && !command && probe.state.state !== "logged_in" && !(p.allowUnknownIdentity && probe.state.state === "unknown")) return null;
-  const state = probe?.state;
   const options = probe?.options ?? [];
   const sessionModels = probe?.models ?? [];
   const defaultModel = probe?.defaultModel ?? null;
@@ -58,13 +57,10 @@ export async function listOptions(p: { connector: ResolvedConnector; login: Logi
       if (listed === null) return null;
       models = listed;
     }
-  } else if (check.kind === "models") {
-    if (!probe?.complete || !probe.modelsKnown) return null;
-    models = modelsFromSession(probe);
   } else {
-    models = values("model");
+    if (!probe?.complete || !probe.modelsKnown) return null;
+    models = check.kind === "models" ? modelsFromSession(probe) : values("model");
   }
-  if (check.kind === "models" && check.source === "session" && !state) return null;
   const efforts: string[] = values("thought_level");
   const defaultId: string | null = command
     ? (defaultModel && models.includes(defaultModel) ? defaultModel : models[0] ?? null)

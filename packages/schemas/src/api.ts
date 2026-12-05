@@ -614,7 +614,11 @@ const SetupHarness = z.object({
   loggedIn: z.boolean(),
   loginCheck: LoginCheckKind,
 });
-export const SetupView = z.object({ harnesses: z.array(SetupHarness), workingAccounts: z.array(z.string()) });
+export const SetupView = z.object({
+  harnesses: z.array(SetupHarness),
+  workingAccounts: z.array(z.string()),
+  accountStatuses: z.record(z.string(), HarnessStatus),
+});
 export type SetupView = z.infer<typeof SetupView>;
 
 const ListJobsQuery = z.object({ project: ProjectId.optional(), archived: z.enum(["true", "false"]).optional() });

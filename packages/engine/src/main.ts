@@ -457,7 +457,8 @@ export class Engine extends EventEmitter {
       const range: string | undefined = this.agents?.connector(login.connector)?.harness.versionRange;
       return harness.version !== null && range !== undefined && satisfies(harness.version, range);
     });
-    return { harnesses: this.setupHarnesses, workingAccounts: [...new Set(working.map((login) => login.account))].sort() };
+    const accountStatuses: Record<string, HarnessStatus> = Object.fromEntries(logins.map((login) => [login.account, login.status]));
+    return { harnesses: this.setupHarnesses, workingAccounts: [...new Set(working.map((login) => login.account))].sort(), accountStatuses };
   }
 
   private async usageHarnesses(): Promise<UsageHarness[]> {

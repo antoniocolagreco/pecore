@@ -1,10 +1,9 @@
-import type { AiLogo as AiLogoName } from "@pecore/schemas";
+import type { AiLogo as AiLogoName, HarnessStatus } from "@pecore/schemas";
 import type { ReactNode } from "react";
 import { AiLogo } from "./ai-logo";
 import { Switch } from "./choice";
 import { Avatar, Item } from "./data";
 import { Badge, StatusDot } from "./feedback";
-import type { Tone } from "./feedback";
 
 function initials(name: string): string {
   return name.split(/[\s·-]+/).filter(Boolean).slice(0, 2).map((word) => word[0]!.toUpperCase()).join("");
@@ -13,19 +12,24 @@ function initials(name: string): string {
 const stateText: Record<string, string> = {
   logged_out: "Logged out",
   not_installed: "Not installed",
-  no_models: "No models",
   error: "Error",
   unknown: "Unknown",
   coming_soon: "Coming soon",
 };
 
-export function AccountStateBadge({ state, tone }: { state: string | null; tone?: Tone }) {
+export function AccountStateBadge({ state }: { state: string | null }) {
   if (state === "disabled") return <Badge>Disabled</Badge>;
-  if (state === "unchecked" || state === "not_checked" || state === null) return <Badge tone={tone}>Not checked</Badge>;
+  if (state === "unchecked" || state === "not_checked" || state === null) return <Badge>Not checked</Badge>;
   if (state === "logged_in") return <StatusDot label="Logged in" />;
   const text: string = stateText[state] ?? state;
-  const resolved: Tone = tone ?? (state === "no_models" ? "warning" : state === "logged_out" || state === "error" ? "danger" : "neutral");
-  return <Badge tone={resolved} dot={resolved !== "neutral"}>{text}</Badge>;
+  if (state === "logged_out" || state === "error") return <Badge tone="danger" dot>{text}</Badge>;
+  return <Badge>{text}</Badge>;
+}
+
+export function HarnessStatusBadge({ status }: { status: HarnessStatus }) {
+  if (status.state === "ready") return <StatusDot label="Ready" />;
+  if (status.state === "no_models") return <Badge tone="warning" dot>No models</Badge>;
+  return <Badge tone="danger" dot>Not ready</Badge>;
 }
 
 export function AccountRow({ name, detail, badges, actions, logo, muted, enabled, switchLabel, onEnabledChange, toggleDisabled, children }: {

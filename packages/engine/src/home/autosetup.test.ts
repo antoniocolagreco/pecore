@@ -190,6 +190,11 @@ describe("auto-setup", () => {
         { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
       ],
       workingAccounts: ["claude-code", "codex", "opencode"],
+      accountStatuses: {
+        "claude-code": { state: "ready" },
+        codex: { state: "ready" },
+        opencode: { state: "ready" },
+      },
     });
     await app.close();
   });
@@ -447,6 +452,7 @@ describe("auto-setup", () => {
         { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
       ],
       workingAccounts: [],
+      accountStatuses: {},
     });
     await expect(app.call("startHarnessLogin", { params: { connector: "opencode" }, body: {} })).rejects.toMatchObject({ status: 404 });
 
@@ -468,6 +474,7 @@ describe("auto-setup", () => {
         { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
       ],
       workingAccounts: ["claude-code"],
+      accountStatuses: { "claude-code": { state: "ready" } },
     });
     await app.close();
   });

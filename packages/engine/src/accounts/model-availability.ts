@@ -1,7 +1,7 @@
 import { connectedProvidersResult, matchProviderModels } from "@pecore/agents";
 import type { Login, ModelOptions, ProvidersResult, ResolvedConnector, Spawn } from "@pecore/agents";
 
-export function filtersProviders(connector: ResolvedConnector): boolean {
+function filtersProviders(connector: ResolvedConnector): boolean {
   return connector.loginCheck.kind === "models" && connector.loginCheck.source === "command" && connector.providers !== null;
 }
 

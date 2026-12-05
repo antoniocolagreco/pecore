@@ -138,7 +138,7 @@ export type LoginState = { state: "logged_in"; email: string; plan?: string; mod
 type ConfigOption = { id: string; category?: string; currentValue?: unknown; options?: { value: string; name?: string }[] };
 type SessionOptions = { sessionId?: string; configOptions?: ConfigOption[]; models?: { availableModels?: unknown; currentModelId?: unknown } };
 type LoginProbeParams = { connector: ResolvedConnector; login: Login; spawn: Spawn };
-export type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean; complete: boolean; modelsKnown: boolean };
+export type SessionProbe = { state: LoginState; options: ConfigOption[]; models: string[]; defaultModel: string | null; modelAvailable: boolean; complete: boolean; modelsKnown: boolean; failed: boolean };
 
 export function probeSession(p: LoginProbeParams & { model?: string }): Promise<SessionProbe> {
   return withLoginStart(p.login, () => probeSessionUnlocked(p));
@@ -150,14 +150,16 @@ async function probeSessionUnlocked(p: LoginProbeParams & { model?: string }): P
   try {
     const meta = p.connector.sessionMeta ?? undefined;
     let missingAuth = false;
+    let failed = false;
     const s: SessionOptions | undefined = await conn.client
       .request<SessionOptions>("session/new", { cwd, mcpServers: [], ...(meta ? { _meta: meta } : {}) })
       .catch((error: unknown) => {
         missingAuth = error instanceof RpcError && error.error.code === -32000 && error.error.message.startsWith("Authentication required");
+        failed = !missingAuth;
         return undefined;
       });
     const a = conn.account();
-    const state: LoginState = a ?? (missingAuth ? { state: "logged_out" } : { state: "unknown" });
+    const state: LoginState = a ?? (missingAuth ? { state: "logged_out" } : { state: "unknown", ...(failed ? { failure: "error" as const } : {}) });
     const availableModels: unknown = s?.models?.availableModels;
     const models: string[] = p.connector.reader === "codex" && Array.isArray(availableModels)
       ? availableModels.flatMap((model: { modelId?: unknown } | null) => typeof model?.modelId === "string" && model.modelId ? [model.modelId] : [])
@@ -182,7 +184,7 @@ async function probeSessionUnlocked(p: LoginProbeParams & { model?: string }): P
         }
       }
     }
-    return { state, options, models, defaultModel, modelAvailable, complete: s !== undefined, modelsKnown };
+    return { state, options, models, defaultModel, modelAvailable, complete: s !== undefined, modelsKnown, failed };
   } finally {
     await closeClient(conn.client);
   }
@@ -295,7 +297,7 @@ async function checkModels(p: LoginProbeParams): Promise<LoginState> {
   const probe: SessionProbe | null = await probeSession(p).catch(() => null);
   if (probe?.state.state === "logged_out") return probe.state;
   if (!probe) return { state: "unknown", failure: "error" };
-  if (!probe.complete || !probe.modelsKnown) return { state: "unknown", failure: "unknown" };
+  if (!probe.complete || !probe.modelsKnown) return { state: "unknown", failure: probe.failed ? "error" : "unknown" };
   const models: string[] = modelsFromSession(probe);
   return probe.state.state === "logged_in" ? { ...probe.state, models } : { state: "logged_in", email: "", models };
 }
