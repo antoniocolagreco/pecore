@@ -19,6 +19,15 @@ const opencodeConnector = fileURLToPath(new URL("../../../app/resources/connecto
 const shippedProject = join(shippedTemplates, "..", "test-project");
 const generatedSampleEntries = new Set(["node_modules", "target", "coverage", "dist", ".pytest_cache", "__pycache__", ".ruff_cache", ".mypy_cache", ".venv", ".biome", ".eslintcache"]);
 
+function providerList(ids: string[]): Record<string, unknown> {
+  return {
+    command: ["/bin/sh", "-c", `printf '%s\\n' '${JSON.stringify(ids.map((id) => ({ id, name: id })))}'`],
+    path: null,
+    defaultPath: null,
+    pattern: null,
+  };
+}
+
 const init = [{ expect: "initialize" }, { send: { jsonrpc: "2.0", id: "$id", result: { protocolVersion: 1, agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} } } } } }];
 const session = [{ expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "S1" } } }];
 const prompt = { expect: "session/prompt" };
@@ -219,6 +228,22 @@ const review = Node.parse({
   params: { type: "object", properties: { question: { type: "string", default: "Not the review text" } } },
 });
 
+async function expectMypyConfig(files: readonly (readonly [string, string])[], expected: "" | "."): Promise<void> {
+  const { root, home, call, close } = await shippedSampleSetup();
+  try {
+    const prepare = await call("runNodeTest", { body: { node: command({ name: "prepare", script: "true" }), inputs: {}, sidecars: {} } });
+    expect((await finished(call, prepare.id)).state).toBe("completed");
+    const folder: string = join(home, "test", "repo");
+    await rm(join(folder, "pyproject.toml"));
+    for (const [name, content] of files) await writeFile(join(folder, name), content);
+    await fakeTool(root, "mypy", expected === "." ? '[ "$#" -eq 1 ] && [ "$1" = "." ] || exit 2' : '[ "$#" -eq 0 ] || exit 2');
+    expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
+  } finally {
+    vi.unstubAllEnvs();
+    await close();
+  }
+}
+
 describe("node tests", { timeout: 15_000 }, () => {
   it("shows pending from one Command check", async () => {
     const { call, close } = await setup();
@@ -242,7 +267,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node: Node = Node.parse({
         name: "poll", description: "Check readiness", kind: "agent", prompt: "poll.md",
-        outcomes: ["success"], changesFiles: false, timeoutSec: 60, agent: { tier: "standard" },
+        outcomes: ["success"], filesAccess: "read", timeoutSec: 60, agent: { tier: "standard" },
         wait: { intervalSec: 600, timeoutSec: 1800 },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "poll.md": "Check for readiness." } } });
@@ -354,7 +379,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     const failed = JSON.stringify({ numTotalTests: 2, numFailedTests: 1, testResults: [{ status: "failed", assertionResults: [{ status: "failed", title: "fails when broken", ancestorTitles: ["greeting"], failureMessages: ["AssertionError: expected 1 to be 2"] }] }] });
     const passed = JSON.stringify({ numTotalTests: 1, numFailedTests: 0, testResults: [{ status: "passed", assertionResults: [{ status: "passed" }] }] });
     const none = JSON.stringify({ numTotalTests: 0, numFailedTests: 0, testResults: [] });
-    const transform = JSON.stringify({ numTotalTests: 1, numFailedTests: 0, testResults: [{ status: "failed", assertionResults: [] }] });
+    const transform = JSON.stringify({ numTotalTests: 1, numFailedTests: 0, testResults: [{ status: "failed", assertionResults: [], message: "Transform failed" }] });
     const both = JSON.stringify({ numTotalTests: 2, numFailedTests: 1, testResults: [{ status: "failed", assertionResults: [{ status: "failed" }] }, { status: "failed", assertionResults: [] }] });
     try {
       await fakeTool(root, "npx", vitestStub(failed, 1));
@@ -370,11 +395,23 @@ describe("node tests", { timeout: 15_000 }, () => {
       const passLog = JSON.stringify(await call("getLog", { params: { id: passing.id }, query: { view: "events" } }));
       expect(passLog).toContain("Tests: 1 total, 0 failed");
       await fakeTool(root, "npx", vitestStub(none, 1));
-      expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+      const noneRun = await runShipped(call, "vitest-fails");
+      expect(noneRun).toMatchObject({ state: "completed", outcome: "failure" });
+      const noneLog = JSON.stringify(await call("getLog", { params: { id: noneRun.id }, query: { view: "events" } }));
+      expect(noneLog).toContain("Tests: 0 total, 0 failed");
       await fakeTool(root, "npx", vitestStub(transform, 1));
-      expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+      const transformRun = await runShipped(call, "vitest-fails");
+      expect(transformRun).toMatchObject({ state: "completed", outcome: "failure" });
+      const transformLog = JSON.stringify(await call("getLog", { params: { id: transformRun.id }, query: { view: "events" } }));
+      expect(transformLog).toContain("Tests: 1 total, 0 failed");
+      expect(transformLog).toContain("Transform failed");
       await fakeTool(root, "npx", vitestStub(both, 1));
-      expect(await runShipped(call, "vitest-fails")).toMatchObject({ state: "completed", outcome: "failure" });
+      const bothRun = await runShipped(call, "vitest-fails");
+      expect(bothRun).toMatchObject({ state: "completed", outcome: "failure" });
+      const bothLog = JSON.stringify(await call("getLog", { params: { id: bothRun.id }, query: { view: "events" } }));
+      expect(bothLog).toContain("Tests: 2 total, 1 failed");
+      expect(bothLog).toContain("A test suite failed without a failing test");
+      expect(bothLog).toContain("FAIL");
     } finally {
       vi.unstubAllEnvs();
       await close();
@@ -434,7 +471,7 @@ describe("node tests", { timeout: 15_000 }, () => {
   it("runs Mypy with a path when the project has no mypy config", async () => {
     const { root, home, call, close } = await shippedSampleSetup();
     try {
-      await fakeTool(root, "mypy", '[ "$1" = "." ] || exit 2\nexit 0');
+      await fakeTool(root, "mypy", '[ "$#" -eq 1 ] && [ "$1" = "." ] || exit 2');
       expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
       await rm(join(home, "test", "repo", "pyproject.toml"));
       expect(await runShipped(call, "mypy")).toMatchObject({ state: "completed", outcome: "success" });
@@ -442,6 +479,28 @@ describe("node tests", { timeout: 15_000 }, () => {
       vi.unstubAllEnvs();
       await close();
     }
+  }, 30_000);
+
+  it.each([
+    ["honours pyproject.toml files", [["pyproject.toml", "[tool.mypy]\nfiles = [\"src\"]\n"]], ""],
+    ["accepts spaces in the [tool.mypy] header", [["pyproject.toml", "[ tool.mypy ]\nfiles = [\"src\"]\n"]], ""],
+    ["accepts a dotted tool.mypy.files key", [["pyproject.toml", "tool.mypy.files = [\"src\"]\n"]], ""],
+    ["accepts a quoted files key", [["pyproject.toml", "[tool.mypy]\n\"files\" = [\"src\"]\n"]], ""],
+    ["accepts a multi-line files array", [["pyproject.toml", "[tool.mypy]\nfiles = [\n  \"src\",\n]\n"]], ""],
+    ["accepts a hash inside a files path", [["pyproject.toml", "[tool.mypy]\nfiles = [\"src/a#b.py\"]\n"]], ""],
+    ["accepts brackets inside a multi-line files path", [["pyproject.toml", "[tool.mypy]\nfiles = [\n  \"src[x.py\",\n]\n"]], ""],
+    ["accepts CRLF configs", [["pyproject.toml", "[tool.mypy]\r\nfiles = [\"src\"]\r\n"]], ""],
+    ["falls back when [tool.mypy] has no files", [["pyproject.toml", "[tool.mypy]\nstrict = true\n"]], "."],
+    ["ignores files in another section", [["pyproject.toml", "[tool.ruff]\nfiles = [\"src\"]\n"]], "."],
+    ["falls back for an empty files array", [["pyproject.toml", "[tool.mypy]\nfiles = []\n"]], "."],
+    ["falls back for a multi-line empty files array", [["pyproject.toml", "[tool.mypy]\nfiles = [\n]\n"]], "."],
+    ["falls back for an empty files string", [["pyproject.toml", "[tool.mypy]\nfiles = \"\"\n"]], "."],
+    ["honours mypy.ini files", [["mypy.ini", "[mypy]\nfiles = src\n"]], ""],
+    ["honours .mypy.ini files", [[".mypy.ini", "[mypy]\nfiles = src\n"]], ""],
+    ["honours setup.cfg files", [["setup.cfg", "[mypy]\nfiles = src\n"]], ""],
+    ["gives mypy.ini precedence over pyproject.toml", [["mypy.ini", "[mypy]\nstrict = true\n"], ["pyproject.toml", "[tool.mypy]\nfiles = [\"tests\"]\n"]], "."],
+  ] as const)("%s", async (_case, files, expected) => {
+    await expectMypyConfig(files, expected);
   }, 30_000);
 
   it("resets after a commit and a deleted file", async () => {
@@ -570,7 +629,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node = Node.parse({
         name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
-        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: true, timeoutSec: 60,
+        outcomes: ["approved"], outputs: { approved: "code_review" }, filesAccess: "write", timeoutSec: 60,
         agent: { tier: "standard" },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: { diff: "diff --git a/a b/a\n" }, sidecars: { "review.md": "Unsaved prompt marker. Review the change." } } });
@@ -586,7 +645,7 @@ describe("node tests", { timeout: 15_000 }, () => {
 
   it("starts an OpenCode agent with the shipped connector and the model from the Default Agent card", async () => {
     const model: string = "opencode-go/deepseek-v4.1-flash";
-    const connector = JSON.parse(await readFile(opencodeConnector, "utf8")) as Record<string, unknown>;
+    const connector = { ...(JSON.parse(await readFile(opencodeConnector, "utf8")) as Record<string, unknown>), providers: providerList(["opencode-go"]) };
     const setConfig = (id: string, value: string): object[] => [
       { expect: "session/set_config_option" },
       { send: { jsonrpc: "2.0", id: "$id", result: { configOptions: [{ id, currentValue: value }] } } },
@@ -604,7 +663,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node = Node.parse({
         name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
-        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: false, timeoutSec: 60,
+        outcomes: ["approved"], outputs: { approved: "code_review" }, filesAccess: "read", timeoutSec: 60,
         agent: { tier: "standard" },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: { diff: "diff --git a/a b/a\n" }, sidecars: { "review.md": "Review the change." } } });
@@ -627,7 +686,7 @@ describe("node tests", { timeout: 15_000 }, () => {
 
   it("fails an Agent node test when the account does not offer the card's model", async () => {
     const model: string = "opencode-go/deepseek-v4.1-flash";
-    const connector = JSON.parse(await readFile(opencodeConnector, "utf8")) as Record<string, unknown>;
+    const connector = { ...(JSON.parse(await readFile(opencodeConnector, "utf8")) as Record<string, unknown>), providers: providerList(["opencode-go"]) };
     const { call, close } = await setup(true, {
       model,
       models: ["opencode/deepseek-v4.1-flash-free"],
@@ -641,7 +700,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node = Node.parse({
         name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
-        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: false, timeoutSec: 60,
+        outcomes: ["approved"], outputs: { approved: "code_review" }, filesAccess: "read", timeoutSec: 60,
         agent: { tier: "standard" },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "review.md": "Review the change." } } });
@@ -669,7 +728,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node = Node.parse({
         name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
-        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: false, timeoutSec: 60,
+        outcomes: ["approved"], outputs: { approved: "code_review" }, filesAccess: "read", timeoutSec: 60,
         agent: { tier: "standard" },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "review.md": "Review the change." } } });
@@ -690,7 +749,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node = Node.parse({
         name: "review", description: "Review the change", kind: "agent", prompt: "review.md",
-        outcomes: ["approved"], outputs: { approved: "code_review" }, changesFiles: false, timeoutSec: 60,
+        outcomes: ["approved"], outputs: { approved: "code_review" }, filesAccess: "read", timeoutSec: 60,
         agent: { tier: "standard" },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "review.md": "Review the change." } } });
@@ -978,7 +1037,7 @@ describe("node tests", { timeout: 15_000 }, () => {
     try {
       const node = Node.parse({
         name: "tracker", description: "Read a ticket", kind: "agent", prompt: "tracker.md",
-        outcomes: ["success"], changesFiles: false, timeoutSec: 30, agent: { tier: "standard" },
+        outcomes: ["success"], filesAccess: "read", timeoutSec: 30, agent: { tier: "standard" },
         tracker: { access: "read", account: "project.account" },
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: {}, sidecars: { "tracker.md": "Read the ticket." } } });

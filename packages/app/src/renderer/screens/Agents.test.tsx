@@ -51,7 +51,14 @@ it("offers only the providers that are logged in and keeps the saved one visible
       { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription", enabled: false },
       { id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
     ] } };
-    if (route === "getSetup") return { workingAccounts: ["claude-code", "codex"] };
+    if (route === "getSetup") return {
+      workingAccounts: ["claude-code", "codex"],
+      accountStatuses: {
+        "claude-code": { state: "ready" },
+        codex: { state: "ready" },
+        pi: { state: "not_ready", reason: "logged_out" },
+      },
+    };
     if (route === "getAgentContext") return { content: "", sha256: "context-v1" };
     if (route === "accountOptions") return { models: ["opencode-go/kimi-k3"], efforts: [] };
     throw new Error(`Unexpected route ${route}`);
@@ -70,6 +77,52 @@ it("offers only the providers that are logged in and keeps the saved one visible
   expect(notLoggedIn.querySelector('[data-ai-logo="pi"]')).toBeTruthy();
 });
 
+it("shows No models for a saved account with no usable models", async () => {
+  api.call.mockReset();
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAgents") return { value: { agents: [
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "red", model: { account: "pi", model: "opencode-go/kimi-k3", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+    ] }, sha256: "agents-v1" };
+    if (route === "getAccounts") return { value: { accounts: [
+      { id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+      { id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+    ] } };
+    if (route === "getSetup") return {
+      workingAccounts: ["claude-code"],
+      accountStatuses: { "claude-code": { state: "ready" }, pi: { state: "no_models" } },
+    };
+    if (route === "getAgentContext") return { content: "", sha256: "context-v1" };
+    if (route === "accountOptions") return { models: [], efforts: [] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/agents/edit/:id", element: <AgentCatalogEditor /> }], { initialEntries: ["/agents/edit/reviewer"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const provider: HTMLElement = await screen.findByRole("combobox", { name: "Provider" });
+  await waitFor(() => expect(provider.textContent).toContain("Pi · No models"));
+});
+
+it("does not ask to connect a provider when the logged-in account offers no models", async () => {
+  api.call.mockReset();
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAgents") return { value: { agents: [
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "red", model: null, compaction: { auto: 131_072, max: 262_144 } },
+    ] }, sha256: "agents-v1" };
+    if (route === "getAccounts") return { value: { accounts: [
+      { id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+    ] } };
+    if (route === "getSetup") return {
+      workingAccounts: [],
+      accountStatuses: { pi: { state: "no_models" } },
+    };
+    if (route === "getAgentContext") return { content: "", sha256: "context-v1" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/agents/edit/:id", element: <AgentCatalogEditor /> }], { initialEntries: ["/agents/edit/reviewer"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  expect(await screen.findByText(/The AI accounts offer no usable models/)).toBeTruthy();
+  expect(screen.queryByText(/Connect an AI provider/)).toBeNull();
+});
+
 it("shows a card whose account is disabled as unavailable", async () => {
   api.call.mockReset();
   api.call.mockImplementation(async (route: string) => {
@@ -86,6 +139,24 @@ it("shows a card whose account is disabled as unavailable", async () => {
   const router = createMemoryRouter([{ path: "/agents", element: <Agents /> }], { initialEntries: ["/agents"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   expect(await screen.findByText("Unavailable")).toBeTruthy();
+});
+
+it("shows No models on a card whose account has no usable models", async () => {
+  api.call.mockReset();
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAgents") return { value: { agents: [
+      { id: "reviewer", kind: "agent", name: "Reviewer", color: "red", model: { account: "pi", model: "opencode-go/kimi-k3", effort: null }, compaction: { auto: 131_072, max: 262_144 } },
+    ] }, sha256: "agents-v1" };
+    if (route === "getAccounts") return { value: { accounts: [
+      { id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+    ] } };
+    if (route === "getSetup") return { workingAccounts: [], accountStatuses: { pi: { state: "no_models" } } };
+    if (route === "accountOptions") return { models: [], efforts: [] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/agents", element: <Agents /> }], { initialEntries: ["/agents"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  expect(await screen.findByText("No models")).toBeTruthy();
 });
 
 it("shows a disabled saved provider as unavailable in the agent editor", async () => {
@@ -216,7 +287,7 @@ it("selects a card for the current project's PM and saves its ID", async () => {
   });
   const user = userEvent.setup();
   render(<ProjectManagerSettings project="demo" />);
-  const select: HTMLElement = await screen.findByRole("combobox", { name: "Agent card" });
+  const select: HTMLElement = await screen.findByRole("combobox", { name: "Agent" });
   await waitFor(() => expect(select.textContent).toContain("Default Agent"));
   await user.click(select);
   expect(screen.queryByRole("option", { name: "Assistant" })).toBeNull();

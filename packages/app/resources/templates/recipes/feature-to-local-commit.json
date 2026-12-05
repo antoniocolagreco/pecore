@@ -19,7 +19,7 @@
     "review": { "use": "review-code", "reads": ["spec", "lint", "types", "test"] },
     "approve": { "use": "brief-review", "reads": ["spec", "review"] },
     "human": { "use": "human-code-review", "reads": ["approve"] },
-    "commit": { "use": "git-commit", "requires": ["lint", "types", "test", "human"] }
+    "commit": { "use": "git-commit" }
   },
   "edges": [
     { "from": "spec", "on": "success", "to": "tests" },
@@ -38,7 +38,6 @@
     { "from": "review", "on": "approved", "to": "approve" },
     { "from": "approve", "on": "success", "to": "human" },
     { "from": "human", "on": "approved", "to": "commit" },
-    { "from": "human", "on": "changes_requested", "to": "code" },
-    { "from": "commit", "on": "stale", "to": "lint" }
+    { "from": "human", "on": "changes_requested", "to": "code" }
   ]
 }

@@ -232,7 +232,7 @@ export class AgentServices {
   async check(l: LoginInfo, options: { providers?: boolean } = {}): Promise<LoginState> {
     await this.ensureProbeDir(l);
     const connector = await this.resolve(l.connector);
-    const state = await checkLogin({ connector, login: l, spawn: this.acpSpawn(l) }).catch((): LoginState => ({ state: "unknown" }));
+    const state = await checkLogin({ connector, login: l, spawn: this.acpSpawn(l) }).catch((): LoginState => ({ state: "unknown", failure: "error" }));
     const expected = this.account(l.account)?.email;
     let final: LoginState = state.state === "logged_in" && expected && state.email && state.email.toLowerCase() !== expected.toLowerCase() ? { state: "logged_out" } : state;
     const cached = this.loginStates.get(l.id);

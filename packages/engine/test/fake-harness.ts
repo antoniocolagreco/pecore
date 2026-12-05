@@ -13,6 +13,8 @@ export type FakeHarness = {
   cliModels?: string[];
   modelsLog?: string;
   authList?: string;
+  authListJson?: { id: string; name?: string; connections?: unknown[] }[];
+  authListExit?: number;
   authListLog?: string;
   acpLog?: string;
 };
@@ -35,7 +37,17 @@ if (args[0] === "models") {
 if (args[0] === "login" && args[1] === "status") { process.stdout.write(c.email ? "Logged in\n" : "Not logged in\n"); process.exit(c.email ? 0 : 1); }
 if (args[0] === "auth" && args[1] === "list") {
   if (c.authListLog) fs.appendFileSync(c.authListLog, "auth\n");
-  const list = c.authList !== undefined ? c.authList : [...new Set((c.cliModels ?? Object.keys(c.models)).map((model) => model.split("/")[0]).filter(Boolean))].map((id) => id + "  " + id + "  stored").join("\n");
+  if (c.authListExit) process.exit(c.authListExit);
+  const json = args.includes("--format") && args[args.indexOf("--format") + 1] === "json";
+  let list;
+  if (json && c.authListJson !== undefined) {
+    list = JSON.stringify(c.authListJson);
+  } else if (c.authList !== undefined) {
+    list = c.authList;
+  } else {
+    const ids = [...new Set((c.cliModels ?? Object.keys(c.models)).map((model) => model.split("/")[0]).filter(Boolean))];
+    list = json ? JSON.stringify(ids.map((id) => ({ id, name: id, connections: [{ type: "oauth" }] }))) : ids.map((id) => id + "  " + id + "  stored").join("\n");
+  }
   process.stdout.write(list + "\n");
   process.exit(0);
 }
@@ -107,7 +119,7 @@ export async function fakeHarnesses(root: string): Promise<{ connectorsDir: stri
     name: "opencode", title: "OpenCode", kind: "native",
     harness: { program: join(bin, "opencode"), versionArgs: ["--version"], versionRange: ">=2.3.0" },
     command: ["{harnessPath}", "acp"], reader: "opencode", ...login,
-    providers: { command: ["{harnessPath}", "auth", "list", "--standalone"], pattern: "^(.+?)\\s{2,}\\S.*(?:stored|environment)\\s*$" },
+    providers: { command: ["{harnessPath}", "auth", "list", "--standalone", "--format", "json"], pattern: "^(.+?)\\s{2,}\\S.*(?:stored|environment)\\s*$" },
     loginCheck: { kind: "models", source: "command", command: ["{harnessPath}", "models", "--standalone"], pattern: "^[\\w.-]+/\\S+$" },
   }));
   await writeFile(join(connectorsDir, "pi.json"), JSON.stringify({

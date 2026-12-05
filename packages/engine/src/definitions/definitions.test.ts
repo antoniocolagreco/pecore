@@ -29,7 +29,7 @@ const writer = Node.parse({
   agent: { tier: "strong" },
   outcomes: ["accepted", "rejected"],
   outputs: { accepted: "spec", rejected: "feedback" },
-  changesFiles: false,
+  filesAccess: "read",
   timeoutSec: 600,
 });
 
@@ -40,7 +40,7 @@ const writeCode = Node.parse({
   prompt: "write-code.md",
   agent: { tier: "strong" },
   outcomes: ["done"],
-  changesFiles: true,
+  filesAccess: "write",
   timeoutSec: 600,
 });
 
@@ -56,13 +56,12 @@ const recipe = (r: object) => Recipe.parse({ name: "r", description: "r", ...r }
 
 const local = {
   start: "spec",
-  nodes: { spec: { use: "review-spec" }, code: { use: "write-code" }, lint: { use: "lint" }, commit: { use: "git-commit", requires: ["lint"] } },
+  nodes: { spec: { use: "review-spec" }, code: { use: "write-code" }, lint: { use: "lint" }, commit: { use: "git-commit" } },
   edges: [
     { from: "spec", on: "accepted", to: "code" },
     { from: "code", on: "done", to: "lint" },
     { from: "lint", on: "passed", to: "commit" },
     { from: "lint", on: "failed", to: "code", maxRounds: 3 },
-    { from: "commit", on: "stale", to: "lint" },
   ],
   ends: [
     { from: "spec", on: "rejected", result: "not_delivered" },
@@ -110,9 +109,9 @@ describe("recipe check", () => {
     ]);
   });
 
-  it("rejects an edge on an outcome the node does not produce, and allows stale only with requires", () => {
+  it("rejects an edge on an outcome the node does not produce", () => {
     const edges = [...local.edges, { from: "code", on: "stale", to: "lint" }];
-    expect(checkRecipe(recipe({ ...local, edges }), nodes, true)).toContainEqual({ path: "edges.5.on", message: "Write Code has no Stale outcome. Choose another outcome for this connection." });
+    expect(checkRecipe(recipe({ ...local, edges }), nodes, true)).toContainEqual({ path: "edges.4.on", message: "Write Code has no Stale outcome. Choose another outcome for this connection." });
   });
 
   const publishing = (publish: object, edges: { from: string; on: string; to: string }[]) => recipe({
@@ -198,12 +197,12 @@ describe("phase 1 gate: shipped templates", () => {
       prompt: "review-spec.md",
       outcomes: ["success", "rejected"],
       outputs: { success: "spec", rejected: "feedback" },
-      changesFiles: false,
+      filesAccess: "read",
     });
     for (const name of ["check-ci", "open-pr", "git-push"]) {
       expect(lib.nodes.get(name)).toMatchObject({ kind: "command", account: "project.account", filesAccess: "none" });
     }
-    expect(lib.nodes.get("link-pr-on-ticket")).toMatchObject({ kind: "agent", changesFiles: false });
+    expect(lib.nodes.get("link-pr-on-ticket")).toMatchObject({ kind: "agent", filesAccess: "read" });
     expect(lib.nodes.get("git-commit")).toMatchObject({ kind: "command", filesAccess: "write" });
     expect(lib.nodes.get("git-rebase")).toMatchObject({ kind: "command", filesAccess: "write" });
     expect(lib.nodes.get("typecheck")).toMatchObject({ kind: "command", filesAccess: "read" });
@@ -227,7 +226,7 @@ describe("phase 1 gate: shipped templates", () => {
     const library = await loadTemplates(shippedTemplates);
     library.nodes.set("read-ticket", Node.parse({
       name: "read-ticket", kind: "agent", description: "Read a ticket", prompt: "read-ticket.md", agent: { tier: "standard" },
-      tracker: { access: "read", account: "project.account" }, timeoutSec: 120, changesFiles: false,
+      tracker: { access: "read", account: "project.account" }, timeoutSec: 120, filesAccess: "read",
       outcomes: ["success", "failure"], failOutcomes: ["failure"], outputs: { success: "feedback" },
     }));
     const bugfix: Recipe = library.recipes.get("bugfix-to-pr")!;
@@ -331,13 +330,13 @@ describe("phase 1 gate: shipped templates", () => {
       prompt: "write-spec.md",
       outcomes: ["success"],
       outputs: { success: "spec" },
-      changesFiles: false,
+      filesAccess: "read",
     });
     expect(nodes.get("biome-check")).toMatchObject({ kind: "command", script: "npx --no-install biome check .", filesAccess: "read" });
     expect(nodes.get("prettier-check")).toMatchObject({ kind: "command", script: "npx --no-install prettier --check .", filesAccess: "read" });
     expect(nodes.get("ruff-check")).toMatchObject({ kind: "command", script: "ruff check .", filesAccess: "read" });
     expect(nodes.get("ruff-format-check")).toMatchObject({ kind: "command", script: "ruff format --check .", filesAccess: "read" });
-    expect(nodes.get("mypy")).toMatchObject({ kind: "command", script: "mypy .", filesAccess: "read" });
+    expect(nodes.get("mypy")).toMatchObject({ kind: "command", script: expect.stringContaining("mypy"), filesAccess: "read" });
     expect(nodes.get("pytest")).toMatchObject({ kind: "command", script: "pytest", filesAccess: "read" });
     expect(nodes.get("cargo-fmt-check")).toMatchObject({ kind: "command", script: "cargo fmt --all -- --check", filesAccess: "read" });
     expect(nodes.get("vitest-fails")).toMatchObject({ kind: "command", script: expect.stringContaining("vitest"), filesAccess: "read" });

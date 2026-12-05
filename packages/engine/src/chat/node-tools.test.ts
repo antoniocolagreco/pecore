@@ -27,7 +27,7 @@ function saveAccountCommand(t: Awaited<ReturnType<typeof apiProject>>, name: str
   };
   t.engine.project("demo").ctx.forgeAccount = (id: string) => id === account.id ? account : undefined;
   t.engine.catalog.saveNode(Node.parse({
-    name, description: "Use the job files", kind: "command", account: account.id, readOnly: true,
+    name, description: "Use the job files", kind: "command", account: account.id,
     filesAccess, script, timeoutSec: 30, outcomes: ["success"],
     outcomeRules: [{ exitCode: 0, outcome: "success" }],
     ...extra,
@@ -51,13 +51,15 @@ it("rejects a chat node whose periodic check is still pending", async () => {
     };
     engine.project("demo").ctx.forgeAccount = (id: string) => id === account.id ? account : undefined;
     engine.catalog.saveNode(Node.parse({
-      name: "wait-for-tests", description: "Wait for the tests to finish", kind: "command", account: account.id,
-      readOnly: true, script: "exit 75", filesAccess: "none", timeoutSec: 30,
+      name: "wait-for-tests", description: "Wait for the tests to finish", kind: "command", account: account.id, script: "exit 75", filesAccess: "none", timeoutSec: 30,
       wait: { intervalSec: 30, timeoutSec: 300 },
       outcomes: ["success", "failure"], failOutcomes: ["failure"],
       outcomeRules: [{ exitCode: 75, outcome: "pending" }, { exitCode: "other", outcome: "failure" }],
     }));
-    await expect(callNodeTool(engine, "demo", "wait-for-tests", {}))
+    const proposed = await callNodeTool(engine, "demo", "wait-for-tests", {});
+    expect(proposed.value).toEqual({ state: "awaiting_answer" });
+    const proposal = NodeProposal.parse("nodeProposal" in proposed.target ? proposed.target.nodeProposal : null);
+    await expect(runApprovedNode(engine, proposal))
       .rejects.toThrow("wait-for-tests is still pending. Run it again when the check finishes, or use it in a job.");
   } finally {
     await close();
@@ -65,13 +67,29 @@ it("rejects a chat node whose periodic check is still pending", async () => {
 }, 15000);
 
 
+it("uses confirmation copy that matches Files Access", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    saveAccountCommand(t, "chat-read-copy", "read", "true");
+    saveAccountCommand(t, "chat-write-copy", "write", "true");
+    const read = await callNodeTool(t.engine, "demo", "chat-read-copy", { jobId: job });
+    const write = await callNodeTool(t.engine, "demo", "chat-write-copy", { jobId: job });
+    expect(JSON.stringify(read.target)).toContain("Run this node with the project account?");
+    expect(JSON.stringify(read.target)).not.toContain("make the change shown below");
+    expect(JSON.stringify(write.target)).toContain("Allow this node to make the change shown below?");
+  } finally {
+    await t.close();
+  }
+});
+
 it("restores a chat command that changes files with Files Access Read", async () => {
   const t = await apiProject();
   try {
     const job: string = await waitingJob(t);
     saveAccountCommand(t, "chat-read", "read", "printf 'changed\\n' > chat-read.txt");
     const file: string = join(workdirOf(t.engine.project("demo").ctx.dir, job), "chat-read.txt");
-    await expect(callNodeTool(t.engine, "demo", "chat-read", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect(existsSync(file)).toBe(false);
   } finally {
     await t.close();
@@ -84,14 +102,14 @@ it("restores a failed chat command that changes files with Files Access Read", a
     const job: string = await waitingJob(t);
     saveAccountCommand(t, "chat-read-failed", "read", "printf 'changed\\n' > chat-read-failed.txt; exit 1");
     const file: string = join(workdirOf(t.engine.project("demo").ctx.dir, job), "chat-read-failed.txt");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-failed", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-failed", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect(existsSync(file)).toBe(false);
   } finally {
     await t.close();
   }
 }, 30_000);
 
-it("confirms a chat command with Files Access Write even when Allow writes is off and returns its diff", async () => {
+it("confirms a chat command with Files Access Write and returns its diff", async () => {
   const t = await apiProject();
   try {
     const job: string = await waitingJob(t);
@@ -138,7 +156,7 @@ it("rejects a chat Read that moves Git HEAD and restores it", async () => {
     const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
     const head: string = (await gitWork(workdir, ["rev-parse", "HEAD"])).trim();
     saveAccountCommand(t, "chat-read-git", "read", "git commit --allow-empty -q -m changed");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-git", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-git", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await gitWork(workdir, ["rev-parse", "HEAD"])).trim()).toBe(head);
   } finally {
     await t.close();
@@ -150,7 +168,7 @@ it("reports a failed restore when a chat Read deletes .git", async () => {
   try {
     const job: string = await waitingJob(t);
     saveAccountCommand(t, "chat-read-git-deleted", "read", "rm -rf .git");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-git-deleted", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-git-deleted", job)).rejects.toThrow("READ_ONLY_VIOLATION");
   } finally {
     await t.close();
   }
@@ -164,7 +182,7 @@ it("reports a failed restore when a chat Read replaces the Git directory", async
     const gitDir: string = (await gitWork(workdir, ["rev-parse", "--path-format=absolute", "--git-dir"])).trim();
     saveAccountCommand(t, "chat-read-git-replaced", "read",
       "d=$(git rev-parse --path-format=absolute --git-dir); rm -rf \"$d\"; mkdir \"$d\"; printf 'keep\\n' > \"$d/keep\"");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-git-replaced", { jobId: job }))
+    await expect(approve(t, "chat-read-git-replaced", job))
       .rejects.toThrow(/READ_ONLY_VIOLATION[\s\S]*Restore failed: The Git directory[\s\S]*was replaced; it was left untouched and its changes were not restored\./);
     expect(await readFile(join(gitDir, "keep"), "utf8")).toBe("keep\n");
     expect(await readdir(gitDir)).toEqual(["keep"]);
@@ -181,7 +199,7 @@ it("reports a failed restore when a Read changes a replacement Git directory", a
     const gitDir: string = (await gitWork(workdir, ["rev-parse", "--path-format=absolute", "--git-dir"])).trim();
     saveAccountCommand(t, "chat-read-git-copied", "read",
       "d=$(git rev-parse --path-format=absolute --git-dir); cp -a \"$d\" \"$d-copy\"; rm -rf \"$d\"; mv \"$d-copy\" \"$d\"; printf 'keep\\n' > \"$d/keep\"");
-    const failure: unknown = await callNodeTool(t.engine, "demo", "chat-read-git-copied", { jobId: job }).catch((error: unknown) => error);
+    const failure: unknown = await approve(t, "chat-read-git-copied", job).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toContain("READ_ONLY_VIOLATION");
     expect((failure as Error).message).toContain("is marked read-only. Restore failed: The Git directory");
@@ -247,7 +265,7 @@ it("rejects a chat Read whose sha output accompanies a branch change", async () 
     saveAccountCommand(t, "chat-read-branch-sha", "read", "git checkout -q -b other; git rev-parse HEAD", {
       outputs: { success: "sha" }, outputRules: { success: { stdoutLastLine: "sha" } },
     });
-    await expect(callNodeTool(t.engine, "demo", "chat-read-branch-sha", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-branch-sha", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await gitWork(workdir, ["symbolic-ref", "--short", "HEAD"])).trim()).toBe(branch);
   } finally {
     await t.close();
@@ -273,7 +291,7 @@ it("aborts a rebase started by a chat Read", async () => {
       'git commit -q -m base',
       'git rebase rebase-read || true',
     ].join("; "));
-    await expect(callNodeTool(t.engine, "demo", "chat-read-rebase", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-rebase", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await gitWork(workdir, ["symbolic-ref", "--short", "HEAD"])).trim()).toBe(branch);
     expect(existsSync(rebase)).toBe(false);
   } finally {
@@ -288,7 +306,7 @@ it("does not delete a pre-existing untracked file when a chat Read adds an ignor
     const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
     await writeFile(join(workdir, "existing.txt"), "keep\n");
     saveAccountCommand(t, "chat-read-ignore-old", "read", "printf 'existing.txt\\n' > .gitignore");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-ignore-old", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-ignore-old", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect(await readFile(join(workdir, "existing.txt"), "utf8")).toBe("keep\n");
   } finally {
     await t.close();
@@ -301,7 +319,7 @@ it("restores a tag created by a chat Read", async () => {
     const job: string = await waitingJob(t);
     const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
     saveAccountCommand(t, "chat-read-tag", "read", "git update-ref refs/tags/read-tag HEAD");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-tag", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-tag", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await gitWorkResult(workdir, ["rev-parse", "-q", "--verify", "refs/tags/read-tag"])).code).not.toBe(0);
   } finally {
     await t.close();
@@ -316,7 +334,7 @@ it("restores a hook created by a chat Read", async () => {
     const common: string = (await gitWork(workdir, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
     const hook: string = join(common, "hooks", "pre-commit");
     saveAccountCommand(t, "chat-read-hook", "read", "h=$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit; mkdir -p \"$(dirname \"$h\")\"; printf '#!/bin/sh\\n' > \"$h\"");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-hook", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-hook", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect(existsSync(hook)).toBe(false);
   } finally {
     await t.close();
@@ -330,7 +348,7 @@ it("restores local Git config changed by a chat Read", async () => {
     const workdir: string = workdirOf(t.engine.project("demo").ctx.dir, job);
     await gitWork(workdir, ["config", "--local", "user.name", "Before"]);
     saveAccountCommand(t, "chat-read-config", "read", "git config --local user.name After");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-config", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-config", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await gitWork(workdir, ["config", "--local", "--get", "user.name"])).trim()).toBe("Before");
   } finally {
     await t.close();
@@ -346,7 +364,7 @@ it("restores a symlinked Git config without writing through it", async () => {
     const external: string = join(t.home, "external-config");
     await writeFile(external, "outside\n");
     saveAccountCommand(t, "chat-read-config-link", "read", `ln -sf ${JSON.stringify(external)} "$(git rev-parse --path-format=absolute --git-path config)"`);
-    await expect(callNodeTool(t.engine, "demo", "chat-read-config-link", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-config-link", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await lstat(config)).isSymbolicLink()).toBe(false);
     expect(await readFile(external, "utf8")).toBe("outside\n");
   } finally {
@@ -364,7 +382,7 @@ it("removes a symlink hook without writing through it", async () => {
     const external: string = join(t.home, "external-hook");
     await writeFile(external, "#!/bin/sh\n");
     saveAccountCommand(t, "chat-read-hook-link", "read", `h=$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit; mkdir -p "$(dirname "$h")"; ln -sf ${JSON.stringify(external)} "$h"`);
-    await expect(callNodeTool(t.engine, "demo", "chat-read-hook-link", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-hook-link", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect(existsSync(hook)).toBe(false);
     expect(await readFile(external, "utf8")).toBe("#!/bin/sh\n");
   } finally {
@@ -383,7 +401,7 @@ it("restores a symlinked hooks directory", async () => {
     await mkdir(external);
     await writeFile(join(external, "pre-commit"), "#!/bin/sh\n");
     saveAccountCommand(t, "chat-read-hooks-link", "read", `h=$(git rev-parse --path-format=absolute --git-common-dir)/hooks; rm -rf "$h"; ln -s ${JSON.stringify(external)} "$h"`);
-    await expect(callNodeTool(t.engine, "demo", "chat-read-hooks-link", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-hooks-link", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await lstat(hooks)).isSymbolicLink()).toBe(false);
     expect(await readFile(join(external, "pre-commit"), "utf8")).toBe("#!/bin/sh\n");
   } finally {
@@ -402,7 +420,7 @@ it("restores a symlinked .git entry without writing through it", async () => {
     await mkdir(external);
     await writeFile(join(external, "keep"), "outside\n");
     saveAccountCommand(t, "chat-read-git-link", "read", `rm -f .git; ln -s ${JSON.stringify(external)} .git`);
-    await expect(callNodeTool(t.engine, "demo", "chat-read-git-link", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-git-link", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await lstat(gitEntry)).isSymbolicLink()).toBe(false);
     expect(await readFile(gitEntry, "utf8")).toBe(before);
     expect(await readFile(join(external, "keep"), "utf8")).toBe("outside\n");
@@ -427,7 +445,7 @@ it.each(["file", "link", "missing"] as const)("refuses to restore through a syml
     if (target === "file") await writeFile(join(external, ".githooks", "pre-commit"), "changed\n");
     if (target === "link") await symlink("other", join(external, ".githooks", "pre-commit"));
     saveAccountCommand(t, "chat-read-parent-link", "read", `rm -rf sub; ln -s ${JSON.stringify(external)} sub`);
-    await expect(callNodeTool(t.engine, "demo", "chat-read-parent-link", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-parent-link", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     if (target === "file") expect(await readFile(join(external, ".githooks", "pre-commit"), "utf8")).toBe("changed\n");
     if (target === "link") expect(await readlink(join(external, ".githooks", "pre-commit"))).toBe("other");
     if (target === "missing") expect(existsSync(join(external, ".githooks"))).toBe(false);
@@ -448,7 +466,7 @@ it("keeps whitespace in a symlink target when restoring", async () => {
     const hook: string = join(workdir, ".githooks", "pre-commit");
     await symlink("target ", hook);
     saveAccountCommand(t, "chat-read-link-space", "read", "ln -sfn target .githooks/pre-commit");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-link-space", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-link-space", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect(await readlink(hook)).toBe("target ");
   } finally {
     await t.close();
@@ -465,7 +483,7 @@ it("restores assume-unchanged and skip-worktree index flags", async () => {
     await gitWork(workdir, ["update-index", "--skip-worktree", "--", "hello.txt"]);
     const before: string = (await gitWork(workdir, ["ls-files", "-v", "--", "hello.txt"])).trim();
     saveAccountCommand(t, "chat-read-index-flags", "read", "git update-index --no-assume-unchanged -- hello.txt; git update-index --no-skip-worktree -- hello.txt");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-index-flags", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-index-flags", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await gitWork(workdir, ["ls-files", "-v", "--", "hello.txt"])).trim()).toBe(before);
   } finally {
     await t.close();
@@ -480,7 +498,7 @@ it("restores a custom hooks path inside the repository", async () => {
     await writeFile(join(workdir, ".gitignore"), ".githooks/\n");
     await gitWork(workdir, ["config", "--local", "core.hooksPath", ".githooks"]);
     saveAccountCommand(t, "chat-read-custom-hooks", "read", "mkdir -p .githooks; printf '#!/bin/sh\\n' > .githooks/pre-commit");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-custom-hooks", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-custom-hooks", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect(existsSync(join(workdir, ".githooks", "pre-commit"))).toBe(false);
   } finally {
     await t.close();
@@ -496,7 +514,7 @@ it("restores a symbolic ref changed by a chat Read", async () => {
     await gitWork(workdir, ["branch", "other", "HEAD"]);
     await gitWork(workdir, ["symbolic-ref", "refs/remotes/origin/HEAD", `refs/heads/${branch}`]);
     saveAccountCommand(t, "chat-read-symref", "read", "git symbolic-ref refs/remotes/origin/HEAD refs/heads/other");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-symref", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-symref", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await gitWork(workdir, ["symbolic-ref", "refs/remotes/origin/HEAD"])).trim()).toBe(`refs/heads/${branch}`);
   } finally {
     await t.close();
@@ -512,7 +530,7 @@ it("restores staged changes after a chat Read changes the index", async () => {
     const staged: string = (await gitWork(workdir, ["diff", "--cached", "--name-only"])).trim();
     expect(staged).toContain("hello.txt");
     saveAccountCommand(t, "chat-read-index", "read", "git reset -q");
-    await expect(callNodeTool(t.engine, "demo", "chat-read-index", { jobId: job })).rejects.toThrow("READ_ONLY_VIOLATION");
+    await expect(approve(t, "chat-read-index", job)).rejects.toThrow("READ_ONLY_VIOLATION");
     expect((await gitWork(workdir, ["diff", "--cached", "--name-only"])).trim()).toBe(staged);
   } finally {
     await t.close();

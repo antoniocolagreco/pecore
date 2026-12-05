@@ -7,12 +7,13 @@ import { LockIcon, SparkIcon } from "./icons";
 import { AiLogo } from "./ai-logo";
 import s from "./agent-card.module.css";
 
-export function AgentCard({ agent, account, names, to, unavailable = false }: {
+export function AgentCard({ agent, account, names, to, unavailable = false, unavailableLabel = "Unavailable" }: {
   agent: NodeAgent;
   account?: ModelAccount;
   names?: Record<string, string>;
   to?: string;
   unavailable?: boolean;
+  unavailableLabel?: string;
 }) {
   const harness: string = harnesses.find(({ id }) => id === account?.connector)?.name ?? (account ? displayName(account.connector) : "Not set");
   const model: string | undefined = agent.model?.model;
@@ -29,7 +30,7 @@ export function AgentCard({ agent, account, names, to, unavailable = false }: {
     <header className={s.header}>
       <h2 title={agent.name}>{agent.name}</h2>
       <div className={s.marks}>
-        {unavailable && <Badge>Unavailable</Badge>}
+        {unavailable && <Badge>{unavailableLabel}</Badge>}
         {protectedAgent && <span className={s.lock} role="img" aria-label={protectionLabel} title={protectionLabel}><LockIcon size="md" /></span>}
       </div>
     </header>
