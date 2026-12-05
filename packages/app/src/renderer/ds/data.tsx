@@ -99,9 +99,9 @@ export function listItemClass(active?: boolean, mono?: boolean): string {
   return [s.listItem, active ? s.listItemActive : "", mono ? s.listItemMono : ""].join(" ");
 }
 
-export function ListItem({ active, mono, trailing, disabled, tooltip, onClick, children }: { active?: boolean; mono?: boolean; trailing?: ReactNode; disabled?: boolean; tooltip?: ReactNode; onClick?(): void; children: ReactNode }) {
+export function ListItem({ active, mono, trailing, disabled, tooltip, controls, onClick, children }: { active?: boolean; mono?: boolean; trailing?: ReactNode; disabled?: boolean; tooltip?: ReactNode; controls?: string; onClick?(): void; children: ReactNode }) {
   const button = (
-    <button type="button" className={listItemClass(active, mono)} aria-current={active ? "true" : undefined} disabled={disabled} onClick={onClick}>
+    <button type="button" className={listItemClass(active, mono)} aria-current={active ? "true" : undefined} aria-controls={controls} disabled={disabled} onClick={onClick}>
       <span className={s.listLabel}>{children}</span>
       {trailing}
     </button>

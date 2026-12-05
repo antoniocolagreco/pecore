@@ -74,7 +74,7 @@ function ThemePreview() {
 function SectionLinks() {
   const sections = useShowcaseSections();
   return <>{sections.map((section) => (
-    <SidebarItem key={section.id} onClick={() => scrollToSection(section.id, "smooth")}>{section.title}</SidebarItem>
+    <SidebarItem key={section.id} controls={section.id} onClick={() => scrollToSection(section.id, "smooth")}>{section.title}</SidebarItem>
   ))}</>;
 }
 
