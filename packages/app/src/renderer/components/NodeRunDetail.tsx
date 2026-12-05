@@ -7,7 +7,7 @@ import { useDefinitionIcons } from "./useDefinitionIcons";
 import type { NodeRunDetailArtifact, NodeRunDetailAttempt } from "../ds/node-run-detail";
 import { NodeRunDetail as NodeRunDetailView } from "../ds/node-run-detail";
 import { LogView } from "./LogView";
-import { duration } from "./ui";
+import { duration } from "../ds/format";
 import { useViewState } from "./useViewState";
 import { Button } from "../ds/button";
 import { Inline } from "../ds/layout";

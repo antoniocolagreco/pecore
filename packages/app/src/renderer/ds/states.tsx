@@ -1,7 +1,7 @@
 import type { JobView, NodeRunView } from "@pecore/schemas";
 import { Badge } from "./feedback";
 import type { Tone as BadgeTone } from "./feedback";
-import { time } from "../components/ui";
+import { time } from "./format";
 
 export type Tone = "running" | "success" | "failed" | "warning" | "inactive" | "none";
 

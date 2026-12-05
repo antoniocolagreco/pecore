@@ -1,6 +1,7 @@
 import { Node, Recipe } from "@pecore/schemas";
 import type { JobView } from "@pecore/schemas";
 import { useState } from "react";
+import { useArtifactViewState } from "../components/useArtifactViewState";
 import writeCode from "../../../resources/templates/nodes/write-code.json";
 import reviewCode from "../../../resources/templates/nodes/review-code.json";
 import reviewSpec from "../../../resources/templates/nodes/review-spec.json";
@@ -116,11 +117,12 @@ const flow: HarnessLoginFlow = {
 };
 
 export function Artifacts() {
+  const state = useArtifactViewState("showcase:artifacts");
   return (
     <Section title="Artifacts and code" note="A diff with risky hunks first, a read-only code snapshot and the artifact viewer for specs, reviews and pull requests.">
       <div className={g.wide}>
         <Example caption="Diff">
-          <DiffView content={diff} />
+          <DiffView content={diff} state={state} />
         </Example>
       </div>
       <div className={g.wide}>
@@ -129,13 +131,13 @@ export function Artifacts() {
         </Example>
       </div>
       <Example caption="Spec artifact">
-        <ArtifactView artifact={{ type: "spec" }} content={spec} />
+        <ArtifactView artifact={{ type: "spec" }} content={spec} view="showcase:spec" state={state} />
       </Example>
       <Example caption="Code review artifact">
-        <ArtifactView artifact={{ type: "code_review" }} content={review} />
+        <ArtifactView artifact={{ type: "code_review" }} content={review} view="showcase:review" state={state} />
       </Example>
       <Example caption="Pull request artifact">
-        <ArtifactView artifact={{ type: "pull_request" }} content={request} />
+        <ArtifactView artifact={{ type: "pull_request" }} content={request} state={state} />
       </Example>
     </Section>
   );

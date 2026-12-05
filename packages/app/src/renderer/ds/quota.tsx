@@ -1,5 +1,5 @@
 import type { UsageWindow } from "@pecore/schemas";
-import { dateTime } from "../components/ui";
+import { dateTime } from "./format";
 import { Progress } from "./feedback";
 import { Columns, Inline, Stack } from "./layout";
 import { Text } from "./text";

@@ -1,4 +1,4 @@
-import { appName } from "@pecore/schemas";
+import { appName, definitionTitle } from "@pecore/schemas";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { JobView } from "@pecore/schemas";
@@ -9,7 +9,6 @@ import { ErrorText } from "../ds/feedback";
 import { Button } from "../ds/button";
 import { SearchTrigger } from "../ds/field";
 import { Dialog } from "../ds/overlay";
-import { definitionTitle } from "../components/templateTitle";
 import { definitionUrl, object, string } from "../screens/NodeEditor";
 import { Kbd } from "../ds/feedback";
 import { Inline } from "../ds/layout";

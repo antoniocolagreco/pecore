@@ -3,7 +3,6 @@ import type { Artifact } from "@pecore/schemas";
 import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useViewState } from "../components/useViewState";
 import { Button } from "./button";
 import { CodeBlock, TextTable } from "./data";
 import { DiffView } from "./diff";
@@ -34,9 +33,15 @@ function Plain({ content }: { content: string }) {
   return <CodeBlock>{content}</CodeBlock>;
 }
 
-function ArtifactList<T>({ view, items, render }: { view: string; items: T[]; render(item: T, index: number): ReactNode }) {
-  const [page, setPage] = useViewState(`artifact.page:${view}`, 0);
+function ArtifactList<T>({ view, pages, onPageChange, items, render }: {
+  view: string;
+  pages: Readonly<Record<string, number>>;
+  onPageChange(list: string, page: number): void;
+  items: T[];
+  render(item: T, index: number): ReactNode;
+}) {
   const size: number = 50;
+  const page: number = pages[view] ?? 0;
   const index: number = Math.min(page, Math.max(0, Math.ceil(items.length / size) - 1));
   if (!items.length) return null;
   return (
@@ -44,8 +49,8 @@ function ArtifactList<T>({ view, items, render }: { view: string; items: T[]; re
       <BulletList>{items.slice(index * size, (index + 1) * size).map((item, offset) => <li key={index * size + offset}>{render(item, index * size + offset)}</li>)}</BulletList>
       {items.length > size && (
         <Inline>
-          <Button disabled={index === 0} onClick={() => setPage(index - 1)}>Previous</Button>
-          <Button disabled={(index + 1) * size >= items.length} onClick={() => setPage(index + 1)}>Show more</Button>
+          <Button disabled={index === 0} onClick={() => onPageChange(view, index - 1)}>Previous</Button>
+          <Button disabled={(index + 1) * size >= items.length} onClick={() => onPageChange(view, index + 1)}>Show more</Button>
         </Inline>
       )}
     </>
@@ -54,31 +59,43 @@ function ArtifactList<T>({ view, items, render }: { view: string; items: T[]; re
 
 export type ReviewLine = { file: string; line: number };
 
-export function ArtifactView({ artifact, content, analysis, linked = true, onComment, view = "" }: {
+export type ArtifactViewState = {
+  pages: Readonly<Record<string, number>>;
+  onPageChange(list: string, page: number): void;
+  collapsedFiles: ReadonlySet<string>;
+  onCollapseChange(name: string, collapsed: boolean): void;
+  limit: number;
+  onLimitChange(limit: number): void;
+};
+
+export function ArtifactView({
+  artifact, content, analysis, linked = true, onComment, view = "", state,
+}: {
   artifact: Pick<Artifact, "type">;
   content: string;
   analysis?: CodeAnalysisArtifact | undefined;
   linked?: boolean;
   onComment?: ((line: ReviewLine) => void) | undefined;
   view?: string;
+  state: ArtifactViewState;
 }) {
   switch (artifact.type) {
     case "diff":
-      return <DiffView view={view} content={content} risk={analysis} onComment={onComment} />;
+      return <DiffView content={content} risk={analysis} onComment={onComment} state={state} />;
     case "spec": {
       const spec = SpecArtifact.safeParse(json(content));
       if (!spec.success) return <Plain content={content} />;
-      return <><h3>{spec.data.feature}</h3><ArtifactList view={view} items={spec.data.scenarios} render={({ name, given, when, then, examples }, index) => <>
+      return <><h3>{spec.data.feature}</h3><ArtifactList view={view} pages={state.pages} onPageChange={state.onPageChange} items={spec.data.scenarios} render={({ name, given, when, then, examples }, index) => <>
         <strong>{name}</strong>
         <p>Given {given.join(" · ")}</p><p>When {when}</p><p>Then {then.join(" · ")}</p>
-        {examples && <ArtifactList view={`${view}:examples:${index}`} items={examples} render={(example) => <>{Object.entries(example).map(([key, value]) => `${key} = ${value}`).join(" · ")}</>} />}
+        {examples && <ArtifactList view={`${view}:examples:${index}`} pages={state.pages} onPageChange={state.onPageChange} items={examples} render={(example) => <>{Object.entries(example).map(([key, value]) => `${key} = ${value}`).join(" · ")}</>} />}
       </>} /></>;
     }
     case "code_review": {
       const review = CodeReviewArtifact.safeParse(json(content));
       return review.success ? <>
         <Markdown linked={linked}>{review.data.body}</Markdown>
-        <ArtifactList view={view} items={review.data.comments} render={({ file, line, hunk, text }) => (
+        <ArtifactList view={view} pages={state.pages} onPageChange={state.onPageChange} items={review.data.comments} render={({ file, line, hunk, text }) => (
           <><code>{line === undefined ? `${file} · Hunk ${(hunk ?? 0) + 1}` : `${file}:${line}`}</code><Markdown linked={linked}>{text}</Markdown></>
         )} />
       </> : <Plain content={content} />;
@@ -87,7 +104,7 @@ export function ArtifactView({ artifact, content, analysis, linked = true, onCom
       const result = CodeAnalysisArtifact.safeParse(json(content));
       return result.success ? <>
         <Markdown linked={linked}>{result.data.summary}</Markdown>
-        <ArtifactList view={view} items={result.data.hunks} render={({ file, hunk, level, text }) => (
+        <ArtifactList view={view} pages={state.pages} onPageChange={state.onPageChange} items={result.data.hunks} render={({ file, hunk, level, text }) => (
           <><code>{file} · Hunk {hunk + 1}</code> · {level}<Markdown linked={linked}>{text}</Markdown></>
         )} />
       </> : <Plain content={content} />;

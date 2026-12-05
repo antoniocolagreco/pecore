@@ -15,7 +15,7 @@ import { useNodeAgents } from "../components/useNodeAgents";
 import { JobGraph, latestRuns } from "../ds/job-graph";
 import { NodeRunDetail } from "../components/NodeRunDetail";
 import { jobState, reasonLabel, StateLabel } from "../ds/states";
-import { duration, time } from "../components/ui";
+import { duration, time } from "../ds/format";
 import { ErrorText } from "../ds/feedback";
 import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";

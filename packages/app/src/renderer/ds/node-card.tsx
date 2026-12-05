@@ -5,7 +5,7 @@ import { IconTile } from "./data";
 import { Badge, Card } from "./feedback";
 import { ClockIcon, FinishIcon, StartIcon } from "./icons";
 import { Tooltip } from "./overlay";
-import { duration } from "../components/ui";
+import { duration } from "./format";
 import s from "./node-card.module.css";
 
 export type RecipeNodeKind = Node["kind"];

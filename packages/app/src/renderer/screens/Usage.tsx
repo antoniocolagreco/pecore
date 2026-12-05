@@ -6,7 +6,7 @@ import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { Page } from "../components/Page";
-import { dateTime } from "../components/ui";
+import { dateTime } from "../ds/format";
 import { AccountRow, AccountStateBadge } from "../ds/account-row";
 import { Button } from "../ds/button";
 import { Item, ItemList } from "../ds/data";

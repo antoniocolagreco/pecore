@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Connection, XYPosition } from "@xyflow/react";
-import { AgentSession, ArtifactType, Node, assistantAgentId, builtInAgentNames, defaultAgentId, HumanInterface, humanInterfaces, KnowledgeFileName, Name, nodeOutcomes, Outcome, producedOn, producedTypes, ProjectId, RecipeEnd, RecipeEndResult, recipeNodeOutcomes, uniqueName } from "@pecore/schemas";
+import { AgentSession, ArtifactType, Node, assistantAgentId, builtInAgentNames, defaultAgentId, definitionTitle, HumanInterface, humanInterfaces, KnowledgeFileName, Name, nodeOutcomes, Outcome, producedOn, producedTypes, ProjectId, RecipeEnd, RecipeEndResult, recipeNodeOutcomes, templateTitle, uniqueName } from "@pecore/schemas";
 import type { DefinitionEntry, NodeAgent } from "@pecore/schemas";
 import { artifactTypeLabels } from "../components/artifactLabels";
 import { call } from "../api/client";
@@ -33,7 +33,6 @@ import { RecipePalette } from "../components/RecipePalette";
 import type { PaletteNode } from "../ds/recipe-palette";
 import { arrangeRecipe, freeRecipeSlot, recipeEnd, recipeLayout, recipeStart, snapRecipePosition, withRecipeBoundaries } from "./recipeLayout";
 import type { RecipeLayout, RecipeLink } from "./recipeLayout";
-import { definitionTitle, templateTitle } from "../components/templateTitle";
 import s from "./Editors.module.css";
 
 const failureOutcomes: ReadonlySet<string> = new Set<string>([

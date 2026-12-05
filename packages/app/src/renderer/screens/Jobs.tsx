@@ -7,7 +7,7 @@ import { useConnected } from "../api/live";
 import { projectChatQuestionLink } from "../components/chatLinks";
 import { isFinal, JobControls } from "../components/JobControls";
 import { jobState, needsYou, reasonLabel, StateLabel } from "../ds/states";
-import { dateTime, duration } from "../components/ui";
+import { dateTime, duration } from "../ds/format";
 import { ErrorText } from "../ds/feedback";
 import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";

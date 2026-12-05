@@ -13,6 +13,14 @@ export default defineConfig(
     },
   },
   {
+    files: ["packages/app/src/renderer/ds/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{ group: ["../components/**"], message: "Design-system files must not import app components." }],
+      }],
+    },
+  },
+  {
     files: ["**/*.js", "**/*.mjs"],
     languageOptions: { globals: { process: "readonly", console: "readonly", fetch: "readonly", Buffer: "readonly", setTimeout: "readonly", URL: "readonly" } },
   },
