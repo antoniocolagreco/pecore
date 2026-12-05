@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "react-router";
-import { defaultAgentId } from "@pecore/schemas";
+import { defaultAgentId, definitionTitle } from "@pecore/schemas";
 import type { DefinitionEntry } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useData } from "../api/hooks";
@@ -20,7 +20,6 @@ import { definitionUrl, object, string } from "./NodeEditor";
 import { useNodeAgents } from "../components/useNodeAgents";
 import { NodeCard, nodeKindLabels, nodeWait, recipeNodeKind } from "../ds/node-card";
 import type { RecipeNodeKind } from "../ds/node-card";
-import { definitionTitle } from "../components/templateTitle";
 import { useViewState } from "../components/useViewState";
 
 type CatalogKind = "node" | "workflow";

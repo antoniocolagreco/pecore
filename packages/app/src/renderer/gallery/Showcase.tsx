@@ -8,7 +8,7 @@ import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { Sidebar, SidebarBrand, SidebarSections } from "../ds/nav";
 import { applyTheme, builtInThemes, defaultTheme } from "../theme/themes";
 import type { Mode } from "../theme/themes";
-import { AccountRow, AccountStateBadge } from "../ds/account-row";
+import { AccountRow, AccountStateBadge, HarnessStatusBadge } from "../ds/account-row";
 import { Button, IconButton } from "../ds/button";
 import { Checkbox, Chip, Chips, RadioGroup, Switch } from "../ds/choice";
 import { Details, IndentedCell, ItemList, List, ListItem, Stat, Stats, Table, Tabs, TextTable } from "../ds/data";
@@ -769,6 +769,10 @@ function MoreComponents() {
             <ItemList label="Account row example">
               <AccountRow name="GitHub" logo="github" badges={<AccountStateBadge state="logged_in" />} detail="ada · github.com"
                 actions={<Button size="sm">Check</Button>} enabled switchLabel="Enable GitHub" onEnabledChange={() => undefined} />
+              <AccountRow name="OpenCode" logo="opencode" badges={<HarnessStatusBadge status={{ state: "no_models" }} />} detail="OpenCode offers no usable models."
+                actions={<Button size="sm" disabled>No models available</Button>} enabled switchLabel="Enable OpenCode" onEnabledChange={() => undefined} />
+              <AccountRow name="Codex" logo="openai" badges={<HarnessStatusBadge status={{ state: "not_ready", reason: "error" }} />} detail="The model check failed."
+                actions={<Button size="sm">Retry</Button>} enabled switchLabel="Enable Codex" onEnabledChange={() => undefined} />
             </ItemList>
           </Card>
         </Example>

@@ -14,8 +14,8 @@ import { useDefinitionIcons } from "../components/useDefinitionIcons";
 import { useNodeAgents } from "../components/useNodeAgents";
 import { JobGraph, latestRuns } from "../ds/job-graph";
 import { NodeRunDetail } from "../components/NodeRunDetail";
-import { jobState, StateLabel } from "../ds/states";
-import { duration, time } from "../components/ui";
+import { jobState, reasonLabel, StateLabel } from "../ds/states";
+import { duration, time } from "../ds/format";
 import { useToastMessage, useToastMessages } from "../ds/overlay";
 import type { ToastMessage } from "../ds/overlay";
 import { Page } from "../components/Page";
@@ -68,7 +68,8 @@ function Result({ detail, definitions }: { detail: JobDetail; definitions: Retur
   const delivered = useDelivery(artifacts);
   const last: NodeRunView | undefined = nodeRuns.at(-1);
   const branchDelivered: boolean = deliveredBranch(nodeRuns, definitions);
-  const outcome: string | null = job.failureReason ?? (job.state === "stopped" ? null : last?.outcome ?? last?.failureReason ?? null);
+  const outcome: string | null = job.failureReason ? reasonLabel(job.failureReason)
+    : job.state === "stopped" ? null : last?.outcome ?? (last?.failureReason ? reasonLabel(last.failureReason) : null);
   const checks: NodeRunView[] = [...latestRuns(nodeRuns).values()].filter((run) => {
     const use: string | undefined = definitions?.recipe.nodes[run.node]?.use;
     const node = use ? definitions?.definitions.get(use) : undefined;
@@ -128,7 +129,7 @@ function History({ detail, selected, onSelect }: { detail: JobDetail; selected: 
               <td>{attempt ? index + 1 : "—"}</td>
               <td>{run.outcome ?? run.state}{attempt?.endReason && ` · ${attempt.endReason}`}</td>
               <td>{start === null ? "—" : duration((end ?? now) - start)}</td>
-              <td>{run.failureReason ?? "—"}</td>
+              <td>{reasonLabel(run.failureReason) ?? "—"}</td>
             </tr>
           );
         })}</tbody>

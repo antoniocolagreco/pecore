@@ -116,7 +116,7 @@ describe("shipped connector files", () => {
   it("describe provider discovery in the opencode and pi connector files", () => {
     const read = (name: string) => parseConnector(JSON.parse(readFileSync(join(dir, name), "utf8"))).connector!;
     expect(read("opencode.json").providers).toEqual({
-      command: ["{harnessPath}", "auth", "list", "--standalone"],
+      command: ["{harnessPath}", "auth", "list", "--standalone", "--format", "json"],
       path: null,
       defaultPath: null,
       pattern: "^(.+?)\\s{2,}\\S.*(?:stored|environment)\\s*$",

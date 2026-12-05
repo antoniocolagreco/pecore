@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Recipe } from "@pecore/schemas";
+import { Node, Recipe } from "@pecore/schemas";
 import type { DefinitionEntry, RecipeInput, RouteInput } from "@pecore/schemas";
 import type { ReactNode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -25,6 +25,8 @@ vi.mock("./RecipeGraph", () => ({
   }) => <>
     <div data-testid="recipe-canvas">{steps.map(({ id, label }) => <div key={id}>{label}</div>)}</div>
     <button type="button" onClick={() => onSelect("review")}>Inspect review</button>
+    <button type="button" onClick={() => onSelect("read")}>Inspect read</button>
+    <button type="button" onClick={() => onSelect("choose")}>Inspect choose</button>
     <button type="button" onClick={() => onConnect({ source: "read", target: recipeEnd, sourceHandle: "right", targetHandle: "left" })}>Connect read to End</button>
     <button type="button" onClick={() => onConnect({ source: "read", target: "review", sourceHandle: "right", targetHandle: null })}>Connect read to review</button>
     <button type="button" onClick={() => onConnect({ source: "review", target: recipeEnd, sourceHandle: "right", targetHandle: null })}>Connect review to End</button>
@@ -42,7 +44,7 @@ function EditorTestProviders({ children }: { children: ReactNode }) {
 
 afterEach(cleanup);
 
-it("keeps the job request out of Reads from and Requires", async () => {
+it("keeps the job request out of Reads from", async () => {
   const template: DefinitionEntry = {
     path: "templates/nodes/review.json", sha256: "node-v1", errors: [], value: { name: "review", kind: "human", outcomes: ["approved"] },
   };
@@ -66,9 +68,7 @@ it("keeps the job request out of Reads from and Requires", async () => {
   render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Inspect review" }));
-  await user.click(screen.getByRole("combobox", { name: "Requires" }));
-  expect(screen.queryByRole("option", { name: "Start (job request)" })).toBeNull();
-  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("combobox", { name: "Requires" })).toBeNull();
   await user.click(screen.getByRole("combobox", { name: "Reads from" }));
   expect(screen.queryByRole("option", { name: "Start (job request)" })).toBeNull();
   expect(screen.queryByRole("checkbox", { name: "Optional" })).toBeNull();
@@ -153,7 +153,7 @@ it("shows every workflow issue in one persistent toast", async () => {
   expect(document.querySelectorAll('[data-type="danger"][role]')).toHaveLength(1);
 });
 
-it("uses one outcome selection per connection and asks for a job result only for a named path to End", async () => {
+it("uses one result selection per connection and asks for a job result only for a named path to End", async () => {
   const template: DefinitionEntry = {
     path: "templates/nodes/github-ticket-read.json", sha256: "node-v1", errors: [],
     value: { name: "github-ticket-read", kind: "agent", outcomes: ["success", "failure"] },
@@ -180,17 +180,17 @@ it("uses one outcome selection per connection and asks for a job result only for
   render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Connect read to End" }));
-  await user.click(screen.getByRole("combobox", { name: "Outcome" }));
+  await user.click(screen.getByRole("combobox", { name: "Result" }));
   await user.click(await screen.findByRole("option", { name: "Failure" }));
   expect(screen.queryByRole("combobox", { name: "Job result" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Connect" }));
   await user.click(screen.getByRole("button", { name: "Connect read to review" }));
-  await user.click(screen.getByRole("combobox", { name: "Outcome" }));
+  await user.click(screen.getByRole("combobox", { name: "Result" }));
   await user.click(await screen.findByRole("option", { name: "Success" }));
   expect(screen.queryByRole("combobox", { name: "Job result" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Connect" }));
   await user.click(screen.getByRole("button", { name: "Connect review to End" }));
-  await user.click(screen.getByRole("combobox", { name: "Outcome" }));
+  await user.click(screen.getByRole("combobox", { name: "Result" }));
   await user.click(await screen.findByRole("option", { name: "Approved" }));
   expect(screen.getByRole("combobox", { name: "Job result" }).textContent).toContain("Success");
   await user.click(screen.getByRole("combobox", { name: "Job result" }));
@@ -227,13 +227,13 @@ it("inherits, overrides and resets the template's session and saves the assigned
   render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Inspect review" }));
-  const session: HTMLElement = await screen.findByRole("combobox", { name: "Agent session" });
+  const session: HTMLElement = await screen.findByRole("combobox", { name: "Session" });
   expect(session.textContent).toContain("New");
-  expect(screen.getByRole("button", { name: "About Agent session" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "About Session" })).toBeTruthy();
   await user.click(session);
   await user.click(await screen.findByRole("option", { name: "Node" }));
   expect(session.textContent).toContain("Node");
-  await user.click(screen.getByRole("combobox", { name: "Agent card" }));
+  await user.click(screen.getByRole("combobox", { name: "Agent" }));
   await user.click(await screen.findByRole("option", { name: "Peer" }));
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
@@ -272,9 +272,9 @@ it("keeps the outcome when reconnecting Start, steps and End, and saves deletion
   await user.click(screen.getByRole("button", { name: "Reconnect failure to review" }));
   await user.click(screen.getByRole("button", { name: "Reconnect success to End" }));
   await user.click(screen.getByRole("button", { name: "Reconnect Start to review" }));
-  expect(screen.queryByRole("combobox", { name: "Outcome" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Result" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Reconnect approval to End" }));
-  expect(screen.queryByRole("combobox", { name: "Outcome" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Result" })).toBeNull();
   expect(screen.getByRole("combobox", { name: "Job result" }).textContent).toContain("Success");
   await user.click(screen.getByRole("button", { name: "Reconnect" }));
   const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
@@ -290,6 +290,98 @@ it("keeps the outcome when reconnecting Start, steps and End, and saves deletion
   await user.click(save);
   const second: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
   expect(JSON.parse(second.body.content).edges).toEqual([]);
+});
+
+it("shows inputs and results, removes one connection, and never offers a removed outcome", async () => {
+  const entry = (value: Node, name: string): DefinitionEntry => ({
+    path: `templates/nodes/${name}.json`, sha256: `${name}-v1`, errors: [], value,
+  });
+  const template = entry(Node.parse({
+    name: "spec", description: "Write the spec", kind: "agent", prompt: "spec.md", filesAccess: "read",
+    agent: { tier: "standard" }, outcomes: ["success"], outputs: { success: "spec" }, timeoutSec: 60,
+  }), "spec");
+  const reader = entry(Node.parse({
+    name: "reader", description: "Read the spec", kind: "command", script: "true", filesAccess: "read",
+    inputs: ["spec"], optionalInputs: ["log"], outcomes: ["success"],
+    outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 30,
+  }), "reader");
+  const finish = entry(Node.parse({
+    name: "finish", description: "Finish", kind: "command", script: "true", filesAccess: "read",
+    outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 30,
+  }), "finish");
+  const choose = entry(Node.parse({
+    name: "choose", description: "Choose", kind: "human", interface: "decision", outcomes: ["yes", "no"],
+  }), "choose");
+  const recipe: RecipeInput = {
+    name: "read", description: "Read and finish", start: "spec",
+    nodes: {
+      spec: { use: "spec" },
+      read: { use: "reader", reads: ["spec"] },
+      finish: { use: "finish" },
+      choose: { use: "choose" },
+    },
+    edges: [
+      { from: "spec", on: "success", to: "read" },
+      { from: "read", on: "success", to: "finish" },
+      { from: "read", on: "success", to: "spec" },
+      { from: "read", on: "stale", to: "finish" },
+    ],
+    ends: [
+      { from: "finish", on: "success", result: "succeeded" },
+      { from: "choose", on: "yes", result: "succeeded" },
+      { from: "choose", on: "yes", result: "succeeded" },
+      { from: "choose", on: "no", result: "not_delivered" },
+    ],
+  };
+  api.call.mockClear();
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"listDefinitions">) => {
+    if (route === "listDefinitions") return input?.query.dir === "templates/nodes" ? [template, reader, finish, choose] : [];
+    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "recipe-v1" };
+    if (route === "getAgents") return { value: { agents: [] } };
+    if (route === "validateDefinition") return { errors: [], warnings: [] };
+    if (route === "saveDefinition") return { sha256: "recipe-v2" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/read.json"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Inspect read" }));
+  const inputs: HTMLElement = screen.getByRole("group", { name: "Inputs" });
+  const specInput: HTMLElement = within(inputs).getByRole("group", { name: "Spec" });
+  expect(specInput.textContent).toContain("Required");
+  expect(specInput.textContent).toContain("From Spec");
+  const logInput: HTMLElement = within(inputs).getByRole("group", { name: "Log" });
+  expect(logInput.textContent).toContain("Optional");
+  expect(logInput.textContent).toContain("No source selected in Reads from.");
+  const results: HTMLElement = screen.getByRole("group", { name: "Results" });
+  const success: HTMLElement = within(results).getByRole("group", { name: "Success" });
+  expect(success.textContent).toContain("Log");
+  expect(success.textContent).toContain("To Finish");
+  await user.click(within(success).getByRole("button", { name: "Remove connection from Success" }));
+  await user.click(screen.getByRole("button", { name: "Inspect choose" }));
+  const choices: HTMLElement = screen.getByRole("group", { name: "Results" });
+  expect(within(choices).getAllByText("No data")).toHaveLength(2);
+  await user.click(within(choices).getByRole("button", { name: "Remove connection from Yes" }));
+  await user.click(screen.getByRole("button", { name: "Connect read to End" }));
+  await user.click(screen.getByRole("combobox", { name: "Result" }));
+  const options = await screen.findAllByRole("option");
+  expect(options.map((option) => option.textContent)).not.toContain("Stale");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  await user.click(save);
+  const request: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
+  const content = JSON.parse(request.body.content);
+  expect(content.edges).toEqual([
+    { from: "spec", on: "success", to: "read" },
+    { from: "read", on: "success", to: "spec" },
+    { from: "read", on: "stale", to: "finish" },
+  ]);
+  expect(content.ends).toEqual([
+    { from: "finish", on: "success", result: "succeeded" },
+    { from: "choose", on: "yes", result: "succeeded" },
+    { from: "choose", on: "no", result: "not_delivered" },
+  ]);
 });
 
 it("shows the wait clock and tooltip on the recipe canvas only for nodes that wait", async () => {

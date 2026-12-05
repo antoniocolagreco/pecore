@@ -92,9 +92,10 @@ it("groups an Agent's settings and shows switches instead of checkboxes", async 
   expect(within(form).getByText("Chosen when the node was created.")).toBeTruthy();
   expect(within(form).queryByRole("combobox", { name: "Kind" })).toBeNull();
   expect(within(form).queryByRole("textbox", { name: "Kind" })).toBeNull();
-  expect(within(form).getByRole("switch", { name: "Can edit files" }).getAttribute("aria-checked")).toBe("true");
-  expect(within(form).queryByRole("checkbox", { name: "Can edit files" })).toBeNull();
-  expect(within(form).getByRole("combobox", { name: "Agent session" })).toBeTruthy();
+  const access: HTMLElement = within(form).getAllByRole("group", { name: "Files Access" })[0]!;
+  expect(within(access).getByRole("button", { name: "Write" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(form).queryByRole("switch", { name: "Can edit files" })).toBeNull();
+  expect(within(form).getByRole("combobox", { name: "Session" })).toBeTruthy();
   expect(within(form).getByRole("group", { name: "Tracker access" })).toBeTruthy();
   expect(within(form).queryByRole("combobox", { name: "Account" })).toBeNull();
   expect(within(form).getByRole("switch", { name: "Repeat while pending" })).toBeTruthy();
@@ -114,12 +115,12 @@ it("shows the Command boxes and the Repeat box", async () => {
   expect(within(form).getByText("Chosen when the node was created.")).toBeTruthy();
   expect(within(form).getByRole("textbox", { name: "Timeout" })).toBeTruthy();
   expect(within(form).getByRole("combobox", { name: "Account Access" })).toBeTruthy();
-  expect(within(form).getByRole("textbox", { name: "Checks" })).toBeTruthy();
+  expect(within(form).queryByRole("textbox", { name: "Checks" })).toBeNull();
   expect(within(form).getByRole("group", { name: "Required inputs" })).toBeTruthy();
   expect(within(form).getByRole("group", { name: "Optional inputs" })).toBeTruthy();
   expect(await rowList("Results")).toBeTruthy();
   expect(within(form).queryByRole("group", { name: "Choices" })).toBeNull();
-  expect(within(form).queryByRole("combobox", { name: "Agent session" })).toBeNull();
+  expect(within(form).queryByRole("combobox", { name: "Session" })).toBeNull();
   expect(within(form).queryByRole("group", { name: "Tracker access" })).toBeNull();
   expect(within(form).getByRole("switch", { name: "Repeat while pending" }).getAttribute("aria-checked")).toBe("true");
   expect(within(form).getByText("At least 30 seconds.")).toBeTruthy();
@@ -404,8 +405,8 @@ it("shows a Results box with feedback for a report review", async () => {
 const unchanged: {
   kind: string; node: unknown; content: string; name: string; scope: string; row?: string; switchName: string; sidecar?: string;
 }[] = [
-  { kind: "Agent", node: writeCode, content: writeCodeRaw, name: "write-code", scope: "Form", switchName: "Can edit files", sidecar: "Build the change" },
-  { kind: "Command", node: checkCi, content: checkCiRaw, name: "check-ci", scope: "Form", switchName: "Allow writes" },
+  { kind: "Agent", node: writeCode, content: writeCodeRaw, name: "write-code", scope: "Form", switchName: "Repeat while pending", sidecar: "Build the change" },
+  { kind: "Command", node: checkCi, content: checkCiRaw, name: "check-ci", scope: "Form", switchName: "Repeat while pending" },
   { kind: "Human decision", node: humanDecision, content: humanDecisionRaw, name: "human-decision", scope: "Choices", row: "Choice yes", switchName: "Allow a note" },
   { kind: "Human review", node: humanReview, content: humanReviewRaw, name: "human-review", scope: "Results", row: "Result approved", switchName: "Allow a note" },
   { kind: "Human report review", node: humanReport, content: humanReportRaw, name: "human-report", scope: "Results", row: "Result approved", switchName: "Allow a note" },
@@ -444,11 +445,11 @@ const labelLayout: {
 }[] = [
   {
     kind: "Agent", node: writeCode, content: writeCodeRaw, name: "write-code", sidecar: "Build the change",
-    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Agent session", "Access", "Result", "Output"],
+    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Session", "Result", "Output"],
   },
   {
     kind: "Command", node: checkCi, content: checkCiRaw, name: "check-ci",
-    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Files Access", "Account Access", "Checks", "Every", "Stop after",
+    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Every", "Stop after",
       "Pending exit code", "Required inputs", "Optional inputs", "Script", "Result", "Output", "Read it from"],
   },
   {

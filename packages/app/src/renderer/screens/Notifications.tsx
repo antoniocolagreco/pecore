@@ -7,7 +7,7 @@ import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { projectChatActionLink, projectChatQuestionLink } from "../components/chatLinks";
 import { ConfirmItem, queueKindLabel } from "../components/ConfirmItem";
-import { duration } from "../components/ui";
+import { duration } from "../ds/format";
 import { ErrorText } from "../ds/feedback";
 import { Page } from "../components/Page";
 import { IconButton } from "../ds/button";

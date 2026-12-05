@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { cp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { monotonicFactory } from "ulid";
@@ -8,6 +9,7 @@ import { createProjectWithRecipes } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { jobRequest, jobRequestHash } from "../jobs/request";
 import { Engine } from "../main";
+import { workdirOf } from "../workdir/worktrees";
 import { jobDefinitions } from "./snapshot";
 
 const marker = (root: string) => join(root, "ran");
@@ -133,11 +135,10 @@ describe("commands with an account", () => {
       }));
       engine.catalog.saveRecipe(Recipe.parse({
         name: "pick", description: "Route a decision", start: "pick",
-        nodes: { pick: { use: "pick", params: { question: "Which branch should run?" } }, gated: { use: "notify", requires: ["pick"] }, free: { use: "notify" } },
+        nodes: { pick: { use: "pick", params: { question: "Which branch should run?" } }, gated: { use: "notify" }, free: { use: "notify" } },
         edges: [{ from: "pick", on: "approve", to: "gated" }, { from: "pick", on: "b", to: "free" }],
         ends: [
           { from: "pick", on: "c", result: "succeeded" },
-          { from: "gated", on: "stale", result: "failed" },
           { from: "gated", on: "done", result: "succeeded" },
           { from: "gated", on: "failed", result: "failed" },
           { from: "free", on: "done", result: "succeeded" },
@@ -155,13 +156,80 @@ describe("commands with an account", () => {
         return id;
       };
       const gated: string = await decide("approve");
-      await until(() => p.executor.job(gated).state === "failed");
-      expect(p.executor.job(gated).failure_reason).toBe("gated:stale");
+      await until(() => p.executor.job(gated).state === "succeeded");
       const free: string = await decide("b");
       await until(() => p.executor.job(free).state === "succeeded");
       const direct: string = await decide("c");
       await until(() => p.executor.job(direct).state === "succeeded");
-      expect((await readFile(marker(root), "utf8")).trim()).toBe("first");
+      expect((await readFile(marker(root), "utf8")).trim()).toBe("first\nfirst");
+    } finally {
+      await engine.shutdown();
+    }
+  });
+
+  it("refuses a review approval when the files changed during the review", async () => {
+    const { engine, p } = await setup();
+    try {
+      engine.catalog.saveNode(Node.parse({
+        name: "review", description: "Review the change", kind: "human", interface: "code-review",
+        outcomes: ["approved", "changes_requested", "rejected"],
+      }));
+      engine.catalog.saveRecipe(Recipe.parse({
+        name: "review", description: "Review a change", start: "review",
+        nodes: { review: { use: "review" } },
+        ends: [
+          { from: "review", on: "approved", result: "succeeded" },
+          { from: "review", on: "changes_requested", result: "not_delivered" },
+          { from: "review", on: "rejected", result: "not_delivered" },
+        ],
+      }));
+      p.ctx.db.definition.write({ ...p.ctx.project, recipes: ["notify", "review"] });
+      expect(await engine.reloadProject("demo")).toEqual([]);
+      const job: string = await engine.createJob("demo", { title: "Review", recipe: "review", request: "x" });
+      const item = await until(() => p.ctx.db.db.prepare("SELECT id, subject_hash FROM human_queue WHERE job_id = ? AND state = 'open'").get(job) as { id: string; subject_hash: string } | undefined);
+      await writeFile(join(workdirOf(p.ctx.dir, job), "changed.txt"), "changed\n");
+      await p.executor.answer(item.id, "approved", null, item.subject_hash);
+      await until(() => p.executor.job(job).state === "failed");
+      expect(p.executor.job(job).failure_reason).toBe("STALE_REVIEW");
+    } finally {
+      await engine.shutdown();
+    }
+  });
+
+  it("does not commit when the files changed after the previous step", async () => {
+    const { root, engine, p } = await setup();
+    try {
+      engine.catalog.saveNode(Node.parse({
+        name: "gate", description: "Wait before the commit", kind: "human", interface: "decision", outcomes: ["go", "stop"],
+      }));
+      engine.catalog.saveNode(Node.parse({
+        name: "commit", description: "Commit the job branch", kind: "command", filesAccess: "write", timeoutSec: 30,
+        script: `echo ran > ${join(root, "commit-ran")}`,
+        outcomes: ["done", "failed"], failOutcomes: ["failed"],
+        outputs: { done: "sha" }, outputRules: { done: { stdoutLastLine: "sha" } },
+        outcomeRules: [{ exitCode: 0, outcome: "done" }, { exitCode: "other", outcome: "failed" }],
+      }));
+      engine.catalog.saveRecipe(Recipe.parse({
+        name: "commit", description: "Commit after a gate", start: "gate",
+        nodes: { gate: { use: "gate", params: { question: "Commit?" } }, commit: { use: "commit" } },
+        edges: [{ from: "gate", on: "go", to: "commit" }],
+        ends: [
+          { from: "gate", on: "stop", result: "not_delivered" },
+          { from: "commit", on: "done", result: "succeeded" },
+          { from: "commit", on: "failed", result: "failed" },
+        ],
+      }));
+      p.ctx.db.definition.write({ ...p.ctx.project, recipes: ["notify", "commit"] });
+      expect(await engine.reloadProject("demo")).toEqual([]);
+      const job: string = await engine.createJob("demo", { title: "Commit", recipe: "commit", request: "x" });
+      const item = await until(() => p.ctx.db.db.prepare("SELECT id, subject_hash FROM human_queue WHERE job_id = ? AND state = 'open'").get(job) as { id: string; subject_hash: string } | undefined);
+      await writeFile(join(workdirOf(p.ctx.dir, job), "changed.txt"), "changed\n");
+      await p.executor.answer(item.id, "go", null, item.subject_hash);
+      await until(() => p.executor.job(job).state === "failed");
+      expect(p.executor.job(job).failure_reason).toBe("commit:failed");
+      expect(existsSync(join(root, "commit-ran"))).toBe(false);
+      const logs = p.ctx.db.db.prepare("SELECT content FROM artifacts WHERE job_id = ? AND type = 'log'").all(job) as { content: Buffer }[];
+      expect(logs.map(({ content }) => content.toString()).join("\n")).toContain("The files changed after gate.");
     } finally {
       await engine.shutdown();
     }

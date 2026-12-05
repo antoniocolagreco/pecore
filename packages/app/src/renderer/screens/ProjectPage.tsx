@@ -1,14 +1,13 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { accountEnabled, accountLabel, activeJiraAccountLabel, appName, forgeHost } from "@pecore/schemas";
+import { accountEnabled, accountLabel, activeJiraAccountLabel, appName, definitionTitle, forgeHost } from "@pecore/schemas";
 import type { DefinitionEntry, ForgeAccount, Project, ProjectForgeView, ProjectView, TrackerProvider } from "@pecore/schemas";
 import { ProjectManagerSettings } from "./Agents";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { AccountLoginOutput, useForgeLogin } from "../components/HarnessLogin";
-import { definitionTitle } from "../components/templateTitle";
 import { useDefinitionIcons } from "../components/useDefinitionIcons";
 import { DefinitionIcon } from "../ds/definition-icon";
 import { PageActions, PageActionsSlot } from "../components/PageActions";

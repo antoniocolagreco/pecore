@@ -6,6 +6,6 @@
   "prompt": "write-tests.md",
   "agent": { "tier": "strong" },
   "outcomes": ["success"],
-  "changesFiles": true,
+  "filesAccess": "write",
   "timeoutSec": 2700
 }

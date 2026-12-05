@@ -29,13 +29,13 @@ const emit = (message: LiveMessage): void => act(() => {
   for (const listener of [...api.listeners]) listener(message);
 });
 
-const loggedIn: LoginView = { id: "claude:local", account: "claude", connector: "claude-code", loginCheck: "identity", defaultDir: false, state: "logged_in", email: "ada@example.test", plan: "Pro", running: false };
+const loggedIn: LoginView = { id: "claude:local", account: "claude", connector: "claude-code", loginCheck: "identity", defaultDir: false, state: "logged_in", status: { state: "ready" }, email: "ada@example.test", plan: "Pro", running: false };
 
 function Login() {
   const flow = useHarnessLogin(undefined, undefined, () => undefined);
   return <>
     <Button onClick={() => flow.begin("claude-code", "Claude Code")}>Log in</Button>
-    <HarnessLogin flow={flow} state="logged_out" name="Claude Code" />
+    <HarnessLogin flow={flow} state="logged_out" />
   </>;
 }
 
@@ -122,19 +122,19 @@ it("shows a failed login in an inline error and keeps the details collapsed", as
   expect(screen.getByText("Details").closest("details")!.open).toBe(false);
 });
 
-it("asks for a model provider when a model-checked login has no models", async () => {
+it("says a model-checked login could not be verified when its model read fails", async () => {
   api.call.mockImplementation(async (route: string) => {
     if (route === "loginProviders") return [];
     if (route === "startHarnessLogin") return { loginId: "claude:local" };
-    if (route === "recheckLogin") return { ...loggedIn, loginCheck: "models", state: "unknown", email: null, plan: null, providers: ["opencode-go"] };
+    if (route === "recheckLogin") return { ...loggedIn, loginCheck: "models", state: "unknown", status: { state: "not_ready", reason: "error" }, email: null, plan: null, providers: ["opencode-go"] };
     throw new Error(`Unexpected route ${route}`);
   });
   const user = userEvent.setup();
   render(<Login />);
   await user.click(screen.getByRole("button", { name: "Log in" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("startHarnessLogin", { params: { connector: "claude-code" }, body: {} }));
-  emit({ type: "login.progress", loginId: "claude:local", text: "login ended (exit 0); state: unknown", url: null, done: true, readsCode: false });
-  expect(await screen.findByText("No models yet. Set up a model provider in Claude Code, then press Check.")).toBeTruthy();
+  emit({ type: "login.progress", loginId: "claude:local", text: "login ended (exit 1); state: unknown", url: null, done: true, readsCode: false });
+  expect(await screen.findByText("The login could not be verified. Press Check or log in again.")).toBeTruthy();
   expect(screen.queryByText("The login did not complete. Try again.")).toBeNull();
 });
 

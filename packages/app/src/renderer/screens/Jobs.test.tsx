@@ -9,7 +9,8 @@ import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { ToastProvider, ToastViewport } from "../ds/overlay";
 import { Factory } from "./Factory";
 import { Jobs } from "./Jobs";
-import { time } from "../components/ui";
+import { time } from "../ds/format";
+import "../ds/tokens.css";
 
 function TestProviders({ children }: { children: ReactNode }) {
   return <ToastProvider><ViewHistoryProvider>{children}</ViewHistoryProvider><ToastViewport /></ToastProvider>;
@@ -90,7 +91,7 @@ it("collapses stacked jobs, searches titles and shows a failed job's reason", as
   const search: HTMLElement = screen.getByPlaceholderText("Search job titles");
   await user.type(search, "build");
   expect(screen.getByRole("button", { name: "Build failed" })).toBeTruthy();
-  expect(screen.getByText("INVALID_OUTPUT")).toBeTruthy();
+  expect(screen.getByText("Invalid output")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Review login" })).toBeNull();
   await user.type(search, " impossible");
   expect(screen.getByText("No jobs match these filters.")).toBeTruthy();
@@ -137,6 +138,29 @@ it("opens an escalated agent question in its Project Manager chat", async () => 
   </MemoryRouter>, { wrapper: TestProviders });
   await user.click(await screen.findByRole("button", { name: "Ask database" }));
   expect(await screen.findByText("Chat opened?chatQuestion=question-1")).toBeTruthy();
+});
+
+it("indents stacked jobs at two depths", async () => {
+  const grandchild: JobView = {
+    ...child,
+    id: "grandchild",
+    title: "Add login tests",
+    parentJobId: "child",
+    updatedAt: 2000,
+  };
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"getJob">) => {
+    if (route === "listJobs") return [parent, child, grandchild];
+    if (route === "listProjects") return [];
+    if (route === "getJob") return { job: [parent, child, grandchild].find(({ id }) => id === input?.params.id), nodeRuns: [] };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  render(<MemoryRouter><Jobs /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const childCell = (await screen.findByRole("button", { name: "Update login docs" })).closest("td")!;
+  const grandchildCell = screen.getByRole("button", { name: "Add login tests" }).closest("td")!;
+  expect(childCell.style.getPropertyValue("--tree-depth")).toBe("1");
+  expect(grandchildCell.style.getPropertyValue("--tree-depth")).toBe("2");
+  const step = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--space-4"));
+  expect(Number.parseFloat(getComputedStyle(grandchildCell).paddingInlineStart) - Number.parseFloat(getComputedStyle(childCell).paddingInlineStart)).toBeCloseTo(step);
 });
 
 it("restores job filters and collapsed stacks after opening a job", async () => {

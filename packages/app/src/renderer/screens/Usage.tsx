@@ -6,7 +6,7 @@ import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { Page } from "../components/Page";
-import { dateTime } from "../components/ui";
+import { dateTime } from "../ds/format";
 import { AccountRow, AccountStateBadge } from "../ds/account-row";
 import { Button } from "../ds/button";
 import { Item, ItemList } from "../ds/data";
@@ -15,6 +15,8 @@ import { RefreshIcon, UsageIcon } from "../ds/icons";
 import { Stack } from "../ds/layout";
 import { QuotaWindows } from "../ds/quota";
 import { Text } from "../ds/text";
+
+const usageRefreshMs = 5 * 60_000;
 
 function accountState(account: UsageAccount): string {
   if (!account.enabled) return "disabled";
@@ -74,22 +76,37 @@ export function Usage() {
   const connected: boolean = useConnected();
   const navigate = useNavigate();
   const usage = useData(() => call("getUsage"), []);
+  // A read already running drops a new request, from the button or the timer.
+  const updating = useRef(false);
   const refresh = useAction(async () => {
-    await call("refreshUsage");
-    await usage.reload();
+    if (updating.current) return;
+    updating.current = true;
+    try {
+      await call("refreshUsage");
+      await usage.reload();
+    } finally {
+      updating.current = false;
+    }
   });
-  // One automatic refresh after the cached view. The ref keeps StrictMode's
-  // double mount from reading the provider twice.
+  // One automatic refresh after the cached view, then one every five minutes
+  // while the page stays open. The ref keeps StrictMode's double mount from
+  // reading the provider twice.
   const started = useRef(false);
+  const refreshRef = useRef(refresh.run);
+  refreshRef.current = refresh.run;
   useEffect(() => {
     if (started.current) return;
     started.current = true;
     void refresh.run();
   }, []);
+  useEffect(() => {
+    if (!connected) return;
+    const timer: ReturnType<typeof setInterval> = setInterval(() => void refreshRef.current(), usageRefreshMs);
+    return () => clearInterval(timer);
+  }, [connected]);
   const data = usage.data;
-  const busy: boolean = usage.loading || refresh.busy;
   return <Page title="Usage" actions={
-    <Button icon={<RefreshIcon />} loading={busy} disabled={!connected} onClick={() => void refresh.run()}>
+    <Button icon={<RefreshIcon />} disabled={!connected} onClick={() => void refresh.run()}>
       Refresh
     </Button>
   }>

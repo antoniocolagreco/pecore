@@ -58,13 +58,12 @@ const recipes: Record<string, object> = {
     name: "cmd-only",
     description: "write, check, review, commit",
     start: "write",
-    nodes: { write: { use: "touch-file" }, check: { use: "has-file" }, human: { use: "human-code-review" }, commit: { use: "git-commit", requires: ["check", "human"] } },
+    nodes: { write: { use: "touch-file" }, check: { use: "has-file" }, human: { use: "human-code-review" }, commit: { use: "git-commit" } },
     edges: [
       { from: "write", on: "done", to: "check" },
       { from: "check", on: "success", to: "human" },
       { from: "human", on: "approved", to: "commit" },
       { from: "human", on: "changes_requested", to: "write" },
-      { from: "commit", on: "stale", to: "check" },
     ],
     ends: [
       { from: "check", on: "failure", result: "failed" },

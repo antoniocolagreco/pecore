@@ -12,7 +12,7 @@
   "loginUrlPattern": "https://\\S+",
   "loginReadsCode": false,
   "providers": {
-    "command": ["{harnessPath}", "auth", "list", "--standalone"],
+    "command": ["{harnessPath}", "auth", "list", "--standalone", "--format", "json"],
     "pattern": "^(.+?)\\s{2,}\\S.*(?:stored|environment)\\s*$"
   },
   "loginCheck": {
