@@ -324,7 +324,7 @@ The first matching row wins.
 | Failed | `failed`, with its reason | failed |
 | Interrupted | `interrupted` | inactive |
 | Skipped | `skipped` | inactive |
-| the outcome | `completed`, outcome in `failOutcomes` or `stale` | failed |
+| the outcome | `completed`, outcome in `failOutcomes` | failed |
 | the outcome | `completed`, connected to End with result `succeeded` | success |
 | the outcome | `completed`, outcome with no edge | inactive |
 | the outcome | `completed`, any other outcome | none |

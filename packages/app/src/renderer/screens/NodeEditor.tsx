@@ -1172,7 +1172,8 @@ function NodeFile({
 	const builtin: boolean =
 		!creation && accountCommand && draft?.name === "open-pr" && !draft.script;
 	const parsedFilesAccess: FilesAccess | undefined = FilesAccess.safeParse(draft?.filesAccess).data;
-	const filesAccess: FilesAccess = agent && parsedFilesAccess === "none" ? "read" : parsedFilesAccess ?? "read";
+	const invalidFilesAccess: boolean = agent && parsedFilesAccess === "none";
+	const filesAccess: FilesAccess = parsedFilesAccess ?? "read";
 	const tracker = object(draft?.tracker);
 	const trackerAccess: string = string(tracker.access) || "none";
 	const accounts = useData(
@@ -1917,73 +1918,61 @@ function NodeFile({
 																}
 															/>
 															{(agent || command) && (
-																<FieldGroup label="Files Access">
-																	<RowList label="Files Access">
-																		<Stack>
-																			<FieldFrame
-																				label="Files Access"
-																				labelAction={help(
-																					"Files Access",
-																					agent
-																						? "Worktree access. Read runs on the job's files without changing them. Write may change them and passes a diff to later nodes."
-																						: "Worktree access. None runs in an empty folder. Read runs on the job's files without changing them. Write may change them and passes a diff to later nodes.",
-																				)}
-																				description={
-																					filesAccessHelp[filesAccess]
-																				}
-																				error={filesAccessError}
-																				disabled={!editable}
-																			>
-																				<Segmented
-																					label="Files Access"
-																					value={filesAccess}
-																					disabled={!editable}
-																					options={
-																						agent
-																							? filesAccessOptions.filter(
-																									({ value }) => value !== "none",
-																								)
-																							: filesAccessOptions
-																					}
-																					onValueChange={(value) => {
-																						const next =
-																							FilesAccess.safeParse(value);
-																						if (next.success)
-																							update("filesAccess", next.data);
-																					}}
-																				/>
-																			</FieldFrame>
-																		</Stack>
-																	</RowList>
-																</FieldGroup>
+																<FieldFrame
+																	label="Files Access"
+																	labelAction={help(
+																		"Files Access",
+																		agent
+																			? "Worktree access. Read runs on the job's files without changing them. Write may change them and passes a diff to later nodes."
+																			: "Worktree access. None runs in an empty folder. Read runs on the job's files without changing them. Write may change them and passes a diff to later nodes.",
+																	)}
+																	description={
+																		invalidFilesAccess ? "Choose Read or Write for this Agent." : filesAccessHelp[filesAccess]
+																	}
+																	error={filesAccessError}
+																	disabled={!editable}
+																>
+																	<Segmented
+																		label="Files Access"
+																		value={invalidFilesAccess ? "" : filesAccess}
+																		disabled={!editable}
+																		options={
+																			agent
+																				? filesAccessOptions.filter(
+																						({ value }) => value !== "none",
+																					)
+																				: filesAccessOptions
+																		}
+																		onValueChange={(value) => {
+																			const next =
+																				FilesAccess.safeParse(value);
+																			if (next.success)
+																				update("filesAccess", next.data);
+																		}}
+																	/>
+																</FieldFrame>
 															)}
 															{command && (
-																<FieldGroup label="Account Access">
-																	<RowList label="Account Access">
-																		<Stack>
-																			<Select
-																				label="Account Access"
-																				value={string(draft.account) || "@none"}
-																				options={options}
-																				error={accountError}
-																				disabled={!editable}
-																				description="An account runs this command with its credentials and login."
-																				onValueChange={(value) => {
-																					if (value && value !== "@none")
-																						update("account", value);
-																					else
-																						updateFields({
-																							account: undefined,
-																							probe: undefined,
-																							probeRules: undefined,
-																							mergedCheck: undefined,
-																							mergedCheckRules: undefined,
-																						});
-																				}}
-																			/>
-																		</Stack>
-																	</RowList>
-																</FieldGroup>
+																<Select
+																	label="Account Access"
+																	value={string(draft.account) || "@none"}
+																	options={options}
+																	error={accountError}
+																	disabled={!editable}
+																	description="An account runs this command with its credentials and login."
+																	onValueChange={(value) => {
+																		if (value && value !== "@none")
+																			update("account", value);
+																		else
+																			updateFields({
+																				account: undefined,
+																				probe: undefined,
+																				probeRules: undefined,
+																				mergedCheck: undefined,
+																				mergedCheckRules: undefined,
+																			});
+																	}}
+																/>
 															)}
 															{agent && (
 																<>

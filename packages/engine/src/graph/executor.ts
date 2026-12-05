@@ -670,6 +670,23 @@ export class JobExecutor {
     const continuation: (QuestionSubject & AgentContinuation) | null = question?.answer != null ? { ...question.subject, answer: question.answer } : null;
     const before: string = continuation?.filesHash ?? await filesHash(wd);
 
+    if (node.kind === "command" && nodeChangesFiles(node) && Object.values(node.outputs).includes("sha")) {
+      const previous: NodeRunRow | undefined = this.runs(job.id)
+        .filter((candidate) => candidate.state === "completed" && candidate.id !== run.id && candidate.files_hash_after !== null)
+        .at(-1);
+      if (previous?.files_hash_after && previous.files_hash_after !== before) {
+        const failure: string | undefined = node.failOutcomes[0];
+        if (!failure) {
+          this.fail(job, run.id, "READ_ONLY_VIOLATION");
+          return false;
+        }
+        const log: Artifact = this.saveArtifact(job.id, runDir, "log",
+          `The files changed after ${previous.node}. Run the checks again before committing.\n`, before, "log");
+        this.complete(job.id, run.id, failure, before, before, [log]);
+        return true;
+      }
+    }
+
     if (isHumanNode(node)) {
       const { question } = paramsWithDefaults(node.params, recipeNode.params);
       const request = storedJobRequest(job);
@@ -1180,8 +1197,9 @@ export class JobExecutor {
         const current: string = await filesHash(workdirOf(this.ctx.dir, jobId));
         if (current !== subject.filesHash) {
           this.ctx.db.append([{ jobId, type: "queue.resolved", payload: { itemId, state: "cancelled", choice: null, note: "The reviewed content changed." } }]);
-          this.complete(jobId, subject.nodeRunId, "stale", subject.filesHash, current, []);
-          if (job.state === "waiting") this.setState(jobId, "running", null);
+          this.setRun(jobId, subject.nodeRunId, "running", null);
+          if (job.state === "waiting" || job.state === "paused") this.setState(jobId, "running", null);
+          this.fail(job, subject.nodeRunId, "STALE_REVIEW");
           return;
         }
       }

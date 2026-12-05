@@ -256,7 +256,7 @@ A recipe is a graph of steps that use node templates. It has the same `name` and
 *   A project stores the ordered list of selected recipes. A step sets parameters directly or from project variables (`"{project.vars.rust-path}"`). Job creation checks the resolved parameters and which inputs reach each step.
 *   Data passes through `reads`: a step gets the latest artifact of each type from each selected step. Each Command input type comes from exactly one source, and required inputs must reach the step on every route, including after a base change.
 *   Every job is created from one `JobRequest` (`key`, `title`, `request`, `dependsOn`, optional `recipe`, `ticketId`, `baseBranch`, `attachmentIds`), stored with its SHA-256. Start runs nothing; every node receives the title and request, and agents also get attachment paths and the current diff.
-*   A review approval is the only human prerequisite; it goes stale when the files change. Human nodes wait without a timeout.
+*   A review approval applies only to the content shown. If the files change before the person approves, the approval is refused and the job fails with `STALE_REVIEW`. Human nodes wait without a timeout.
 *   To wait for CI, connect Open PR's `success` to Check CI and select Open PR in Reads from; route `success`, `failure` and `timeout`. Check CI checks that GitHub still targets the delivered commit before and after reading its checks, uses only the GitLab pipeline bound to `{job.commit}`, waits while checks are missing or pending, and writes failures to its `log` for a correction step.
 *   Export serializes the project definition, templates, scripts and prompts. Import reuses matching local templates, adds missing ones, reports conflicts keeping the local versions, and refuses kinds other than Agent, Command and Human.
 
@@ -440,7 +440,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 
 *   Node waiting reasons: `concurrency`, `quota`, `rate_limit`, `human`, `services`, `round_limit`, `network` (a forge could not be reached), `auth` (a login expired or does not match; the run continues after a new login), `disk` (free space below the threshold), `node_wait` (a periodic check returned `pending`). An `auth` wait records the account and whether it is a harness or tool login.
 *   A queued job's own reasons: `parent_job`, `parent_failed`, `concurrency`, `disk`, or `network` and `auth` when fetching its base branch failed (retried with the 4.7 backoff).
-*   Failure reasons: `HARNESS_ERROR`, `TIMEOUT`, `INVALID_OUTPUT`, `READ_ONLY_VIOLATION`, `PROCESS_KILLED`, `COMMAND_NOT_FOUND`, `AGENT_UNAVAILABLE`.
+*   Failure reasons: `HARNESS_ERROR`, `TIMEOUT`, `INVALID_OUTPUT`, `READ_ONLY_VIOLATION`, `PROCESS_KILLED`, `COMMAND_NOT_FOUND`, `AGENT_UNAVAILABLE`, `STALE_REVIEW`.
 *   Brief Review, Write Tests, Write Spec and Write PR have the single outcome `success`.
 *   A run waiting for a human, quota, login or check releases its pool units and takes them again to run.
 
@@ -448,8 +448,8 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 
 *   After every node run that can write files (a Command or Agent with Files Access Write), the engine computes the **files hash**: the Git tree hash of tracked and untracked files, built with a temporary index. Ignored files and `.pecore/` are excluded.
 *   Every run records the files hash before and after. A check result is bound to the hash it saw; a check whose before and after differ counts for neither. A human review is bound to the hash of the diff it showed.
-*   The engine recomputes the hash before a commit, because another job runs as the same app user.
-*   A commit node must produce a tree equal to the checked hash, else `READ_ONLY_VIOLATION`. Delivery pushes that exact SHA (`{job.commit}`).
+*   The engine recomputes the hash before a commit, because another job runs as the same app user. Before a commit-like Command (Write access and a `sha` output) starts, the current hash must equal the hash the previous completed run left. Otherwise the Command does not run: it ends with its first failure outcome and a log that says the files changed after that step and the checks must run again.
+*   A commit node must produce a tree equal to the hash at the start of its run, else `READ_ONLY_VIOLATION`. Delivery pushes that exact SHA (`{job.commit}`).
 *   Ignored files (`node_modules/`, caches, `.env`) are outside the hash, so local checks can pass because of them; Check CI checks the commit itself.
 *   New files matching `scratchPaths` are deleted before the hash. A Read Command or Agent must leave the hash unchanged, else the engine restores it and fails with `READ_ONLY_VIOLATION`; test output must be ignored or in `scratchPaths`.
 *   Before each run the engine records the branch SHA and HEAD; an interrupted run aborts any Git operation, resets them and restores the files hash, so a new attempt starts clean. `refs/stash` is shared by all worktrees, so nothing uses it.
@@ -737,7 +737,7 @@ The Assistant manages what is global: templates and projects themselves. Each pr
 | An Assistant edit changes a recipe or an account Command | unreviewed code with the user's account | definition validation, fixed parameters, chat approval |
 | Agents run as the app user | A prompt-injected agent can read files and logins the app user can access | Treat external inputs as untrusted |
 | An agent edits the Compose file to mount the home or run privileged | login theft, root on rootful Docker | Compose read from the base commit, forbidden keys rejected |
-| One job's agent changes another job's workdir | unchecked content delivered | files hash recomputed before commit; push of the exact SHA |
+| One job's agent changes another job's workdir | unchecked content delivered | the files hash is recomputed at commit start and must match the previous completed run; push of the exact SHA |
 | Checks pass because of ignored files | a result that does not hold for the commit | Check CI checks the commit |
 | A harness or adapter changes its `_meta` or errors | quota waits become failures | pinned adapters, harness version range, recorded traffic tests, unknown errors end as `HARNESS_ERROR` after a login check |
 | claude.ai MCP connectors join a session | an agent acts on the user's mail or files | `ENABLE_CLAUDEAI_MCP_SERVERS=false` |
@@ -927,7 +927,7 @@ The wizard and the Assistant collect name, repository (local, existing remote or
 
 *   Every code change runs `pnpm lint`, `pnpm typecheck` and `pnpm test`. The UI is checked by hand in the running app; there are no full-app GUI tests. `pnpm dev` runs the app with live reload.
 *   V8 coverage of `packages/*/src` must reach 80% of statements, branches, functions and lines; tests, the design system and the gallery are excluded.
-*   Key suites: graph rules as property tests; engine file operations reject symlinks and engine Git calls disable hooks and fsmonitor (`workdir/fs-as`, `workdir/git-as`), while agents run as the app user; files hash, `stale` and interrupted rebases; node tests; connector fixtures through readers and classifiers; ACP sessions with the fake agent; agent runs (5.4 order, corrections, timeout, retries, waits, resume); project delete safety; crash during each delivery node (G12); periodic checks; stacked jobs (G9); one recipe shape on TypeScript and Rust (G2); `why` for every waiting reason (G13). Real forges (G3), three real harnesses (G6) and Pi run by hand with real logins.
+*   Key suites: graph rules as property tests; engine file operations reject symlinks and engine Git calls disable hooks and fsmonitor (`workdir/fs-as`, `workdir/git-as`), while agents run as the app user; files hash, stale reviews and interrupted rebases; node tests; connector fixtures through readers and classifiers; ACP sessions with the fake agent; agent runs (5.4 order, corrections, timeout, retries, waits, resume); project delete safety; crash during each delivery node (G12); periodic checks; stacked jobs (G9); one recipe shape on TypeScript and Rust (G2); `why` for every waiting reason (G13). Real forges (G3), three real harnesses (G6) and Pi run by hand with real logins.
 *   The fake forge (`test/fake-forge/`) imitates the `gh` commands of the GitHub templates on a local bare repo. The fake agent (`test/fake-agent/agent.mjs`) follows a JSONL script named by `FAKE_AGENT_SCRIPT` (`expect`, `send`, `write`, `sleep`, `exit`), through a `native` connector running `node`.
 
 ### Code map

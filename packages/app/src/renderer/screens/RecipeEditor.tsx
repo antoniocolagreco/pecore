@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Connection, XYPosition } from "@xyflow/react";
-import { AgentSession, ArtifactType, automaticOutputs, Node, assistantAgentId, builtInAgentNames, defaultAgentId, HumanInterface, humanInterfaces, KnowledgeFileName, Name, Outcome, ProjectId, RecipeEnd, RecipeEndResult, recipeNodeOutcomes, uniqueName } from "@pecore/schemas";
+import { AgentSession, ArtifactType, Node, assistantAgentId, builtInAgentNames, defaultAgentId, HumanInterface, humanInterfaces, KnowledgeFileName, Name, nodeOutcomes, Outcome, producedOn, producedTypes, ProjectId, RecipeEnd, RecipeEndResult, recipeNodeOutcomes, uniqueName } from "@pecore/schemas";
 import type { DefinitionEntry, NodeAgent } from "@pecore/schemas";
 import { artifactTypeLabels } from "../components/artifactLabels";
 import { call } from "../api/client";
@@ -54,21 +54,16 @@ function graphTitle(id: string): string {
   return templateTitle(id);
 }
 
-function producedTypes(value: unknown): ArtifactType[] {
+function parseNodeValue(value: unknown): Node | undefined {
   const node = Node.safeParse(value);
-  if (!node.success) return [];
-  return [...new Set([...Object.values(node.data.outputs), ...automaticOutputs(node.data)])];
+  return node.success ? node.data : undefined;
 }
 
 function producedFor(value: unknown, outcome: string): ArtifactType[] {
-  if (outcome === "stale" || outcome === "timeout") return [];
-  const node = Node.safeParse(value);
-  if (!node.success) {
-    const declared = ArtifactType.safeParse(object(object(value).outputs)[outcome]).data;
-    return declared ? [declared] : [];
-  }
-  const declared: ArtifactType | undefined = node.data.outputs[outcome];
-  return [...new Set([...(declared ? [declared] : []), ...automaticOutputs(node.data)])];
+  const node = parseNodeValue(value);
+  if (node) return producedOn(node, outcome);
+  const declared = ArtifactType.safeParse(object(object(value).outputs)[outcome]).data;
+  return declared ? [declared] : [];
 }
 
 type InputRow = { key: string; type: ArtifactType; optional?: boolean; sources: string[] };
@@ -308,17 +303,10 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   function outcomesFor(id: string): string[] {
     const node = object(nodes[id]);
     const definition: Record<string, unknown> = object(nodeDefinitions.get(string(node.use))?.value);
+    const parsed = parseNodeValue(definition);
+    if (parsed) return nodeOutcomes(parsed);
     const declared: string[] = Array.isArray(definition.outcomes) ? definition.outcomes.map(string).filter(Boolean) : [];
-    const outcomes: string[] = recipeNodeOutcomes(declared, Boolean(definition.wait));
-    for (const edge of edges) {
-      const value = object(edge);
-      if (string(value.from) === id) {
-        const on: string = string(value.on);
-        if (on && !outcomes.includes(on)) outcomes.push(on);
-      }
-    }
-    for (const end of ends) if (end.from === id && !outcomes.includes(end.on)) outcomes.push(end.on);
-    return outcomes;
+    return recipeNodeOutcomes(declared, Boolean(definition.wait));
   }
   const outcomes: Option[] = connection ? outcomesFor(connection.from).map((outcome) => ({ value: outcome, label: templateTitle(outcome.replaceAll("_", "-")) })) : [];
   const connectionEnd: boolean = connection?.to === recipeEnd;
@@ -379,13 +367,14 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const readOptions: Option[] = stepOptions.filter(({ value }) => {
     if (reads.includes(value)) return true;
     if (value === selected) return false;
-    const source = Node.safeParse(nodeDefinitions.get(string(object(nodes[value]).use))?.value);
-    if (!source.success) return false;
-    const outputs = [...Object.values(source.data.outputs), ...automaticOutputs(source.data)];
-    return outputs.some((type) => !("inputs" in nodeValue) || nodeInputs.includes(type));
+    const source = parseNodeValue(nodeDefinitions.get(string(object(nodes[value]).use))?.value);
+    if (!source) return false;
+    return producedTypes(source).some((type) => !("inputs" in nodeValue) || nodeInputs.includes(type));
   });
-  const readTypes: { read: string; type: ArtifactType }[] = reads.flatMap((read) =>
-    producedTypes(nodeDefinitions.get(string(object(nodes[read]).use))?.value).map((type) => ({ read, type })));
+  const readTypes: { read: string; type: ArtifactType }[] = reads.flatMap((read) => {
+    const source = parseNodeValue(nodeDefinitions.get(string(object(nodes[read]).use))?.value);
+    return source ? producedTypes(source).map((type) => ({ read, type })) : [];
+  });
   const inputRows: InputRow[] = parsedNode.success && parsedNode.data.kind === "command"
     ? [...parsedNode.data.inputs.map((type) => ({ type, optional: false })), ...parsedNode.data.optionalInputs.map((type) => ({ type, optional: true }))].map(({ type, optional }) => ({
       key: `${optional ? "optional" : "required"}:${type}`, type, optional,
@@ -404,9 +393,9 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       end: ends.find((item) => item.from === selected && item.on === outcome),
     };
   });
-  const removeResultConnection = (outcome: string): void => {
+  const removeResultConnection = (outcome: string, edgeIndex: number): void => {
     updateGraph({
-      edges: edges.filter((value) => !(string(object(value).from) === selected && string(object(value).on) === outcome)),
+      edges: edges.filter((_, index) => index !== edgeIndex),
       ends: ends.filter((end) => !(end.from === selected && end.on === outcome)),
     });
   };
@@ -480,7 +469,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                   options={readOptions}
                   onValueChange={(next) => updateNode("reads", next.length ? next : undefined)} />
                 {!!inputRows.length && <FieldGroup label="Inputs" action={<FieldHelp title="Inputs">The data this step receives, its type and the step it comes from. Choose the step in Reads from.</FieldHelp>}>
-                  <RowList label="Inputs">
+                  <RowList>
                     {inputRows.map((input) => <FieldGroup key={input.key} label={artifactTypeLabels[input.type]}
                       action={input.optional === undefined ? undefined : <Badge>{input.optional ? "Optional" : "Required"}</Badge>}>
                       <Text tone="muted" size="sm">{input.sources.length ? `From ${input.sources.join(", ")}` : "No source selected in Reads from."}</Text>
@@ -494,14 +483,14 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                   <TextField key={key} label={label} value={string(object(selectedNode.params)[key])} placeholder={string(object(parameters[key]).default)}
                     disabled={!editable} onValueChange={(value) => updateNode("params", { ...object(selectedNode.params), [key]: value.trim() ? value : undefined })} />)}
                 {!!resultRows.length && <FieldGroup label="Results" action={<FieldHelp title="Results">One box per way this step can end. It shows the data it produces and its outgoing connection, which you can remove here.</FieldHelp>}>
-                  <RowList label="Results">
+                  <RowList>
                     {resultRows.map((result) => <FieldGroup key={result.outcome} label={result.title}
                       action={<Badge>{result.types.length ? result.types.map((type) => artifactTypeLabels[type]).join(", ") : "No data"}</Badge>}>
                       {result.edge || result.end ? <Stack>
                         <Inline justify="between">
                           <Text tone="muted" size="sm">{result.edge ? `To ${graphTitle(string(result.edge.to))}` : `To End · ${endLabels[result.end!.result]}`}</Text>
                           <IconButton label={`Remove connection from ${result.title}`} icon={<TrashIcon />} disabled={!editable}
-                            onClick={() => removeResultConnection(result.outcome)} />
+                            onClick={() => removeResultConnection(result.outcome, result.edgeIndex)} />
                         </Inline>
                         {result.edge && <NumberField label="Max rounds" min={0} fullWidth disabled={!editable}
                           value={typeof result.edge.maxRounds === "number" ? result.edge.maxRounds : 0}

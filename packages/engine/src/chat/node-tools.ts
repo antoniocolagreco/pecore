@@ -279,7 +279,9 @@ export async function callNodeTool(engine: Engine, project: string, name: string
     const node: string = prepared.node.name;
     const form: Form = ChatForm.parse({
       title: "Confirm " + node,
-      questions: [{ id: "decision", kind: "single", prompt: "Allow this node to make the change shown below?", options: [{ label: "Approve" }, { label: "Reject" }] }],
+      questions: [{ id: "decision", kind: "single",
+        prompt: prepared.node.filesAccess === "write" ? "Allow this node to make the change shown below?" : "Run this node with the project account?",
+        options: [{ label: "Approve" }, { label: "Reject" }] }],
     });
     const { params, inputs, context } = prepared.options;
     const details: string = JSON.stringify({

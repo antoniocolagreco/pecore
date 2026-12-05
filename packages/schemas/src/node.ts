@@ -253,3 +253,17 @@ export function automaticOutputs(node: Node): ArtifactType[] {
   if (node.kind === "human") return [];
   return [...(nodeChangesFiles(node) ? ["diff" as const] : []), ...(node.kind === "command" && !node.account ? ["log" as const] : [])];
 }
+
+export function nodeOutcomes(node: Node): string[] {
+  return recipeNodeOutcomes(node.outcomes, "wait" in node && node.wait !== undefined);
+}
+
+export function producedOn(node: Node, outcome: string): ArtifactType[] {
+  if (!nodeOutcomes(node).includes(outcome) || (outcome === "timeout" && "wait" in node && node.wait)) return [];
+  const declared: ArtifactType | undefined = node.outputs[outcome];
+  return [...new Set([...(declared ? [declared] : []), ...automaticOutputs(node)])];
+}
+
+export function producedTypes(node: Node): ArtifactType[] {
+  return [...new Set(nodeOutcomes(node).flatMap((outcome) => producedOn(node, outcome)))];
+}

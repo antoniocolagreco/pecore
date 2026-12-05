@@ -1,5 +1,5 @@
 import { Ajv } from "ajv";
-import { automaticOutputs, hasCommandAccount, recipeNodeOutcomes, recipeStart, templateTitle } from "@pecore/schemas";
+import { hasCommandAccount, nodeOutcomes, producedOn, producedTypes, recipeStart, templateTitle } from "@pecore/schemas";
 import type { ArtifactType, Node, Recipe } from "@pecore/schemas";
 import { paramsWithDefaults } from "../runners/placeholders";
 
@@ -37,20 +37,7 @@ export function recipeParameterIssues(recipe: Recipe, nodes: Map<string, Node>):
   });
 }
 
-export function nodeOutcomes(node: Node): string[] {
-  return recipeNodeOutcomes(node.outcomes, "wait" in node && node.wait !== undefined);
-}
-
-export function producedOn(node: Node, outcome: string): ArtifactType[] {
-  if (outcome === "stale") return [];
-  if (outcome === "timeout" && "wait" in node && node.wait) return [];
-  const declared: ArtifactType | undefined = node.outputs[outcome];
-  return [...new Set([...(declared ? [declared] : []), ...automaticOutputs(node)])];
-}
-
-export function producedTypes(node: Node): ArtifactType[] {
-  return [...new Set(nodeOutcomes(node).flatMap((outcome) => producedOn(node, outcome)))];
-}
+export { nodeOutcomes, producedOn, producedTypes } from "@pecore/schemas";
 
 export function availableOutputs(recipe: Recipe, byId: Map<string, Node>, includeBaseChange: boolean = true): Map<string, Set<string>> {
   const ids = Object.keys(recipe.nodes);
