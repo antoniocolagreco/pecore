@@ -93,6 +93,34 @@ async function setup() {
 }
 
 describe("auto-setup", () => {
+  it("reads quota from app start without a Usage call and emits usage.changed", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", {
+      ...claude,
+      quotaDelayMs: 300,
+      quotaText: "**5-hour limit** — **40%**\n\n**Weekly · all models** — **65%** · Resets Dec 9, 8:00 PM",
+    });
+    const connectorFile = join(s.harnesses.connectorsDir, "claude-code.json");
+    const connector = JSON.parse(await readFile(connectorFile, "utf8")) as Record<string, unknown>;
+    await writeFile(connectorFile, JSON.stringify({ ...connector, quotaCommand: "/usage" }));
+    const app = await s.start(false);
+    const messages: LiveMessage[] = [];
+    app.engine.on("live", (message: LiveMessage) => messages.push(message));
+    try {
+      await until(() => messages.some((message) => message.type === "usage.changed" && message.connector === "claude-code"), 15_000);
+      const view = await app.call("getUsage");
+      const account = view.harnesses.find((harness) => harness.connector === "claude-code")?.accounts[0];
+      expect(account).toMatchObject({ connected: true, supported: true, errorKind: null });
+      expect(account?.readAt).toBeGreaterThan(0);
+      expect(account?.windows).toEqual([
+        { kind: "five_hour", usedPercent: 40, resetsAt: null, resetText: null },
+        { kind: "weekly", usedPercent: 65, resetsAt: null, resetText: "Dec 9, 8:00 PM" },
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("makes a model account available before the other harnesses finish checking", async () => {
     const s = await setup();
     await s.harnesses.set("claude-code", claude);

@@ -7,11 +7,11 @@ import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { Usage } from "./Usage";
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
-const live = vi.hoisted(() => ({ listeners: new Set<(message: LiveMessage) => void>() }));
+const live = vi.hoisted(() => ({ connected: true, listeners: new Set<(message: LiveMessage) => void>() }));
 
 vi.mock("../api/client", () => ({ call: api.call }));
 vi.mock("../api/live", () => ({
-  useConnected: () => true,
+  useConnected: () => live.connected,
   onLive: (listener: (message: LiveMessage) => void) => {
     live.listeners.add(listener);
     return () => live.listeners.delete(listener);
@@ -20,6 +20,7 @@ vi.mock("../api/live", () => ({
 
 beforeEach(() => {
   api.call.mockReset();
+  live.connected = true;
   live.listeners.clear();
 });
 afterEach(cleanup);
@@ -70,6 +71,27 @@ it("shows the stored snapshot without starting a read on opening", async () => {
   expect(button.disabled).toBe(false);
   expect(calls("getUsage")).toBe(1);
   expect(calls("refreshUsage")).toBe(0);
+});
+
+it("says the quota has not been read yet before the first background read ends", async () => {
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getUsage") return usage([account({ readAt: null, windows: [] })]);
+    throw new Error(`Unexpected route ${route}`);
+  });
+  renderUsage();
+  expect(await screen.findByText("Quota has not been read yet.")).toBeTruthy();
+});
+
+it("disables Refresh only while the engine is disconnected", async () => {
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getUsage") return usage();
+    throw new Error(`Unexpected route ${route}`);
+  });
+  live.connected = false;
+  renderUsage();
+  const button = screen.getByRole("button", { name: /Refresh/ }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(button.getAttribute("aria-busy")).toBeNull();
 });
 
 it("starts the reads from Refresh and reloads the snapshot", async () => {

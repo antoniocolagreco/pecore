@@ -180,7 +180,7 @@ it("reads every harness from app start and again at the interval", async () => {
     expect(changed).toHaveBeenCalledWith("claude-code");
     await vi.advanceTimersByTimeAsync(1000);
     expect(read).toHaveBeenCalledTimes(2);
-    service.stop();
+    await service.stop();
   } finally {
     vi.useRealTimers();
   }
@@ -208,10 +208,24 @@ it("keeps one hanging harness from delaying the others in the background", async
     releaseSlow([fiveHour]);
     await vi.advanceTimersByTimeAsync(0);
     expect(changed).toHaveBeenCalledWith("claude-code");
-    service.stop();
+    await service.stop();
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("waits for an in-flight read when stopped", async () => {
+  let release!: (windows: UsageWindow[]) => void;
+  const service = new UsageService(() => new Promise<UsageWindow[]>((resolve) => (release = resolve)));
+  const run = service.refreshHarness(harness(account("claude"))[0]!);
+  let stopped = false;
+  const stopping = service.stop().then(() => { stopped = true; });
+  await Promise.resolve();
+  expect(stopped).toBe(false);
+  release([fiveHour]);
+  await stopping;
+  await run;
+  expect(stopped).toBe(true);
 });
 
 it("does not read unsupported, disabled or disconnected accounts", async () => {

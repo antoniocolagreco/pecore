@@ -505,7 +505,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 *   Claude reset text often omits the year. The page shows that text unchanged when there is no reliable timestamp, and formats a date only when the provider or a complete timestamp supplies one.
 *   OpenCode and Pi have no verified quota command in their current interfaces, so their accounts always show `Quota unavailable`. The documentation records this evidence; an unsupported provider is never estimated.
 *   Each harness is read on its own: its rows update when its read ends, and a slow or failing harness does not delay the others. A refresh stores the last snapshot per account. One failed account does not hide the others. An empty, unreadable or failed refresh is not taken as zero quota: it keeps the previous snapshot and read time and marks that account `Not updated`. A snapshot older than 15 minutes is `Stale` too.
-*   The Usage page's Refresh button is always enabled and shows no loading state. It starts the reads; a harness whose read is already running is not read again.
+*   The Usage page's Refresh button is disabled only while the engine is disconnected. It never disables during a read and shows no loading state. It starts the reads; a harness whose read is already running is not read again.
 *   Refreshing starts no second login, writes no credential and adds no provider call to job scheduling. Quota cooldowns and job waiting reasons are unchanged.
 
 #### 4.11 Following deliveries
@@ -907,7 +907,7 @@ Recorded ACP traffic for tests lives in `packages/agents/fixtures/<connector>/<c
 | `GET /notifications`, `POST /notifications/seen`, `DELETE /notifications/:id` | notification log |
 | `GET /artifacts/:job/:run/:name`, `GET /logs/:attempt?view=events\|raw` | artifacts and logs (410 when a log is unavailable) |
 
-*   WebSocket `/live` sends `job.updated`, `node_run.updated`, `queue.updated`, `project.updated`, `definition.changed`, `node_test.updated`, `configuration.changed`, `accounts.discovery_changed`, `accounts.states_changed`, `log.line`, `login.progress`, `chat.changed` and `notify`. `log.line` goes only to clients subscribed to that attempt.
+*   WebSocket `/live` sends `job.updated`, `node_run.updated`, `queue.updated`, `project.updated`, `definition.changed`, `node_test.updated`, `configuration.changed`, `accounts.discovery_changed`, `accounts.states_changed`, `usage.changed`, `log.line`, `login.progress`, `chat.changed` and `notify`. `log.line` goes only to clients subscribed to that attempt.
 *   MCP has its own loopback endpoint and private token, reached through the stdio shim (section 6).
 
 ### Main process

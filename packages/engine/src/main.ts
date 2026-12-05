@@ -490,15 +490,13 @@ export class Engine extends EventEmitter {
 
   async refreshUsage(): Promise<UsageView> {
     const harnesses: UsageHarness[] = await this.usageHarnesses();
-    const started: Promise<void>[] = [];
     for (const harness of harnesses) {
       const run: Promise<void> | null = this.usageService.refreshHarness(
         harness,
         (connector) => this.live({ type: "usage.changed", connector }),
       );
-      if (run) started.push(run);
+      if (run) void run;
     }
-    await Promise.all(started);
     return this.usageService.view(harnesses);
   }
 
@@ -1539,7 +1537,7 @@ export class Engine extends EventEmitter {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
-    this.usageService.stop();
+    await this.usageService.stop();
     this.stopMergeWatch();
     this.stopNodeWaitWatch();
     await this.nodeTests.close();

@@ -117,10 +117,13 @@ export class UsageService {
     tick();
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    // A quota read owns the probe process until it closes it, so shutdown waits
+    // for every read still running instead of leaving one behind.
+    await Promise.allSettled([...this.reads.values()]);
   }
 
   private async readHarness(harness: UsageHarness): Promise<void> {

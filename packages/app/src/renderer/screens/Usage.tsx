@@ -3,6 +3,7 @@ import { harnessLogo } from "@pecore/schemas";
 import { useNavigate } from "react-router";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
+import { useConnected } from "../api/live";
 import { Page } from "../components/Page";
 import { dateTime } from "../ds/format";
 import { AccountRow, AccountStateBadge } from "../ds/account-row";
@@ -40,7 +41,7 @@ function unavailableText(account: UsageAccount): string {
   if (!account.supported) return "Quota unavailable. This harness does not report quota.";
   if (account.errorKind === "not_reported") return "Quota unavailable. The provider did not report quota.";
   if (account.errorKind === "read_failed") return "Quota unavailable. The read failed.";
-  if (account.readAt === null) return "Quota unavailable. Refresh to read the provider quota.";
+  if (account.readAt === null) return "Quota has not been read yet.";
   return "Quota unavailable. The provider did not report quota.";
 }
 
@@ -69,6 +70,7 @@ function UsageAccountRow({ account, connector, name }: { account: UsageAccount; 
 }
 
 export function Usage() {
+  const connected = useConnected();
   const navigate = useNavigate();
   // The engine reads the providers in the background and announces each
   // harness when its own read ends; opening the page only shows the snapshot.
@@ -79,7 +81,7 @@ export function Usage() {
   });
   const data = usage.data;
   return <Page title="Usage" actions={
-    <Button icon={<RefreshIcon />} onClick={() => void refresh.run()}>
+    <Button icon={<RefreshIcon />} disabled={!connected} onClick={() => void refresh.run()}>
       Refresh
     </Button>
   }>
