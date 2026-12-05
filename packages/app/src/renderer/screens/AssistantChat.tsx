@@ -1182,7 +1182,7 @@ function Chat({ project }: { project: string | null }) {
       </ChatHistory>
       {ready === false && connected && (
         <ChatFootnote>
-          <Alert tone="warning" title={`No model for ${agent}`} actions={<Link to={project === null ? "/agents/edit/assistant" : `/agents/edit/${encodeURIComponent(configured?.kind === "pm" ? configured.cardId : "agent-default")}`}>Open agent card</Link>}>
+          <Alert tone="warning" title={`No model for ${agent}`} actions={<Link to={project === null ? "/agents/edit/assistant" : `/agents/edit/${encodeURIComponent(configured?.kind === "pm" ? configured.cardId : "agent-default")}`}>Open agent</Link>}>
             Choose a provider and model.
           </Alert>
         </ChatFootnote>

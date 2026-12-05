@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Connection, XYPosition } from "@xyflow/react";
-import { AgentSession, automaticOutputs, Node, assistantAgentId, builtInAgentNames, defaultAgentId, definitionTitle, HumanInterface, humanInterfaces, KnowledgeFileName, Name, Outcome, ProjectId, RecipeEnd, RecipeEndResult, recipeNodeOutcomes, templateTitle, uniqueName } from "@pecore/schemas";
+import { AgentSession, ArtifactType, Node, assistantAgentId, builtInAgentNames, defaultAgentId, definitionTitle, HumanInterface, humanInterfaces, KnowledgeFileName, Name, nodeOutcomes, Outcome, producedOn, producedTypes, ProjectId, RecipeEnd, RecipeEndResult, recipeNodeOutcomes, templateTitle, uniqueName } from "@pecore/schemas";
 import type { DefinitionEntry, NodeAgent } from "@pecore/schemas";
+import { artifactTypeLabels } from "../components/artifactLabels";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useDefinitionIcons } from "../components/useDefinitionIcons";
@@ -10,13 +11,11 @@ import { defaultDefinitionIcon, definitionIconName, DefinitionIcon, DefinitionIc
 import { AgentSessionField } from "../ds/agent-fields";
 import { useViewState } from "../components/useViewState";
 import { usePageScroll } from "../components/usePageScroll";
-import { ErrorText } from "../ds/feedback";
+import { Badge, Card, ErrorText } from "../ds/feedback";
 import { Page } from "../components/Page";
 import { Button, IconButton } from "../ds/button";
-import { Switch } from "../ds/choice";
-import { Card } from "../ds/feedback";
-import { ReadOnlyField, TextArea, TextField } from "../ds/field";
-import { FieldRow, Inline, Stack } from "../ds/layout";
+import { FieldGroup, TextArea, TextField } from "../ds/field";
+import { FieldRow, Inline, RowList, Stack } from "../ds/layout";
 import { Text } from "../ds/text";
 import { TrashIcon } from "../ds/icons";
 import { Dialog, FieldHelp } from "../ds/overlay";
@@ -37,7 +36,7 @@ import type { RecipeLayout, RecipeLink } from "./recipeLayout";
 import s from "./Editors.module.css";
 
 const failureOutcomes: ReadonlySet<string> = new Set<string>([
-  "failure", "rebase_conflict", "stale",
+  "failure", "rebase_conflict",
 ]);
 const endLabels: Record<RecipeEndResult, string> = { succeeded: "Success", failed: "Failure", not_delivered: "Not delivered" };
 const endOptions: Option[] = Object.entries(endLabels).map(([value, label]) => ({ value, label }));
@@ -53,6 +52,20 @@ function graphTitle(id: string): string {
   if (id === recipeEnd) return "End";
   return templateTitle(id);
 }
+
+function parseNodeValue(value: unknown): Node | undefined {
+  const node = Node.safeParse(value);
+  return node.success ? node.data : undefined;
+}
+
+function producedFor(value: unknown, outcome: string): ArtifactType[] {
+  const node = parseNodeValue(value);
+  if (node) return producedOn(node, outcome);
+  const declared = ArtifactType.safeParse(object(object(value).outputs)[outcome]).data;
+  return declared ? [declared] : [];
+}
+
+type InputRow = { key: string; type: ArtifactType; optional?: boolean; sources: string[] };
 
 function RecipeFile({ path, project, projectContext, newTemplate }: { path: string; project?: string; projectContext?: string; newTemplate: boolean }) {
   const navigate = useNavigate();
@@ -262,10 +275,9 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     const remaining: Record<string, unknown> = Object.fromEntries(entries.filter(([id]) => id !== selected).map(([id, value]) => {
       const node = object(value);
       const agent = object(node.agent);
-      const requires: unknown = Array.isArray(node.requires) ? node.requires.filter((ref) => ref !== selected) : node.requires;
       const reads: unknown = Array.isArray(node.reads) ? node.reads.filter((ref) => ref !== selected) : node.reads;
       const providerNot: unknown = Array.isArray(agent.providerNot) ? agent.providerNot.filter((ref) => ref !== selected) : agent.providerNot;
-      return [id, { ...node, requires, reads, agent: node.agent && { ...agent, providerNot } }];
+      return [id, { ...node, reads, agent: node.agent && { ...agent, providerNot } }];
     }));
     updateGraph({
       nodes: remaining,
@@ -290,10 +302,10 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   function outcomesFor(id: string): string[] {
     const node = object(nodes[id]);
     const definition: Record<string, unknown> = object(nodeDefinitions.get(string(node.use))?.value);
+    const parsed = parseNodeValue(definition);
+    if (parsed) return nodeOutcomes(parsed);
     const declared: string[] = Array.isArray(definition.outcomes) ? definition.outcomes.map(string).filter(Boolean) : [];
-    const outcomes: string[] = recipeNodeOutcomes(declared, Boolean(definition.wait));
-    if (Array.isArray(node.requires) && node.requires.length) outcomes.push("stale");
-    return outcomes;
+    return recipeNodeOutcomes(declared, Boolean(definition.wait));
   }
   const outcomes: Option[] = connection ? outcomesFor(connection.from).map((outcome) => ({ value: outcome, label: templateTitle(outcome.replaceAll("_", "-")) })) : [];
   const connectionEnd: boolean = connection?.to === recipeEnd;
@@ -345,18 +357,49 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       ends: ends.filter(({ from, on }) => !has(from, on)),
     });
   };
-  const inspectorOutcomes: string[] = selected ? outcomesFor(selected) : [];
-  const required: string[] = Array.isArray(selectedNode.requires) ? selectedNode.requires.map(string) : [];
+  const stepLabel = (id: string): string => stepOptions.find(({ value }) => value === id)?.label ?? graphTitle(id);
   const reads: string[] = Array.isArray(selectedNode.reads) ? selectedNode.reads.map(string) : [];
-  const nodeInputs: string[] = [...(Array.isArray(nodeValue.inputs) ? nodeValue.inputs : []), ...(Array.isArray(nodeValue.optionalInputs) ? nodeValue.optionalInputs : [])].map(string);
+  const parsedNode = Node.safeParse(nodeValue);
+  const nodeInputs: string[] = parsedNode.success && parsedNode.data.kind === "command"
+    ? [...parsedNode.data.inputs, ...parsedNode.data.optionalInputs]
+    : [];
   const readOptions: Option[] = stepOptions.filter(({ value }) => {
     if (reads.includes(value)) return true;
     if (value === selected) return false;
-    const source = Node.safeParse(nodeDefinitions.get(string(object(nodes[value]).use))?.value);
-    if (!source.success) return false;
-    const outputs = [...Object.values(source.data.outputs), ...automaticOutputs(source.data)];
-    return outputs.some((type) => !("inputs" in nodeValue) || nodeInputs.includes(type));
+    const source = parseNodeValue(nodeDefinitions.get(string(object(nodes[value]).use))?.value);
+    if (!source) return false;
+    return producedTypes(source).some((type) => !("inputs" in nodeValue) || nodeInputs.includes(type));
   });
+  const readTypes: { read: string; type: ArtifactType }[] = reads.flatMap((read) => {
+    const source = parseNodeValue(nodeDefinitions.get(string(object(nodes[read]).use))?.value);
+    return source ? producedTypes(source).map((type) => ({ read, type })) : [];
+  });
+  const inputRows: InputRow[] = parsedNode.success && parsedNode.data.kind === "command"
+    ? [...parsedNode.data.inputs.map((type) => ({ type, optional: false })), ...parsedNode.data.optionalInputs.map((type) => ({ type, optional: true }))].map(({ type, optional }) => ({
+      key: `${optional ? "optional" : "required"}:${type}`, type, optional,
+      sources: [...new Set(readTypes.filter((source) => source.type === type).map(({ read }) => stepLabel(read)))],
+    }))
+    : readTypes.map(({ read, type }) => ({ key: `${read}:${type}`, type, sources: [stepLabel(read)] }));
+  const inspectorResults: string[] = selected ? outcomesFor(selected) : [];
+  const resultRows = inspectorResults.map((outcome) => {
+    const edgeIndex: number = edges.findIndex((value) => string(object(value).from) === selected && string(object(value).on) === outcome);
+    const endIndex: number = ends.findIndex((item) => item.from === selected && item.on === outcome);
+    return {
+      outcome,
+      title: templateTitle(outcome.replaceAll("_", "-")),
+      types: producedFor(nodeValue, outcome),
+      edge: edgeIndex >= 0 ? object(edges[edgeIndex]) : undefined,
+      edgeIndex,
+      end: endIndex >= 0 ? ends[endIndex] : undefined,
+      endIndex,
+    };
+  });
+  const removeResultConnection = (edgeIndex: number, endIndex: number): void => {
+    updateGraph({
+      edges: edges.filter((_, index) => index !== edgeIndex),
+      ends: ends.filter((_, index) => index !== endIndex),
+    });
+  };
   const humanInterface: HumanInterface | undefined = nodeValue.kind === "human" ? HumanInterface.safeParse(nodeValue.interface).data : undefined;
 
   const recipeOptions = templateOptions(recipeTemplates.data);
@@ -414,58 +457,57 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                   {definition && file.editable && <Link to={definitionUrl("node", definition.path)}>Edit definition</Link>}
                 </Inline>
                 {selectedKind === "agent" && <>
-                  <Select label="Agent card" value={selectedAgentId} options={agentOptions} disabled={!editable || !agents}
+                  <Select label="Agent" value={selectedAgentId} options={agentOptions} disabled={!editable || !agents}
                     onValueChange={(id) => { if (id) updateNode("agentId", id === defaultAgentId ? undefined : id); }} />
                   <AgentSessionField value={stepSession ?? templateSession} disabled={!editable}
                     description={stepSession === undefined ? "Uses the node template setting." : "Overrides the node template setting."}
                     onChange={(value) => updateNode("agentSession", value)} />
                   {stepSession !== undefined && <Button variant="ghost" disabled={!editable} onClick={() => updateNode("agentSession", undefined)}>Use template session</Button>}
                 </>}
-                {!!inspectorOutcomes.length && <ReadOnlyField label="Outcomes">{inspectorOutcomes.join(", ")}</ReadOnlyField>}
                 <MultiCombobox label="Reads from" placeholder="Choose nodes" value={reads} disabled={!editable}
                   labelAction={<FieldHelp title="Reads from">Choose steps for their latest output, such as Review Spec’s spec or a check’s log.</FieldHelp>}
-                  description={("inputs" in nodeValue) && nodeInputs.length ? `This command takes ${nodeInputs.join(", ")}. Read one node for each.` : undefined}
+                  description={nodeInputs.length ? `This command takes ${nodeInputs.join(", ")}. Read one node for each.` : undefined}
                   options={readOptions}
                   onValueChange={(next) => updateNode("reads", next.length ? next : undefined)} />
+                {!!inputRows.length && <FieldGroup label="Inputs" action={<FieldHelp title="Inputs">The data this step receives, its type and the step it comes from. Choose the step in Reads from.</FieldHelp>}>
+                  <RowList>
+                    {inputRows.map((input) => <FieldGroup key={input.key} label={artifactTypeLabels[input.type]}
+                      action={input.optional === undefined ? undefined : <Badge>{input.optional ? "Optional" : "Required"}</Badge>}>
+                      <Text tone="muted" size="sm">{input.sources.length ? `From ${input.sources.join(", ")}` : "No source selected in Reads from."}</Text>
+                    </FieldGroup>)}
+                  </RowList>
+                </FieldGroup>}
                 {humanInterface === "decision" && questionParameter.type === "string" && <TextField label="Question"
                   value={string(object(selectedNode.params).question)} placeholder={string(questionParameter.default)} disabled={!editable}
                   onValueChange={(question) => updateNode("params", { ...object(selectedNode.params), question: question.trim() ? question : undefined })} />}
                 {selectedKind === "agent" && nodeValue.tracker && trackerParameters.filter(({ key }) => object(parameters[key]).type === "string").map(({ key, label }) =>
                   <TextField key={key} label={label} value={string(object(selectedNode.params)[key])} placeholder={string(object(parameters[key]).default)}
                     disabled={!editable} onValueChange={(value) => updateNode("params", { ...object(selectedNode.params), [key]: value.trim() ? value : undefined })} />)}
-                <MultiCombobox label="Requires" placeholder="Choose nodes" value={required} disabled={!editable}
-                  labelAction={<FieldHelp title="Requires">Steps that must have passed on the current code before this step runs. If the code changed after they passed, this step does not run and ends with stale, which you can connect, for example back to the checks. Commit uses it to commit only checked code.</FieldHelp>}
-                  options={stepOptions.filter(({ value }) => value !== selected || required.includes(value))}
-                  onValueChange={(next) => updateNode("requires", next)} />
-                <Switch label="Keep result after a clean rebase" checked={selectedNode.skipWhenUnchanged === true} disabled={!editable} onCheckedChange={(checked) => updateNode("skipWhenUnchanged", checked)}
-                  detail="After a clean rebase with the same changes, the step keeps its previous result. Use it for reviews and approvals; checks should always run." />
-                {edges.map((value, index) => {
-                  const edge = object(value);
-                  return edge.from === selected && <Stack key={index}>
-                    <Inline justify="between">
-                      <Text weight="strong">{templateTitle(string(edge.on).replaceAll("_", "-"))} → {templateTitle(string(edge.to))}</Text>
-                      <IconButton label="Remove edge" icon={<TrashIcon />} disabled={!editable}
-                        onClick={() => updateGraph({ edges: edges.filter((_, i) => i !== index) })} />
-                    </Inline>
-                    <NumberField label="Max rounds" min={0} fullWidth disabled={!editable} value={typeof edge.maxRounds === "number" ? edge.maxRounds : 0}
-                      unit={typeof edge.maxRounds === "number" ? undefined : "No limit"}
-                      labelAction={<FieldHelp title="Max rounds">How many times this arrow can send the job here. When it is reached, the job pauses and asks you whether to allow more rounds or end it. 0 means no limit.</FieldHelp>}
-                      onValueChange={(next) => update({ edges: edges.map((item, i) => i === index ? { ...edge, maxRounds: next ? next : undefined } : item) })} />
-                  </Stack>;
-                })}
-                {ends.filter(({ from }) => from === selected).map((end) => <Stack key={end.on}>
-                  <Inline justify="between">
-                    <Text weight="strong">{end.on} → End</Text>
-                    <IconButton label="Remove connection to End" icon={<TrashIcon />} disabled={!editable}
-                      onClick={() => updateGraph({ ends: ends.filter((item) => item !== end) })} />
-                  </Inline>
-                  {!standardEndResult(end.on) && <Select label="Job result" value={end.result} disabled={!editable}
-                    options={endOptions}
-                    onValueChange={(value) => {
-                      const result = RecipeEndResult.safeParse(value);
-                      if (result.success) updateGraph({ ends: ends.map((item) => item === end ? { ...item, result: result.data } : item) });
-                    }} />}
-                </Stack>)}
+                {!!resultRows.length && <FieldGroup label="Results" action={<FieldHelp title="Results">One box per way this step can end. It shows the data it produces and its outgoing connection, which you can remove here.</FieldHelp>}>
+                  <RowList>
+                    {resultRows.map((result) => <FieldGroup key={result.outcome} label={result.title}
+                      action={<Badge>{result.types.length ? result.types.map((type) => artifactTypeLabels[type]).join(", ") : "No data"}</Badge>}>
+                      {result.edge || result.end ? <Stack>
+                        <Inline justify="between">
+                          <Text tone="muted" size="sm">{result.edge ? `To ${graphTitle(string(result.edge.to))}` : `To End · ${endLabels[result.end!.result]}`}</Text>
+                          <IconButton label={`Remove connection from ${result.title}`} icon={<TrashIcon />} disabled={!editable}
+                            onClick={() => removeResultConnection(result.edgeIndex, result.endIndex)} />
+                        </Inline>
+                        {result.edge && <NumberField label="Max rounds" min={0} fullWidth disabled={!editable}
+                          value={typeof result.edge.maxRounds === "number" ? result.edge.maxRounds : 0}
+                          unit={typeof result.edge.maxRounds === "number" ? undefined : "No limit"}
+                          labelAction={<FieldHelp title="Max rounds">How many times this arrow can send the job here. When it is reached, the job pauses and asks you whether to allow more rounds or end it. 0 means no limit.</FieldHelp>}
+                          onValueChange={(next) => update({ edges: edges.map((item, index) => index === result.edgeIndex ? { ...object(item), maxRounds: next ? next : undefined } : item) })} />}
+                        {result.end && !standardEndResult(result.end.on) && <Select label="Job result" value={result.end.result} disabled={!editable}
+                          options={endOptions}
+                          onValueChange={(value) => {
+                            const next = RecipeEndResult.safeParse(value);
+                            if (next.success) updateGraph({ ends: ends.map((item, index) => index === result.endIndex ? { ...item, result: next.data } : item) });
+                          }} />}
+                      </Stack> : <Text tone="muted" size="sm">No outgoing connection.</Text>}
+                    </FieldGroup>)}
+                  </RowList>
+                </FieldGroup>}
               </> : <>
                 <TextField label="Name" required disabled={!editable} value={typeof draft.title === "string" ? draft.title : templateTitle(string(draft.name))}
                   error={highlight("name") || highlight("title") ? true : undefined}
@@ -498,9 +540,9 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
         writeConnection(connection, selectedEndResult);
       }}><Stack>
         {!connection.reconnect && (outcomes.length
-          ? <Select label="Outcome" disabled={!editable} value={connection.on || null} options={outcomes}
+          ? <Select label="Result" disabled={!editable} value={connection.on || null} options={outcomes}
             onValueChange={(on) => chooseOutcome(on ?? "")} />
-          : <TextField label="Outcome" disabled={!editable} value={connection.on} onValueChange={chooseOutcome} />)}
+          : <TextField label="Result" disabled={!editable} value={connection.on} onValueChange={chooseOutcome} />)}
         {connectionEnd && !standardResult && connection.on && <Select label="Job result" options={endOptions} value={connection.result ?? null} disabled={!editable}
           onValueChange={(value) => setConnection({ ...connection, result: RecipeEndResult.safeParse(value).data })} />}
       </Stack></form>}

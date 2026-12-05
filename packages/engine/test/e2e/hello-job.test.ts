@@ -20,7 +20,7 @@ const helloNode = {
   prompt: "hello-file.md",
   agent: { tier: "strong" },
   outcomes: ["success"],
-  changesFiles: true,
+  filesAccess: "write",
   timeoutSec: 300,
   retry: 0,
 };

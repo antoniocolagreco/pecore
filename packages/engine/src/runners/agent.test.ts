@@ -28,7 +28,7 @@ const agentNode = (extra: object = {}) => ({
   prompt: "agent-x.md",
   agent: { tier: "strong" },
   outcomes: ["done", "again"],
-  changesFiles: true,
+  filesAccess: "write",
   timeoutSec: 60,
   retry: 1,
   ...extra,

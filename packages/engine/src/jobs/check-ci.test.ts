@@ -11,7 +11,7 @@ const exec = promisify(execFile);
 const nodeFile: string = join(shippedTemplates, "nodes", "check-ci.json");
 const commit: string = "a".repeat(40);
 
-async function runCi(forge: "github" | "gitlab", cli: string, checks: string[] = [], includeUrl: boolean = true) {
+async function runCi(forge: "github" | "gitlab", cli: string, includeUrl: boolean = true) {
   const dir: string = await tempDir();
   const url: string = forge === "github" ? "https://github.com/team/app/pull/3" : "https://gitlab.com/team/app/-/merge_requests/3";
   const env: NodeJS.ProcessEnv = {
@@ -22,7 +22,6 @@ async function runCi(forge: "github" | "gitlab", cli: string, checks: string[] =
     PECORE_PROJECT_REPO_NAME: "app",
     PECORE_PROJECT_REPO_URL: `https://${forge}.com/team/app.git`,
     PECORE_JOB_COMMIT: commit,
-    PECORE_PARAMS_CHECKS: JSON.stringify(checks),
     COMMIT: commit,
   };
   await writeFile(join(dir, forge === "github" ? "gh" : "glab"), `#!/bin/sh\n${cli}\n`, { mode: 0o700 });
@@ -43,17 +42,23 @@ describe("Check CI", () => {
   });
 
   it("explains when the pull request has no URL", async () => {
-    expect(await runCi("github", "exit 99", [], false)).toEqual({ code: 1, log: "CI needs a pull or merge request URL\n" });
+    expect(await runCi("github", "exit 99", false)).toEqual({ code: 1, log: "CI needs a pull or merge request URL\n" });
   });
 
-  it("returns pending for missing checks and uses every check with an empty list", async () => {
-    const cli: string = `
+  it("waits while a reported check is pending and passes only when every check passes", async () => {
+    const pending: string = `
 if [ "$2" = view ]; then printf '%s\\n' "$COMMIT"; exit 0; fi
 echo '[{"name":"unit, linux","bucket":"pass"},{"name":"lint","bucket":"pending"}]'
 exit 8`;
-    expect(await runCi("github", cli)).toEqual({ code: 75, log: "" });
-    expect(await runCi("github", cli, ["unit, linux"])).toEqual({ code: 0, log: `CI passed for ${commit}\n` });
-    expect(await runCi("github", cli, ["test"])).toEqual({ code: 75, log: "" });
+    expect(await runCi("github", pending)).toEqual({ code: 75, log: "" });
+    const passed: string = `
+if [ "$2" = view ]; then printf '%s\\n' "$COMMIT"; exit 0; fi
+echo '[{"name":"unit, linux","bucket":"pass"},{"name":"lint","bucket":"pass"}]'`;
+    expect(await runCi("github", passed)).toEqual({ code: 0, log: `CI passed for ${commit}\n` });
+    const missing: string = `
+if [ "$2" = view ]; then printf '%s\\n' "$COMMIT"; exit 0; fi
+echo '[]'`;
+    expect(await runCi("github", missing)).toEqual({ code: 75, log: "" });
   });
 
   it("includes each failed check's name, description and link in its report", async () => {
@@ -86,16 +91,15 @@ echo '[{"name":"unit","bucket":"pass"}]'`;
       .toEqual({ code: 1, log: `CI failed for commit ${commit}\nPipeline: failed\n\n` });
   });
 
-  it("checks named jobs in a GitLab pipeline", async () => {
-    const cli: string = `
-if [ "$1" = mr ]; then
-  printf '{"sha":"%s","head_pipeline":{"id":4,"sha":"%s","status":"running"}}\\n' "$COMMIT" "$COMMIT"
-else
-  test "$*" = "api --hostname gitlab.com --paginate projects/team%2Fapp/pipelines/4/jobs" || exit 2
-  echo '[{"name":"unit","status":"success"}]'
-  echo '[{"name":"lint","status":"running"}]'
-fi`;
-    expect(await runCi("gitlab", cli, ["unit"])).toEqual({ code: 0, log: `CI passed for ${commit}\n` });
-    expect(await runCi("gitlab", cli, ["unit", "lint"])).toEqual({ code: 75, log: "" });
+  it("reports a changed GitLab merge request head as failure", async () => {
+    expect(await runCi("gitlab", `printf '{"sha":"moved","head_pipeline":{"sha":"%s","status":"success"}}\\n' "$COMMIT"`))
+      .toEqual({ code: 1, log: `The request no longer targets commit ${commit} (head: moved)\n` });
+  });
+
+  it("waits for the GitLab pipeline of the saved commit and passes when it succeeds", async () => {
+    const running: string = `printf '{"sha":"%s","head_pipeline":{"sha":"%s","status":"running"}}\\n' "$COMMIT" "$COMMIT"`;
+    expect(await runCi("gitlab", running)).toEqual({ code: 75, log: "" });
+    const passed: string = `printf '{"sha":"%s","head_pipeline":{"sha":"%s","status":"success"}}\\n' "$COMMIT" "$COMMIT"`;
+    expect(await runCi("gitlab", passed)).toEqual({ code: 0, log: `CI passed for ${commit}\n` });
   });
 });

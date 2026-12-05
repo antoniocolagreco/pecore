@@ -208,7 +208,7 @@ export function Shell() {
         <ProviderPicker name="Pi" providers={["anthropic", "openai-codex", "github-copilot"]} disabled={false} onPick={() => undefined} onCancel={() => undefined} />
       </Example>
       <Example caption="Harness login">
-        <HarnessLogin flow={flow} state="logged_out" name="Claude Code" />
+        <HarnessLogin flow={flow} state="logged_out" />
       </Example>
     </Section>
   );

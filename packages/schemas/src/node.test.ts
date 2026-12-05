@@ -31,7 +31,7 @@ const writeCode = {
   agent: { tier: "strong" },
   outcomes: ["done", "tests_disputed"],
   outputs: { tests_disputed: "feedback" },
-  changesFiles: true,
+  filesAccess: "write",
   timeoutSec: 3600,
 };
 
@@ -109,9 +109,17 @@ describe("node schema", () => {
     expect(issues(command)).toEqual([]);
     expect(issues({ ...command, account: "gh-user" })).toEqual([]);
     expect(issues({ ...command, account: "gh-user", filesAccess: "write" })).toEqual([]);
-    for (const unknown of [{ command: ["true"] }, { kind: "repository" }, { credentials: ["gh-user"] }, { runsAs: "engine" }, { probe: ["true"] }]) {
+    for (const unknown of [{ command: ["true"] }, { kind: "repository" }, { credentials: ["gh-user"] }, { runsAs: "engine" }, { probe: ["true"] }, { readOnly: true }]) {
       expect(Node.safeParse({ ...command, ...unknown }).success).toBe(false);
     }
+  });
+
+  it("uses one Files Access model on Agent and Command nodes", () => {
+    expect(issues({ ...writeCode, filesAccess: "none" })).toContain("filesAccess: Agent nodes run in the job's files. Choose Read or Write.");
+    expect(issues({ ...writeCode, filesAccess: "read" })).toEqual([]);
+    expect(issues({ ...writeCode, changesFiles: true }).length).toBeGreaterThan(0);
+    expect(issues({ ...githubPr, filesAccess: "write" })).toEqual([]);
+    expect(issues({ ...githubPr, changesFiles: true }).length).toBeGreaterThan(0);
   });
 
 
@@ -146,6 +154,7 @@ describe("node schema", () => {
 
   it("lists the outputs the engine adds", () => {
     expect(automaticOutputs(Node.parse(writeCode))).toEqual(["diff"]);
+    expect(automaticOutputs(Node.parse({ ...writeCode, filesAccess: "read" }))).toEqual([]);
     expect(automaticOutputs(Node.parse(githubPr))).toEqual([]);
     expect(automaticOutputs(Node.parse(review))).toEqual([]);
   });

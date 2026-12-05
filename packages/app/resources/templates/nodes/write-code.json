@@ -7,6 +7,6 @@
   "agent": { "tier": "strong" },
   "outcomes": ["success", "tests_disputed"],
   "outputs": { "tests_disputed": "feedback" },
-  "changesFiles": true,
+  "filesAccess": "write",
   "timeoutSec": 3600
 }

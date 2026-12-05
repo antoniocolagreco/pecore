@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { assistantAgentId, builtInAgentNames, NodeAgentCatalog, Compaction, compactionSizes, defaultAgentColor } from "@pecore/schemas";
-import type { AgentDefinition, ModelAccount, NodeAgent } from "@pecore/schemas";
+import type { AgentDefinition, HarnessStatus, ModelAccount, NodeAgent } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
@@ -66,8 +66,10 @@ export function Agents() {
         : <CardGrid narrow label="Agents">
           {agents.map((agent) => {
             const account = modelAccounts.find(({ id }) => id === agent.model?.account);
+            const accountStatus = agent.model ? setup.data?.accountStatuses?.[agent.model.account] : undefined;
             const unavailable: boolean = !!agent.model && !!setup.data && !setup.data.workingAccounts.includes(agent.model.account);
-            return <AgentCard key={agent.id} agent={agent} account={account} names={names[account?.id ?? ""]} unavailable={unavailable}
+            const unavailableLabel: string = accountStatus?.state === "no_models" ? "No models" : accountStatus?.state === "not_ready" ? "Not ready" : "Unavailable";
+            return <AgentCard key={agent.id} agent={agent} account={account} names={names[account?.id ?? ""]} unavailable={unavailable} unavailableLabel={unavailableLabel}
               to={connected ? `/agents/edit/${encodeURIComponent(agent.id)}` : undefined} />;
           })}
         </CardGrid>
@@ -88,7 +90,7 @@ export function AgentCatalogEditor() {
     {catalog.loading && <Spinner />}
   </Page>;
   return <AgentEditor key={agent.id} initial={agent} title={id ? agent.name : "New agent"} baseSha256={catalog.data.sha256}
-    catalog={catalog.data.value} accounts={modelAccounts} workingAccounts={setup.data?.workingAccounts ?? []} configurationError={configurationError ?? setup.error} creating={!id} disabled={!connected} />;
+    catalog={catalog.data.value} accounts={modelAccounts} workingAccounts={setup.data?.workingAccounts ?? []} accountStatuses={setup.data?.accountStatuses ?? {}} configurationError={configurationError ?? setup.error} creating={!id} disabled={!connected} />;
 }
 
 function CatalogNavigation({ dirty, completed }: { dirty: boolean; completed: boolean }) {
@@ -116,13 +118,14 @@ export function ProjectManagerSettings({ project }: { project: string }) {
   </>;
 }
 
-function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAccounts = [], cardOptions, configurationError, project, creating, disabled, onSaved }: {
+function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAccounts = [], accountStatuses = {}, cardOptions, configurationError, project, creating, disabled, onSaved }: {
   initial: AgentDefinition;
   baseSha256: string;
   catalog?: NodeAgentCatalog;
   title: string;
   accounts: ModelAccount[];
   workingAccounts?: string[];
+  accountStatuses?: Record<string, HarnessStatus>;
   cardOptions?: Option[];
   configurationError?: Error | null;
   project?: string;
@@ -191,7 +194,7 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
   const submit = <Button type="submit" form={formId} variant="primary" disabled={!editable || !valid || (!dirty && !contextDirty)}>{saved ? "Save" : "Create"}</Button>;
   const form = <form id={formId} onSubmit={(event) => { event.preventDefault(); if (editable && valid && (dirty || contextDirty)) void save.run(); }}>
     <Card title={project ? title : "Configuration"} actions={project && <PageActions>{submit}</PageActions>}>
-        {agent.kind === "pm" && <Select label="Agent card" value={agent.cardId} options={cardOptions ?? []} disabled={!editable || !cardOptions}
+        {agent.kind === "pm" && <Select label="Agent" value={agent.cardId} options={cardOptions ?? []} disabled={!editable || !cardOptions}
           onValueChange={(cardId) => { if (cardId) changeAgent((entry) => entry.kind === "pm" ? { ...entry, cardId } : entry); }} />}
         {!fixedName && <Columns>
           <TextField label="Name" value={agent.name} disabled={!editable}
@@ -201,8 +204,12 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
             onValueChange={(color) => changeAgent((entry) => entry.kind === "pm" ? { ...entry, color } : entry)} />}
         </Columns>}
         {agent.kind === "agent" && <>
-          <ModelPicker accounts={accounts} working={workingAccounts} choice={agent.model} disabled={!editable} onChoice={(model) => changeAgent((entry) => entry.kind === "agent" ? { ...entry, model } : entry)} />
-          {!workingAccounts.length && <Alert tone="accent">Connect an AI provider in <Link to="/settings?section=accounts">Accounts</Link>.</Alert>}
+          <ModelPicker accounts={accounts} working={workingAccounts} statuses={accountStatuses} choice={agent.model} disabled={!editable} onChoice={(model) => changeAgent((entry) => entry.kind === "agent" ? { ...entry, model } : entry)} />
+          {!workingAccounts.length && <Alert tone="accent">
+            {Object.values(accountStatuses).some((status) => status.state === "no_models")
+              ? <>The AI accounts offer no usable models. Check <Link to="/settings?section=accounts">Accounts</Link>.</>
+              : <>Connect an AI provider in <Link to="/settings?section=accounts">Accounts</Link>.</>}
+          </Alert>}
           <Columns>
             <Select label="Idle compaction" description="After 5 minutes without messages." disabled={!editable} value={String(agent.compaction.auto)}
               options={sizeOptions(compactionSizes.slice(0, -1))} onValueChange={(value) => {

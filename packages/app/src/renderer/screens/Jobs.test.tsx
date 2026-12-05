@@ -84,7 +84,7 @@ it("collapses stacked jobs, searches titles and shows a failed job's reason", as
   const search: HTMLElement = screen.getByPlaceholderText("Search job titles");
   await user.type(search, "build");
   expect(screen.getByRole("button", { name: "Build failed" })).toBeTruthy();
-  expect(screen.getByText("INVALID_OUTPUT")).toBeTruthy();
+  expect(screen.getByText("Invalid output")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Review login" })).toBeNull();
   await user.type(search, " impossible");
   expect(screen.getByText("No jobs match these filters.")).toBeTruthy();

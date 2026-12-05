@@ -97,7 +97,6 @@ export const CommandNode = z
     optionalInputs: z.array(ArtifactType).default([]),
     script: z.string().trim().default(""),
     account: z.string().trim().min(1, "Choose a Git hosting account.").optional(),
-    readOnly: z.literal(true).optional(),
     probe: CommandOrScript.optional(),
     probeRules: JsonRule.optional(),
     mergedCheck: CommandOrScript.optional(),
@@ -122,7 +121,7 @@ export const AgentNode = z
     ...Base,
     ...Runnable,
     timeoutSec: Timeout,
-    changesFiles: z.boolean(),
+    filesAccess: FilesAccess,
     kind: z.literal("agent"),
     wait: waitSetting("agent"),
     prompt: z.string().regex(/^[A-Za-z0-9._-]+\.md$/),
@@ -176,10 +175,13 @@ function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
       issues.push({ path: ["script"], message: "Enter a command script." });
     }
     if (!node.account) {
-      for (const key of ["readOnly", "probe", "probeRules", "mergedCheck", "mergedCheckRules"] as const) {
+      for (const key of ["probe", "probeRules", "mergedCheck", "mergedCheckRules"] as const) {
         if (node[key] !== undefined) issues.push({ path: [key], message: "Choose a Git hosting account to use this setting." });
       }
     }
+  }
+  if (node.kind === "agent" && node.filesAccess === "none") {
+    issues.push({ path: ["filesAccess"], message: "Agent nodes run in the job's files. Choose Read or Write." });
   }
   for (const [i, o] of node.failOutcomes.entries()) {
     if (wait && o === "pending") issues.push({ path: ["failOutcomes", i], message: "Pending schedules another check." });
@@ -244,10 +246,24 @@ export function isHumanNode(node: Node): node is HumanNode {
 }
 
 export function nodeChangesFiles(node: Node): boolean {
-  return node.kind === "command" ? node.filesAccess === "write" : node.kind === "agent" ? node.changesFiles : false;
+  return node.kind === "command" || node.kind === "agent" ? node.filesAccess === "write" : false;
 }
 
 export function automaticOutputs(node: Node): ArtifactType[] {
   if (node.kind === "human") return [];
   return [...(nodeChangesFiles(node) ? ["diff" as const] : []), ...(node.kind === "command" && !node.account ? ["log" as const] : [])];
+}
+
+export function nodeOutcomes(node: Node): string[] {
+  return recipeNodeOutcomes(node.outcomes, "wait" in node && node.wait !== undefined);
+}
+
+export function producedOn(node: Node, outcome: string): ArtifactType[] {
+  if (!nodeOutcomes(node).includes(outcome) || (outcome === "timeout" && "wait" in node && node.wait)) return [];
+  const declared: ArtifactType | undefined = node.outputs[outcome];
+  return [...new Set([...(declared ? [declared] : []), ...automaticOutputs(node)])];
+}
+
+export function producedTypes(node: Node): ArtifactType[] {
+  return [...new Set(nodeOutcomes(node).flatMap((outcome) => producedOn(node, outcome)))];
 }

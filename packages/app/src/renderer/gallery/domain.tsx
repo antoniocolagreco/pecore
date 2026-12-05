@@ -163,7 +163,7 @@ export function Domain() {
       <Example caption="Agent fields">
         <Stack>
           <AgentSessionField value={session} disabled={false} onChange={setSession} />
-          <ModelPickerFields accounts={accounts} working={["claude", "codex"]} choice={choice} onChoice={setChoice} disabled={false}
+          <ModelPickerFields accounts={accounts} working={["claude"]} statuses={{ claude: { state: "ready" }, codex: { state: "no_models" } }} choice={choice} onChoice={setChoice} disabled={false}
             options={{ models: ["opus", "sonnet"], names: { opus: "Opus 5.5", sonnet: "Sonnet" } }}
             offered={{ efforts: ["low", "medium", "high"] }} loading={false} readingEfforts={false} refreshing={false} onRefresh={() => undefined} />
           <NodeCard icon={<SparkIcon size="md" />} title={agent.name} kind="agent" agent={agent} />
@@ -218,7 +218,7 @@ export function Domain() {
           <NodeRunDetail
             summary={{ title: "write-code · Round 1", duration: "2m 10s", state: "completed", outcome: "success", failure: null, waiting: null }}
             nodeName="write-code" icons={undefined} connected
-            earlier={[{ id: "run-0", label: "Round 0 · stale" }]} hasEarlier earlierPages={null} onSelectRun={noop}
+            earlier={[{ id: "run-0", label: "Round 0 · earlier" }]} hasEarlier earlierPages={null} onSelectRun={noop}
             attempts={[{ id: "attempt-1", label: "Attempt 1", profile: "Claude Code", model: "opus", tokens: "12,400 in · 1,830 out", cost: "$0.21", endReason: "success" }]}
             hasAttempts attemptPages={null}
             artifacts={[{ key: "artifact-1", label: "diff" }]} hasArtifacts artifactPages={null} selectedArtifact={null} onSelectArtifact={noop}

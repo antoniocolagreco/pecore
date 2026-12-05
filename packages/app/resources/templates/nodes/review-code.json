@@ -8,6 +8,6 @@
   "agent": { "tier": "strong" },
   "outcomes": ["approved", "changes_requested"],
   "outputs": { "approved": "code_review", "changes_requested": "code_review" },
-  "changesFiles": false,
+  "filesAccess": "read",
   "timeoutSec": 1800
 }

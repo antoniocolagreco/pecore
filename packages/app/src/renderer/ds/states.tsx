@@ -22,7 +22,14 @@ const reasonText: Record<string, string> = {
   confirmation: "Confirmation",
   round_limit: "Round limit",
   auth: "Login needed",
+  HARNESS_ERROR: "Engine error",
+  TIMEOUT: "Timed out",
+  INVALID_OUTPUT: "Invalid output",
+  READ_ONLY_VIOLATION: "Files changed unexpectedly",
+  PROCESS_KILLED: "Process killed",
+  COMMAND_NOT_FOUND: "Command not found",
   AGENT_UNAVAILABLE: "Agent unavailable",
+  STALE_REVIEW: "Files changed during review",
 };
 
 export function reasonLabel(reason: string | null, until?: number | null): string | null {
@@ -50,9 +57,9 @@ export function jobState(job: Pick<JobView, "state" | "waitingReason" | "failure
     case "succeeded":
       return { label: "Success", tone: "success", icon: "✓", detail: null, pulse: false };
     case "not_delivered":
-      return { label: "Not delivered", tone: "inactive", icon: "○", detail: job.failureReason, pulse: false };
+      return { label: "Not delivered", tone: "inactive", icon: "○", detail: reasonLabel(job.failureReason), pulse: false };
     case "failed":
-      return { label: "Failed", tone: "failed", icon: "✕", detail: job.failureReason, pulse: false };
+      return { label: "Failed", tone: "failed", icon: "✕", detail: reasonLabel(job.failureReason), pulse: false };
     case "stopped":
       return { label: "Stopped", tone: "inactive", icon: "■", detail: reasonLabel(job.failureReason), pulse: false };
   }

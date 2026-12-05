@@ -25,7 +25,7 @@ const feature = {
     review: { use: "review-code", reads: ["spec", "lint", "types", "test"], agent: { providerNot: ["code"] } },
     approve: { use: "brief-review", reads: ["spec", "review"] },
     human: { use: "human-code-review", reads: ["approve"] },
-    commit: { use: "git-commit", requires: ["lint", "types", "test", "human"] },
+    commit: { use: "git-commit" },
     rebase: { use: "git-rebase" },
     push: { use: "git-push" },
     "write-pr": { use: "write-pr", reads: ["spec", "lint", "types", "test"] },
@@ -50,7 +50,6 @@ const feature = {
     { from: "human", on: "approved", to: "commit" },
     { from: "human", on: "changes_requested", to: "code" },
     { from: "commit", on: "success", to: "push" },
-    { from: "commit", on: "stale", to: "lint" },
     { from: "push", on: "success", to: "write-pr" },
     { from: "write-pr", on: "success", to: "pr" },
     { from: "rebase", on: "success", to: "lint" },
@@ -89,13 +88,17 @@ describe("recipe schema", () => {
   });
 
   it("rejects two edges with the same from and on", () => {
-    expect(issues({ ...feature, edges: [...feature.edges, { from: "spec", on: "success", to: "code" }] })).toContain("edges.23: Review Spec has two connections for Success. Keep only one.");
+    expect(issues({ ...feature, edges: [...feature.edges, { from: "spec", on: "success", to: "code" }] })).toContain("edges.22: Review Spec has two connections for Success. Keep only one.");
   });
 
-  it("rejects edges, start and requires that name missing nodes", () => {
+  it("rejects edges and start that name missing nodes", () => {
     expect(issues({ ...feature, start: "nope" })).toContain("start: Start points to Nope, which is missing. Connect Start to an existing step.");
     expect(issues({ ...feature, edges: [{ from: "spec", on: "success", to: "nope" }] })).toContain("edges.0.to: Review Spec connects to Nope, which is missing. Choose another destination.");
-    expect(issues({ ...feature, nodes: { ...feature.nodes, commit: { use: "git-commit", requires: ["nope"] } } })).toContain("nodes.commit.requires.0: Git Commit requires Nope, which is missing. Choose an existing step in Requires.");
+  });
+
+  it("rejects the removed requires field", () => {
+    const requires = { ...feature, nodes: { ...feature.nodes, commit: { use: "git-commit", requires: ["lint"] } } };
+    expect(issues(requires).some((issue) => issue.includes("Unrecognized key: \"requires\""))).toBe(true);
   });
 
   it("reads only recipe nodes, each once", () => {

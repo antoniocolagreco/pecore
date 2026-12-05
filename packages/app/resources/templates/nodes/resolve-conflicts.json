@@ -8,6 +8,6 @@
   "outcomes": ["success", "failure"],
   "outputs": { "failure": "feedback" },
   "failOutcomes": ["failure"],
-  "changesFiles": true,
+  "filesAccess": "write",
   "timeoutSec": 1800
 }

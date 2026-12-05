@@ -7,6 +7,6 @@
   "agent": { "tier": "strong" },
   "outcomes": ["success"],
   "outputs": { "success": "spec" },
-  "changesFiles": false,
+  "filesAccess": "read",
   "timeoutSec": 1800
 }
