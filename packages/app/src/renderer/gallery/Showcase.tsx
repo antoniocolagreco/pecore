@@ -726,6 +726,10 @@ function MoreComponents() {
             <ItemList label="Account row example">
               <AccountRow name="GitHub" logo="github" badges={<AccountStateBadge state="logged_in" />} detail="ada · github.com"
                 actions={<Button size="sm">Check</Button>} enabled switchLabel="Enable GitHub" onEnabledChange={() => undefined} />
+              <AccountRow name="OpenCode" logo="opencode" badges={<AccountStateBadge state="no_models" />} detail="OpenCode offers no usable models."
+                actions={<Button size="sm" disabled>No models available</Button>} enabled switchLabel="Enable OpenCode" onEnabledChange={() => undefined} />
+              <AccountRow name="Codex" logo="openai" badges={<AccountStateBadge state="error" />} detail="The model check failed."
+                actions={<Button size="sm">Retry</Button>} enabled switchLabel="Enable Codex" onEnabledChange={() => undefined} />
             </ItemList>
           </Card>
         </Example>
