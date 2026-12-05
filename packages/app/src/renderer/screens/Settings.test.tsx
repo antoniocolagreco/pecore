@@ -999,7 +999,7 @@ it("shows a tracker sign-in error on the unavailable row", async () => {
   expect(screen.queryByRole("dialog", { name: "Add a tracker account" })).toBeNull();
 });
 
-it("shows every supported AI tool without an account and logs in from its row", async () => {
+it("shows only installed AI tools without an account and logs in from its row", async () => {
   const fallback = api.call.getMockImplementation()!;
   let accounts: Accounts = Accounts.parse({ accounts: [] });
   let logins: LoginView[] = [];
@@ -1023,9 +1023,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
   expect(within(aiTools).queryByText("Pi")).toBeNull();
 
   await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
-  const claude: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
-  expect(within(claude).getByText("Not installed")).toBeTruthy();
-  expect(within(claude).queryByRole("button", { name: "Log in" })).toBeNull();
+  expect(within(aiTools).queryByText("Claude Code")).toBeNull();
   const codex: HTMLElement = within(aiTools).getByText("Codex").closest("li")!;
   expect(within(codex).getByText("Not ready")).toBeTruthy();
   expect(within(codex).getByRole("button", { name: "Log in" })).toBeTruthy();
@@ -1415,6 +1413,47 @@ it.each([
   });
   await waitFor(() => dot ? expect(within(pi).getByRole("img", { name: "Ready" })).toBeTruthy() : expect(within(pi).getByText(badge)).toBeTruthy());
   expect(api.call).not.toHaveBeenCalledWith("recheckLogin", expect.anything());
+});
+
+it("updates a harness row when its own check ends and leaves the other row waiting", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+    { id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+  ] });
+  const view = (id: string, connector: string, state: LoginView["state"], status: LoginView["status"]): LoginView => ({
+    id: `${id}:local`, account: id, connector, loginCheck: connector === "pi" ? "models" : "identity",
+    defaultDir: true, state, status, email: null, plan: null, running: false,
+  });
+  let claude: LoginView["status"] = { state: "not_ready", reason: "unchecked" };
+  let pi: LoginView["status"] = { state: "not_ready", reason: "unchecked" };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return [
+      view("claude", "claude-code", claude.state === "ready" ? "logged_in" : "unchecked", claude),
+      view("pi", "pi", pi.state === "no_models" ? "logged_in" : "unchecked", pi),
+    ];
+    return fallback(route);
+  });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
+  const claudeRow: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
+  const piRow: HTMLElement = within(aiTools).getByText("Pi").closest("li")!;
+  expect(within(claudeRow).getByText("Not ready")).toBeTruthy();
+  expect(within(piRow).getByText("Not ready")).toBeTruthy();
+
+  claude = { state: "ready" };
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "configuration.changed", kind: "accounts" });
+  });
+  await waitFor(() => expect(within(claudeRow).getByRole("img", { name: "Ready" })).toBeTruthy());
+  expect(within(piRow).getByText("Not ready")).toBeTruthy();
+
+  pi = { state: "no_models" };
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "configuration.changed", kind: "accounts" });
+  });
+  await waitFor(() => expect(within(piRow).getByText("No models")).toBeTruthy());
 });
 
 it("checks only the accounts in the selected panel and keeps Check out of account rows", async () => {
