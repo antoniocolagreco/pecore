@@ -20,7 +20,7 @@ import { Text } from "../ds/text";
 import { NumberField, Segmented } from "../ds/values";
 import g from "./gallery.module.css";
 
-export function slug(title: string): string {
+function slug(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
