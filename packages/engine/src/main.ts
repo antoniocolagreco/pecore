@@ -96,6 +96,7 @@ export class Engine extends EventEmitter {
   private ready: boolean = false;
   private readonly options = new Map<string, Promise<AccountOptions | null>>();
   private readonly optionStates = new Map<string, { options: AccountOptions; sequence: number }>();
+  private readonly failedModelReads = new Set<string>();
   private optionSequence: number = 0;
   private startupReads: Promise<void> = Promise.resolve();
   private modelReads: Promise<void> = Promise.resolve();
@@ -216,20 +217,10 @@ export class Engine extends EventEmitter {
     if (this.opts.checkLogins !== false) {
       const loginChecks: Promise<void> = this.agents ? this.modelSetupDone.then(() => this.checkAllLogins()) : Promise.resolve();
       const accountChecks: Promise<void> = toolSetup.then(() => this.checkToolAccounts());
-      const modelReads: Promise<void> = loginChecks.then(async () => {
-        if (this.shuttingDown || !this.agents) return;
-        const reads: Promise<unknown>[] = this.accounts.accounts.filter(({ kind }) => kind === "model").map(({ id }) => this.accountOptions(id));
-        const chats: (ChatAgent | undefined)[] = [this.chatAgent(), ...Array.from(this.projects.keys(), (id) => this.chatAgent(id))];
-        for (const { model } of [...this.agentCatalog().agents, ...chats.filter((agent) => agent !== undefined)]) {
-          if (model) reads.push(this.accountOptions(model.account, model.model));
-        }
-        await Promise.allSettled(reads);
-        this.configurationChanged("accounts");
-      }).catch((error: unknown) => console.error("model reads:", error));
+      const modelReads: Promise<void> = loginChecks.then(() => this.readAgentModels()).catch((error: unknown) => console.error("model reads:", error));
       this.modelReads = modelReads;
       this.startupReads = Promise.all([modelReads, accountChecks]).then(() => {
         if (!this.agents) return;
-        this.configurationChanged("accounts");
         this.emit("logins");
       }).catch((error: unknown) => console.error("login check:", error));
     }
@@ -447,7 +438,6 @@ export class Engine extends EventEmitter {
   }
 
   async setupView(): Promise<SetupView> {
-    await this.modelSetupDone;
     const logins: LoginView[] = await this.loginViews().catch(() => []);
     const enabled: Set<string> = new Set(this.accounts.accounts.filter(accountEnabled).map(({ id }) => id));
     const working: LoginView[] = logins.filter((login) => {
@@ -557,6 +547,7 @@ export class Engine extends EventEmitter {
     for (const id of this.checkStates.keys()) if (!value.accounts.accounts.some((account) => account.id === id)) this.checkStates.delete(id);
     const available = new Set(value.accounts.accounts.filter((account) => account.kind === "model" && accountEnabled(account)).map((account) => account.id));
     for (const id of [...this.optionStates.keys()]) if (!available.has(id)) this.optionStates.delete(id);
+    for (const id of [...this.failedModelReads]) if (!available.has(id)) this.failedModelReads.delete(id);
     for (const key of [...this.options.keys()]) if (!available.has(key.split("\n")[0]!)) this.options.delete(key);
   }
 
@@ -567,7 +558,8 @@ export class Engine extends EventEmitter {
     if (options) return options.models.length ? { state: "ready" } : { state: "no_models" };
     if (state.state === "unchecked") return { state: "not_ready", reason: "unchecked" };
     if (state.state === "unknown") return { state: "not_ready", reason: state.failure ?? "unknown" };
-    return { state: "not_ready", reason: "error" };
+    if (this.failedModelReads.has(l.account)) return { state: "not_ready", reason: "error" };
+    return { state: "not_ready", reason: "unchecked" };
   }
 
   private loginView(l: LoginInfo): LoginView {
@@ -599,7 +591,6 @@ export class Engine extends EventEmitter {
   }
 
   async loginViews(): Promise<LoginView[]> {
-    await this.modelReads;
     return ((await this.agents?.logins()) ?? []).map((l) => this.loginView(l));
   }
 
@@ -613,8 +604,33 @@ export class Engine extends EventEmitter {
     return state;
   }
 
+  private async checkLoginAndOptions(l: LoginInfo): Promise<LoginState> {
+    const state = await this.checkLoginInfo(l);
+    if (state.state !== "logged_out" && this.loginEnabled(l)) await this.accountOptions(l.account, null, true).catch(() => null);
+    return state;
+  }
+
   private async checkAllLogins(): Promise<void> {
-    await this.agents!.checkAll();
+    if (!this.agents || this.shuttingDown) return;
+    const logins: LoginInfo[] = (await this.agents.logins()).filter((login) => this.loginEnabled(login));
+    await Promise.allSettled(logins.map(async (login) => {
+      try {
+        await this.checkLoginAndOptions(login);
+      } finally {
+        // A row moves to its own result while the other checks keep running.
+        if (!this.shuttingDown) this.configurationChanged("accounts");
+      }
+    }));
+  }
+
+  private async readAgentModels(): Promise<void> {
+    if (this.shuttingDown || !this.agents) return;
+    const reads: Promise<unknown>[] = [];
+    const chats: (ChatAgent | undefined)[] = [this.chatAgent(), ...Array.from(this.projects.keys(), (id) => this.chatAgent(id))];
+    for (const { model } of [...this.agentCatalog().agents, ...chats.filter((agent) => agent !== undefined)]) {
+      if (model) reads.push(this.accountOptions(model.account, model.model));
+    }
+    await Promise.allSettled(reads);
   }
 
   async startHarnessLogin(connector: string, provider?: string, loginId?: string): Promise<string> {
@@ -668,8 +684,7 @@ export class Engine extends EventEmitter {
     const l = await this.loginInfo(id);
     const account = this.accounts.accounts.find((entry) => entry.id === l.account);
     if (account && !accountEnabled(account)) return this.loginView(l);
-    const state = await this.checkLoginInfo(l);
-    if (state.state !== "logged_out" && this.loginEnabled(l)) await this.accountOptions(l.account, null, true).catch(() => null);
+    const state = await this.checkLoginAndOptions(l);
     const provider = BuiltInHarness.safeParse(l.connector);
     if (provider.success) this.setupHarnesses = this.setupHarnesses.map((harness) => harness.connector === l.connector ? { ...harness, loggedIn: state.state === "logged_in" } : harness);
     this.configurationChanged("accounts");
@@ -1004,6 +1019,8 @@ export class Engine extends EventEmitter {
     let verified: boolean = false;
     const next: Promise<AccountOptions | null> = this.readAccountOptions(id).then((options) => {
       verified = options !== null;
+      if (options) this.failedModelReads.delete(id);
+      else this.failedModelReads.add(id);
       const account = this.account(id);
       if (options && account && accountEnabled(account)) {
         const current = this.optionStates.get(id);
@@ -1011,7 +1028,10 @@ export class Engine extends EventEmitter {
         if (!current || sequence > current.sequence) this.optionStates.set(id, { options, sequence });
       }
       return this.optionStates.get(id)?.options ?? null;
-    }).catch(() => this.optionStates.get(id)?.options ?? null);
+    }).catch(() => {
+      this.failedModelReads.add(id);
+      return this.optionStates.get(id)?.options ?? null;
+    });
     this.options.set(id, next);
     const forget = (): void => { if (!verified && this.options.get(id) === next) this.options.delete(id); };
     next.then(forget, forget);

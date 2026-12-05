@@ -250,7 +250,9 @@ function LoginControls({ id, title, description, actions, children, accounts, st
   const enabledAccounts = visible.filter(accountEnabled);
   const accountOf = (id: string): Account | undefined => visible.find((account) => account.id === id);
   const missingHarnesses: HarnessInfo[] = kind === "model"
-    ? harnesses.filter((harness) => harness.supported && !visible.some((account) => account.kind === "model" && account.connector === harness.id))
+    ? harnesses.filter((harness) => harness.supported
+      && !!setup.data?.harnesses.some((item) => item.connector === harness.id && item.installed)
+      && !visible.some((account) => account.kind === "model" && account.connector === harness.id))
     : [];
   const shownMissing: HarnessInfo[] = hideMissing ? [] : missingHarnesses;
   const modelLogins = (logins.data ?? []).filter((login) =>
@@ -322,17 +324,13 @@ function LoginControls({ id, title, description, actions, children, accounts, st
       })}
       {shownMissing.map((harness) => {
         const state = setup.data?.harnesses.find((item) => item.connector === harness.id);
-        const loading: boolean = setup.loading || !setup.data;
-        const installed: boolean = state?.installed ?? false;
-        const loggedIn: boolean = state?.loggedIn ?? false;
-        const models: boolean = state?.loginCheck === "models";
-        const label: string = loading ? "unchecked" : !installed ? "not_installed" : "unknown";
-        const status: HarnessStatus | undefined = !loading && installed ? { state: "not_ready", reason: "unchecked" } : undefined;
-        const detail: string = loading ? "Loading…" : !installed ? `Install ${harness.name}, then check again.`
-          : models ? `Log in or set up a model provider in ${harness.name}, then check again.`
+        if (!state) return null;
+        const models: boolean = state.loginCheck === "models";
+        const detail: string = models ? `Log in or set up a model provider in ${harness.name}, then check again.`
           : `Log in with ${harness.name}, then check again.`;
-        return <MissingHarnessRow key={`harness:${harness.id}`} harness={harness} detail={detail} state={label} status={status}
-          locked={locked} canLogin={!loading && installed && !loggedIn} onChecked={() => { logins.reload(); setup.reload(); }} />;
+        return <MissingHarnessRow key={`harness:${harness.id}`} harness={harness} detail={detail} state="unknown"
+          status={{ state: "not_ready", reason: "unchecked" }} locked={locked} canLogin={!state.loggedIn}
+          onChecked={() => { logins.reload(); setup.reload(); }} />;
       })}
       {extra?.map((row) => <AccountRow key={row.key} name={row.name} logo={row.logo} detail={row.detail} state={row.state} actions={row.actions}>
         {row.children}
