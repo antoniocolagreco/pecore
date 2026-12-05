@@ -395,7 +395,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       endIndex,
     };
   });
-  const removeResultConnection = (outcome: string, edgeIndex: number, endIndex: number): void => {
+  const removeResultConnection = (edgeIndex: number, endIndex: number): void => {
     updateGraph({
       edges: edges.filter((_, index) => index !== edgeIndex),
       ends: ends.filter((_, index) => index !== endIndex),
@@ -492,7 +492,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                         <Inline justify="between">
                           <Text tone="muted" size="sm">{result.edge ? `To ${graphTitle(string(result.edge.to))}` : `To End · ${endLabels[result.end!.result]}`}</Text>
                           <IconButton label={`Remove connection from ${result.title}`} icon={<TrashIcon />} disabled={!editable}
-                            onClick={() => removeResultConnection(result.outcome, result.edgeIndex, result.endIndex)} />
+                            onClick={() => removeResultConnection(result.edgeIndex, result.endIndex)} />
                         </Inline>
                         {result.edge && <NumberField label="Max rounds" min={0} fullWidth disabled={!editable}
                           value={typeof result.edge.maxRounds === "number" ? result.edge.maxRounds : 0}
