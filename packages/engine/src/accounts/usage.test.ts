@@ -228,6 +228,14 @@ it("waits for an in-flight read when stopped", async () => {
   expect(stopped).toBe(true);
 });
 
+it("stops waiting for an in-flight read after the shutdown timeout", async () => {
+  const service = new UsageService(() => new Promise<UsageWindow[]>(() => undefined));
+  void service.refreshHarness(harness(account("claude"))[0]!);
+  const started = Date.now();
+  await service.stop(20);
+  expect(Date.now() - started).toBeLessThan(1000);
+});
+
 it("does not read unsupported, disabled or disconnected accounts", async () => {
   const loader = vi.fn(async () => [fiveHour]);
   const service = new UsageService(loader);

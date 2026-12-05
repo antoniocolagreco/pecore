@@ -121,6 +121,27 @@ describe("auto-setup", () => {
     }
   });
 
+  it("returns from refreshUsage before a slow quota read finishes", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", {
+      ...claude,
+      quotaDelayMs: 2000,
+      quotaText: "**5-hour limit** — **40%**\n\n**Weekly · all models** — **65%**",
+    });
+    const connectorFile = join(s.harnesses.connectorsDir, "claude-code.json");
+    const connector = JSON.parse(await readFile(connectorFile, "utf8")) as Record<string, unknown>;
+    await writeFile(connectorFile, JSON.stringify({ ...connector, quotaCommand: "/usage" }));
+    const app = await s.start(false);
+    try {
+      await until(async () => (await app.call("listLogins")).some((login) => login.connector === "claude-code" && login.state === "logged_in"), 15_000);
+      const started = Date.now();
+      await app.call("refreshUsage");
+      expect(Date.now() - started).toBeLessThan(1000);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("makes a model account available before the other harnesses finish checking", async () => {
     const s = await setup();
     await s.harnesses.set("claude-code", claude);

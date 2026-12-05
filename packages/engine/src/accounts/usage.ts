@@ -3,6 +3,7 @@ import type { Account, ModelAccount, UsageAccount, UsageHarness, UsageView, Usag
 
 export const usageStaleAfterMs = 15 * 60_000;
 export const usageRefreshIntervalMs = 5 * 60_000;
+export const usageStopTimeoutMs = 5_000;
 
 export type UsageHarnessSource = {
   builtIn: readonly string[];
@@ -117,13 +118,22 @@ export class UsageService {
     tick();
   }
 
-  async stop(): Promise<void> {
+  async stop(timeoutMs: number = usageStopTimeoutMs): Promise<void> {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    const reads = [...this.reads.values()];
+    if (reads.length === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     // A quota read owns the probe process until it closes it, so shutdown waits
-    // for every read still running instead of leaving one behind.
-    await Promise.allSettled([...this.reads.values()]);
+    // for the reads still running, but never past its own budget.
+    await Promise.race([
+      Promise.allSettled(reads),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
   }
 
   private async readHarness(harness: UsageHarness): Promise<void> {

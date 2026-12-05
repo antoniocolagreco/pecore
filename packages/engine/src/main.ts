@@ -1537,9 +1537,9 @@ export class Engine extends EventEmitter {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
-    await this.usageService.stop();
     this.stopMergeWatch();
     this.stopNodeWaitWatch();
+    await this.usageService.stop();
     await this.nodeTests.close();
     const chats: Promise<void> = this.stopAgentChats();
     await chats;
