@@ -188,7 +188,12 @@ describe("human node", () => {
   });
 
   it("lets a person write feedback or a code review", () => {
-    expect(issues({ ...review, outputs: { changes_requested: "code_analysis" } })).toEqual(["outputs.changes_requested: Choose feedback or a code review for human input."]);
+    expect(issues({ ...review, outputs: { changes_requested: "spec" } })).toEqual(["outputs.changes_requested: Choose feedback or a code review for human input."]);
+  });
+
+  it("skips a human code review only when allowed and when it is the review interface", () => {
+    expect(issues({ ...review, skipWhenNoRiskSnippets: true })).toEqual([]);
+    expect(issues({ ...review, interface: "report-review", outputs: { changes_requested: "feedback" }, skipWhenNoRiskSnippets: true })).toContain("skipWhenNoRiskSnippets: Only a code review can skip itself.");
   });
 
   it("rejects unknown human fields", () => {

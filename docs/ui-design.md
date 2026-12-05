@@ -213,7 +213,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 *   **Agent:** Files Access Read or Write, Session (Job default, Node, New, explained in its info popover), the Agent (Default Agent or another), and **Tracker** access None, Read or Write with a Tracker account. Tracker writes need the user's approval in chat. Node Context, at the bottom, is a Markdown editor.
 *   **Repeat:** "Repeat while pending" runs the node again while it ends pending (CI, a deploy, a service). On: Every (sec; at least 30, or 600 for agents because each run costs tokens) and Stop after (min, counted from the first repeat). A Command also sets its Pending exit code (1-255).
 *   **Inputs (Command):** Required and Optional chip groups of the eight artifact types; a type is in one group only. The script reads a JSON object on stdin (`jq '.spec'`). Agents get labelled inputs inline; Human review loads them.
-*   **Results:** one row per way the node ends: name (normalised while typing to lowercase and underscores), what it hands on, and a remove button. Add result sits in the box footer. Use Success and Failure for ordinary results and a named result for a distinct path. A Command row with an output says where to read it: last line, JSON field, or a file. A Human row has an Allow a note switch; a Code review's Changes requested can hand on a code review. The info icon explains nodes, results and Reads from to a new user, with Review Spec as example.
+*   **Results:** one row per way the node ends: name (normalised while typing to lowercase and underscores), what it hands on, and a remove button. Add result sits in the box footer. Use Success and Failure for ordinary results and a named result for a distinct path. A Command row with an output says where to read it: last line, JSON field, or a file. A Human row has an Allow a note switch; a Code review hands on the code review for each result and offers Skip without risky snippets, which skips the review when the latest code review has no risky snippets. The info icon explains nodes, results and Reads from to a new user, with Review Spec as example.
 *   A Command has one Script editor and accepts a one-line script such as `npx --no-install eslint .`. Prompts and scripts save in the shared catalog; the engine generates Diff.
 *   Errors appear under their field in plain words; result problems appear once under the results box. Save is disabled while the draft is invalid. Save writes only changed content in the file's existing format. Saved changes affect new jobs only.
 *   Check CI starts with Repeat on. It checks every reported check of the delivered commit and waits for missing or pending checks. Delivery uses the project's Git hosting account and links to Git hosting settings.
@@ -365,7 +365,7 @@ The first matching row wins.
 | Untrusted text (tickets, agent output, logs) in the GUI | Markdown without raw HTML; logs as text; no `dangerouslySetInnerHTML`. |
 | Engine crash or WebSocket drop | Disconnect toast, controls disabled, refetch on reconnect. |
 | Many agents streaming logs | Only the open attempt streams; updates once per frame; virtual lists. |
-| Very large diffs | 30 files at a time, collapsible, risky hunks first. |
+| Very large diffs | 30 files at a time, collapsible, risky snippets first. |
 | Editor and Assistant write the same file | Save with the file hash; compare before overwriting. |
 | Custom theme with invalid colours | Schema validation, fallback tokens, contrast rules. |
 

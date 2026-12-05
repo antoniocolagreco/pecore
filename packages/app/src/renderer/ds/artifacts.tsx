@@ -1,12 +1,13 @@
-import { CodeAnalysisArtifact, CodeReviewArtifact, PullRequestArtifact, SpecArtifact } from "@pecore/schemas";
-import type { Artifact } from "@pecore/schemas";
+import { CodeReviewArtifact, PullRequestArtifact, SpecArtifact } from "@pecore/schemas";
+import type { Artifact, Review, RiskSnippet, Snippet } from "@pecore/schemas";
 import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Button } from "./button";
 import { CodeBlock, TextTable } from "./data";
 import { DiffView } from "./diff";
-import { EmptyState, Notice } from "./feedback";
+import { Badge, EmptyState, Notice } from "./feedback";
+import { FieldGroup } from "./field";
 import { Inline, Stack } from "./layout";
 import { BulletList, Text } from "./text";
 
@@ -57,7 +58,7 @@ function ArtifactList<T>({ view, pages, onPageChange, items, render }: {
   );
 }
 
-export type ReviewLine = { file: string; line: number };
+export type ReviewLine = Snippet;
 
 export type ArtifactViewState = {
   pages: Readonly<Record<string, number>>;
@@ -68,12 +69,78 @@ export type ArtifactViewState = {
   onLimitChange(limit: number): void;
 };
 
+function snippetLabel(location: Snippet | null): string {
+  if (!location) return "General";
+  const lines: string = location.startLine === location.endLine ? `${location.startLine}` : `${location.startLine}–${location.endLine}`;
+  return `${location.path}:${lines} · ${location.side}`;
+}
+
+function verdictTone(verdict: Review["verdict"]): "success" | "warning" | "neutral" {
+  return verdict === "approved" ? "success" : verdict === "changes_requested" ? "warning" : "neutral";
+}
+
+function ChangeRequestList({ review, linked }: { review: Review; linked: boolean }) {
+  if (!review.changeRequests.length) return null;
+  return (
+    <BulletList>
+      {review.changeRequests.map((request) => <li key={request.id}>
+        <Inline>
+          <Badge tone={request.status === "open" ? "warning" : request.status === "addressed" ? "accent" : "success"}>{request.status}</Badge>
+          <code>{snippetLabel(request.location)}</code>
+        </Inline>
+        <Markdown linked={linked}>{request.description}</Markdown>
+        <Markdown linked={linked}>{request.reason}</Markdown>
+        {request.suggestedCode && <CodeBlock>{request.suggestedCode}</CodeBlock>}
+      </li>)}
+    </BulletList>
+  );
+}
+
+function ReviewView({ review, linked, view, state }: { review: Review; linked: boolean; view: string; state: ArtifactViewState }) {
+  return (
+    <FieldGroup label={`${review.author.name} · ${review.verdict}`}>
+      <Inline><Badge tone={verdictTone(review.verdict)}>{review.verdict}</Badge><Text size="sm" tone="faint">{review.author.type} · {review.headSha.slice(0, 8)}</Text></Inline>
+      {review.summary && <Markdown linked={linked}>{review.summary}</Markdown>}
+      <ArtifactList view={`${view}:comments:${review.id}`} pages={state.pages} onPageChange={state.onPageChange} items={review.comments} render={(comment) => (
+        <><code>{snippetLabel(comment.location)}</code><Markdown linked={linked}>{comment.body}</Markdown></>
+      )} />
+      <ChangeRequestList review={review} linked={linked} />
+    </FieldGroup>
+  );
+}
+
+function RiskList({ snippets, linked }: { snippets: RiskSnippet[]; linked: boolean }) {
+  if (!snippets.length) return <Text tone="muted">No risky snippets since the last human approval.</Text>;
+  return (
+    <BulletList>
+      {snippets.map((snippet, index) => <li key={`${snippet.location.path}:${snippet.location.side}:${snippet.location.startLine}:${index}`}>
+        <code>{snippetLabel(snippet.location)}</code>
+        <Text weight="strong">{snippet.description}</Text>
+        <Markdown linked={linked}>{snippet.riskAnalysis}</Markdown>
+      </li>)}
+    </BulletList>
+  );
+}
+
+export function CodeReviewView({ content, linked = true, state, view = "" }: { content: string; linked?: boolean; state: ArtifactViewState; view?: string }) {
+  const review = CodeReviewArtifact.safeParse(json(content));
+  if (!review.success) return <Plain content={content} />;
+  return (
+    <Stack>
+      <Text size="sm" tone="faint">Base commit <code>{review.data.baseSha}</code></Text>
+      {review.data.reviews.length === 0 && <EmptyState title="No reviews yet." />}
+      {review.data.reviews.map((entry) => <ReviewView key={entry.id} review={entry} linked={linked} view={view} state={state} />)}
+      <FieldGroup label="Risky snippets"><RiskList snippets={review.data.riskSnippets} linked={linked} /></FieldGroup>
+    </Stack>
+  );
+}
+
 export function ArtifactView({
-  artifact, content, analysis, linked = true, onComment, view = "", state,
+  artifact, content, risk, linked = true, onComment, view = "", state,
 }: {
   artifact: Pick<Artifact, "type">;
   content: string;
-  analysis?: CodeAnalysisArtifact | undefined;
+  risk?: readonly RiskSnippet[] | undefined;
   linked?: boolean;
   onComment?: ((line: ReviewLine) => void) | undefined;
   view?: string;
@@ -81,7 +148,7 @@ export function ArtifactView({
 }) {
   switch (artifact.type) {
     case "diff":
-      return <DiffView content={content} risk={analysis} onComment={onComment} state={state} />;
+      return <DiffView content={content} risk={risk} onComment={onComment} state={state} />;
     case "spec": {
       const spec = SpecArtifact.safeParse(json(content));
       if (!spec.success) return <Plain content={content} />;
@@ -91,24 +158,8 @@ export function ArtifactView({
         {examples && <ArtifactList view={`${view}:examples:${index}`} pages={state.pages} onPageChange={state.onPageChange} items={examples} render={(example) => <>{Object.entries(example).map(([key, value]) => `${key} = ${value}`).join(" · ")}</>} />}
       </>} /></>;
     }
-    case "code_review": {
-      const review = CodeReviewArtifact.safeParse(json(content));
-      return review.success ? <>
-        <Markdown linked={linked}>{review.data.body}</Markdown>
-        <ArtifactList view={view} pages={state.pages} onPageChange={state.onPageChange} items={review.data.comments} render={({ file, line, hunk, text }) => (
-          <><code>{line === undefined ? `${file} · Hunk ${(hunk ?? 0) + 1}` : `${file}:${line}`}</code><Markdown linked={linked}>{text}</Markdown></>
-        )} />
-      </> : <Plain content={content} />;
-    }
-    case "code_analysis": {
-      const result = CodeAnalysisArtifact.safeParse(json(content));
-      return result.success ? <>
-        <Markdown linked={linked}>{result.data.summary}</Markdown>
-        <ArtifactList view={view} pages={state.pages} onPageChange={state.onPageChange} items={result.data.hunks} render={({ file, hunk, level, text }) => (
-          <><code>{file} · Hunk {hunk + 1}</code> · {level}<Markdown linked={linked}>{text}</Markdown></>
-        )} />
-      </> : <Plain content={content} />;
-    }
+    case "code_review":
+      return <CodeReviewView content={content} linked={linked} state={state} view={view} />;
     case "pull_request": {
       const request = PullRequestArtifact.safeParse(json(content));
       return request.success ? <><h3>{request.data.title}</h3><Markdown linked={linked}>{request.data.body}</Markdown>

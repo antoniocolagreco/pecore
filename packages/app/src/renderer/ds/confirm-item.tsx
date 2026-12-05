@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Artifact, HumanInterface } from "@pecore/schemas";
-import type { CodeReviewArtifact, QueueItemView } from "@pecore/schemas";
+import type { QueueItemView, ReviewDraft } from "@pecore/schemas";
 import { Button } from "./button";
 import { CodeSnapshot } from "./code-snapshot";
 import { CodeBlock, Details, Item, ItemList } from "./data";
@@ -13,7 +13,7 @@ import { Text } from "./text";
 
 const positive: ReadonlySet<string> = new Set(["approved", "approve", "confirm", "accept", "yes", "continue", "retry", "allow", "start", "post"]);
 
-export type ReviewLine = { file: string; line: number };
+export type ReviewLine = { path: string; side: "base" | "head"; startLine: number; endLine: number };
 
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -25,11 +25,11 @@ function Snapshot({ value }: { value: unknown }) {
 }
 
 const artifactLabel: Record<Artifact["type"], string> = {
-  feedback: "Feedback", log: "Log", diff: "Changes", spec: "Spec", code_review: "Code review", code_analysis: "Code analysis", sha: "Commit SHA", pull_request: "Pull request", attachment: "Attachment",
+  feedback: "Feedback", log: "Log", diff: "Changes", spec: "Spec", code_review: "Code review", sha: "Commit SHA", pull_request: "Pull request", attachment: "Attachment",
 };
-const reportOrder: Artifact["type"][] = ["spec", "code_analysis", "code_review", "feedback", "log", "pull_request", "sha"];
+const reportOrder: Artifact["type"][] = ["spec", "code_review", "feedback", "log", "pull_request", "sha"];
 
-type ArtifactRenderer = (artifact: Artifact, analysis?: Artifact | undefined, onComment?: ((line: ReviewLine) => void) | undefined) => ReactNode;
+type ArtifactRenderer = (artifact: Artifact, review?: Artifact | undefined, onComment?: ((line: ReviewLine) => void) | undefined) => ReactNode;
 
 function Shown({ artifacts, renderArtifact }: { artifacts: Artifact[]; renderArtifact: ArtifactRenderer }) {
   const sorted: Artifact[] = [...artifacts].sort((a, b) => (reportOrder.indexOf(a.type) + 99) % 99 - (reportOrder.indexOf(b.type) + 99) % 99);
@@ -43,11 +43,11 @@ function Shown({ artifacts, renderArtifact }: { artifacts: Artifact[]; renderArt
 function CodeReview({ artifacts, onComment, renderArtifact }: { artifacts: Artifact[]; onComment?: ((line: ReviewLine) => void) | undefined; renderArtifact: ArtifactRenderer }) {
   const diff: Artifact | undefined = artifacts.find((a) => a.type === "diff");
   if (!diff) return <EmptyState title="No code changes to review." />;
-  const reports: Artifact[] = artifacts.filter((a) => a.type === "code_analysis" || a.type === "code_review");
+  const review: Artifact | undefined = artifacts.findLast((a) => a.type === "code_review");
   return (
     <Stack>
-      <FieldGroup label="Changes">{renderArtifact(diff, reports.find(({ type }) => type === "code_analysis"), onComment)}</FieldGroup>
-      {reports.length > 0 && <Shown artifacts={reports} renderArtifact={renderArtifact} />}
+      <FieldGroup label="Changes">{renderArtifact(diff, review, onComment)}</FieldGroup>
+      {review && <Shown artifacts={[review]} renderArtifact={renderArtifact} />}
     </Stack>
   );
 }
@@ -116,7 +116,7 @@ export function ConfirmItemDetail({ item, replacement, connected, locked, submit
   submitted: string | null;
   title: string;
   line: ReviewLine | null;
-  comments: CodeReviewArtifact["comments"];
+  comments: ReviewDraft["comments"];
   inline: string;
   note: string;
   noteDescription: string;
@@ -146,14 +146,14 @@ export function ConfirmItemDetail({ item, replacement, connected, locked, submit
       <Text tone="faint" size="sm">SHA-256 <code>{item.subjectHash}</code></Text>
       {!locked && (
         <Stack>
-          {line && <Dialog open onOpenChange={(open) => { if (!open) onCloseComment(); }} title={`Comment on ${line.file}:${line.line}`} footer={<>
+          {line && <Dialog open onOpenChange={(open) => { if (!open) onCloseComment(); }} title={`Comment on ${line.path}:${line.startLine}`} footer={<>
             <Button onClick={onCloseComment}>Cancel</Button>
             <Button variant="primary" disabled={!inline.trim()} onClick={onAddComment}>Add comment</Button>
           </>}>
             <TextArea label="Comment" value={inline} onValueChange={onInlineChange} autoFocus />
           </Dialog>}
-          {comments.length > 0 && <ItemList label="Comments">{comments.map(({ file, line, text }, index) => <Item key={index}
-            title={<Text mono size="sm">{file}:{line}</Text>} detail={text}
+          {comments.length > 0 && <ItemList label="Comments">{comments.map(({ location, body }, index) => <Item key={index}
+            title={<Text mono size="sm">{location ? `${location.path}:${location.startLine}${location.endLine === location.startLine ? "" : `–${location.endLine}`}` : "General"}</Text>} detail={body}
             actions={<Button size="sm" variant="ghost" disabled={busy} onClick={() => onRemoveComment(index)}>Remove</Button>} />)}</ItemList>}
           {acceptsNote && <TextArea label="Note" description={noteDescription} value={note} onValueChange={onNoteChange} disabled={!connected || busy} placeholder="Optional: what should change, or why" />}
           <Inline>

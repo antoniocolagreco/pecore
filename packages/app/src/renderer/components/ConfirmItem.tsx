@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { HumanInterface, humanInterfaces } from "@pecore/schemas";
-import type { CodeReviewArtifact, QueueItemView } from "@pecore/schemas";
+import type { QueueItemView, ReviewDraft } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
@@ -37,20 +37,20 @@ function ItemDetail({ item, replacement, reload, onDone }: {
 }) {
   const connected: boolean = useConnected();
   const [line, setLine] = useState<ReviewLine | null>(null);
-  const [comments, setComments] = useState<CodeReviewArtifact["comments"]>([]);
+  const [comments, setComments] = useState<ReviewDraft["comments"]>([]);
   const [inline, setInline] = useState<string>("");
   const [note, setNote] = useState<string>("");
   const [submitted, setSubmitted] = useState<string | null>(null);
   const subject: Record<string, unknown> = record(item.subject);
   const notes: string[] = item.kind === "human-node" && Array.isArray(subject.notes) ? subject.notes.filter((outcome): outcome is string => typeof outcome === "string") : [];
   const iface: HumanInterface | undefined = item.kind === "human-node" ? humanInterface(subject) : undefined;
-  const inlineReview: boolean = iface === "code-review" && subject.inlineReview === true;
+  const inlineReview: boolean = iface === "code-review";
   const answer = useAction(async (choice: string) => {
     try {
       await call("answerQueue", {
         params: { id: item.id },
         body: { choice, note: notes.includes(choice) && note ? note : null, hash: item.subjectHash,
-          ...(inlineReview && choice === "changes_requested" ? { input: { body: note, comments } } : {}),
+          ...(inlineReview ? { input: { summary: note, comments } } : {}),
         },
       });
       setSubmitted(choice);
@@ -66,7 +66,7 @@ function ItemDetail({ item, replacement, reload, onDone }: {
   };
   const addComment = (): void => {
     if (!line) return;
-    setComments([...comments, { ...line, text: inline.trim() }]);
+    setComments([...comments, { location: line, body: inline.trim() }]);
     closeComment();
   };
   return <ConfirmItemDetail
@@ -91,7 +91,7 @@ function ItemDetail({ item, replacement, reload, onDone }: {
     onRemoveComment={(index) => setComments(comments.filter((_, i) => i !== index))}
     onNoteChange={setNote}
     onAnswer={(choice) => void answer.run(choice)}
-    renderArtifact={(artifact, analysis, onComment) => <ArtifactLoader artifact={artifact} analysis={analysis} onComment={onComment} />}
+    renderArtifact={(artifact, review, onComment) => <ArtifactLoader artifact={artifact} review={review} onComment={onComment} />}
   />;
 }
 

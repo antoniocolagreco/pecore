@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { CodeAnalysisArtifact } from "@pecore/schemas";
+import type { RiskSnippet, Snippet } from "@pecore/schemas";
 import type { ArtifactViewState } from "./artifacts";
 import { Button } from "./button";
 import { CodeBlock } from "./data";
@@ -7,7 +7,7 @@ import { ChevronDownIcon } from "./icons";
 import { Text } from "./text";
 import s from "./diff.module.css";
 
-type ReviewLine = (line: number) => void;
+type ReviewLine = Snippet;
 type Hunk = { header: string; lines: string[]; oldStart: number; newStart: number };
 type PatchFile = { name: string; header: string[]; hunks: Hunk[] };
 type Row = { kind: "ctx" | "del" | "add" | "meta"; old: number | null; new: number | null; text: string; mark: [number, number] | null };
@@ -106,7 +106,31 @@ function Code({ row }: { row: Row }) {
   );
 }
 
-function HunkTable({ hunk, risk, onComment }: { hunk: Hunk; risk: string | undefined; onComment: ReviewLine | undefined }) {
+function hunkLines(hunk: Hunk): { oldStart: number; oldEnd: number; newStart: number; newEnd: number } {
+  let oldEnd: number = hunk.oldStart - 1;
+  let newEnd: number = hunk.newStart - 1;
+  for (const line of hunk.lines) {
+    if (line.startsWith("+")) newEnd++;
+    else if (line.startsWith("-")) oldEnd++;
+    else if (!line.startsWith("\\")) {
+      oldEnd++;
+      newEnd++;
+    }
+  }
+  return { oldStart: hunk.oldStart, oldEnd, newStart: hunk.newStart, newEnd };
+}
+
+function riskAt(snippets: readonly RiskSnippet[], file: string, hunk: Hunk): RiskSnippet | undefined {
+  const range = hunkLines(hunk);
+  return snippets.find((snippet) => {
+    if (snippet.location.path !== file) return false;
+    return snippet.location.side === "base"
+      ? snippet.location.startLine <= range.oldEnd && snippet.location.endLine >= range.oldStart
+      : snippet.location.startLine <= range.newEnd && snippet.location.endLine >= range.newStart;
+  });
+}
+
+function HunkTable({ hunk, risk, file, onComment }: { hunk: Hunk; risk: RiskSnippet | undefined; file: string; onComment: ((line: ReviewLine) => void) | undefined }) {
   const lines = useMemo(() => rows(hunk), [hunk]);
   return (
     <table className={s.table}>
@@ -121,21 +145,25 @@ function HunkTable({ hunk, risk, onComment }: { hunk: Hunk; risk: string | undef
           <td className={s.num} colSpan={2} />
           <td className={s.code} colSpan={2}>
             {hunk.header}
-            {risk !== undefined ? <span className={s.risk}>Risky{risk ? ` · ${risk}` : ""}</span> : null}
+            {risk !== undefined ? <span className={s.risk} title={risk.riskAnalysis}>Risky{risk.description ? ` · ${risk.description}` : ""}</span> : null}
           </td>
         </tr>
-        {lines.map((r, i) => (
-          <tr key={i} className={s[r.kind]}>
-            <td className={s.num}>{r.old ?? ""}</td>
-            <td className={s.num}>{r.new ?? ""}</td>
-            <td className={s.sign}>{r.kind === "del" ? "-" : r.kind === "add" ? "+" : ""}</td>
-            <td className={s.code}>
-              {onComment && (r.new ?? r.old) !== null
-                ? <button type="button" className={s.comment} aria-label={`Comment on line ${r.new ?? r.old}`} onClick={() => onComment((r.new ?? r.old)!)}><Code row={r} /></button>
-                : <Code row={r} />}
-            </td>
-          </tr>
-        ))}
+        {lines.map((r, i) => {
+          const line: number | null = r.new ?? r.old;
+          const side: Snippet["side"] = r.new !== null ? "head" : "base";
+          return (
+            <tr key={i} className={s[r.kind]}>
+              <td className={s.num}>{r.old ?? ""}</td>
+              <td className={s.num}>{r.new ?? ""}</td>
+              <td className={s.sign}>{r.kind === "del" ? "-" : r.kind === "add" ? "+" : ""}</td>
+              <td className={s.code}>
+                {onComment && line !== null
+                  ? <button type="button" className={s.comment} aria-label={`Comment on line ${line}`} onClick={() => onComment({ path: file, side, startLine: line, endLine: line })}><Code row={r} /></button>
+                  : <Code row={r} />}
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
@@ -143,8 +171,8 @@ function HunkTable({ hunk, risk, onComment }: { hunk: Hunk; risk: string | undef
 
 function FileBlock({ file, hunks, onComment, open, onToggle }: {
   file: PatchFile;
-  hunks: { hunk: Hunk; risk: string | undefined }[];
-  onComment: ReviewLine | undefined;
+  hunks: { hunk: Hunk; risk: RiskSnippet | undefined }[];
+  onComment: ((line: ReviewLine) => void) | undefined;
   open: boolean;
   onToggle(): void;
 }) {
@@ -160,7 +188,7 @@ function FileBlock({ file, hunks, onComment, open, onToggle }: {
         <span className={s.dels}>−{dels}</span>
         {hunks.some((h) => h.risk !== undefined) ? <span className={s.risk}>Risky</span> : null}
       </button>
-      {open ? binary ? <pre className={s.meta}>{file.header.slice(1).join("\n") || "No text changes"}</pre> : hunks.map((h, i) => <HunkTable key={i} hunk={h.hunk} risk={h.risk} onComment={onComment} />) : null}
+      {open ? binary ? <pre className={s.meta}>{file.header.slice(1).join("\n") || "No text changes"}</pre> : hunks.map((h, i) => <HunkTable key={i} hunk={h.hunk} risk={h.risk} file={file.name} onComment={onComment} />) : null}
     </section>
   );
 }
@@ -169,15 +197,15 @@ export function DiffView({
   content, risk, onComment, state,
 }: {
   content: string;
-  risk?: CodeAnalysisArtifact | undefined;
-  onComment?: ((line: { file: string; line: number }) => void) | undefined;
+  risk?: readonly RiskSnippet[] | undefined;
+  onComment?: ((line: ReviewLine) => void) | undefined;
   state: Pick<ArtifactViewState, "collapsedFiles" | "onCollapseChange" | "limit" | "onLimitChange">;
 }) {
   const files = useMemo(() => parsePatch(content), [content]);
-  const risky = new Map((risk?.hunks ?? []).filter((h) => h.level === "risky").map((h) => [`${h.file}\0${h.hunk}`, h.text]));
+  const snippets: readonly RiskSnippet[] = risk ?? [];
   const blocks = files
     .map((file, index) => {
-      const hunks = file.hunks.map((hunk, i) => ({ hunk, risk: risky.get(`${file.name}\0${i}`) }));
+      const hunks = file.hunks.map((hunk) => ({ hunk, risk: riskAt(snippets, file.name, hunk) }));
       return { file, index, hunks: [...hunks.filter((h) => h.risk !== undefined), ...hunks.filter((h) => h.risk === undefined)] };
     })
     .sort((a, b) => Number(b.hunks.some((h) => h.risk !== undefined)) - Number(a.hunks.some((h) => h.risk !== undefined)));
@@ -185,14 +213,14 @@ export function DiffView({
   return (
     <div className={s.diff}>
       <Text tone="muted">
-        {files.length} file{files.length === 1 ? "" : "s"} changed{risky.size ? ` · ${risky.size} risky hunk${risky.size === 1 ? "" : "s"} shown first` : ""}
+        {files.length} file{files.length === 1 ? "" : "s"} changed{snippets.length ? ` · ${snippets.length} risky snippet${snippets.length === 1 ? "" : "s"} shown first` : ""}
       </Text>
       {blocks.slice(0, state.limit).map((b) => {
         const open: boolean = !state.collapsedFiles.has(b.file.name);
         return <FileBlock key={`${b.file.name}:${b.index}`} file={b.file} hunks={b.hunks}
           open={open}
           onToggle={() => state.onCollapseChange(b.file.name, open)}
-          onComment={onComment && ((line) => onComment({ file: b.file.name, line }))} />;
+          onComment={onComment} />;
       })}
       {blocks.length > state.limit ? <Button onClick={() => state.onLimitChange(state.limit + 30)}>Show {Math.min(30, blocks.length - state.limit)} more files</Button> : null}
     </div>

@@ -22,9 +22,8 @@ const feature = {
     lint: { use: "eslint" },
     types: { use: "typecheck" },
     test: { use: "vitest", params: { suite: "unit" } },
-    review: { use: "review-code", reads: ["spec", "lint", "types", "test"], agent: { providerNot: ["code"] } },
-    approve: { use: "brief-review", reads: ["spec", "review"] },
-    human: { use: "human-code-review", reads: ["approve"] },
+    review: { use: "code-review", reads: ["spec", "lint", "types", "test"], agent: { providerNot: ["code"] } },
+    human: { use: "human-code-review", reads: ["review"] },
     commit: { use: "git-commit" },
     rebase: { use: "git-rebase" },
     push: { use: "git-push" },
@@ -45,8 +44,7 @@ const feature = {
     { from: "test", on: "failure", to: "code", maxRounds: 3 },
     { from: "test", on: "success", to: "review" },
     { from: "review", on: "changes_requested", to: "code", maxRounds: 3 },
-    { from: "review", on: "approved", to: "approve" },
-    { from: "approve", on: "success", to: "human" },
+    { from: "review", on: "approved", to: "human" },
     { from: "human", on: "approved", to: "commit" },
     { from: "human", on: "changes_requested", to: "code" },
     { from: "commit", on: "success", to: "push" },
@@ -88,7 +86,7 @@ describe("recipe schema", () => {
   });
 
   it("rejects two edges with the same from and on", () => {
-    expect(issues({ ...feature, edges: [...feature.edges, { from: "spec", on: "success", to: "code" }] })).toContain("edges.22: Review Spec has two connections for Success. Keep only one.");
+    expect(issues({ ...feature, edges: [...feature.edges, { from: "spec", on: "success", to: "code" }] })).toContain("edges.21: Review Spec has two connections for Success. Keep only one.");
   });
 
   it("rejects edges and start that name missing nodes", () => {
@@ -114,6 +112,6 @@ describe("recipe schema", () => {
   });
 
   it("rejects providerNot targets that are not recipe nodes", () => {
-    expect(issues({ ...feature, nodes: { ...feature.nodes, review: { use: "review-code", agent: { providerNot: ["coder"] } } } })).toContain("nodes.review.agent.providerNot.0: The provider restriction on Review Code refers to Coder, which is missing. Choose an existing Agent step.");
+    expect(issues({ ...feature, nodes: { ...feature.nodes, review: { use: "code-review", agent: { providerNot: ["coder"] } } } })).toContain("nodes.review.agent.providerNot.0: The provider restriction on Code Review refers to Coder, which is missing. Choose an existing Agent step.");
   });
 });

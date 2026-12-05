@@ -5,7 +5,7 @@ import { useNavigate, useParams } from "react-router";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
 import { useConnected } from "../api/live";
-import { artifactKey, ArtifactLoader, diffFiles, latestAnalysis, readArtifact, useDelivery } from "../components/ArtifactView";
+import { artifactKey, ArtifactLoader, diffFiles, latestCodeReview, readArtifact, useDelivery } from "../components/ArtifactView";
 import { projectChatQuestionLink } from "../components/chatLinks";
 import { PullRequestLink } from "../ds/artifacts";
 import { isFinal, JobControls } from "../components/JobControls";
@@ -62,8 +62,8 @@ function Result({ detail, definitions }: { detail: JobDetail; definitions: Retur
   const [fileLimit, setFileLimit] = useViewState("job.result.fileLimit", 40);
   const { job, artifacts, nodeRuns } = detail;
   const diff: Artifact | undefined = artifacts.findLast((artifact) => artifact.type === "diff");
-  const risk: Artifact | undefined = latestAnalysis(artifacts, diff?.filesHash ?? null);
-  const review: Artifact | undefined = artifacts.findLast((artifact) => artifact.type === "code_review");
+  const review: Artifact | undefined = latestCodeReview(artifacts);
+  const reviewForDiff: Artifact | undefined = latestCodeReview(artifacts, diff?.filesHash ?? null) ?? review;
   const files = useData(async () => diff ? diffFiles((await readArtifact(diff)).content) : null, [diff && artifactKey(diff), diff?.sha256]);
   const delivered = useDelivery(artifacts);
   const last: NodeRunView | undefined = nodeRuns.at(-1);
@@ -88,7 +88,7 @@ function Result({ detail, definitions }: { detail: JobDetail; definitions: Retur
               {!!files.data && files.data.length > fileLimit && <Button disabled={!connected} onClick={() => setFileLimit(fileLimit + 40)}>Show more</Button>}
               <Button disabled={!connected} onClick={() => setPatchOpen(!patchOpen)} aria-expanded={patchOpen}>Diff</Button>
             </Inline>
-            {patchOpen && <ArtifactLoader scope="result" artifact={diff} analysis={risk} />}
+            {patchOpen && <ArtifactLoader scope="result" artifact={diff} review={reviewForDiff} />}
           </FieldGroup>
         )}
         {!!checks.length && <FieldGroup label="Checks">

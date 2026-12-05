@@ -90,8 +90,8 @@ export function Domain() {
   const [choice, setChoice] = useState<ModelChoice | null>({ account: "claude", model: "opus", effort: "high" });
   const [session, setSession] = useState<"job" | "node" | "new">("job");
   const [importSelection, setImportSelection] = useState<ImportProjectSelection>({ accounts: { "github.com": "gh-ada" } });
-  const [commentLine, setCommentLine] = useState<{ file: string; line: number } | null>(null);
-  const [comments, setComments] = useState<{ file: string; line: number; text: string }[]>([]);
+  const [commentLine, setCommentLine] = useState<{ path: string; side: "base" | "head"; startLine: number; endLine: number } | null>(null);
+  const [comments, setComments] = useState<{ location: { path: string; side: "base" | "head"; startLine: number; endLine: number } | null; body: string }[]>([]);
   const [inline, setInline] = useState("");
   const [note, setNote] = useState("");
   const events = [
@@ -205,7 +205,7 @@ export function Domain() {
             onComment={setCommentLine} onCloseComment={() => { setInline(""); setCommentLine(null); }}
             onInlineChange={setInline} onAddComment={() => {
               if (!commentLine) return;
-              setComments([...comments, { ...commentLine, text: inline.trim() }]);
+              setComments([...comments, { location: commentLine, body: inline.trim() }]);
               setInline("");
               setCommentLine(null);
             }}

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { builtInAgentNames } from "@pecore/schemas";
 import type { Artifact, AttemptView, JobDetail, NodeRunView } from "@pecore/schemas";
 import { useConnected } from "../api/live";
-import { artifactKey, ArtifactLoader, latestAnalysis } from "./ArtifactView";
+import { artifactKey, ArtifactLoader, latestCodeReview } from "./ArtifactView";
 import { useDefinitionIcons } from "./useDefinitionIcons";
 import type { NodeRunDetailArtifact, NodeRunDetailAttempt } from "../ds/node-run-detail";
 import { NodeRunDetail as NodeRunDetailView } from "../ds/node-run-detail";
@@ -49,7 +49,7 @@ export function NodeRunDetail({ detail, run, nodeName, icon, onSelect }: {
   const artifactRun: string | undefined = run.id.split("/")[1]?.replace("#", "-");
   const artifacts: Artifact[] = detail.artifacts.filter((artifact) => artifact.run === artifactRun);
   const artifact: Artifact | undefined = artifacts.find((entry) => artifactKey(entry) === selected);
-  const risk: Artifact | undefined = artifact?.type === "diff" ? latestAnalysis(detail.artifacts, artifact.filesHash) : undefined;
+  const review: Artifact | undefined = artifact?.type === "diff" ? latestCodeReview(detail.artifacts, artifact.filesHash) : undefined;
   const earlierPage: NodeRunView[] = earlier.slice(runPage * pageSize, (runPage + 1) * pageSize);
   const attemptItems: NodeRunDetailAttempt[] = newest.slice(attemptPage * pageSize, (attemptPage + 1) * pageSize).map((attempt, offset) => ({
     id: attempt.id,
@@ -89,7 +89,7 @@ export function NodeRunDetail({ detail, run, nodeName, icon, onSelect }: {
       artifactPages={<Pages page={artifactPage} count={artifacts.length} onChange={setArtifactPage} />}
       selectedArtifact={selected}
       onSelectArtifact={(key) => setSelected(key === selected ? null : key)}
-      artifactContent={artifact && <ArtifactLoader key={artifactKey(artifact)} artifact={artifact} analysis={risk} />}
+      artifactContent={artifact && <ArtifactLoader key={artifactKey(artifact)} artifact={artifact} review={review} />}
       log={latest && <LogView key={latest.id} attemptId={latest.id} running={run.state === "running" && latest.endedAt === null} />}
     />
   );
