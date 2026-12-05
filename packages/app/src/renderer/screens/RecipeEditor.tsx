@@ -384,19 +384,21 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const inspectorResults: string[] = selected ? outcomesFor(selected) : [];
   const resultRows = inspectorResults.map((outcome) => {
     const edgeIndex: number = edges.findIndex((value) => string(object(value).from) === selected && string(object(value).on) === outcome);
+    const endIndex: number = ends.findIndex((item) => item.from === selected && item.on === outcome);
     return {
       outcome,
       title: templateTitle(outcome.replaceAll("_", "-")),
       types: producedFor(nodeValue, outcome),
       edge: edgeIndex >= 0 ? object(edges[edgeIndex]) : undefined,
       edgeIndex,
-      end: ends.find((item) => item.from === selected && item.on === outcome),
+      end: endIndex >= 0 ? ends[endIndex] : undefined,
+      endIndex,
     };
   });
-  const removeResultConnection = (outcome: string, edgeIndex: number): void => {
+  const removeResultConnection = (outcome: string, edgeIndex: number, endIndex: number): void => {
     updateGraph({
       edges: edges.filter((_, index) => index !== edgeIndex),
-      ends: ends.filter((end) => !(end.from === selected && end.on === outcome)),
+      ends: ends.filter((_, index) => index !== endIndex),
     });
   };
   const humanInterface: HumanInterface | undefined = nodeValue.kind === "human" ? HumanInterface.safeParse(nodeValue.interface).data : undefined;
@@ -490,7 +492,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                         <Inline justify="between">
                           <Text tone="muted" size="sm">{result.edge ? `To ${graphTitle(string(result.edge.to))}` : `To End · ${endLabels[result.end!.result]}`}</Text>
                           <IconButton label={`Remove connection from ${result.title}`} icon={<TrashIcon />} disabled={!editable}
-                            onClick={() => removeResultConnection(result.outcome, result.edgeIndex)} />
+                            onClick={() => removeResultConnection(result.outcome, result.edgeIndex, result.endIndex)} />
                         </Inline>
                         {result.edge && <NumberField label="Max rounds" min={0} fullWidth disabled={!editable}
                           value={typeof result.edge.maxRounds === "number" ? result.edge.maxRounds : 0}
@@ -501,7 +503,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                           options={endOptions}
                           onValueChange={(value) => {
                             const next = RecipeEndResult.safeParse(value);
-                            if (next.success) updateGraph({ ends: ends.map((item) => item.from === selected && item.on === result.outcome ? { ...item, result: next.data } : item) });
+                            if (next.success) updateGraph({ ends: ends.map((item, index) => index === result.endIndex ? { ...item, result: next.data } : item) });
                           }} />}
                       </Stack> : <Text tone="muted" size="sm">No outgoing connection.</Text>}
                     </FieldGroup>)}

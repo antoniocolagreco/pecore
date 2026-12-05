@@ -22,6 +22,12 @@ const reasonText: Record<string, string> = {
   confirmation: "Confirmation",
   round_limit: "Round limit",
   auth: "Login needed",
+  HARNESS_ERROR: "Engine error",
+  TIMEOUT: "Timed out",
+  INVALID_OUTPUT: "Invalid output",
+  READ_ONLY_VIOLATION: "Files changed unexpectedly",
+  PROCESS_KILLED: "Process killed",
+  COMMAND_NOT_FOUND: "Command not found",
   AGENT_UNAVAILABLE: "Agent unavailable",
   STALE_REVIEW: "Files changed during review",
 };

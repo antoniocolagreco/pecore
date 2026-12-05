@@ -1918,19 +1918,15 @@ function NodeFile({
 																}
 															/>
 															{(agent || command) && (
-																<FieldFrame
+																<FieldGroup
 																	label="Files Access"
-																	labelAction={help(
+																	action={help(
 																		"Files Access",
 																		agent
 																			? "Worktree access. Read runs on the job's files without changing them. Write may change them and passes a diff to later nodes."
 																			: "Worktree access. None runs in an empty folder. Read runs on the job's files without changing them. Write may change them and passes a diff to later nodes.",
 																	)}
-																	description={
-																		invalidFilesAccess ? "Choose Read or Write for this Agent." : filesAccessHelp[filesAccess]
-																	}
 																	error={filesAccessError}
-																	disabled={!editable}
 																>
 																	<Segmented
 																		label="Files Access"
@@ -1950,29 +1946,34 @@ function NodeFile({
 																				update("filesAccess", next.data);
 																		}}
 																	/>
-																</FieldFrame>
+																	<Text tone="muted" size="sm">
+																		{invalidFilesAccess ? "Choose Read or Write for this Agent." : filesAccessHelp[filesAccess]}
+																	</Text>
+																</FieldGroup>
 															)}
 															{command && (
-																<Select
-																	label="Account Access"
-																	value={string(draft.account) || "@none"}
-																	options={options}
-																	error={accountError}
-																	disabled={!editable}
-																	description="An account runs this command with its credentials and login."
-																	onValueChange={(value) => {
-																		if (value && value !== "@none")
-																			update("account", value);
-																		else
-																			updateFields({
-																				account: undefined,
-																				probe: undefined,
-																				probeRules: undefined,
-																				mergedCheck: undefined,
-																				mergedCheckRules: undefined,
-																			});
-																	}}
-																/>
+																<FieldGroup label="Account Access">
+																	<Select
+																		ariaLabel="Account Access"
+																		value={string(draft.account) || "@none"}
+																		options={options}
+																		error={accountError}
+																		disabled={!editable}
+																		description="An account runs this command with its credentials and login."
+																		onValueChange={(value) => {
+																			if (value && value !== "@none")
+																				update("account", value);
+																			else
+																				updateFields({
+																					account: undefined,
+																					probe: undefined,
+																					probeRules: undefined,
+																					mergedCheck: undefined,
+																					mergedCheckRules: undefined,
+																				});
+																		}}
+																	/>
+																</FieldGroup>
 															)}
 															{agent && (
 																<>

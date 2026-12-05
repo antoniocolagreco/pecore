@@ -12,10 +12,11 @@ import { Page, PageContent } from "../ds/page";
 import { FieldHelp } from "../ds/overlay";
 import { Switch } from "../ds/choice";
 import { Alert, Badge, Card, Section as FormSection } from "../ds/feedback";
-import { FieldFrame, FieldGroup, FieldLabel, TextField } from "../ds/field";
+import { FieldGroup, FieldLabel, TextField } from "../ds/field";
 import { Columns, FieldRow, RowList, Stack } from "../ds/layout";
 import * as icons from "../ds/icons";
 import { EyeIcon, EyeOffIcon, PlusIcon, RefreshIcon, SparkIcon, TrashIcon } from "../ds/icons";import { Select } from "../ds/select";
+import { Text } from "../ds/text";
 import { NumberField, Segmented } from "../ds/values";
 import g from "./gallery.module.css";
 
@@ -477,25 +478,19 @@ export function Surfaces() {
           </FieldGroup>
         </Card>
       </Example>
-      <Example caption="Files Access and Account Access (FieldGroup, RowList, Segmented, Select)">
+      <Example caption="Files Access and Account Access sections (FieldGroup, Segmented, Select)">
         <Card padded>
           <Stack>
-            <FieldGroup label="Files Access">
-              <RowList label="Files Access"><Stack>
-                <FieldFrame label="Files Access" labelAction={<FieldHelp title="Files Access">Worktree access. Choose what this node sees of the job's files.</FieldHelp>}
-                  description={filesAccess === "none" ? "Runs in an empty folder." : filesAccess === "read" ? "Runs in the job's files and cannot change them." : "Runs in the job's files and passes a diff to later nodes."}>
-                  <Segmented label="Files Access" value={filesAccess} options={[
-                    { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
-                  ]} onValueChange={(value) => setFilesAccess(value)} />
-                </FieldFrame>
-              </Stack></RowList>
+            <FieldGroup label="Files Access" action={<FieldHelp title="Files Access">Worktree access. Choose what this node sees of the job's files.</FieldHelp>}>
+              <Segmented label="Files Access" value={filesAccess} options={[
+                { value: "none", label: "None" }, { value: "read", label: "Read" }, { value: "write", label: "Write" },
+              ]} onValueChange={(value) => setFilesAccess(value)} />
+              <Text tone="muted" size="sm">{filesAccess === "none" ? "Runs in an empty folder." : filesAccess === "read" ? "Runs in the job's files and cannot change them." : "Runs in the job's files and passes a diff to later nodes."}</Text>
             </FieldGroup>
             <FieldGroup label="Account Access">
-              <RowList label="Account Access"><Stack>
-                <Select label="Account Access" value={commandAccount} options={[
-                  { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
-                ]} onValueChange={(value) => setCommandAccount(value ?? "@none")} description="An account runs this command with its credentials and login." />
-              </Stack></RowList>
+              <Select ariaLabel="Account Access" value={commandAccount} options={[
+                { value: "@none", label: "None" }, { value: "project.account", label: "Project account" },
+              ]} onValueChange={(value) => setCommandAccount(value ?? "@none")} description="An account runs this command with its credentials and login." />
             </FieldGroup>
           </Stack>
         </Card>

@@ -445,11 +445,11 @@ const labelLayout: {
 }[] = [
   {
     kind: "Agent", node: writeCode, content: writeCodeRaw, name: "write-code", sidecar: "Build the change",
-    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Files Access", "Session", "Result", "Output"],
+    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Session", "Result", "Output"],
   },
   {
     kind: "Command", node: checkCi, content: checkCiRaw, name: "check-ci",
-    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Files Access", "Account Access", "Every", "Stop after",
+    labels: ["Kind", "Description", "Tags (comma separated)", "Icon", "Timeout", "Every", "Stop after",
       "Pending exit code", "Required inputs", "Optional inputs", "Script", "Result", "Output", "Read it from"],
   },
   {

@@ -286,6 +286,7 @@ it("shows inputs and results, removes one connection, and never offers a removed
     ends: [
       { from: "finish", on: "success", result: "succeeded" },
       { from: "choose", on: "yes", result: "succeeded" },
+      { from: "choose", on: "yes", result: "succeeded" },
       { from: "choose", on: "no", result: "not_delivered" },
     ],
   };
@@ -317,6 +318,7 @@ it("shows inputs and results, removes one connection, and never offers a removed
   await user.click(screen.getByRole("button", { name: "Inspect choose" }));
   const choices: HTMLElement = screen.getByRole("group", { name: "Results" });
   expect(within(choices).getAllByText("No data")).toHaveLength(2);
+  await user.click(within(choices).getByRole("button", { name: "Remove connection from Yes" }));
   await user.click(screen.getByRole("button", { name: "Connect read to End" }));
   await user.click(screen.getByRole("combobox", { name: "Result" }));
   const options = await screen.findAllByRole("option");
@@ -326,10 +328,16 @@ it("shows inputs and results, removes one connection, and never offers a removed
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
   const request: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
-  expect(JSON.parse(request.body.content).edges).toEqual([
+  const content = JSON.parse(request.body.content);
+  expect(content.edges).toEqual([
     { from: "spec", on: "success", to: "read" },
     { from: "read", on: "success", to: "spec" },
     { from: "read", on: "stale", to: "finish" },
+  ]);
+  expect(content.ends).toEqual([
+    { from: "finish", on: "success", result: "succeeded" },
+    { from: "choose", on: "yes", result: "succeeded" },
+    { from: "choose", on: "no", result: "not_delivered" },
   ]);
 });
 

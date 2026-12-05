@@ -91,6 +91,11 @@ echo '[{"name":"unit","bucket":"pass"}]'`;
       .toEqual({ code: 1, log: `CI failed for commit ${commit}\nPipeline: failed\n\n` });
   });
 
+  it("reports a changed GitLab merge request head as failure", async () => {
+    expect(await runCi("gitlab", `printf '{"sha":"moved","head_pipeline":{"sha":"%s","status":"success"}}\\n' "$COMMIT"`))
+      .toEqual({ code: 1, log: `The request no longer targets commit ${commit} (head: moved)\n` });
+  });
+
   it("waits for the GitLab pipeline of the saved commit and passes when it succeeds", async () => {
     const running: string = `printf '{"sha":"%s","head_pipeline":{"sha":"%s","status":"running"}}\\n' "$COMMIT" "$COMMIT"`;
     expect(await runCi("gitlab", running)).toEqual({ code: 75, log: "" });

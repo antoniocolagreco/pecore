@@ -228,8 +228,8 @@ describe("commands with an account", () => {
       await until(() => p.executor.job(job).state === "failed");
       expect(p.executor.job(job).failure_reason).toBe("commit:failed");
       expect(existsSync(join(root, "commit-ran"))).toBe(false);
-      const logs = p.ctx.db.db.prepare("SELECT type FROM artifacts WHERE job_id = ? AND type = 'log'").all(job) as { type: string }[];
-      expect(logs.map(({ type }) => type)).toContain("log");
+      const logs = p.ctx.db.db.prepare("SELECT content FROM artifacts WHERE job_id = ? AND type = 'log'").all(job) as { content: Buffer }[];
+      expect(logs.map(({ content }) => content.toString()).join("\n")).toContain("The files changed after gate.");
     } finally {
       await engine.shutdown();
     }
