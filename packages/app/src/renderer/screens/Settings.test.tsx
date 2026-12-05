@@ -940,7 +940,7 @@ it("opens a failed diagnostic's setting by scrolling the page and not the docume
   expect(scrollIntoView).not.toHaveBeenCalled();
 });
 
-it("shows a private data folder as a check row without a success alert", async () => {
+it("shows a private data folder as a check row without a success notice", async () => {
   render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
   const diagnostics: HTMLElement = (await screen.findByRole("heading", { name: "Diagnostics" })).closest("section")!;
   const row: HTMLElement = (await within(diagnostics).findByText(`Only you can read your ${appName} data folder.`)).closest("li")!;
@@ -949,7 +949,7 @@ it("shows a private data folder as a check row without a success alert", async (
   expect(within(diagnostics).queryByRole("status")).toBeNull();
 });
 
-it("warns with an alert when the data folder can be read by other users", async () => {
+it("warns when the data folder can be read by other users", async () => {
   const fallback = api.call.getMockImplementation()!;
   api.call.mockImplementation(async (route: string) => {
     if (route === "getStatus") return { homeFindings: [{ path: "~/.pecore", fix: ["chmod 700 ~/.pecore"] }], globalPause: false, notifications: 0, interrupted: 0, version: "test" };

@@ -16,12 +16,13 @@ import { JobGraph, latestRuns } from "../ds/job-graph";
 import { NodeRunDetail } from "../components/NodeRunDetail";
 import { jobState, reasonLabel, StateLabel } from "../ds/states";
 import { duration, time } from "../ds/format";
-import { ErrorText } from "../ds/feedback";
+import { useToastMessage, useToastMessages } from "../ds/overlay";
+import type { ToastMessage } from "../ds/overlay";
 import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";
 import { Button } from "../ds/button";
 import { Item, ItemList, Tabs, TextTable } from "../ds/data";
-import { Alert, Badge, Card, EmptyState, Section, Spinner } from "../ds/feedback";
+import { Badge, Card, EmptyState, ErrorText, Section, Spinner } from "../ds/feedback";
 import { FieldGroup } from "../ds/field";
 import { ArrowRightIcon, BranchIcon, FolderIcon } from "../ds/icons";
 import { Inline, Split, Stack } from "../ds/layout";
@@ -51,12 +52,8 @@ function reasonTarget(reason: WhyReason, projectId: string): string | null {
   return reason.jobId ? `/jobs/${encodeURIComponent(reason.jobId)}` : null;
 }
 
-function WhyLine({ reason, projectId }: { reason: WhyReason; projectId: string }) {
-  const connected: boolean = useConnected();
-  const navigate: ReturnType<typeof useNavigate> = useNavigate();
-  const target: string | null = reasonTarget(reason, projectId);
-  const text: string = reason.until === null ? reason.text : `${reason.text}${reason.reason === "node_wait" ? "" : " until"} ${time(reason.until)}`;
-  return <div>{target ? <Button variant="link" disabled={!connected} onClick={() => void navigate(target)}>{text}</Button> : text}</div>;
+function reasonText(reason: WhyReason): string {
+  return reason.until === null ? reason.text : `${reason.text}${reason.reason === "node_wait" ? "" : " until"} ${time(reason.until)}`;
 }
 
 function Result({ detail, definitions }: { detail: JobDetail; definitions: ReturnType<typeof useRecipe>["data"] }) {
@@ -179,6 +176,7 @@ function Graph({ snapshot, error, runs, selection, onSelect }: {
 
 function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetail; error: Error | null; reasons: WhyReason[]; whyError: Error | null; reload(): void }) {
   const connected: boolean = useConnected();
+  const navigate: ReturnType<typeof useNavigate> = useNavigate();
   const { job, nodeRuns, artifacts } = detail;
   const [tab, setTab] = useViewState<Tab>("job.tab", "graph");
   const [selection, setSelection] = useViewState<string | null>("job.selection", null);
@@ -210,6 +208,23 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
   const selectedNodeName: string | undefined = selected ? recipe.data?.recipe.nodes[selected.node]?.use : undefined;
   const info = jobState(job);
   const graph = <Graph snapshot={recipe.data} error={recipe.error} runs={nodeRuns} selection={selection} onSelect={setSelection} />;
+  useToastMessage(mergeStatus ? { id: `job-merge:${job.id}`, title: "Merge check", description: mergeStatus, tone: "accent" } : null);
+  useToastMessage(merge.error ? {
+    id: `job-merge-error:${job.id}`, title: "Could not check the merge",
+    description: merge.error, tone: "danger", timeout: 0,
+  } : null);
+  useToastMessage(baseChanged ? {
+    id: `job-base:${job.id}`, title: "Base changed",
+    description: `Base changed to ${job.base ?? job.target} on ${job.target}.`, tone: "accent", timeout: 0,
+  } : null);
+  useToastMessages(reasons.map((reason): ToastMessage => ({
+    id: `job-wait:${job.id}:${reason.reason}:${reason.nodeRunId ?? ""}`,
+    title: job.state === "stopped" ? "Agent unavailable" : "Why it is waiting",
+    description: reasonText(reason), tone: "warning", timeout: 0,
+    action: reasonTarget(reason, job.projectId) && connected ? {
+      label: "Open", onClick: () => void navigate(reasonTarget(reason, job.projectId)!),
+    } : undefined,
+  })));
   return (
     <Page
       title={job.title}
@@ -224,16 +239,8 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
         <Inline><Badge><BranchIcon />{job.branch}</Badge><ArrowRightIcon size="xs" /><Badge><BranchIcon />{job.target}</Badge></Inline>
         {job.mergedAt !== null && <Badge tone="success">Merged</Badge>}
       </Inline>
-      {mergeStatus && <Alert tone="accent">{mergeStatus}</Alert>}
       <ErrorText error={error} />
-      <ErrorText error={merge.error} />
       <ErrorText error={whyError} />
-      {reasons.length > 0 && (
-        <Alert tone="warning" title={job.state === "stopped" ? "Agent unavailable" : "Why it is waiting"}>
-          {reasons.map((reason) => <WhyLine key={`${reason.reason}:${reason.nodeRunId ?? ""}`} reason={reason} projectId={job.projectId} />)}
-        </Alert>
-      )}
-      {baseChanged && <Alert tone="accent">Base changed to <code>{job.base ?? job.target}</code> on <code>{job.target}</code>.</Alert>}
       {isFinal(job) && <Result detail={detail} definitions={recipe.data} />}
       <Split aside={selected && <NodeRunDetail key={selected.id} detail={detail} run={selected} nodeName={selectedNodeName ?? selected.node}
           icon={selectedNodeName ? recipe.data?.definitions.get(selectedNodeName)?.icon : undefined} onSelect={setSelection} />}>

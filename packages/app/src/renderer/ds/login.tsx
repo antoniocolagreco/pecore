@@ -1,7 +1,7 @@
 import { Button, IconButton } from "./button";
 import { CodeBlock, Details } from "./data";
 import { TextField } from "./field";
-import { Alert } from "./feedback";
+import { ErrorText } from "./feedback";
 import { Inline } from "./layout";
 import { LinkIcon } from "./icons";
 import { Text } from "./text";
@@ -49,7 +49,7 @@ export function LoginPanel({ show, active, checking, failure, lines, readsCode, 
           </div>
         </div>}
       </> : checking ? <span role="status"><Text tone="muted">Checking the login…</Text></span> : null}
-      {failure && <Alert tone="danger">{failure}</Alert>}
+      {failure && <ErrorText error={failure} />}
       {!!lines.length && <details className={s.details}>
         <summary>Details</summary>
         <Details>

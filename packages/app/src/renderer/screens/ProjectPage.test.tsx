@@ -2,10 +2,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { Project } from "@pecore/schemas";
 import type { Accounts, JobView } from "@pecore/schemas";
+import type { ReactNode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { pageWidth, pageStyles as ui } from "../ds/page";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
+import { ToastProvider, ToastViewport } from "../ds/overlay";
 import { ProjectPage } from "./ProjectPage";
 import { RecipeEditor } from "./RecipeEditor";
 
@@ -13,6 +15,10 @@ const api = vi.hoisted(() => ({ call: vi.fn() }));
 const live = vi.hoisted(() => ({ connected: true }));
 vi.mock("../api/client", () => ({ call: api.call }));
 vi.mock("../api/live", () => ({ useConnected: () => live.connected, onLive: () => () => undefined, useLive: () => undefined }));
+
+function ToastTestProviders({ children }: { children: ReactNode }) {
+  return <ToastProvider><ViewHistoryProvider>{children}</ViewHistoryProvider><ToastViewport /></ToastProvider>;
+}
 
 afterEach(() => {
   cleanup();
@@ -166,7 +172,7 @@ it("offers the active Jira login only when the CLI is logged in", async () => {
   ]);
 });
 
-it("hides the Saved alert three seconds after saving project settings", async () => {
+it("hides the Saved toast three seconds after saving project settings", async () => {
   const project = Project.parse({ id: "garden", name: "Garden", repo: null });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
@@ -191,7 +197,7 @@ it("hides the Saved alert three seconds after saving project settings", async ()
   const router = createMemoryRouter([
     { path: "/projects/:id", element: <ProjectPage /> },
   ], { initialEntries: ["/projects/garden"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  render(<RouterProvider router={router} />, { wrapper: ToastTestProviders });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("tab", { name: "Settings" }));
   const name = await screen.findByRole("textbox", { name: "Name" });
@@ -201,8 +207,28 @@ it("hides the Saved alert three seconds after saving project settings", async ()
   expect(await screen.findByText("Saved")).toBeTruthy();
   expect(timers).toHaveLength(1);
   act(() => timers[0]!());
-  expect(screen.queryByText("Saved")).toBeNull();
+  await waitFor(() => expect(screen.queryByText("Saved")).toBeNull());
   timeout.mockRestore();
+});
+
+it("keeps an unfinished creation on the page with a resume action", async () => {
+  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const view = { id: "garden", project, creating: true, errors: [] };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+  ], { initialEntries: ["/projects/garden"] });
+  render(<RouterProvider router={router} />, { wrapper: ToastTestProviders });
+  expect(await screen.findByText("This project was not fully created.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Resume creation" })).toBeTruthy();
+  expect(screen.queryByRole("tab", { name: "Jobs" })).toBeNull();
+  expect(screen.queryByText("Project not fully created")).toBeNull();
 });
 
 it("shows a field's error after Save, never while the field is untouched", async () => {

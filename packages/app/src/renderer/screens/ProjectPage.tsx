@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { accountEnabled, accountLabel, activeJiraAccountLabel, appName, definitionTitle, forgeHost } from "@pecore/schemas";
@@ -11,17 +11,17 @@ import { AccountLoginOutput, useForgeLogin } from "../components/HarnessLogin";
 import { useDefinitionIcons } from "../components/useDefinitionIcons";
 import { DefinitionIcon } from "../ds/definition-icon";
 import { PageActions, PageActionsSlot } from "../components/PageActions";
-import { ErrorText } from "../ds/feedback";
 import { PageContent } from "../ds/page";
 import { Page } from "../components/Page";
 import { useViewState } from "../components/useViewState";
 import { Button, IconButton } from "../ds/button";
 import { Item, ItemList, Table, Tabs } from "../ds/data";
-import { Alert, Badge, Card, EmptyState, Section, Spinner } from "../ds/feedback";
+import { Badge, Card, EmptyState, ErrorText, Notice, Section, Spinner } from "../ds/feedback";
 import { FieldFrame, TextArea, TextField } from "../ds/field";
 import { Columns, Disclosure, FieldRow, Inline, Stack } from "../ds/layout";
 import { BranchIcon, FolderIcon, LinkIcon, PlusIcon, TrashIcon } from "../ds/icons";
-import { Dialog } from "../ds/overlay";
+import { Dialog, useToastMessage } from "../ds/overlay";
+import type { ToastMessage } from "../ds/overlay";
 import { Select } from "../ds/select";
 import { Text } from "../ds/text";
 import { Segmented } from "../ds/values";
@@ -132,11 +132,6 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
   if (jira.data) trackerAccounts.push({ value: "active-jira", label: activeJiraAccountLabel(jira.data.site), provider: "jira" });
   const [draft, setDraft] = useViewState<{ values: SettingsForm; sha256: string } | null>("project.settings.draft", null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
-  useEffect(() => {
-    if (savedAt === null) return;
-    const timer = window.setTimeout(() => setSavedAt(null), 3000);
-    return () => window.clearTimeout(timer);
-  }, [savedAt]);
   const [pickError, setPickError] = useState<string | null>(null);
   const repo: Project["repo"] = raw?.repo as Project["repo"] | undefined ?? null;
   const tracker: Project["tracker"] = raw?.tracker as Project["tracker"] | undefined ?? null;
@@ -152,7 +147,14 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
   };
   const value: SettingsForm | null = draft?.values ?? current;
   const dirty: boolean = draft !== null && JSON.stringify(draft.values) !== JSON.stringify(current);
+  const missingForge: boolean = !!value?.remote && !!accounts.data && forgeAccounts.length === 0;
+  const remoteChanged: boolean = !!repo && !!value && (value.remote ? value.url.trim() !== repo.url : true);
+  const savedToast: ToastMessage | null = savedAt !== null && value && !dirty
+    ? { id: `project-saved:${id}:${savedAt}`, title: "Saved", tone: "success", timeout: 3000 }
+    : null;
+  useToastMessage(savedToast);
   const set = (changes: Partial<SettingsForm>): void => {
+    setSavedAt(null);
     if (file.data && value) setDraft({ values: { ...value, ...changes }, sha256: draft?.sha256 ?? file.data.sha256 });
   };
   const save = useAction(async () => {
@@ -214,8 +216,12 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
               placeholder={account ? `https://${account.host}/owner/name.git` : undefined} />
           </Columns>}
           {value.remote && <ErrorText error={accounts.error} />}
-          {value.remote && accounts.data && forgeAccounts.length === 0 && <Alert tone="warning">No Git hosting account yet. Use Log in on this project page for the repository's host.</Alert>}
-          {repo && (value.remote ? value.url.trim() !== repo.url : true) && <Alert tone="accent">Changing the remote keeps your local files and the old repository. Review the project's workflows for the new setup.</Alert>}
+          {missingForge && <Notice tone="warning" title="No Git hosting account">
+            Use Log in on this project page for the repository's host.
+          </Notice>}
+          {remoteChanged && <Notice tone={value.remote ? "accent" : "warning"} title="Remote changed">
+            Changing the remote keeps your local files and the old repository. Review the project's workflows for the new setup.
+          </Notice>}
           <Select label="Tracker account" value={value.tracker} disabled={disabled}
             description="Used by the Project Manager and by Agent nodes set to Project account."
             options={[{ value: "project.account", label: "Use repository account" }, ...trackerAccounts,
@@ -235,7 +241,6 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
         {deleteNotice}
       </Section>
       <ErrorText error={save.error} />
-      {savedAt && !dirty && <Alert tone="success">Saved</Alert>}
       <PageActions>
         <Button variant="danger" disabled={!dirty || disabled} onClick={() => setDraft(null)}>Discard</Button>
         {headerActions}
@@ -337,29 +342,28 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
   const connected: boolean = useConnected();
   const { path, file, raw } = useProjectDefinition(id);
   const [draft, setDraft] = useViewState<{ rows: VariableRow[]; sha256: string } | null>("project.variables.draft", null);
-  const [saved, setSaved] = useState(false);
-  useEffect(() => {
-    if (!saved) return;
-    const timer = window.setTimeout(() => setSaved(false), 3000);
-    return () => window.clearTimeout(timer);
-  }, [saved]);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
   const current: VariableRow[] | null = raw && Object.entries(object(raw.variables))
     .map(([name, value], index) => ({ id: String(index), name, value: variableValue(value) }));
   const rows: VariableRow[] | null = draft?.rows ?? current;
   const dirty: boolean = !!draft && JSON.stringify(draft.rows) !== JSON.stringify(current);
   const set = (rows: VariableRow[]): void => {
     if (file.data) setDraft({ rows, sha256: draft?.sha256 ?? file.data.sha256 });
-    setSaved(false);
+    setSavedAt(null);
   };
   const save = useAction(async () => {
     if (!raw || !draft) return;
     const content: string = JSON.stringify({ ...raw, variables: rowsToRecord(draft.rows) }, null, 2) + "\n";
     await call("saveDefinition", { params: { path }, body: { content, baseSha256: draft.sha256 } });
     setDraft(null);
-    setSaved(true);
+    setSavedAt(Date.now());
     file.reload();
     onSaved();
   });
+  const variablesSavedToast: ToastMessage | null = savedAt
+    ? { id: `project-variables-saved:${id}:${savedAt}`, title: "Saved", tone: "success", timeout: 3000 }
+    : null;
+  useToastMessage(variablesSavedToast);
   if (!rows) return file.loading ? <Spinner /> : <ErrorText error={file.error ?? "Unable to read the project definition."} />;
   const disabled: boolean = !connected || save.busy;
   return (
@@ -370,7 +374,6 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
       </Section>
       <ErrorText error={save.error ?? file.error} />
       <Inline><Button icon={<PlusIcon />} disabled={disabled} onClick={() => set([...rows, newVariable()])}>Add variable</Button></Inline>
-      {saved && <Alert tone="success">Saved</Alert>}
       <PageActions>
         <Button variant="danger" disabled={!dirty || disabled} onClick={() => { setDraft(null); save.clear(); }}>Discard</Button>
         <Button type="submit" form="project-variables" variant="primary" disabled={!dirty || disabled} loading={save.busy}>Save</Button>
@@ -408,7 +411,7 @@ function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
         <TextField label="Title" required autoFocus value={title} onValueChange={setTitle} disabled={disabled} placeholder="e.g. Add dark mode" />
         <TextArea label="What to do" required value={text} onValueChange={setText} disabled={disabled} placeholder="Describe the change, as in a ticket." />
         {recipes.data && names.length === 0
-          ? <Alert tone="warning">This project has no workflows. Add one in the Workflows tab.</Alert>
+          ? <Notice tone="warning">This project has no workflows. Add one in the Workflows tab.</Notice>
           : <Select label="Workflow" value={recipe} onValueChange={setChosen} disabled={disabled || names.length < 2} options={recipeOptions} />}
         <ErrorText error={recipes.error ?? create.error} />
         </Stack>
@@ -423,15 +426,14 @@ function ForgeLoginNotice({ forge, onLoggedIn }: { forge: ProjectForgeView; onLo
   const progress = login.progress;
   const running: boolean = !!login.loginId && !progress?.done;
   if (!forge.login && !(login.loginId && forge.state !== "logged_in")) return null;
-  return <Alert tone="warning" title={`Log in to ${forge.host}`} actions={
-    <Button size="sm" loading={login.busy} disabled={!connected || running} onClick={() => login.start(forge.host)}>Log in</Button>
-  }>
-    <Stack>
+  return <Notice tone="warning" title={`Log in to ${forge.host}`}
+    action={<Button size="sm" loading={login.busy} disabled={!connected || running} onClick={() => login.start(forge.host)}>Log in</Button>}>
+    <Stack gap="item">
       <span>The project's Git host has no login yet. Logging in adds the account and lets jobs push branches and open pull requests there.</span>
       {login.loginId && <AccountLoginOutput id={login.loginId} progress={progress} running={running} openUrl />}
       <ErrorText error={login.error} />
     </Stack>
-  </Alert>;
+  </Notice>;
 }
 
 function ProjectDetails({ id }: { id: string }) {
@@ -473,7 +475,8 @@ function ProjectDetails({ id }: { id: string }) {
       {data.loading && !view && <Spinner />}
       {view?.errors.map(({ file, path, message }, index) => <ErrorText key={index} error={`${file}${path ? ` · ${path}` : ""}: ${message}`} />)}
       {view?.forge && <ForgeLoginNotice forge={view.forge} onLoggedIn={data.reload} />}
-      {view?.creating ? <Alert tone="warning" actions={connected && <Link to={`/projects/new?resume=${id}`}>Resume creation</Link>}>This project was not fully created.</Alert> : project && (
+      {view?.creating ? <EmptyState title="This project was not fully created." action={connected
+        ? <Button onClick={() => void navigate(`/projects/new?resume=${id}`)}>Resume creation</Button> : undefined} /> : project && (
         <PageActionsSlot.Provider value={actionSlot}>
           <Tabs
             value={activeTab}
@@ -498,7 +501,7 @@ function ProjectDetails({ id }: { id: string }) {
                       onDelete={() => { setConfirmName(""); setDeleting(true); }}
                       deleteNotice={<>
                         <ErrorText error={jobs.error} />
-                        {running && <Alert tone="warning">Stop the running jobs, in the Jobs tab, before deleting this project.</Alert>}
+                        {running && <Notice tone="warning">Stop the running jobs, in the Jobs tab, before deleting this project.</Notice>}
                       </>}
                     />
                   </PageContent>
@@ -526,7 +529,7 @@ function ProjectDetails({ id }: { id: string }) {
               {folder
                 ? <span>Folder: <Text mono size="sm">{folder}</Text></span>
                 : <span>This project has no folder on this computer.</span>}
-              {localOnly && <Alert tone="warning">{folder ? `The code in ${folder} exists only there and will be lost.` : "The project has no remote repository. Its code exists only in PE/CORE and will be lost."}</Alert>}
+              {localOnly && <Notice tone="warning">{folder ? `The code in ${folder} exists only there and will be lost.` : "The project has no remote repository. Its code exists only in PE/CORE and will be lost."}</Notice>}
               {localOnly && <TextField label={`Type ${project.name} to confirm`} value={confirmName} onValueChange={setConfirmName} disabled={remove.busy} />}
               <ErrorText error={remove.error} />
             </Stack>

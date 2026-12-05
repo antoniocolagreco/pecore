@@ -6,11 +6,10 @@ import { useAction } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { useImportSelection } from "../components/ProjectShare";
 import { ExportFindings, ImportSelectionFields, ProjectSecurityReview } from "../ds/project-share";
-import { ErrorText } from "../ds/feedback";
+import { ErrorText, Notice } from "../ds/feedback";
 import { Text } from "../ds/text";
 import { Button } from "../ds/button";
 import { Checkbox } from "../ds/choice";
-import { Alert } from "../ds/feedback";
 import { Inline } from "../ds/layout";
 import { Dialog } from "../ds/overlay";
 
@@ -41,7 +40,7 @@ export function ProjectImportDialog({ onClose, onImported }: { onClose(): void; 
   if (imported) return (
     <Dialog open onOpenChange={(open) => { if (!open) onImported(imported.id); }} title="Project imported" width={600}
       footer={<Button variant="primary" onClick={() => onImported(imported.id)}>Open project</Button>}>
-      <Alert tone="accent">These definitions differ from the archive. The project uses the versions already in Nodes and Workflows.</Alert>
+      <Notice tone="warning">These definitions differ from the archive. The project uses the versions already in Nodes and Workflows.</Notice>
       <ul>{imported.differences.map((path) => <li key={path}>{path}</li>)}</ul>
     </Dialog>
   );
@@ -57,7 +56,7 @@ export function ProjectImportDialog({ onClose, onImported }: { onClose(): void; 
         <Button disabled={disabled} onClick={() => void review.run("folder")}>Choose folder…</Button>
         {source && <Button disabled={disabled} onClick={() => void review.run("again")}>Review again</Button>}
       </Inline>
-      {review.busy && <Alert tone="accent">Reviewing shared project…</Alert>}
+      {review.busy && <Text tone="muted">Reviewing shared project…</Text>}
       <ErrorText error={review.error ?? complete.error} />
       {source && <>
         <strong>Project {source.preview.review.projectId}</strong>
@@ -96,7 +95,7 @@ export function ProjectExportDialog({ id, onClose }: { id: string; onClose(): vo
           {findings.length > 0 ? "Export anyway" : "Export…"}
         </Button>
       </>}>
-      {result?.state === "written" ? <Alert tone="success">Saved to <bdi>{result.path}</bdi></Alert> : <>
+      {result?.state === "written" ? <Text weight="strong">Saved to <bdi>{result.path}</bdi></Text> : <>
         <Checkbox label="Include job history" checked={history} onCheckedChange={setHistory} disabled={disabled || findings.length > 0} />
         {findings.length > 0 && <ExportFindings findings={findings} />}
         <ErrorText error={run.error} />

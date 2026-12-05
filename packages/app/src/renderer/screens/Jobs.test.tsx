@@ -1,13 +1,20 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { appName } from "@pecore/schemas";
 import type { JobView, NodeRunView, RouteInput } from "@pecore/schemas";
+import type { ReactNode } from "react";
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
+import { ToastProvider, ToastViewport } from "../ds/overlay";
 import { Factory } from "./Factory";
 import { Jobs } from "./Jobs";
 import { time } from "../ds/format";
 import "../ds/tokens.css";
+
+function TestProviders({ children }: { children: ReactNode }) {
+  return <ToastProvider><ViewHistoryProvider>{children}</ViewHistoryProvider><ToastViewport /></ToastProvider>;
+}
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
 
@@ -66,7 +73,7 @@ it("shows a waiting node and its next check in the job list", async () => {
     if (route === "getJob") return { job, nodeRuns: [run] };
     throw new Error(`Unexpected route ${route}`);
   });
-  render(<MemoryRouter><Jobs /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Jobs /></MemoryRouter>, { wrapper: TestProviders });
   const row: HTMLElement = await screen.findByRole("row", { name: /Wait for preview/ });
   expect(within(row).getByText("Waiting")).toBeTruthy();
   expect(await within(row).findByText(`next check ${time(resetAt)}`)).toBeTruthy();
@@ -74,7 +81,7 @@ it("shows a waiting node and its next check in the job list", async () => {
 
 it("collapses stacked jobs, searches titles and shows a failed job's reason", async () => {
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup();
-  render(<MemoryRouter><Jobs /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><Jobs /></MemoryRouter>, { wrapper: TestProviders });
   expect(await screen.findByRole("button", { name: "Update login docs" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Collapse stacked jobs" }));
   expect(screen.queryByRole("button", { name: "Update login docs" })).toBeNull();
@@ -97,10 +104,12 @@ it("offers recovery after a restart and takes a pending review to Notifications"
       <Route path="/" element={<Factory />} />
       <Route path="/notifications/review-1" element={<p>Review opened</p>} />
     </Routes>
-  </MemoryRouter>, { wrapper: ViewHistoryProvider });
+  </MemoryRouter>, { wrapper: TestProviders });
   expect(await screen.findByRole("button", { name: "Review login" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Build failed" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Play interrupted jobs" }));
+  const toast: HTMLElement = await screen.findByRole("dialog", { name: `Jobs were interrupted when ${appName} closed` });
+  expect(within(toast).getByText("1 job is waiting to continue.")).toBeTruthy();
+  await user.click(within(toast).getByRole("button", { name: "Play interrupted jobs" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Play interrupted jobs" })).toBeNull());
   await user.click(screen.getByRole("button", { name: "Review login" }));
   expect(await screen.findByText("Review opened")).toBeTruthy();
@@ -126,7 +135,7 @@ it("opens an escalated agent question in its Project Manager chat", async () => 
       <Route path="/" element={<Factory />} />
       <Route path="/projects/:id" element={<ProjectChat />} />
     </Routes>
-  </MemoryRouter>, { wrapper: ViewHistoryProvider });
+  </MemoryRouter>, { wrapper: TestProviders });
   await user.click(await screen.findByRole("button", { name: "Ask database" }));
   expect(await screen.findByText("Chat opened?chatQuestion=question-1")).toBeTruthy();
 });
@@ -160,7 +169,7 @@ it("restores job filters and collapsed stacks after opening a job", async () => 
     { path: "/jobs", element: <Jobs /> },
     { path: "/jobs/:id", element: <h1>Job opened</h1> },
   ], { initialEntries: ["/jobs"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  render(<RouterProvider router={router} />, { wrapper: TestProviders });
   await screen.findByRole("button", { name: "Review login" });
   await user.type(screen.getByPlaceholderText("Search job titles"), "login");
   await user.click(screen.getByRole("button", { name: "Collapse stacked jobs" }));

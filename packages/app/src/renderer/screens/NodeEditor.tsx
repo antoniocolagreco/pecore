@@ -46,7 +46,7 @@ import {
 	defaultDefinitionIcon,
 } from "../ds/definition-icon";
 import { Editor } from "../ds/editor";
-import { Alert, Badge, Card, ErrorText } from "../ds/feedback";
+import { Badge, Card, ErrorText, Notice } from "../ds/feedback";
 import {
 	FieldFrame,
 	FieldGroup,
@@ -58,7 +58,7 @@ import {
 import { PlusIcon, TrashIcon } from "../ds/icons";
 import { Columns, FieldRow, Inline, RowList, Stack } from "../ds/layout";
 import { nodeKindLabels } from "../ds/node-card";
-import { Dialog, FieldHelp } from "../ds/overlay";
+import { Dialog, FieldHelp, useToastMessage } from "../ds/overlay";
 import { pageWidth } from "../ds/page";
 import { Select } from "../ds/select";
 import { Text } from "../ds/text";
@@ -300,11 +300,8 @@ export function useDefinitionDraft(
 					<ErrorText error="Definition is missing." />
 				)}
 				{changed && (
-					<Card padded>
-						<Alert tone="warning">
-							Changed elsewhere: reload, compare, keep mine
-						</Alert>
-						<Inline>
+					<Stack>
+						<Notice tone="warning" title="Changed elsewhere" action={<Inline>
 							<Button
 								disabled={!connected || save.busy || reload.busy}
 								onClick={() => void reload.run()}
@@ -323,7 +320,9 @@ export function useDefinitionDraft(
 							>
 								Keep mine
 							</Button>
-						</Inline>
+						</Inline>}>
+							Reload, compare, or keep mine.
+						</Notice>
 						{compared && (
 							<Columns>
 								<FieldGroup label="On disk">
@@ -338,7 +337,7 @@ export function useDefinitionDraft(
 								</FieldGroup>
 							</Columns>
 						)}
-					</Card>
+					</Stack>
 				)}
 			</>
 		),
@@ -546,6 +545,31 @@ export function DefinitionErrors({
 			))}
 		</>
 	);
+}
+
+export function DefinitionToasts({
+	id,
+	errors,
+	showPath = true,
+	title = "Invalid definition",
+}: {
+	id: string;
+	errors: RouteResult<"validateDefinition">["errors"] | undefined;
+	showPath?: boolean;
+	title?: string;
+}) {
+	const messages: string[] = [...new Set((errors ?? []).map((error) =>
+		(showPath && error.path ? error.path + ": " : "") + plainMessage(error.message),
+	))];
+	useToastMessage(messages.length > 0 ? {
+		id,
+		title: messages.length === 1 ? title : `${messages.length} ${title.toLowerCase()}s`,
+		description: messages.join("\n"),
+		tone: "danger",
+		timeout: 0,
+		priority: "high",
+	} : null);
+	return null;
 }
 
 type SidecarStatus = {
@@ -2353,11 +2377,7 @@ function NodeFile({
 																	})}
 																</RowList>
 																{resultProblems.length > 0 && (
-																	<Alert tone="danger">
-																		{resultProblems.map((problem) => (
-																			<div key={problem}>{problem}</div>
-																		))}
-																	</Alert>
+																	<ErrorText error={resultProblems} />
 																)}
 															</Stack>
 														</FieldGroup>
@@ -2373,9 +2393,7 @@ function NodeFile({
 												showPath={false}
 											/>
 											{sidecarDirty && sidecarName !== validSidecar && (
-												<Alert tone="warning">
-													Save the open file before switching.
-												</Alert>
+												<Notice tone="warning">Save the open file before switching.</Notice>
 											)}
 											{sidecarPath && (
 												<SidecarFile

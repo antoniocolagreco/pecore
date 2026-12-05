@@ -253,6 +253,7 @@
 
 .toast {
   --peek: var(--space-3);
+  --tone: var(--accent);
   --scale: calc(max(0, 1 - (var(--toast-index) * 0.06)));
   --shrink: calc(1 - var(--scale));
   --height: var(--toast-frontmost-height, var(--toast-height));
@@ -293,7 +294,9 @@
 }
 
 .toast[data-limited] {
+  visibility: hidden;
   opacity: 0;
+  pointer-events: none;
 }
 
 .toast::after {
@@ -325,10 +328,35 @@
 .toastIcon {
   display: flex;
   margin-top: 2px;
-  color: var(--accent);
+  color: var(--tone);
 }
 
-.toast[data-type="error"] .toastIcon,
+.toast[data-type="accent"] {
+  --tone: var(--accent);
+}
+
+.toast[data-type="success"] {
+  --tone: var(--success);
+}
+
+.toast[data-type="warning"] {
+  --tone: var(--warning);
+}
+
+.toast[data-type="danger"],
+.toast[data-type="error"] {
+  --tone: var(--danger);
+}
+
+.toast[data-type="neutral"] {
+  --tone: var(--text-2);
+}
+
+.toast[data-type="warning"] .toastTitle {
+  color: var(--warning);
+}
+
+.toast[data-type="danger"] .toastTitle,
 .toast[data-type="error"] .toastTitle {
   color: var(--danger);
 }
@@ -352,6 +380,12 @@
   color: var(--text-2);
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+.toastActionSlot {
+  display: flex;
+  flex: none;
+  align-self: center;
 }
 
 .toastClose {

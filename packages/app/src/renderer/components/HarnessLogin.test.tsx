@@ -105,7 +105,7 @@ it("checks the finished login and closes the panel", async () => {
   expect(screen.queryByText("Details")).toBeNull();
 });
 
-it("shows a failed login in a danger alert and keeps the details collapsed", async () => {
+it("shows a failed login in an inline error and keeps the details collapsed", async () => {
   api.call.mockImplementation(async (route: string) => {
     if (route === "loginProviders") return [];
     if (route === "startHarnessLogin") return { loginId: "claude:local" };
@@ -154,7 +154,7 @@ it("says a login could not be verified when an identity cannot be probed", async
   expect(screen.queryByText("The login did not complete. Try again.")).toBeNull();
 });
 
-it("shows a start error in a danger alert", async () => {
+it("shows a start error in an inline error", async () => {
   api.call.mockImplementation(async (route: string) => {
     if (route === "loginProviders") return [];
     if (route === "startHarnessLogin") throw new Error("The login could not start.");

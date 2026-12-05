@@ -7,7 +7,6 @@ import type { Account, HarnessInfo, HarnessStatus, LiveMessage, LoginView, Route
 import { call } from "../api/client";
 import { useAction, useAutoSave, useData } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
-import { ErrorText } from "../ds/feedback";
 import { pageWidth } from "../ds/page";
 import { Page } from "../components/Page";
 import { scrollToSection } from "../components/usePageScroll";
@@ -17,8 +16,9 @@ import { harnessName } from "../ds/agent-fields";
 import { AccountLoginOutput, HarnessLogin, useHarnessLogin } from "../components/HarnessLogin";
 import type { AccountLoginProgress } from "../ds/harness-login";
 import { Button } from "../ds/button";
-import { Alert, Badge, Card, Section, StatusIcon } from "../ds/feedback";
+import { Badge, Card, ErrorText, Section, StatusIcon } from "../ds/feedback";
 import { usePersistentErrorToast } from "../ds/overlay";
+import { Text } from "../ds/text";
 import { CodeBlock, Item, ItemList } from "../ds/data";
 import { FieldFrame, TextField } from "../ds/field";
 import { Columns, Inline, Stack } from "../ds/layout";
@@ -432,7 +432,6 @@ export function Settings() {
   const [forgeShowUnavailable, setForgeShowUnavailable] = useViewState("settings.forgeShowUnavailable", false);
   const [active, setActive] = useViewState("settings.active", sections.find(({ id }) => id === sectionId)?.id ?? sections[0]!.id);
   const check = useAction(async () => setChecks(await call("checkPrerequisites")));
-  const failedChecks = checks?.filter(({ ok }) => !ok) ?? [];
   const toggleAccount = (account: Account, enabled: boolean): void => {
     accounts.update((value) => ({ accounts: value.accounts.map((entry) => entry.id === account.id ? { ...entry, enabled } : entry) }));
   };
@@ -468,7 +467,7 @@ export function Settings() {
               onEnabledChange={toggleAccount} toggleDisabled={!connected || accounts.saving}
               actions={<UnavailableButton shown={showUnavailable} onToggle={() => setShowUnavailable(!showUnavailable)} />}>
               {!showUnavailable && !accounts.value?.accounts.some(({ kind }) => kind === "model") && accounts.value &&
-                <Alert tone="accent">No AI tools yet. The ones you log in to on this computer show up here on their own.</Alert>}
+                <Text tone="muted">No AI tools yet. The ones you log in to on this computer show up here on their own.</Text>}
               {showUnavailable && <ComingSoonTools />}
             </LoginControls>
             <LoginControls id="gitHosting" title="Git hosting" description="The accounts used to push branches and open pull requests." accounts={forgeAccounts} states={states} kind="tool"
@@ -478,9 +477,9 @@ export function Settings() {
               onLoginComplete={() => void call("discoverAccounts").catch(() => undefined)}
               actions={<UnavailableButton shown={forgeShowUnavailable} onToggle={() => setForgeShowUnavailable(!forgeShowUnavailable)} />}>
               {!forgeAccounts.length && accounts.value &&
-                <Alert tone="accent">Log in to a Git host on this computer, or start a project and use its Log in; accounts show up here on their own.</Alert>}
+                <Text tone="muted">Log in to a Git host on this computer, or start a project and use its Log in; accounts show up here on their own.</Text>}
               {!!forgeAccounts.length && !workingForges.length && !forgeShowUnavailable && !storedStates.loading &&
-                <Alert tone="accent">No working Git hosting account. Show unavailable lists the accounts found on this computer; a project's page offers the login for its repository's host.</Alert>}
+                <Text tone="muted">No working Git hosting account. Show unavailable lists the accounts found on this computer; a project's page offers the login for its repository's host.</Text>}
             </LoginControls>
             <LoginControls id="trackers" title="Trackers" description="The accounts used to read and update tickets." accounts={visibleTrackers} states={states} kind="tool" pendingTracker={trackerLogin}
               onEnabledChange={toggleAccount} toggleDisabled={!connected || accounts.saving}
@@ -492,7 +491,7 @@ export function Settings() {
               actions={<UnavailableButton shown={trackerShowUnavailable} onToggle={() => setTrackerShowUnavailable(!trackerShowUnavailable)} />}>
               <ErrorText error={jira.error ?? startTracker.error} />
               {!visibleTrackers.length && !extras.length && accounts.value && !jira.loading &&
-                <Alert tone="accent">No tracker accounts yet. Log in to GitHub, GitLab, Jira or Linear on this computer; they show up here on their own. Use Show unavailable to see every provider.</Alert>}
+                <Text tone="muted">No tracker accounts yet. Log in to GitHub, GitLab, Jira or Linear on this computer; they show up here on their own. Use Show unavailable to see every provider.</Text>}
             </LoginControls>
 
         <ErrorText error={settings.loadError} />
@@ -539,16 +538,18 @@ export function Settings() {
               <Button disabled={!connected || status.loading} onClick={status.reload}>Recheck permissions</Button>
             </Inline>
             <ErrorText error={check.error ?? status.error} />
-            {(!!checks?.length || status.data?.homeFindings.length === 0) && <ItemList label="Checks">
+            {(!!checks?.length || status.data) && <ItemList label="Checks">
               {checks?.map((item) => <Item key={item.tool} leading={<StatusIcon ok={item.ok} />}
-                title={<>{item.tool}{item.version && " " + item.version}</>} detail={item.ok ? "Ready" : "Check failed"}
-                actions={item.setting && connected && <Link to={settingUrl(item.setting)}>Open setting</Link>} />)}
+                title={<>{item.tool}{item.version && " " + item.version}</>} detail={item.ok ? "Ready" : undefined}
+                actions={item.setting && connected && <Link to={settingUrl(item.setting)}>Open setting</Link>}>
+                {!item.ok && <ErrorText error={item.problem ?? "Check failed."} />}
+              </Item>)}
               {status.data?.homeFindings.length === 0 && <Item leading={<StatusIcon ok />} title="Data folder" detail={`Only you can read your ${appName} data folder.`} />}
+              {status.data?.homeFindings.map((finding) => <Item key={finding.path} leading={<StatusIcon ok={false} />}
+                title={`${finding.path} can be read by other users.`}>
+                <CodeBlock>{finding.fix.join(" ")}</CodeBlock>
+              </Item>)}
             </ItemList>}
-            {failedChecks.map((item) => <Alert key={item.tool} tone="danger" title={item.tool}>
-              {item.problem ?? "Check failed"}
-            </Alert>)}
-            {status.data?.homeFindings.map((finding) => <Alert key={finding.path} tone="warning" title={finding.path + " can be read by other users."}><CodeBlock>{finding.fix.join(" ")}</CodeBlock></Alert>)}
         </Section>
       </Stack>
     </div>

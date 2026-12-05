@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { ArtifactType, NodeTestView } from "@pecore/schemas";
 import { Button } from "./button";
 import { CodeBlock } from "./data";
-import { Alert, Badge, Card, ErrorText } from "./feedback";
+import { Badge, Card, ErrorText, Notice } from "./feedback";
 import { FieldGroup, TextArea } from "./field";
 import { Inline, Stack } from "./layout";
 import { BulletList, Text } from "./text";
@@ -81,7 +81,7 @@ export function NodeTestPanel({ connected, accountCommand, nodePresent, inputs, 
   const running: boolean = result?.state === "running" || result?.state === "waiting";
   return <Card title="Test" actions={<Button disabled={!connected || resetBusy} loading={resetBusy} onClick={onReset}>Reset test folder</Button>}>
     <Text tone="muted">Runs the node with the editor's current content, saved or not. All tests share one folder and keep their changes until you reset it.</Text>
-    {accountCommand && <Alert tone="accent">Commands with an account can act on real remotes and cannot be tested here.</Alert>}
+    {accountCommand && <Notice tone="accent">Commands with an account can act on real remotes and cannot be tested here.</Notice>}
     {!accountCommand && nodePresent && <>
       {inputs.length === 0
         ? <Text tone="muted">This node takes no inputs.</Text>
@@ -108,7 +108,7 @@ export function NodeTestPanel({ connected, accountCommand, nodePresent, inputs, 
         {result.failure && <Text>Failure: <code>{result.failure}</code></Text>}
       </Inline>
       <ErrorText error={result.error} />
-      {result.notice && <Alert tone="warning">{result.notice}</Alert>}
+      {result.notice && <Notice tone="warning">{result.notice}</Notice>}
       {result.state === "waiting" && result.question && <Card padded>
         <Stack label="Node question">
           <FieldGroup label={result.question.kind === "human" ? "Your answer" : "The node asks"}><Text>{result.question.text}</Text></FieldGroup>

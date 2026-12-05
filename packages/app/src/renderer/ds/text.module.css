@@ -11,8 +11,24 @@
   color: var(--text-3);
 }
 
+.neutral {
+  color: var(--text-2);
+}
+
+.accent {
+  color: var(--accent);
+}
+
+.success {
+  color: var(--success);
+}
+
 .warning {
   color: var(--warning);
+}
+
+.danger {
+  color: var(--danger);
 }
 
 .sm {

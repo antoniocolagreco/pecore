@@ -13,7 +13,7 @@ import { restorePageScroll } from "../components/usePageScroll";
 import { ModelPicker } from "../components/AgentFields";
 import { AgentCard } from "../ds/agent-card";
 import { Button } from "../ds/button";
-import { Alert, Card, EmptyState, Skeleton, Spinner } from "../ds/feedback";
+import { Card, EmptyState, Notice, Skeleton, Spinner } from "../ds/feedback";
 import { FieldFrame, TextArea, TextField } from "../ds/field";
 import { CardGrid, Columns } from "../ds/layout";
 import { PlusIcon, SparkIcon } from "../ds/icons";
@@ -205,11 +205,11 @@ function AgentEditor({ initial, baseSha256, catalog, title, accounts, workingAcc
         </Columns>}
         {agent.kind === "agent" && <>
           <ModelPicker accounts={accounts} working={workingAccounts} statuses={accountStatuses} choice={agent.model} disabled={!editable} onChoice={(model) => changeAgent((entry) => entry.kind === "agent" ? { ...entry, model } : entry)} />
-          {!workingAccounts.length && <Alert tone="accent">
+          {!workingAccounts.length && <Notice tone="accent">
             {Object.values(accountStatuses).some((status) => status.state === "no_models")
               ? <>The AI accounts offer no usable models. Check <Link to="/settings?section=accounts">Accounts</Link>.</>
               : <>Connect an AI provider in <Link to="/settings?section=accounts">Accounts</Link>.</>}
-          </Alert>}
+          </Notice>}
           <Columns>
             <Select label="Idle compaction" description="After 5 minutes without messages." disabled={!editable} value={String(agent.compaction.auto)}
               options={sizeOptions(compactionSizes.slice(0, -1))} onValueChange={(value) => {

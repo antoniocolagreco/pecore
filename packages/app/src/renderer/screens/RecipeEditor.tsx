@@ -23,7 +23,7 @@ import { MultiCombobox, Select } from "../ds/select";
 import type { Option } from "../ds/select";
 import { NumberField } from "../ds/values";
 import { EditorCanvasPanel, EditorInspector, EditorWorkspace } from "../ds/editor";
-import { DefinitionErrors, DeleteTemplateButton, definitionUrl, object, parseDraft, string, useDefinitionDraft, useTakenNames, useUnsaved } from "./NodeEditor";
+import { DefinitionToasts, DeleteTemplateButton, definitionUrl, object, parseDraft, string, useDefinitionDraft, useTakenNames, useUnsaved } from "./NodeEditor";
 import type { NewDefinition } from "./NodeEditor";
 import { RecipeGraph } from "./RecipeGraph";
 import type { RecipeCanvas, RecipeGraphLink, RecipeGraphNode } from "./RecipeGraph";
@@ -525,7 +525,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
            </EditorInspector>
         </EditorWorkspace>
       </> : <ErrorText error="Unable to read the workflow definition." />}
-      <DefinitionErrors errors={file.errors} showPath={false} />
+      <DefinitionToasts id={`workflow-errors:${path}`} errors={file.errors} showPath={false} title="Workflow issue" />
     </EditorCanvasPanel>}
     <Dialog open={!!connection} onOpenChange={(open) => { if (!open) setConnection(undefined); }} title={connection?.reconnect ? "Reconnect nodes" : "Connect nodes"}
       description={connection && `${graphTitle(connection.from)} → ${graphTitle(connection.to)}`}

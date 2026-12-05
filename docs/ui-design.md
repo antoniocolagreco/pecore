@@ -86,7 +86,7 @@ PE/CORE runs many jobs at once, each through a workflow graph of agents, checks,
 
 ## Job view
 
-*   Header: title, project, branch, state, "why is it waiting" line, controls. A notice when the base branch changed.
+*   Header: title, project, branch, state and controls. Waiting reasons are persistent toasts with an Open action when they lead somewhere; a base change is a persistent toast too.
 *   **Graph** tab: the workflow graph at its saved `layout`, each node as the node card used in Nodes with its state, step name and round under it. Back edges are curved arrows with the round count. The running node pulses. Nodes with no run are Pending. A node between periodic checks shows "Waiting · next check 14:32", and the job lists show the same time.
 *   **History** tab: node runs in order, for example "test · round 1 · failure · 0m 42s".
 *   **Request** tab: the full request and its attachments. Every node receives the request.
@@ -167,7 +167,7 @@ Each control has a tooltip saying what it does.
 
 ### Project page
 
-*   Header: name, base branch chip, and the open tab's actions. Tabs: Jobs (default), Settings, Variables, Workflows, Knowledge, PM. Jobs and Knowledge are full width; the others are centred.
+*   Header: name, base branch chip, and the open tab's actions. Tabs: Jobs (default), Settings, Variables, Workflows, Knowledge, PM. Jobs and Knowledge are full width; the others are centred. A project whose creation did not finish shows a persistent message with Resume creation instead of the tabs.
 *   **Jobs:** the project's jobs and New job, a dialog with Title, What to do and Workflow. Workflow is preset and locked when the project has one; with none, the dialog says to add one in Workflows.
 *   **Settings:** form panels. General: name and base branch. Source & Tracker: Repository (Local only or Existing remote), its forge account and URL, and the Tracker account. The forge account lists the accounts on the repository's host and selects the only match. Paths & Runtime: folder (moving to an empty folder) and Compose file (relative, empty for automatic detection). Danger Zone: Delete project. The Project Manager colour comes from the colour picker; a name or colour used by another project blocks Save. Account pickers label options `Provider · Technology · Account · Site`. Actions: Export, Discard, Save.
 *   **Variables:** project variables workflows can reference. Discard and Save.
@@ -250,7 +250,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
     *   **Trackers:** one row per tracker account with name, site and state; GitHub and GitLab rows reuse Git hosting accounts. Jira prefers verified MCP access and falls back to the Atlassian CLI login, offering Connect MCP. Log in uses native OAuth for Jira and Linear.
 *   **Projects:** "Projects folder", typed or chosen, default `~`.
 *   **Services runtime:** None until Docker (or OrbStack, Colima) or Podman is found running at start; changeable.
-*   **Diagnostics:** "Recheck prerequisites" with a link per failed check, and "Recheck permissions". A private data folder shows "Only you can read your PE/CORE data folder." with a green check; each exposed path shows a warning with the command that fixes it.
+*   **Diagnostics:** "Recheck prerequisites" with a link per failed check, and "Recheck permissions". A private data folder shows "Only you can read your PE/CORE data folder." with a green check; a failed check shows its problem in red under the row; each exposed path shows a warning with the command that fixes it.
 
 ## Zero-config start
 
@@ -270,11 +270,13 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 
 ### Messages
 
-*   No alerts at the top of the app. App-level messages are toasts: engine disconnected ("Disconnected from the engine", controls disabled, data stale) and reconnected (views refetched, each keeping its layout with placeholders until the values return), login files readable by other users, a failed global pause or play.
-*   Toasts appear at the bottom centre of the main panel. Settings errors stay visible until the invalid value is corrected or the save succeeds.
-*   Page messages are an `Alert` with its tone: accent information, success, warning, danger errors, neutral. A healthy lasting state is a row, icon or badge, never an Alert.
+*   No alert banners. App-level and page messages are toasts with a tone: accent information, success, warning, danger errors, neutral. This includes the engine disconnected ("Disconnected from the engine", controls disabled, data stale) and reconnected states (views refetched, each keeping its layout with placeholders until the values return), login files readable by other users and a failed global pause or play.
+*   Toasts appear at the bottom centre of the main panel. An error the user must act on stays until it is fixed or dismissed. Settings errors stay visible until the invalid value is corrected or the save succeeds. A repeated message updates its toast instead of adding another, and a dismissed toast stays dismissed while its message is unchanged.
+*   A lasting state, such as an unfinished creation, a missing login or a disabled feature, is a row, icon, badge or inline notice, never a toast the user can dismiss.
+*   Workflow validation is one persistent toast listing every current issue. It updates as the errors change and disappears when they are fixed. The canvas still marks the faulty node or edge; the node editor keeps its field and results errors inline.
 *   Errors show their message, never a raw object; a JSON-RPC error shows its `message`.
-*   Validation errors appear only after the user edited the field and left it, or tried to save. An untouched field never shows an error, and typing in one field never shows another's.
+*   An inline `ErrorText` stays for a field, a form, a dialog or a section whose own data failed to load; it never repeats an action result that a toast reports. A warning that belongs to a field or an area is an inline `Notice` with its icon and optional action. Inline field validation stays under its field with the field's error. Validation errors appear only after the user edited the field and left it, or tried to save. An untouched field never shows an error, and typing in one field never shows another's.
+*   Confirmation dialogs and the Notifications inbox keep their own detail layouts; an inline error inside them uses `ErrorText`.
 
 ### States
 
@@ -289,7 +291,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 
 *   Every control and visual component lives in `packages/app/src/renderer/ds/`; a screen only composes them. Screen CSS only places elements and never sets colour, font, spacing or border; `pnpm lint` fails otherwise. The workflow canvas is the one page-specific drawing surface.
 *   The Showcase (menu item, or `pnpm showcase` in a browser) is the reference for people and agents: rules, tokens, icons, every component, and a theme preview. No page may contain a component, variant or pattern missing from the Showcase. A UI change starts in `ds/` and the Showcase, in the same commit.
-*   One component per kind: `Button` (`variant="link"` for links), `List`, `Chip`, `Card`, `Section`, `ReadOnlyField`, `Dialog`, `EmptyState`, `Alert`, `Table` or `TextTable`, `Details`, `PasswordField`. No native buttons or inputs. Selects and comboboxes look the same; a select's menu opens below the field, or above when there is no room.
+*   One component per kind: `Button` (`variant="link"` for links), `List`, `Chip`, `Card`, `Section`, `ReadOnlyField`, `Dialog`, `EmptyState`, `ErrorText`, `Notice`, `Table` or `TextTable`, `Details`, `PasswordField`. No native buttons or inputs. Selects and comboboxes look the same; a select's menu opens below the field, or above when there is no room.
 *   Labels sit above their control through the field layout. A colour is chosen with the colour picker from the 18 hues.
 *   **Buttons:** primary for the one main action of a view or dialog; secondary for the rest, Cancel included; ghost for minor actions in rows and toolbars; danger only for destroying data, always after confirmation; link only for navigation. A negative decision (Reject, Request changes, Stop) is secondary. Footer order: danger alone on the left, then Cancel and the primary last on the right. Labels are a verb with its object, never "OK" or "Yes"; a dialog title asks the question. An action that cannot run is disabled with the reason, not hidden.
 *   **Spacing:** components use role tokens only: `--space-label` (label to control), `--space-inline` (items in a row), `--space-gap` (toolbar and list items), `--space-field` (fields in a panel), `--space-card` (cards in a grid), `--space-panel` (panels and sections). Every padding, margin and gap uses a token; Stylelint fails on raw px.
