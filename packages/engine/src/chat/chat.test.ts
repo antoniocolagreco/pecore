@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiClient, atlassianAccount, Node, Recipe } from "@pecore/schemas";
+import { apiClient, atlassianAccount, Node, Workflow } from "@pecore/schemas";
 import type { ChatDetail, LiveMessage, NodeAgent } from "@pecore/schemas";
 import { FakeForge, forgeAccount } from "../../test/fake-forge";
-import { createProjectWithRecipes } from "../../test/project";
+import { createProjectWithWorkflows } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
@@ -101,8 +101,8 @@ async function setup(build: (root: string) => object[][], extra: { tracker?: boo
   await cp(shippedTemplates, templates, { recursive: true });
   await writeFile(join(templates, "nodes", "write-hello.json"), JSON.stringify(writeHello));
   await writeFile(join(templates, "nodes", "big-out.json"), JSON.stringify(bigOut));
-  await writeFile(join(templates, "recipes", "reviewed.json"), JSON.stringify(reviewed));
-  await writeFile(join(templates, "recipes", "big.json"), JSON.stringify(big));
+  await writeFile(join(templates, "workflows", "reviewed.json"), JSON.stringify(reviewed));
+  await writeFile(join(templates, "workflows", "big.json"), JSON.stringify(big));
   const files: string[] = [];
   for (const [i, s] of scripts.entries()) {
     const f = join(root, `script-${i}.jsonl`);
@@ -148,7 +148,7 @@ async function setup(build: (root: string) => object[][], extra: { tracker?: boo
     return { engine, api, call: apiClient({ port: api.port, token: api.token }), close: async () => { await api.close(); await engine.shutdown(); } };
   };
   const first = await open();
-  await createProjectWithRecipes(first.engine, { id: "demo", name: "Demo", repo: null }, ["reviewed", "big"]);
+  await createProjectWithWorkflows(first.engine, { id: "demo", name: "Demo", repo: null }, ["reviewed", "big"]);
   if (extra.tracker) {
     const { ctx } = first.engine.project("demo");
     const forge = trackerForge!;
@@ -195,8 +195,8 @@ let engineHome: string = "";
 const tokenFileOf = (chatId: string) => join(engineHome, "chats", chatId, "mcp-token");
 const intakeChat = (t: { engine: Engine }) => t.engine.agentChats.chats().find(({ project }) => project === "demo")!.id;
 const plan = [
-  { key: "api", title: "API", request: "add the endpoint", recipe: "reviewed", dependsOn: [] },
-  { key: "ui", title: "UI", request: "add the screen", recipe: "reviewed", dependsOn: ["api"] },
+  { key: "api", title: "API", request: "add the endpoint", workflow: "reviewed", dependsOn: [] },
+  { key: "ui", title: "UI", request: "add the screen", workflow: "reviewed", dependsOn: ["api"] },
 ];
 
 afterEach(() => {
@@ -222,13 +222,13 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         timeoutSec: 30, filesAccess: "read", agent: { tier: "standard" },
         ...(access ? { tracker: { access, account: "project.account" } } : {}),
       }));
-      t.engine.catalog.saveRecipe(Recipe.parse({
+      t.engine.catalog.saveWorkflow(Workflow.parse({
         name: "tracker-access", description: "Check tracker access", start: "check", nodes: { check: { use: "check-tracker" } },
         ends: [{ from: "check", on: "success", result: "succeeded" }],
       }));
-      ctx.db.definition.write({ ...ctx.project, recipes: ["tracker-access"] });
+      ctx.db.definition.write({ ...ctx.project, workflows: ["tracker-access"] });
       expect(await t.engine.reloadProject("demo")).toEqual([]);
-      const job: string = await t.engine.createJob("demo", { title: "Check access", request: "Check access", recipe: "tracker-access" });
+      const job: string = await t.engine.createJob("demo", { title: "Check access", request: "Check access", workflow: "tracker-access" });
       const dump: string = join(t.root, "job-session.json");
       await until(() => existsSync(dump));
       const session: { params: { mcpServers: { args: string[]; env: unknown[] }[] } } = JSON.parse(await readFile(dump, "utf8"));
@@ -582,8 +582,8 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       await rm(archive);
       const db = t.engine.project("demo").ctx.db;
       const leakJob: string = "leak-job";
-      const leakRequest = jobRequest({ key: leakJob, title: "Leak fixture", request: "Leak fixture", recipe: "empty" });
-      db.append([{ jobId: leakJob, type: "job.created", payload: { title: "Leak fixture", recipe: { name: "empty" }, request: leakRequest, requestHash: jobRequestHash(leakRequest), parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/leak-job" } },
+      const leakRequest = jobRequest({ key: leakJob, title: "Leak fixture", request: "Leak fixture", workflow: "empty" });
+      db.append([{ jobId: leakJob, type: "job.created", payload: { title: "Leak fixture", workflow: { name: "empty" }, request: leakRequest, requestHash: jobRequestHash(leakRequest), parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/leak-job" } },
         { jobId: leakJob, type: "job.state_changed", payload: { state: "stopped", reason: null } }]);
       db.saveArtifact(leakJob, "leak", "out.txt", "log", `token ${"ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"}\n`, null);
       expect(JSON.parse((await m.tool("export_project", { project: "demo", history: true })).result?.content?.[0]?.text ?? "")).toEqual({ state: "awaiting_confirmation", totalFindings: 1 });
@@ -944,14 +944,14 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect(options.result?.content?.[0]?.text).toContain('"defaultFolder":"~/<project id>"');
       expect(options.result?.content?.[0]?.text).toContain('"canCreateRepository":true');
       expect(options.result?.content?.[0]?.text).toContain(`"user":"${forgeAccount.user}"`);
-      expect(options.result?.content?.[0]?.text).not.toContain('"recipes"');
+      expect(options.result?.content?.[0]?.text).not.toContain('"workflows"');
       expect((await m.tool("read_artifact", { view: "log", jobId: "unknown" })).result?.content?.[0]?.text).toContain("nodeRunId");
       expect((await m.tool("create_jobs", { project: "demo", plan: [] })).result?.isError).toBe(true);
       const settings = { name: "Mock One", repository: { mode: "local" }, baseBranch: "develop" };
       for (const invalid of [
         { name: "Mock One" },
         { ...settings, baseBranch: "bad..branch" },
-        { ...settings, recipes: ["feature-to-local-commit"] },
+        { ...settings, workflows: ["feature-to-local-commit"] },
         { ...settings, pm: { name: "Amber", color: "orange" } },
         { ...settings, repository: { mode: "new", url: "https://github.com/acme/mock-one.git", account: "missing" } },
       ]) {
@@ -981,7 +981,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect((await t.call("getProject", { params: { id: "mock-one" } }))).toMatchObject({
         creating: null, errors: [], project: { name: "Mock One", repo: null, folder: join(process.env.HOME!, "mock-one"), baseBranch: "develop" },
       });
-      expect(t.engine.project("mock-one").ctx.defs.recipes.size).toBe(0);
+      expect(t.engine.project("mock-one").ctx.defs.workflows.size).toBe(0);
       expect(existsSync(t.engine.projectDir("mock-one-2"))).toBe(false);
       const chosen: string = join(t.root, "chosen");
       await answer(await propose({ ...settings, folder: chosen }), "approve");
@@ -1031,7 +1031,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       ...replyWith("Read the log."),
     ]]);
     const { ctx } = t.engine.project("demo");
-    const bigJob = await t.engine.createJob("demo", { title: "Big", recipe: "big", request: "x" });
+    const bigJob = await t.engine.createJob("demo", { title: "Big", workflow: "big", request: "x" });
     await until(() => ctx.db.db.prepare("SELECT state FROM jobs WHERE id = ? AND state = 'succeeded'").get(bigJob));
     const bigRun = (ctx.db.db.prepare("SELECT id FROM node_runs WHERE job_id = ?").get(bigJob) as { id: string }).id;
 
@@ -1063,8 +1063,8 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
     expect(refused.result!.isError).toBe(true);
     expect(refused.result!.content![0]!.text).toContain("unknown tool create_jobs");
     expect(ctx.db.db.prepare("SELECT count(*) AS n FROM jobs WHERE order_id = ?").get(message.id)).toEqual({ n: 0 });
-    expect((await m.tool("read_definition", { path: "templates/recipes/reviewed.json" })).result!.content![0]!.text).toContain("write, human review, commit");
-    expect((await m.tool("list_definitions", { dir: "templates/recipes" })).result!.content![0]!.text).toContain("templates/recipes/reviewed.json");
+    expect((await m.tool("read_definition", { path: "templates/workflows/reviewed.json" })).result!.content![0]!.text).toContain("write, human review, commit");
+    expect((await m.tool("list_definitions", { dir: "templates/workflows" })).result!.content![0]!.text).toContain("templates/workflows/reviewed.json");
     const iconPath: string = "templates/icons/node-reviewed.svg";
     const icon: string = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>';
     expect((await m.tool("write_template", { path: iconPath, content: icon })).result?.isError).toBeUndefined();
@@ -1166,7 +1166,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect(outside.result!.content![0]!.text).toContain("acts only on its own project");
       expect((await m.tool("read_definition", { path: "projects/demo/knowledge/notes.md" })).result!.content![0]!.text).toContain("# Notes");
       expect((await m.tool("list_definitions", { dir: "projects/demo/knowledge" })).result!.content![0]!.text).toContain("projects/demo/knowledge/notes.md");
-      expect((await m.tool("read_definition", { path: "templates/recipes/reviewed.json" })).result!.isError).not.toBe(true);
+      expect((await m.tool("read_definition", { path: "templates/workflows/reviewed.json" })).result!.isError).not.toBe(true);
       expect((await m.tool("read_definition", { path: "projects/other/knowledge/notes.md" })).result!.content![0]!.text).toContain("acts only on its own project");
       expect((await m.tool("list_definitions", { dir: "projects/other/knowledge" })).result!.content![0]!.text).toContain("acts only on its own project");
       expect((await m.tool("get_project", { project: "other" })).result!.isError).toBe(true);
@@ -1176,12 +1176,12 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect(JSON.parse(read.result!.content![0]!.text)).toMatchObject({ untrusted: true, ticket: { title: "Login broken" } });
       expect((await m.tool("comment_ticket", { project: "demo", ticketId: "https://github.com/example/demo/issues/7", text: "Which browser?" })).result!.content?.[0]?.text).toBe('{"state":"awaiting_answer"}');
       expect((await m.tool("create_jobs", { project: "demo", plan })).result!.isError).not.toBe(true);
-      await m.tool("create_jobs", { project: "demo", plan: [{ key: "other", title: "Other", request: "x", recipe: "reviewed", dependsOn: [] }] });
+      await m.tool("create_jobs", { project: "demo", plan: [{ key: "other", title: "Other", request: "x", workflow: "reviewed", dependsOn: [] }] });
       expect(ctx.db.db.prepare("SELECT order_key FROM jobs WHERE order_id = ? ORDER BY order_key").all(sent.id)).toEqual([{ order_key: "api" }, { order_key: "ui" }]);
       const changed = JSON.stringify({ ...reviewed, description: "changed by the Project Manager" }, null, 2) + "\n";
-      expect((await m.tool("write_instance", { path: "projects/demo/recipes/reviewed.json", content: changed })).result?.isError).toBe(true);
+      expect((await m.tool("write_instance", { path: "projects/demo/workflows/reviewed.json", content: changed })).result?.isError).toBe(true);
       m.close();
-      expect(t.engine.catalog.recipe("reviewed")).toMatchObject({ description: reviewed.description });
+      expect(t.engine.catalog.workflow("reviewed")).toMatchObject({ description: reviewed.description });
       expect(existsSync(comments)).toBe(false);
       expect(ctx.db.db.prepare("SELECT count(*) AS n FROM human_queue WHERE kind = 'outbound'").get()).toEqual({ n: 0 });
 
@@ -1311,19 +1311,19 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
     const project: string = "demo";
     try {
       const { ctx } = t.engine.project(project);
-      const recipes: string[] = ["check-request"];
+      const workflows: string[] = ["check-request"];
       t.engine.catalog.saveNode(Node.parse({
         name: "echo-request", description: "Echo the request", kind: "command", script: "jq -r '.job.request'",
         timeoutSec: 30, filesAccess: "read",
         outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
       }));
-      t.engine.catalog.saveRecipe(Recipe.parse({
+      t.engine.catalog.saveWorkflow(Workflow.parse({
         name: "check-request", description: "Write the spec and read the request again", start: "spec",
         nodes: { spec: { use: "review-spec" }, read: { use: "echo-request" } },
         edges: [{ from: "spec", on: "success", to: "read" }],
         ends: [{ from: "read", on: "success", result: "succeeded" }, { from: "spec", on: "rejected", result: "failed" }],
       }));
-      ctx.db.definition.write({ ...ctx.project, recipes });
+      ctx.db.definition.write({ ...ctx.project, workflows });
       expect(await t.engine.reloadProject(project)).toEqual([]);
       const files: { name: string; mime: string; data: string }[] = [
         ...Array.from({ length: 5 }, (_, index) => ({ name: `screen-${index + 1}.png`, mime: "image/png", data: png })),
@@ -1357,7 +1357,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         expect(page).toHaveBeenCalledWith(url);
         const request: string = `${text}\n\n${source.ticket.title}: ${source.ticket.body}\n\n${"Additional user context. ".repeat(6_000)}\n\n${body}`;
         const selected: string[] = ids.slice(0, 8);
-        const entry = { key: "login", title: "Fix login", request, ticketId, recipe: "check-request", dependsOn: [], attachmentIds: selected };
+        const entry = { key: "login", title: "Fix login", request, ticketId, workflow: "check-request", dependsOn: [], attachmentIds: selected };
         const unrelated: string = (await t.call("uploadProjectChatAttachment", { params, body: files[8]! })).id;
         const refused = await pm.tool("create_jobs", { project, plan: [{ ...entry, attachmentIds: [...selected, unrelated] }] });
         expect(refused.result!.isError).toBe(true);
@@ -1441,7 +1441,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect(pmChat.attachments).toEqual([{ id: expect.not.stringMatching(attachment.id), messageId: pmChat.messages[0]!.id, name: "screenshot.png", mime: "image/png", size: attachment.size }]);
       const pm = mcp(tokenFileOf(intakeChat(t)));
       await pm.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
-      expect((await pm.tool("create_jobs", { project: "demo", plan: [{ key: "api", title: "API", request: "add the endpoint", recipe: "reviewed", dependsOn: [], attachmentIds: [pmChat.attachments[0]!.id] }] })).result!.isError).not.toBe(true);
+      expect((await pm.tool("create_jobs", { project: "demo", plan: [{ key: "api", title: "API", request: "add the endpoint", workflow: "reviewed", dependsOn: [], attachmentIds: [pmChat.attachments[0]!.id] }] })).result!.isError).not.toBe(true);
       pm.close();
       expect(ctx.db.db.prepare("SELECT order_key FROM jobs WHERE order_id = ?").all(pmChat.messages[0]!.id)).toEqual([{ order_key: "api" }]);
 
@@ -1510,7 +1510,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const other = { id: "github-other", kind: "forge", forge: "github", host: "github.example.test", tool: "gh", user: "other", author: { name: "Other", email: "other@example.test" } } as const;
       await setTestConfiguration(engineHome, "accounts", { accounts: [...t.engine.global().accounts.accounts, other] });
       await t.engine.reloadGlobal();
-      const jobId: string = await t.engine.createJob("demo", { title: "Fix", recipe: "reviewed", request: "x" });
+      const jobId: string = await t.engine.createJob("demo", { title: "Fix", workflow: "reviewed", request: "x" });
       const ask = (itemId: string, question: string) => ctx.db.append([{ jobId, type: "queue.added", payload: { itemId, kind: "agent-question", subject: { question, node: "write" }, subjectHash: "a".repeat(64), choices: ["answer"] } }]);
       ask("question-1", "Which database?");
       ask("question-2", "Which cache?");
@@ -1524,7 +1524,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const m = mcp(tokenFileOf(intakeChat(t)));
       await m.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
       expect((await m.rpc("tools/list", {})).result!.tools!.map((x) => x.name).sort())
-        .toEqual(["answer_question", "job_status", "list_definitions", "list_recipes", "read_artifact", "read_definition", "read_ticket"]);
+        .toEqual(["answer_question", "job_status", "list_definitions", "list_workflows", "read_artifact", "read_definition", "read_ticket"]);
       const otherTicket = await m.tool("read_ticket", { account: "github-other", ticketId: "https://github.example.test/example/demo/issues/7" });
       expect(otherTicket.result!.isError).toBe(true);
       expect(otherTicket.result!.content![0]!.text).toContain("selected account");
@@ -1662,15 +1662,15 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         kind: "agent", name: "ask-question", description: "Ask", prompt: "ask-question.md", outcomes: ["done"],
         filesAccess: "read", timeoutSec: 60, agent: { tier: "strong" },
       }));
-      t.engine.catalog.saveRecipe(Recipe.parse({
+      t.engine.catalog.saveWorkflow(Workflow.parse({
         name: "ask-question", description: "Ask", start: "ask",
         nodes: { ask: { use: "ask-question", agentId: "worker" } },
         ends: [{ from: "ask", on: "done", result: "succeeded" }],
       }));
       const { ctx, executor } = t.engine.project("demo");
-      ctx.db.definition.write({ ...ctx.project, recipes: [...(ctx.project.recipes ?? []), "ask-question"] });
+      ctx.db.definition.write({ ...ctx.project, workflows: [...(ctx.project.workflows ?? []), "ask-question"] });
       expect(await t.engine.reloadProject("demo")).toEqual([]);
-      const jobId: string = await t.engine.createJob("demo", { title: "Fix", request: "x", recipe: "ask-question" });
+      const jobId: string = await t.engine.createJob("demo", { title: "Fix", request: "x", workflow: "ask-question" });
       await until(() => existsSync(join(t.root, "answer-question.json")));
       const item = ctx.db.db.prepare("SELECT id, subject_hash FROM human_queue WHERE job_id = ? AND kind = 'agent-question' AND state = 'open'").get(jobId) as { id: string; subject_hash: string };
       const m = mcp(tokenFileOf(intakeChat(t)));
@@ -1704,15 +1704,15 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         kind: "agent", name: "ask-question", description: "Ask", prompt: "ask-question.md", outcomes: ["done"],
         filesAccess: "read", timeoutSec: 60, agent: { tier: "strong" },
       }));
-      t.engine.catalog.saveRecipe(Recipe.parse({
+      t.engine.catalog.saveWorkflow(Workflow.parse({
         name: "ask-question", description: "Ask", start: "ask",
         nodes: { ask: { use: "ask-question", agentId: "worker" } },
         ends: [{ from: "ask", on: "done", result: "succeeded" }],
       }));
       const { ctx, executor } = t.engine.project("demo");
-      ctx.db.definition.write({ ...ctx.project, recipes: [...(ctx.project.recipes ?? []), "ask-question"] });
+      ctx.db.definition.write({ ...ctx.project, workflows: [...(ctx.project.workflows ?? []), "ask-question"] });
       expect(await t.engine.reloadProject("demo")).toEqual([]);
-      const jobId: string = await t.engine.createJob("demo", { title: "Fix", request: "x", recipe: "ask-question" });
+      const jobId: string = await t.engine.createJob("demo", { title: "Fix", request: "x", workflow: "ask-question" });
       await until(() => existsSync(join(t.root, "decline-question.json")));
       const item = ctx.db.db.prepare("SELECT id, subject_hash, escalated_at FROM human_queue WHERE job_id = ? AND kind = 'agent-question' AND state = 'open'").get(jobId) as { id: string; subject_hash: string; escalated_at: number | null };
       expect(item.escalated_at).toBeNull();

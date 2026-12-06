@@ -1,9 +1,9 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { z } from "zod";
-import { hasCommandAccount, Node, Project, Recipe, unknownPlaceholders } from "@pecore/schemas";
+import { hasCommandAccount, Node, Project, Workflow, unknownPlaceholders } from "@pecore/schemas";
 import type { Accounts, AgentDefinitions, Profiles, Settings, Tiers } from "@pecore/schemas";
-import { checkRecipe } from "./recipe-check";
+import { checkWorkflow } from "./workflow-check";
 import type { Catalog } from "../store/catalog";
 
 export type DefinitionError = { file: string; path: string; message: string; line?: number; column?: number; length?: number };
@@ -74,8 +74,8 @@ export async function loadNodeFile(file: string): Promise<Loaded<Node>> {
   return { value: errors.length ? null : node, errors };
 }
 
-export async function loadRecipeFile(file: string): Promise<Loaded<Recipe>> {
-  const loaded = await parseFile(file, Recipe);
+export async function loadWorkflowFile(file: string): Promise<Loaded<Workflow>> {
+  const loaded = await parseFile(file, Workflow);
   if (loaded.value && loaded.value.name !== basename(file, ".json")) {
     return { value: null, errors: [{ file, path: "name", message: `name must match the file name ${basename(file, ".json")}` }] };
   }
@@ -90,16 +90,16 @@ async function jsonFiles(dir: string): Promise<string[]> {
 export type Definitions = {
   nodeDir: string;
   nodes: Map<string, Node>;
-  recipes: Map<string, Recipe>;
+  workflows: Map<string, Workflow>;
   sidecars?: Readonly<Record<string, string>>;
   errors: DefinitionError[];
 };
 
-function catalogDefinitions(dir: string, catalog: Catalog, opts: { checkRecipes: boolean; remote: boolean }): Definitions {
+function catalogDefinitions(dir: string, catalog: Catalog, opts: { checkWorkflows: boolean; remote: boolean }): Definitions {
   const nodeDir: string = join(dir, "nodes");
   const errors: DefinitionError[] = [];
   const nodes: Map<string, Node> = new Map();
-  const recipes: Map<string, Recipe> = new Map();
+  const workflows: Map<string, Workflow> = new Map();
   const sidecars: Record<string, string> = Object.fromEntries(catalog.names("node_content").map((name) => [name, catalog.content(name)!]));
   for (const name of catalog.names("nodes")) {
     const node: Node = catalog.node(name)!;
@@ -112,43 +112,43 @@ function catalogDefinitions(dir: string, catalog: Catalog, opts: { checkRecipes:
     if (issues.length) errors.push(...issues);
     else nodes.set(name, node);
   }
-  for (const name of catalog.names("recipes")) {
-    const recipe: Recipe = catalog.recipe(name)!;
-    if (opts.checkRecipes) {
-      const file: string = join(dir, "recipes", `${name}.json`);
-      errors.push(...checkRecipe(recipe, nodes, opts.remote).map((issue) => ({ file, ...issue })));
+  for (const name of catalog.names("workflows")) {
+    const workflow: Workflow = catalog.workflow(name)!;
+    if (opts.checkWorkflows) {
+      const file: string = join(dir, "workflows", `${name}.json`);
+      errors.push(...checkWorkflow(workflow, nodes, opts.remote).map((issue) => ({ file, ...issue })));
     }
-    recipes.set(name, recipe);
+    workflows.set(name, workflow);
   }
-  return { nodeDir, nodes, recipes, sidecars, errors };
+  return { nodeDir, nodes, workflows, sidecars, errors };
 }
 
-export async function loadDefinitions(dir: string, opts: { checkRecipes: boolean; remote: boolean }): Promise<Definitions> {
+export async function loadDefinitions(dir: string, opts: { checkWorkflows: boolean; remote: boolean }): Promise<Definitions> {
   const nodes = new Map<string, Node>();
-  const recipes = new Map<string, Recipe>();
+  const workflows = new Map<string, Workflow>();
   const errors: DefinitionError[] = [];
   for (const file of await jsonFiles(join(dir, "nodes"))) {
     const r = await loadNodeFile(file);
     errors.push(...r.errors);
     if (r.value) nodes.set(r.value.name, r.value);
   }
-  const recipeFiles = await jsonFiles(join(dir, "recipes"));
-  for (const file of recipeFiles) {
-    const r = await loadRecipeFile(file);
+  const workflowFiles = await jsonFiles(join(dir, "workflows"));
+  for (const file of workflowFiles) {
+    const r = await loadWorkflowFile(file);
     errors.push(...r.errors);
-    if (r.value) recipes.set(r.value.name, r.value);
+    if (r.value) workflows.set(r.value.name, r.value);
   }
-  if (opts.checkRecipes) {
-    for (const file of recipeFiles) {
-      const recipe = recipes.get(basename(file, ".json"));
-      if (recipe) errors.push(...checkRecipe(recipe, nodes, opts.remote).map((e) => ({ file, ...e })));
+  if (opts.checkWorkflows) {
+    for (const file of workflowFiles) {
+      const workflow = workflows.get(basename(file, ".json"));
+      if (workflow) errors.push(...checkWorkflow(workflow, nodes, opts.remote).map((e) => ({ file, ...e })));
     }
   }
-  return { nodeDir: join(dir, "nodes"), nodes, recipes, errors };
+  return { nodeDir: join(dir, "nodes"), nodes, workflows, errors };
 }
 
 export async function loadTemplates(templatesDir: string, catalog?: Catalog): Promise<Definitions> {
-  const options = { checkRecipes: true, remote: true };
+  const options = { checkWorkflows: true, remote: true };
   return catalog ? catalogDefinitions(templatesDir, catalog, options) : loadDefinitions(templatesDir, options);
 }
 
@@ -158,9 +158,9 @@ export async function loadProject(projectDir: string, templatesDir?: string, sto
   const file = join(projectDir, "project.json");
   const p: Loaded<Project> = stored === undefined ? await parseFile(file, Project) :
     { value: stored, errors: stored === null ? [{ file, path: "", message: "project definition not found in pecore.db" }] : [] };
-  const shared: boolean = templatesDir !== undefined && p.value?.recipes !== undefined;
+  const shared: boolean = templatesDir !== undefined && p.value?.workflows !== undefined;
   const root: string = shared ? templatesDir! : projectDir;
-  const options = { checkRecipes: !shared, remote: p.value?.repo !== null };
+  const options = { checkWorkflows: !shared, remote: p.value?.repo !== null };
   const defs: Definitions = catalogs
     ? catalogDefinitions(root, shared ? catalogs.global : catalogs.project, options)
     : await loadDefinitions(root, options);
@@ -168,14 +168,14 @@ export async function loadProject(projectDir: string, templatesDir?: string, sto
   const project = p.value;
   if (project) {
     if (shared) {
-      const available: Map<string, Recipe> = new Map(defs.recipes);
-      defs.recipes.clear();
-      for (const name of project.recipes ?? []) {
-        const recipe: Recipe | undefined = available.get(name);
-        if (recipe) {
-          defs.recipes.set(name, recipe);
-          errors.push(...checkRecipe(recipe, defs.nodes, project.repo !== null).map((issue) => ({ file: join(templatesDir!, "recipes", `${name}.json`), ...issue })));
-        } else errors.push({ file, path: "recipes", message: `recipe template ${name} not found` });
+      const available: Map<string, Workflow> = new Map(defs.workflows);
+      defs.workflows.clear();
+      for (const name of project.workflows ?? []) {
+        const workflow: Workflow | undefined = available.get(name);
+        if (workflow) {
+          defs.workflows.set(name, workflow);
+          errors.push(...checkWorkflow(workflow, defs.nodes, project.repo !== null).map((issue) => ({ file: join(templatesDir!, "workflows", `${name}.json`), ...issue })));
+        } else errors.push({ file, path: "workflows", message: `workflow template ${name} not found` });
       }
     }
     if (project.id !== basename(projectDir)) errors.push({ file, path: "id", message: `id must match the directory name ${basename(projectDir)}` });

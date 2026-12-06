@@ -9,14 +9,14 @@ import { InvalidArchive } from "./archive";
 import { resetHistory } from "./history";
 
 const jobId = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-const recipe = { name: "reviewed", description: "Reviewed", nodes: {} };
+const workflow = { name: "reviewed", description: "Reviewed", nodes: {} };
 
 function succeeded(db: ProjectDb, id: string, request: JobRequest): void {
   db.append([
     {
       jobId: id,
       type: "job.created",
-      payload: { title: request.title, recipe, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${id}` },
+      payload: { title: request.title, workflow, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${id}` },
     },
     { jobId: id, type: "job.state_changed", payload: { state: "succeeded", reason: null } },
   ]);
@@ -26,7 +26,7 @@ describe("imported history", () => {
   it("recomputes each stored request and its event hash when job ids are remapped", async () => {
     const db: ProjectDb = new ProjectDb(join(await tempDir(), "pecore.db"));
     try {
-      succeeded(db, jobId, jobRequest({ key: jobId, title: "Legacy work", request: `Continue ${jobId}`, recipe: recipe.name }));
+      succeeded(db, jobId, jobRequest({ key: jobId, title: "Legacy work", request: `Continue ${jobId}`, workflow: workflow.name }));
       resetHistory(db);
       const row = db.db.prepare("SELECT * FROM jobs").get() as JobRequestRow;
       const request = storedJobRequest(row);
@@ -42,7 +42,7 @@ describe("imported history", () => {
   });
 
   it("rejects stored requests that are invalid or do not match their hash", async () => {
-    const request = jobRequest({ key: jobId, title: "Legacy work", request: "Old request", recipe: recipe.name });
+    const request = jobRequest({ key: jobId, title: "Legacy work", request: "Old request", workflow: workflow.name });
     const cases: [string, (db: ProjectDb) => void][] = [
       ["invalid JSON", (db) => db.db.prepare("UPDATE jobs SET job_request = ? WHERE id = ?").run("{", jobId)],
       ["invalid request", (db) => db.db.prepare("UPDATE jobs SET job_request = ? WHERE id = ?").run(JSON.stringify({ title: "" }), jobId)],

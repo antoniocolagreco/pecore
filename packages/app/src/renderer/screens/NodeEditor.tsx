@@ -85,7 +85,7 @@ export function string(value: unknown): string {
 	return typeof value === "string" ? value : "";
 }
 
-export function definitionUrl(kind: "node" | "recipe", path: string): string {
+export function definitionUrl(kind: "node" | "workflow", path: string): string {
 	return (
 		"/edit/" + kind + "/" + path.split("/").map(encodeURIComponent).join("/")
 	);
@@ -379,22 +379,22 @@ export function DeleteTemplateButton({
 }) {
 	const navigate = useNavigate();
 	const [deleting, setDeleting] = useState(false);
-	const isRecipe: boolean = path.startsWith("templates/recipes/");
-	const label: string = isRecipe ? "Delete workflow" : "Delete node";
+	const isWorkflow: boolean = path.startsWith("templates/workflows/");
+	const label: string = isWorkflow ? "Delete workflow" : "Delete node";
 	const name: string = path.slice("templates/nodes/".length, -5);
 	const usage = useData(
 		(): Promise<string[]> =>
-			isRecipe
+			isWorkflow
 				? Promise.resolve([])
 				: call("getNodeTemplateUsage", { params: { name } }),
 		[path],
 		(event) =>
-			!isRecipe &&
+			!isWorkflow &&
 			(event.type === "project.updated" ||
 				(event.type === "definition.changed" &&
-					event.path.includes("/recipes/"))),
+					event.path.includes("/workflows/"))),
 	);
-	const reason: string | undefined = isRecipe
+	const reason: string | undefined = isWorkflow
 		? undefined
 		: usage.error
 			? "Could not check whether this node is in use."
@@ -412,10 +412,10 @@ export function DeleteTemplateButton({
 				body: { baseSha256: sha256 },
 			});
 		} catch (error) {
-			if (!isRecipe) usage.reload();
+			if (!isWorkflow) usage.reload();
 			throw error;
 		}
-		await navigate(isRecipe ? "/workflows" : "/nodes", {
+		await navigate(isWorkflow ? "/workflows" : "/nodes", {
 			replace: true,
 			state: restorePageScroll,
 		});

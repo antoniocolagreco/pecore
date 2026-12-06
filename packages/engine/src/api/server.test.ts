@@ -68,7 +68,7 @@ describe("local API (phase 5 decisions 2-5)", () => {
     await expect(call("createJob", { body: { project: "demo", title: "", request: "x" } })).rejects.toMatchObject({ status: 400, code: "bad_request" });
     await expect(call("getJob", { params: { id: "nope" } })).rejects.toMatchObject({ status: 404, code: "not_found" });
     await expect(call("createJob", { body: { project: "other", title: "x", request: "x" } })).rejects.toMatchObject({ status: 404 });
-    await expect(call("createJob", { body: { project: "demo", title: "x", recipe: "missing", request: "x" } })).rejects.toBeInstanceOf(ApiError);
+    await expect(call("createJob", { body: { project: "demo", title: "x", workflow: "missing", request: "x" } })).rejects.toBeInstanceOf(ApiError);
     await close();
   });
 
@@ -77,7 +77,7 @@ describe("local API (phase 5 decisions 2-5)", () => {
     try {
       const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", request: "Create hello.txt", ticketId: "7" } });
       const detail = await call("getJob", { params: { id } });
-      const request = { key: "job", title: "Add hello", request: "Create hello.txt", recipe: "reviewed", ticketId: "7", dependsOn: [] };
+      const request = { key: "job", title: "Add hello", request: "Create hello.txt", workflow: "reviewed", ticketId: "7", dependsOn: [] };
       expect(detail.request).toBe("Create hello.txt");
       expect(detail.jobRequest).toEqual(request);
       expect(detail.requestHash).toMatch(/^[0-9a-f]{64}$/);
@@ -108,7 +108,7 @@ describe("local API (phase 5 decisions 2-5)", () => {
     await until(async () => (await call("getJob", { params: { id } })).job.state === "succeeded");
     const detail = await call("getJob", { params: { id } });
     expect(detail.nodeRuns.map((r) => `${r.node}:${r.outcome}`)).toEqual(["write:done", "human:approved", "commit:success"]);
-    expect(detail.job).toMatchObject({ recipe: "reviewed", projectId: "demo", archived: false });
+    expect(detail.job).toMatchObject({ workflow: "reviewed", projectId: "demo", archived: false });
     const write = detail.attempts.find((a) => a.nodeRunId === detail.nodeRuns[0]!.id)!;
     const log = await call("getLog", { params: { id: write.id }, query: { view: "events" } });
     expect(log).toMatchObject({ view: "events", events: [{ type: "output", text: expect.stringContaining("wrote hello") }] });

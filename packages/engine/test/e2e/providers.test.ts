@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { Engine } from "../../src/main";
 import { gitApp } from "../../src/workdir/git-as";
-import { createProjectWithRecipes } from "../project";
+import { createProjectWithWorkflows } from "../project";
 import { shippedTemplates, tempDir } from "../tmp";
 
 const real = process.env.PECORE_REAL === "1";
@@ -53,14 +53,14 @@ describe.skipIf(!real)("phase 6 gate: Codex and opencode connectors with the use
         timeoutSec: 600,
       }));
       await writeFile(join(templates, "nodes", "agent-x.md"), "Create the file done.txt containing the single word ok. Do nothing else.\n");
-      await writeFile(join(templates, "recipes", "one-agent.json"), JSON.stringify({ name: "one-agent", description: "one agent", start: "x", nodes: { x: { use: "agent-x" } }, edges: [], ends: [{ from: "x", on: "done", result: "succeeded" }] }));
+      await writeFile(join(templates, "workflows", "one-agent.json"), JSON.stringify({ name: "one-agent", description: "one agent", start: "x", nodes: { x: { use: "agent-x" } }, edges: [], ends: [{ from: "x", on: "done", result: "succeeded" }] }));
       const home = join(root, "home");
       await mkdir(home, { recursive: true });
       await setTestConfiguration(home, "accounts", { accounts });
       await setTestConfiguration(home, "profiles", { profiles: [{ id: "p", account, model, ...(effort ? { effort } : {}) }] });
       const adapters = (await import(join(agentsRoot, "adapters.json"), { with: { type: "json" } })).default as { adapters: Record<string, { version: string; entry: string }> };
       const engine = await Engine.start({ home, templates, agents: { connectorsDir, adaptersDir: join(agentsRoot, "out", "adapters"), adapters: adapters.adapters }, checkLogins: false });
-      await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, ["one-agent"]);
+      await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["one-agent"]);
       const p = engine.project("demo");
       const id = await engine.createJob("demo", { title: "Write done", request: "write done.txt" });
       for (;;) {
@@ -80,7 +80,7 @@ describe.skipIf(!real)("phase 6 gate: Codex and opencode connectors with the use
   }
 
   for (const [account, model, effort] of [["codex", "gpt-6.2-sol", "medium"], ["opencode", "openrouter/deepseek/deepseek-v4.1-flash", null]] as const) {
-    it(`runs the local-only recipe (spec, tests, code, checks, review, approval, commit) with every agent node on ${account}`, async () => {
+    it(`runs the local-only workflow (spec, tests, code, checks, review, approval, commit) with every agent node on ${account}`, async () => {
       const home = join(await tempDir(), "home");
       await mkdir(home, { recursive: true });
       await setTestConfiguration(home, "accounts", { accounts });
@@ -88,7 +88,7 @@ describe.skipIf(!real)("phase 6 gate: Codex and opencode connectors with the use
       await setTestConfiguration(home, "tiers", { tiers: { frontier: ["p"], strong: ["p"], standard: ["p"], cheap: ["p"] } });
       const adapters = (await import(join(agentsRoot, "adapters.json"), { with: { type: "json" } })).default as { adapters: Record<string, { version: string; entry: string }> };
       const engine = await Engine.start({ home, templates: shippedTemplates, agents: { connectorsDir, adaptersDir: join(agentsRoot, "out", "adapters"), adapters: adapters.adapters }, checkLogins: false });
-      await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, ["feature-to-local-commit"]);
+      await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["feature-to-local-commit"]);
       const p = engine.project("demo");
       const id = await engine.createJob("demo", {
         title: "Add a sum function",

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { NodeAgent, Project } from "@pecore/schemas";
 import { describe, expect, it, vi } from "vitest";
-import { createProjectWithRecipes } from "../../test/project";
+import { createProjectWithWorkflows } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { Engine } from "../main";
 
@@ -34,8 +34,8 @@ const agentNode = (extra: object = {}) => ({
   ...extra,
 });
 
-async function setup(scripts: object[][], node: object = agentNode(), recipeExtra: object = {}, knowledge: Record<string, string> = {},
-  recipeKnowledge?: Project["recipeKnowledge"], configureAgent: boolean = true, accountDisabled: boolean = false) {
+async function setup(scripts: object[][], node: object = agentNode(), workflowExtra: object = {}, knowledge: Record<string, string> = {},
+  workflowKnowledge?: Project["workflowKnowledge"], configureAgent: boolean = true, accountDisabled: boolean = false) {
   const root = await tempDir();
   const home = join(root, "home");
   const lib = join(root, "templates");
@@ -43,12 +43,12 @@ async function setup(scripts: object[][], node: object = agentNode(), recipeExtr
   await writeFile(join(lib, "nodes", "agent-x.json"), JSON.stringify(node));
   await writeFile(join(lib, "nodes", "agent-x.md"), "Do the task {job.title}.\n");
   await writeFile(
-    join(lib, "recipes", "one-agent.json"),
+    join(lib, "workflows", "one-agent.json"),
     JSON.stringify({
       name: "one-agent", description: "one agent", start: "x", nodes: { x: { use: "agent-x" } },
       edges: [{ from: "x", on: "again", to: "x", maxRounds: 1 }],
       ends: [{ from: "x", on: "done", result: "succeeded" }, ...("wait" in node ? [{ from: "x", on: "timeout", result: "failed" }] : [])],
-      ...recipeExtra,
+      ...workflowExtra,
     }),
   );
   const files = [];
@@ -81,7 +81,7 @@ async function setup(scripts: object[][], node: object = agentNode(), recipeExtr
   const engine = await Engine.start({ home, templates: lib, agents: { connectorsDir: connectors, adaptersDir: join(root, "adapters"), adapters: {} }, checkLogins: false });
   engine.setAgentContext("agent-default", "# Shared agent context");
   if (configureAgent) engine.setAgentContext("reviewer", "# Reviewer instructions");
-  await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null, recipeKnowledge }, ["one-agent"]);
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null, workflowKnowledge }, ["one-agent"]);
   const p = engine.project("demo");
   for (const [name, content] of Object.entries(knowledge)) await writeFile(join(p.ctx.dir, "knowledge", name), content);
   const id = await engine.createJob("demo", { title: "Fix it", request: "x" });
@@ -245,7 +245,7 @@ describe("agent nodes with the fake agent (5.4)", () => {
     await engine.shutdown();
   });
 
-  it("uses the project recipe step's knowledge instead of the node template list", async () => {
+  it("uses the project workflow step's knowledge instead of the node template list", async () => {
     const { engine, p, id } = await setup([[...init, ...newSession, prompt, output({ outcome: "done" }), usageAnswer]],
       agentNode({ knowledge: ["template.md"] }), {}, {
         "project.md": "See [naming](naming.md).\n",

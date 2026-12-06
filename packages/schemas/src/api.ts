@@ -96,7 +96,7 @@ export type ProjectExportOptions = z.infer<typeof ProjectExportOptions>;
 export const CreateJobBody = z
   .object({
     project: ProjectId,
-    recipe: Name.optional(),
+    workflow: Name.optional(),
     title: z.string().min(1),
     request: z.string().trim().min(1),
     ticketId: z.string().trim().min(1).optional(),
@@ -205,7 +205,7 @@ export const ChatReference = z.strictObject({
   project: ProjectId.optional(),
   jobId: z.string().min(1).optional(),
   nodeRunId: z.string().min(1).optional(),
-  recipe: Name.optional(),
+  workflow: Name.optional(),
   node: Name.optional(),
   template: Name.optional(),
 }).refine((reference) => Object.keys(reference).length > 0, "a context reference is required");
@@ -339,7 +339,7 @@ export const JobView = z.object({
   id: z.string(),
   projectId: ProjectId,
   title: z.string(),
-  recipe: z.string(),
+  workflow: z.string(),
   state: JobState,
   waitingReason: z.string().nullable(),
   failureReason: z.string().nullable(),
@@ -544,7 +544,7 @@ export type RenameKnowledgeBody = z.infer<typeof RenameKnowledgeBody>;
 
 const KnowledgeParams = z.object({ id: z.string().min(1), name: KnowledgeFileName });
 
-export const InstantiateBody = z.object({ kind: z.enum(["node", "recipe"]), name: Name, project: ProjectId }).strict();
+export const InstantiateBody = z.object({ kind: z.enum(["node", "workflow"]), name: Name, project: ProjectId }).strict();
 export type InstantiateBody = z.infer<typeof InstantiateBody>;
 
 export const InstantiateResult = z.object({ created: z.array(z.string()), kept: z.array(z.string()) });

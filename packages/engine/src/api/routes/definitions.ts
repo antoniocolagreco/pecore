@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
-import { isForgeOperation, KnowledgeFileName, Name, Node, Project, projectManagerClash, Recipe } from "@pecore/schemas";
+import { isForgeOperation, KnowledgeFileName, Name, Node, Project, projectManagerClash, Workflow } from "@pecore/schemas";
 import type { DefinitionEntry, InstantiateBody, RouteOutput } from "@pecore/schemas";
 import { validIcon } from "../../definitions/icon";
 import { checkKnowledge, knowledgeLinks, knowledgeNames, removeBrokenKnowledgeLinks, renameKnowledgeLinks } from "../../definitions/knowledge";
 import type { KnowledgeIssue } from "../../definitions/knowledge";
 import { loadTemplates, nodeSidecars, zodErrors } from "../../definitions/load";
 import type { DefinitionError } from "../../definitions/load";
-import { checkRecipe } from "../../definitions/recipe-check";
+import { checkWorkflow } from "../../definitions/workflow-check";
 import { isFinal } from "../../graph/job-machine";
 import { homePaths } from "../../home/layout";
 import { NotFoundError } from "../../main";
@@ -18,7 +18,7 @@ import type { Catalog } from "../../store/catalog";
 import { HttpError } from "../server";
 import type { Handlers } from "../server";
 
-type DefinitionKind = "node" | "recipe" | "project" | "knowledge" | "prompt" | "script" | "icon";
+type DefinitionKind = "node" | "workflow" | "project" | "knowledge" | "prompt" | "script" | "icon";
 type Inspection = Pick<DefinitionEntry, "value" | "errors"> & { warnings?: DefinitionError[] };
 const pendingDefinitions: WeakMap<Engine, Promise<unknown>> = new WeakMap();
 
@@ -46,7 +46,7 @@ function fileKind(directory: string, file: string): DefinitionKind | undefined {
   if (directory === "icons" && ext === ".svg" && Name.safeParse(basename(file, ext)).success) return "icon";
   if (ext !== ".json" || !Name.safeParse(basename(file, ext)).success) return;
   if (directory === "nodes") return "node";
-  if (directory === "recipes") return "recipe";
+  if (directory === "workflows") return "workflow";
 }
 
 function projectContext(engine: Engine, id: string) {
@@ -119,7 +119,7 @@ export function definitionOperations(engine: Engine) {
     const id: string | undefined = scope === "projects" ? subdir : undefined;
     const directory: string = (id ? projectSection : scope === "templates" ? subdir : scope) ?? "";
     const projectFile: boolean = !!id && parts.length === 2 && file === "project.json";
-    const definitionDirectory: boolean = directory === "nodes" || directory === "recipes";
+    const definitionDirectory: boolean = directory === "nodes" || directory === "workflows";
     const projectDirectory: boolean = !!id && (
       (definitionDirectory && parts.length === 3) ||
       (directory === "knowledge" && nested.length === 0)
@@ -139,7 +139,7 @@ export function definitionOperations(engine: Engine) {
     let catalog: Catalog | undefined = homeDirectory ? engine.catalog : undefined;
     if (id) {
       const ctx = projectContext(engine, id);
-      if (definitionDirectory && ctx.project.recipes !== undefined) throw new HttpError("bad_request", "Edit nodes and recipes in Templates.");
+      if (definitionDirectory && ctx.project.workflows !== undefined) throw new HttpError("bad_request", "Edit nodes and workflows in Templates.");
       if (definitionDirectory) catalog = ctx.db.catalog;
     }
     const projectDir: string | undefined = id ? resolve(engine.projectDir(id)) : undefined;
@@ -157,8 +157,8 @@ export function definitionOperations(engine: Engine) {
     }
     if (target.catalog) {
       const { catalog, kind, file } = target;
-      const stored: Node | Recipe | string | null = kind === "node" ? catalog.node(basename(file, ".json"))
-        : kind === "recipe" ? catalog.recipe(basename(file, ".json")) : kind === "icon" ? catalog.icon(file) : catalog.content(file);
+      const stored: Node | Workflow | string | null = kind === "node" ? catalog.node(basename(file, ".json"))
+        : kind === "workflow" ? catalog.workflow(basename(file, ".json")) : kind === "icon" ? catalog.icon(file) : catalog.content(file);
       return stored === null ? null : Buffer.from(typeof stored === "string" ? stored : JSON.stringify(stored, null, 2) + "\n");
     }
     await rejectSymlinks(target.root, target.absPath);
@@ -178,13 +178,13 @@ export function definitionOperations(engine: Engine) {
     } catch (e) {
       return { value: null, errors: [{ file: path, path: "", message: `invalid JSON: ${(e as Error).message}` }] };
     }
-    if (kind === "recipe") {
-      const result = Recipe.safeParse(value);
+    if (kind === "workflow") {
+      const result = Workflow.safeParse(value);
       if (!result.success) return { value, errors: zodErrors(path, result.error) };
       if (result.data.name !== basename(path, ".json")) errors.push({ file: path, path: "name", message: `name must match the file name ${basename(path, ".json")}` });
       if (id) {
         const ctx = projectContext(engine, id);
-        errors.push(...checkRecipe(result.data, ctx.defs.nodes, ctx.project.repo !== null).map((issue) => ({ file: path, ...issue })));
+        errors.push(...checkWorkflow(result.data, ctx.defs.nodes, ctx.project.repo !== null).map((issue) => ({ file: path, ...issue })));
       }
       return { value, errors };
     }
@@ -217,23 +217,23 @@ export function definitionOperations(engine: Engine) {
       return knowledgeInspection(path, content, names);
     }
     const inspected = inspect(path, kind, id, content);
-    if (kind !== "recipe" || id || inspected.errors.length) return inspected;
-    const recipe: Recipe = Recipe.parse(inspected.value);
+    if (kind !== "workflow" || id || inspected.errors.length) return inspected;
+    const workflow: Workflow = Workflow.parse(inspected.value);
     const { nodes } = await loadTemplates(home.templates, engine.catalog);
-    return { value: inspected.value, errors: checkRecipe(recipe, nodes, true).map((issue) => ({ file: path, ...issue })) };
+    return { value: inspected.value, errors: checkWorkflow(workflow, nodes, true).map((issue) => ({ file: path, ...issue })) };
   }
 
   function nodeTemplateUsers(name: string): string[] {
     const users: string[] = [];
-    for (const recipe of engine.catalog.names("recipes")) {
-      if (Object.values(engine.catalog.recipe(recipe)!.nodes).some(({ use }) => use === name)) users.push(`recipe ${recipe}`);
+    for (const workflow of engine.catalog.names("workflows")) {
+      if (Object.values(engine.catalog.workflow(workflow)!.nodes).some(({ use }) => use === name)) users.push(`workflow ${workflow}`);
     }
     for (const { ctx } of engine.projects.values()) {
-      if (ctx.project.recipes !== undefined) {
+      if (ctx.project.workflows !== undefined) {
         if (ctx.project.createRepo === name) users.push(`project ${ctx.id}`);
       } else {
-        for (const recipe of ctx.defs.recipes.values()) {
-          if (Object.values(recipe.nodes).some((step) => step.use === name)) users.push(`recipe ${recipe.name} in project ${ctx.id}`);
+        for (const workflow of ctx.defs.workflows.values()) {
+          if (Object.values(workflow.nodes).some((step) => step.use === name)) users.push(`workflow ${workflow.name} in project ${ctx.id}`);
         }
       }
     }
@@ -242,16 +242,16 @@ export function definitionOperations(engine: Engine) {
 
   const handlers = {
     listDefinitions: async ({ query: { dir } }) => {
-      const projectRecipes: RegExpExecArray | null = /^projects\/([^/]+)\/recipes$/.exec(dir);
-      if (projectRecipes) {
-        const ctx = projectContext(engine, projectRecipes[1]!);
-        if (ctx.project.recipes !== undefined) {
+      const projectWorkflows: RegExpExecArray | null = /^projects\/([^/]+)\/workflows$/.exec(dir);
+      if (projectWorkflows) {
+        const ctx = projectContext(engine, projectWorkflows[1]!);
+        if (ctx.project.workflows !== undefined) {
           const entries: DefinitionEntry[] = [];
-          for (const name of ctx.project.recipes) {
-            const path: string = `templates/recipes/${name}.json`;
+          for (const name of ctx.project.workflows) {
+            const path: string = `templates/workflows/${name}.json`;
             const bytes: Buffer | null = await definitionBytes(location(path, false));
             if (!bytes) continue;
-            entries.push({ path, sha256: sha256(bytes), ...inspect(path, "recipe", ctx.id, bytes.toString("utf8")) });
+            entries.push({ path, sha256: sha256(bytes), ...inspect(path, "workflow", ctx.id, bytes.toString("utf8")) });
           }
           return entries;
         }
@@ -261,7 +261,7 @@ export function definitionOperations(engine: Engine) {
       let files: string[];
       if (catalog) {
         if (directory === "icons") files = catalog.names("icons");
-        else if (directory === "recipes") files = catalog.names("recipes").map((name) => `${name}.json`);
+        else if (directory === "workflows") files = catalog.names("workflows").map((name) => `${name}.json`);
         else files = [...catalog.names("nodes").map((name) => `${name}.json`), ...catalog.names("node_content")];
       } else {
         await rejectSymlinks(target.root, target.absPath);
@@ -341,8 +341,8 @@ export function definitionOperations(engine: Engine) {
     deleteTemplate: ({ params: { path }, body: { baseSha256 } }) => mutate(() => engine.withConfiguration(async () => {
       const target: ReturnType<typeof location> = location(path, false);
       const { kind, file } = target;
-      if (!path.startsWith("templates/") || (kind !== "node" && kind !== "recipe")) {
-        throw new HttpError("bad_request", "Only node and recipe templates can be deleted here.");
+      if (!path.startsWith("templates/") || (kind !== "node" && kind !== "workflow")) {
+        throw new HttpError("bad_request", "Only node and workflow templates can be deleted here.");
       }
       const bytes: Buffer | null = await definitionBytes(target);
       if (!bytes) throw new NotFoundError(`definition ${path} not found`);
@@ -350,12 +350,12 @@ export function definitionOperations(engine: Engine) {
 
       const name: string = basename(file, ".json");
       if (kind === "node" && isForgeOperation(name)) throw new HttpError("bad_request", "This built-in node cannot be deleted.");
-      const projects: Project[] = [...engine.projects.values()].map(({ ctx }) => ctx.project).filter(({ recipes }) => recipes !== undefined);
+      const projects: Project[] = [...engine.projects.values()].map(({ ctx }) => ctx.project).filter(({ workflows }) => workflows !== undefined);
       const users: string[] = kind === "node" ? nodeTemplateUsers(name)
-        : projects.filter((project) => project.recipes?.includes(name)).map(({ id }) => `project ${id}`);
+        : projects.filter((project) => project.workflows?.includes(name)).map(({ id }) => `project ${id}`);
       if (users.length) throw new HttpError("conflict", `This template is used by ${users.join(", ")}.`);
 
-      engine.catalog.delete(kind === "node" ? "nodes" : "recipes", name);
+      engine.catalog.delete(kind === "node" ? "nodes" : "workflows", name);
       for (const { id } of projects) await engine.reloadProject(id);
       engine.definitionChanged(path, null);
       return { ok: true as const };
@@ -381,7 +381,7 @@ export function definitionOperations(engine: Engine) {
     const persist = async (data: Buffer): Promise<void> => {
       if (catalog) {
         if (kind === "node") catalog.saveNode(Node.parse(value));
-        else if (kind === "recipe") catalog.saveRecipe(Recipe.parse(value));
+        else if (kind === "workflow") catalog.saveWorkflow(Workflow.parse(value));
         else if (kind === "icon") catalog.saveIcon(file, content);
         else catalog.saveContent(file, content);
         return;
@@ -404,14 +404,14 @@ export function definitionOperations(engine: Engine) {
       const loaded = engine.project(id);
       const current: Project = loaded.ctx.project;
       const next: Project = Project.parse(value);
-      if (current.recipes !== undefined && next.recipes === undefined) throw new HttpError("bad_request", "Keep the list of selected recipe templates.");
-      const missing: string[] = (next.recipes ?? []).filter((name) => !loaded.ctx.defs.recipes.has(name));
+      if (current.workflows !== undefined && next.workflows === undefined) throw new HttpError("bad_request", "Keep the list of selected workflow templates.");
+      const missing: string[] = (next.workflows ?? []).filter((name) => !loaded.ctx.defs.workflows.has(name));
       if (missing.length > 0) {
         const templates = await loadTemplates(home.templates, engine.catalog);
         for (const name of missing) {
-          const recipe: Recipe | undefined = templates.recipes.get(name);
-          if (!recipe) throw new HttpError("bad_request", `recipe template ${name} not found`);
-          const issues = checkRecipe(recipe, templates.nodes, next.repo !== null);
+          const workflow: Workflow | undefined = templates.workflows.get(name);
+          if (!workflow) throw new HttpError("bad_request", `workflow template ${name} not found`);
+          const issues = checkWorkflow(workflow, templates.nodes, next.repo !== null);
           if (issues.length) throw new HttpError("bad_request", issues.map(({ message }) => message).join("\n"));
         }
       }
@@ -453,8 +453,8 @@ export function definitionOperations(engine: Engine) {
     }
     await persist(saved);
     if (id) await engine.reloadProject(id);
-    else if (kind === "node" || kind === "recipe" || kind === "prompt" || kind === "script") {
-      for (const [projectId, project] of engine.projects) if (project.ctx.project.recipes !== undefined) await engine.reloadProject(projectId);
+    else if (kind === "node" || kind === "workflow" || kind === "prompt" || kind === "script") {
+      for (const [projectId, project] of engine.projects) if (project.ctx.project.workflows !== undefined) await engine.reloadProject(projectId);
     }
     const hash: string = sha256((await definitionBytes(target))!);
     engine.definitionChanged(path, hash);
@@ -464,35 +464,35 @@ export function definitionOperations(engine: Engine) {
   async function instantiate({ kind, name, project: id }: InstantiateBody): Promise<RouteOutput<"instantiate"> & { errors: DefinitionError[] }> {
     const { project, db } = projectContext(engine, id);
     if (kind === "node" && name === "create-repo") throw new NotFoundError(`node template ${name} not found`);
-    if (project.recipes !== undefined) {
-      const path: string = `templates/recipes/${name}.json`;
-      if (kind === "node") return { created: [], kept: [], errors: [{ file: `templates/nodes/${name}.json`, path: "", message: "Add the node to a recipe in Templates." }] };
-      if (project.recipes.includes(name)) return { created: [], kept: [path], errors: [] };
+    if (project.workflows !== undefined) {
+      const path: string = `templates/workflows/${name}.json`;
+      if (kind === "node") return { created: [], kept: [], errors: [{ file: `templates/nodes/${name}.json`, path: "", message: "Add the node to a workflow in Templates." }] };
+      if (project.workflows.includes(name)) return { created: [], kept: [path], errors: [] };
       const templates = await loadTemplates(home.templates, engine.catalog);
-      const recipe: Recipe | undefined = templates.recipes.get(name);
-      const errors: DefinitionError[] = recipe
-        ? checkRecipe(recipe, templates.nodes, project.repo !== null).map((issue) => ({ file: path, ...issue }))
-        : [{ file: path, path: "name", message: `recipe template ${name} not found` }];
+      const workflow: Workflow | undefined = templates.workflows.get(name);
+      const errors: DefinitionError[] = workflow
+        ? checkWorkflow(workflow, templates.nodes, project.repo !== null).map((issue) => ({ file: path, ...issue }))
+        : [{ file: path, path: "name", message: `workflow template ${name} not found` }];
       if (errors.length > 0) return { created: [], kept: [], errors };
       const projectPath: string = `projects/${id}/project.json`;
       const target = location(projectPath, false);
       const before: Buffer | null = await definitionBytes(target);
       if (!before) throw new NotFoundError(`project ${id} not found`);
-      const updated: Project = { ...Project.parse(JSON.parse(before.toString("utf8"))), recipes: [...project.recipes, name] };
+      const updated: Project = { ...Project.parse(JSON.parse(before.toString("utf8"))), workflows: [...project.workflows, name] };
       await save(projectPath, JSON.stringify(updated, null, 2) + "\n", sha256(before));
       return { created: [path], kept: [], errors: [] };
     }
-    const recipe: Recipe | null = kind === "recipe" ? engine.catalog.recipe(name) : null;
+    const workflow: Workflow | null = kind === "workflow" ? engine.catalog.workflow(name) : null;
     const errors: DefinitionError[] = [];
-    if (kind === "recipe" && !recipe) {
-      return { created: [], kept: [], errors: [{ file: `templates/recipes/${name}.json`, path: "", message: `recipe template ${name} not found` }] };
+    if (kind === "workflow" && !workflow) {
+      return { created: [], kept: [], errors: [{ file: `templates/workflows/${name}.json`, path: "", message: `workflow template ${name} not found` }] };
     }
     const created: string[] = [];
     const kept: string[] = [];
     const nodes: Map<string, Node> = new Map();
     const additions: Node[] = [];
     const contents: Map<string, string> = new Map();
-    const names: Set<string> = new Set(recipe ? Object.values(recipe.nodes).map(({ use }) => use) : [name]);
+    const names: Set<string> = new Set(workflow ? Object.values(workflow.nodes).map(({ use }) => use) : [name]);
     for (const use of names) {
       const existing: Node | null = db.catalog.node(use);
       const file: string = `projects/${id}/nodes/${use}.json`;
@@ -514,9 +514,9 @@ export function definitionOperations(engine: Engine) {
       additions.push(node);
       created.push(file);
     }
-    const recipePath: string = `projects/${id}/recipes/${name}.json`;
-    const existingRecipe: boolean = recipe !== null && db.catalog.recipe(name) !== null;
-    if (recipe && !existingRecipe) errors.push(...checkRecipe(recipe, nodes, project.repo !== null).map((issue) => ({ file: recipePath, ...issue })));
+    const workflowPath: string = `projects/${id}/workflows/${name}.json`;
+    const existingWorkflow: boolean = workflow !== null && db.catalog.workflow(name) !== null;
+    if (workflow && !existingWorkflow) errors.push(...checkWorkflow(workflow, nodes, project.repo !== null).map((issue) => ({ file: workflowPath, ...issue })));
     if (errors.length) return { created: [], kept, errors };
     db.db.transaction(() => {
       for (const [key, body] of contents) {
@@ -525,11 +525,11 @@ export function definitionOperations(engine: Engine) {
         created.push(`projects/${id}/nodes/${key}`);
       }
       for (const node of additions) db.catalog.saveNode(node);
-      if (recipe) {
-        if (existingRecipe) kept.push(recipePath);
+      if (workflow) {
+        if (existingWorkflow) kept.push(workflowPath);
         else {
-          db.catalog.saveRecipe(recipe);
-          created.push(recipePath);
+          db.catalog.saveWorkflow(workflow);
+          created.push(workflowPath);
         }
       }
     })();

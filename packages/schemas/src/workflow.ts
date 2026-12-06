@@ -5,9 +5,9 @@ import { AgentSession } from "./node";
 import { templateTitle } from "./template-title";
 
 const NodeId = z.string().regex(/^[a-z][a-z0-9-]*$/);
-export const recipeStart = "@start";
+export const workflowStart = "@start";
 
-const RecipeStep = z
+const WorkflowStep = z
   .object({
     use: Name,
     params: JsonSchemaObject.optional(),
@@ -24,8 +24,8 @@ const RecipeStep = z
     agentSession: AgentSession.optional(),
   })
   .strict();
-export const RecipeNode = RecipeStep;
-export type RecipeNode = z.infer<typeof RecipeNode>;
+export const WorkflowNode = WorkflowStep;
+export type WorkflowNode = z.infer<typeof WorkflowNode>;
 
 export const Edge = z
   .object({
@@ -37,38 +37,38 @@ export const Edge = z
   .strict();
 export type Edge = z.infer<typeof Edge>;
 
-export const RecipeEndResult = z.enum(["succeeded", "failed", "not_delivered"]);
-export type RecipeEndResult = z.infer<typeof RecipeEndResult>;
+export const WorkflowEndResult = z.enum(["succeeded", "failed", "not_delivered"]);
+export type WorkflowEndResult = z.infer<typeof WorkflowEndResult>;
 
-export const RecipeEnd = z.object({
+export const WorkflowEnd = z.object({
   from: NodeId,
   on: Outcome,
-  result: RecipeEndResult,
+  result: WorkflowEndResult,
 }).strict();
-export type RecipeEnd = z.infer<typeof RecipeEnd>;
+export type WorkflowEnd = z.infer<typeof WorkflowEnd>;
 
-const RecipeDefinition = z
+const WorkflowDefinition = z
   .object({
     name: DefinitionName,
     title: DefinitionTitle.optional(),
     description: z.string().min(1),
     icon: Name.optional(),
     start: NodeId.optional(),
-    ends: z.array(RecipeEnd).optional(),
-    layout: z.record(z.union([NodeId, z.literal(recipeStart), z.literal("@end")]), z.object({ x: z.number(), y: z.number() }).strict()).optional(),
-    nodes: z.record(NodeId, RecipeNode).default({}),
+    ends: z.array(WorkflowEnd).optional(),
+    layout: z.record(z.union([NodeId, z.literal(workflowStart), z.literal("@end")]), z.object({ x: z.number(), y: z.number() }).strict()).optional(),
+    nodes: z.record(NodeId, WorkflowNode).default({}),
     edges: z.array(Edge).default([]),
   })
   .strict()
   .superRefine((r, ctx) => {
     const ids = new Set(Object.keys(r.nodes));
     const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
-    const title = (id: string): string => id === recipeStart ? "Start" : templateTitle(r.nodes[id]?.use ?? id);
+    const title = (id: string): string => id === workflowStart ? "Start" : templateTitle(r.nodes[id]?.use ?? id);
     const outcome = (name: string): string => templateTitle(name.replaceAll("_", "-"));
     if (ids.size === 0) {
-      if (r.start !== undefined) issue(["start"], "Connect Start directly to End when the recipe has no steps.");
-      if (r.edges.length > 0) issue(["edges"], "Remove the connections to steps that are no longer in the recipe.");
-      if (r.ends?.length) issue(["ends"], "A recipe with no steps goes directly from Start to End.");
+      if (r.start !== undefined) issue(["start"], "Connect Start directly to End when the workflow has no steps.");
+      if (r.edges.length > 0) issue(["edges"], "Remove the connections to steps that are no longer in the workflow.");
+      if (r.ends?.length) issue(["ends"], "A workflow with no steps goes directly from Start to End.");
       return;
     }
     if (r.start === undefined) issue(["start"], "Connect Start to the first step.");
@@ -95,6 +95,6 @@ const RecipeDefinition = z
       if (n.agent && n.agent.tier !== undefined && n.agent.profiles !== undefined) issue(["nodes", id, "agent"], `Choose a tier or specific profiles for ${title(id)}.`);
     }
   });
-export const Recipe = RecipeDefinition;
-export type Recipe = z.infer<typeof Recipe>;
-export type RecipeInput = z.input<typeof RecipeDefinition>;
+export const Workflow = WorkflowDefinition;
+export type Workflow = z.infer<typeof Workflow>;
+export type WorkflowInput = z.input<typeof WorkflowDefinition>;

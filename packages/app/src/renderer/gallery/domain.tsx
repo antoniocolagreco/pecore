@@ -18,8 +18,8 @@ import { NodeCard } from "../ds/node-card";
 import { NodeRunDetail } from "../ds/node-run-detail";
 import { NodeTestPanel } from "../ds/node-test";
 import { ExportFindings, ImportSelectionFields, ProjectSecurityReview } from "../ds/project-share";
-import { RecipePalette } from "../components/RecipePalette";
-import type { PaletteNode } from "../ds/recipe-palette";
+import { WorkflowPalette } from "../components/WorkflowPalette";
+import type { PaletteNode } from "../ds/workflow-palette";
 import { Text } from "../ds/text";
 import { Example, Section } from "./foundations";
 import g from "./gallery.module.css";
@@ -174,7 +174,7 @@ export function Domain() {
       </div>
       <div className={g.wide}>
         <Example caption="Workflow palette">
-          <RecipePalette nodes={paletteNodes} disabled={false} loading={false} onAdd={() => undefined} />
+          <WorkflowPalette nodes={paletteNodes} disabled={false} loading={false} onAdd={() => undefined} />
         </Example>
       </div>
       <div className={g.wide}>

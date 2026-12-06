@@ -47,13 +47,13 @@ async function copyEntry(from: string, to: string, name: string, directory: bool
 }
 
 async function copyTemplates(ctx: Pick<ProjectContext, "project" | "defs">, dir: string): Promise<void> {
-  const nodes: Set<string> = new Set(ctx.project.recipes === undefined ? ctx.defs.nodes.keys() : []);
+  const nodes: Set<string> = new Set(ctx.project.workflows === undefined ? ctx.defs.nodes.keys() : []);
   nodes.delete("create-repo");
-  for (const name of ctx.project.recipes ?? ctx.defs.recipes.keys()) {
-    const recipe = ctx.defs.recipes.get(name);
-    if (!recipe) throw new ShareConflict(`recipe template ${name} not found`);
-    await writeFile(join(dir, "recipes", `${name}.json`), JSON.stringify(recipe, null, 2) + "\n");
-    for (const { use } of Object.values(recipe.nodes)) nodes.add(use);
+  for (const name of ctx.project.workflows ?? ctx.defs.workflows.keys()) {
+    const workflow = ctx.defs.workflows.get(name);
+    if (!workflow) throw new ShareConflict(`workflow template ${name} not found`);
+    await writeFile(join(dir, "workflows", `${name}.json`), JSON.stringify(workflow, null, 2) + "\n");
+    for (const { use } of Object.values(workflow.nodes)) nodes.add(use);
   }
   if (ctx.project.createRepo && ctx.project.createRepo !== "create-repo") nodes.add(ctx.project.createRepo);
   const bodies: Set<string> = new Set();
@@ -81,7 +81,7 @@ export async function exportProject(ctx: ProjectContext, input: ExportProjectBod
     const before: number = history ? revision() : 0;
     await writeFile(join(dir, "project.json"), JSON.stringify(snapshot.project, null, 2) + "\n");
     await copyEntry(ctx.dir, dir, "knowledge", true);
-    for (const name of ["nodes", "recipes"]) await mkdir(join(dir, name));
+    for (const name of ["nodes", "workflows"]) await mkdir(join(dir, name));
     await copyTemplates(snapshot, dir);
     if (history) {
       assertIdle(ctx);

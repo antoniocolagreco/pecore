@@ -25,7 +25,7 @@ type LoadedProject = Awaited<ReturnType<typeof loadProject>> & { project: Projec
 
 function allowedEntry(name: string, directory: boolean): boolean {
   const [root, ...parts]: string[] = name.split("/");
-  if ((root === "nodes" || root === "recipes") && parts.length > 1 && name.endsWith(".json")) return false;
+  if ((root === "nodes" || root === "workflows") && parts.length > 1 && name.endsWith(".json")) return false;
   if (definitionDirs.includes(root!)) return parts.length > 0 || directory;
   return ["manifest.json", "project.json", "pecore.db"].includes(root!) && parts.length === 0 && !directory;
 }
@@ -268,7 +268,7 @@ export async function beginImport(home: string, input: ImportProjectBody, option
     ]);
     if (Object.keys(mapped).length > 0) project.credentials = mapped;
     else delete project.credentials;
-    project.recipes ??= [...loaded.recipes.keys()];
+    project.workflows ??= [...loaded.workflows.keys()];
     project.id = id;
     project.createRepo = null;
     project.folder = null;
@@ -287,7 +287,7 @@ export async function beginImport(home: string, input: ImportProjectBody, option
     await writeCreation(original, 3);
     checkId(dest, id, options.knownProject);
     const differences: string[] = await importCatalog(options.catalog, loaded);
-    for (const name of ["nodes", "recipes"]) await rm(join(original, name), { recursive: true, force: true });
+    for (const name of ["nodes", "workflows"]) await rm(join(original, name), { recursive: true, force: true });
     renameSync(original, dest);
     return { state: "imported", id, ...(differences.length ? { differences } : {}) };
   }, digest === undefined ? "archive" : "local");

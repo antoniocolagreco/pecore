@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { monotonicFactory } from "ulid";
 import type { Usage } from "@pecore/agents";
 import type { AgentSession, AgentNode, Artifact, ArtifactType, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, Review, ReviewDraft, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
-import { artifactContentProblem, artifactTypes, CodeReviewArtifact, accountEnabled, defaultAgentId, hasCommandAccount, isDeliveryNode, isHumanNode, nodeChangesFiles, PullRequestArtifact, PullRequestState, Recipe, ShaArtifact } from "@pecore/schemas";
+import { artifactContentProblem, artifactTypes, CodeReviewArtifact, accountEnabled, defaultAgentId, hasCommandAccount, isDeliveryNode, isHumanNode, nodeChangesFiles, PullRequestArtifact, PullRequestState, Workflow, ShaArtifact } from "@pecore/schemas";
 import type { AgentServices } from "../accounts/agents";
 import { knowledgeClosure } from "../definitions/knowledge";
 import type { Definitions } from "../definitions/load";
@@ -59,7 +59,7 @@ export type JobRow = {
   ticket_id: string | null;
   id: string;
   title: string;
-  recipe: string;
+  workflow: string;
   state: JobState;
   waiting_reason: string | null;
   failure_reason: string | null;
@@ -181,12 +181,12 @@ export class JobExecutor {
 
   constructor(readonly ctx: ProjectContext) {
     this.services = new JobServices(ctx.dir, () => ctx.project.services, () => ctx.settings.servicesRuntime);
-    const requests = ctx.db.db.prepare("SELECT id, job_id FROM human_queue WHERE kind IN ('engine-node', 'recipe-change', 'services', 'import') AND state = 'open'").all() as { id: string; job_id: string | null }[];
+    const requests = ctx.db.db.prepare("SELECT id, job_id FROM human_queue WHERE kind IN ('engine-node', 'workflow-change', 'services', 'import') AND state = 'open'").all() as { id: string; job_id: string | null }[];
     const runs = ctx.db.db.prepare("SELECT id, job_id FROM node_runs WHERE state = 'waiting' AND waiting_reason = 'confirmation'").all() as { id: string; job_id: string }[];
     const jobs = ctx.db.db.prepare("SELECT id FROM jobs WHERE state = 'waiting' AND waiting_reason = 'confirmation'").all() as { id: string }[];
     const queued = ctx.db.db.prepare(`SELECT j.id FROM jobs j WHERE j.state = 'queued' AND (
-      EXISTS (SELECT 1 FROM events e LEFT JOIN human_queue q ON q.id = json_extract(e.payload, '$.recipeConfirmationId')
-        WHERE e.job_id = j.id AND e.type = 'job.created' AND json_type(e.payload, '$.recipeConfirmationId') = 'text'
+      EXISTS (SELECT 1 FROM events e LEFT JOIN human_queue q ON q.id = json_extract(e.payload, '$.workflowConfirmationId')
+        WHERE e.job_id = j.id AND e.type = 'job.created' AND json_type(e.payload, '$.workflowConfirmationId') = 'text'
         AND (q.id IS NULL OR q.state <> 'resolved' OR q.choice IS NOT 'confirm')) OR
       EXISTS (SELECT 1 FROM human_queue WHERE kind = 'import' AND state = 'open')
     )`).all() as { id: string }[];
@@ -255,12 +255,12 @@ export class JobExecutor {
     }
   }
 
-  recipe(job: JobRow): Recipe {
-    return JSON.parse(job.recipe) as Recipe;
+  workflow(job: JobRow): Workflow {
+    return JSON.parse(job.workflow) as Workflow;
   }
 
-  private nodeFor(recipe: Recipe, id: string, nodes: Map<string, Node>): Node {
-    const r = recipe.nodes[id]!;
+  private nodeFor(workflow: Workflow, id: string, nodes: Map<string, Node>): Node {
+    const r = workflow.nodes[id]!;
     const def = nodes.get(r.use);
     if (!def) throw new Error(`node instance ${r.use} not found`);
     return def;
@@ -311,9 +311,9 @@ export class JobExecutor {
   private canonicalReviewArtifact(jobId: string, artifact: Artifact): boolean {
     const run = this.runs(jobId).find((candidate) => runDirName(candidate.id) === artifact.run);
     if (!run) return false;
-    const recipe = this.recipe(this.job(jobId));
-    if (!Object.hasOwn(recipe.nodes, run.node)) return false;
-    const node = this.nodeFor(recipe, run.node, jobNodes(jobDefinitions(this.ctx.db, jobId), this.ctx.defs.nodes));
+    const workflow = this.workflow(this.job(jobId));
+    if (!Object.hasOwn(workflow.nodes, run.node)) return false;
+    const node = this.nodeFor(workflow, run.node, jobNodes(jobDefinitions(this.ctx.db, jobId), this.ctx.defs.nodes));
     if (isHumanNode(node) && node.interface === "code-review") return true;
     if (!("outputs" in node)) return false;
     const outputs: string[] = Object.values(node.outputs);
@@ -356,14 +356,14 @@ export class JobExecutor {
 
   private humanApprovalForTree(jobId: string, filesHash: string): { artifact: Artifact; review: Review } | undefined {
     const events = this.ctx.db.events(jobId);
-    const recipe = this.recipe(this.job(jobId));
+    const workflow = this.workflow(this.job(jobId));
     const nodes: Map<string, Node> = jobNodes(jobDefinitions(this.ctx.db, jobId), this.ctx.defs.nodes);
     for (let index = events.length - 1; index >= 0; index--) {
       const event = events[index]!;
       if (event.type !== "node_run.completed" || event.payload.filesHashAfter !== filesHash || event.payload.outcome !== "approved") continue;
       const nodeId: string = nodeOfRun(event.payload.nodeRunId);
-      if (!Object.hasOwn(recipe.nodes, nodeId)) continue;
-      const node = this.nodeFor(recipe, nodeId, nodes);
+      if (!Object.hasOwn(workflow.nodes, nodeId)) continue;
+      const node = this.nodeFor(workflow, nodeId, nodes);
       if (!isHumanNode(node) || node.interface !== "code-review") continue;
       const artifact: Artifact | undefined = event.payload.artifacts.find(({ type }) => type === "code_review");
       if (!artifact) continue;
@@ -404,13 +404,13 @@ export class JobExecutor {
         this.setState(jobId, "paused", "user");
         return;
       }
-      const recipe = this.recipe(job);
+      const workflow = this.workflow(job);
       const definitions: JobDefinitions | null = jobDefinitions(this.ctx.db, jobId);
       const nodes: Map<string, Node> = jobNodes(definitions, this.ctx.defs.nodes);
       const runs = this.runs(jobId);
       const open = runs.find((r) => r.state === "pending" || r.state === "waiting" || r.state === "running");
       if (open) {
-        const done = await this.runNode(job, recipe, open, nodes, definitions);
+        const done = await this.runNode(job, workflow, open, nodes, definitions);
         if (!done) {
           const current = this.job(jobId);
           if (current.completion_pending === 1) await this.finalizeCompletion(current);
@@ -423,7 +423,7 @@ export class JobExecutor {
         return;
       }
       const history: RunRecord[] = this.history(jobId);
-      const d = nextStep(recipe, history, this.allowances(jobId));
+      const d = nextStep(workflow, history, this.allowances(jobId));
       if (d.kind === "end") {
         await this.finish(job, d.state, d.reason);
         return;
@@ -458,7 +458,7 @@ export class JobExecutor {
     if (job.id !== setupJobId && this.ctx.held?.()) return false;
     const definitions: JobDefinitions | null = jobDefinitions(this.ctx.db, job.id);
     const nodes: Map<string, Node> = jobNodes(definitions, this.ctx.defs.nodes);
-    for (const use of new Set(Object.values(this.recipe(job).nodes).map((step) => step.use))) {
+    for (const use of new Set(Object.values(this.workflow(job).nodes).map((step) => step.use))) {
       const node: Node | undefined = nodes.get(use);
       if (!hasCommandAccount(node)) continue;
       try {
@@ -672,7 +672,7 @@ export class JobExecutor {
       definition = await repositoryDefinition(this.ctx, custom, repositoryAccount(this.ctx, custom), this.ctx.defs.sidecars);
     }
     const node = definition.definition;
-    const recipe = Recipe.parse({
+    const workflow = Workflow.parse({
       name: setupJobId,
       description: "Create the remote repository",
       start: "create",
@@ -682,9 +682,9 @@ export class JobExecutor {
     const baseBranch = this.ctx.project.baseBranch;
     const base = await branchHead(join(this.ctx.dir, "repo.git"), baseBranch);
     if (!base) throw new Error(`branch ${baseBranch} not found`);
-    const request = jobRequest({ key: setupJobId, title: "Create the remote repository", request: "Create the remote repository.", recipe: setupJobId, baseBranch });
-    const definitions: JobDefinitions = { recipeHash: definitionHash(recipe), nodes: { [createRepo]: definition } };
-    this.ctx.db.append([{ jobId: setupJobId, type: "job.created", payload: { title: request.title, recipe, definitions, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch, base, target: baseBranch, branch: jobBranch(setupJobId) } }]);
+    const request = jobRequest({ key: setupJobId, title: "Create the remote repository", request: "Create the remote repository.", workflow: setupJobId, baseBranch });
+    const definitions: JobDefinitions = { workflowHash: definitionHash(workflow), nodes: { [createRepo]: definition } };
+    this.ctx.db.append([{ jobId: setupJobId, type: "job.created", payload: { title: request.title, workflow, definitions, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch, base, target: baseBranch, branch: jobBranch(setupJobId) } }]);
     this.ctx.changed(setupJobId);
     void this.tick(setupJobId);
   }
@@ -934,7 +934,7 @@ export class JobExecutor {
     await this.finalizeCompletion(this.job(job.id));
   }
   private async readPullRequestState(job: JobRow): Promise<PullRequestState | null> {
-    if (deliveryStepId(this.recipe(job)) === null) return null;
+    if (deliveryStepId(this.workflow(job)) === null) return null;
     const forge: ForgeDefaults = await loadForgeDefaults(this.ctx.templates, this.deliveryAccount().forge);
     if (forge.pullRequestCheck === null) return null;
     const r = await this.runForgeScript(job, forge.pullRequestCheck);
@@ -974,7 +974,7 @@ export class JobExecutor {
   }
 
   private recordPullRequestState(job: JobRow, state: PullRequestState): void {
-    const stepId: string = deliveryStepId(this.recipe(job)) ?? "delivery";
+    const stepId: string = deliveryStepId(this.workflow(job)) ?? "delivery";
     const artifact: Artifact = this.ctx.db.saveArtifact(
       job.id, `${job.id}/${stepId}#state`, "pull-request-state.json", "pull_request_state", JSON.stringify(state), null,
     );
@@ -989,7 +989,7 @@ export class JobExecutor {
   }
 
   private async mergedBranch(parent: JobRow): Promise<string | null> {
-    const stepId: string | null = deliveryStepId(this.recipe(parent));
+    const stepId: string | null = deliveryStepId(this.workflow(parent));
     if (stepId === null) return this.mergedCommandDelivery(parent);
     const account: ForgeAccount = this.deliveryAccount();
     const forge: ForgeDefaults = await loadForgeDefaults(this.ctx.templates, account.forge);
@@ -1012,18 +1012,18 @@ export class JobExecutor {
   }
 
   private async mergedCommandDelivery(parent: JobRow): Promise<string | null> {
-    const recipe: Recipe = this.recipe(parent);
+    const workflow: Workflow = this.workflow(parent);
     const definitions: JobDefinitions | null = jobDefinitions(this.ctx.db, parent.id);
     const nodes: Map<string, Node> = jobNodes(definitions, this.ctx.defs.nodes);
     const delivered = this.ctx.db.events(parent.id).findLast((event) => {
       if (event.type !== "node_run.completed" || (event.payload.outcome !== "success" && !event.payload.artifacts.some(({ type }) => type === "pull_request"))) return false;
       const id = nodeOfRun(event.payload.nodeRunId);
-      const node = recipe.nodes[id] && this.nodeFor(recipe, id, nodes);
+      const node = workflow.nodes[id] && this.nodeFor(workflow, id, nodes);
       return hasCommandAccount(node) && node.mergedCheck !== undefined;
     });
     if (!delivered || delivered.type !== "node_run.completed") return null;
     const nodeId: string = nodeOfRun(delivered.payload.nodeRunId);
-    const node = this.nodeFor(recipe, nodeId, nodes);
+    const node = this.nodeFor(workflow, nodeId, nodes);
     if (!hasCommandAccount(node) || !node.mergedCheck) return null;
     const pullRequest = latestPullRequest(this.ctx.db, jobArtifacts(this.ctx.db.events(parent.id)), nodeId);
     const env: Record<string, string> = await repositoryEnv(this.ctx, repositoryAccount(this.ctx, node));
@@ -1031,7 +1031,7 @@ export class JobExecutor {
       node,
       nodeDir: this.ctx.defs.nodeDir,
       sidecars: definitions?.nodes[node.name]?.sidecars ?? this.ctx.defs.sidecars,
-      params: paramsWithDefaults(node.params, recipe.nodes[nodeId]?.params),
+      params: paramsWithDefaults(node.params, workflow.nodes[nodeId]?.params),
       context: this.placeholderContext(parent),
       inputs: pullRequest ? [{ type: "pull_request", content: JSON.stringify(pullRequest) }] : [],
       extraEnv: env,
@@ -1104,10 +1104,10 @@ export class JobExecutor {
     return row ? { subject: JSON.parse(row.subject) as QuestionSubject, answer: row.note } : null;
   }
 
-  private async runNode(job: JobRow, recipe: Recipe, run: NodeRunRow, nodes: Map<string, Node>, definitions: JobDefinitions | null): Promise<boolean> {
-    const node = this.nodeFor(recipe, run.node, nodes);
+  private async runNode(job: JobRow, workflow: Workflow, run: NodeRunRow, nodes: Map<string, Node>, definitions: JobDefinitions | null): Promise<boolean> {
+    const node = this.nodeFor(workflow, run.node, nodes);
     const sidecars: Readonly<Record<string, string>> | undefined = definitions?.nodes[node.name]?.sidecars ?? this.ctx.defs.sidecars;
-    const recipeNode = recipe.nodes[run.node]!;
+    const workflowNode = workflow.nodes[run.node]!;
     const wd = workdirOf(this.ctx.dir, job.id);
     const runDir = runDirName(run.id);
     const wait = "wait" in node ? node.wait : undefined;
@@ -1165,7 +1165,7 @@ export class JobExecutor {
     }
 
     if (isHumanNode(node)) {
-      const { question } = paramsWithDefaults(node.params, recipeNode.params);
+      const { question } = paramsWithDefaults(node.params, workflowNode.params);
       const request = storedJobRequest(job);
       const latest = node.interface === "code-review" ? this.latestCodeReview(job.id) : undefined;
       const current = node.interface === "code-review" ? this.latestReviewForTree(job.id, before) : undefined;
@@ -1182,7 +1182,7 @@ export class JobExecutor {
         }
         diff = reviewed.artifact ?? undefined;
       }
-      const read: Artifact[] = this.readArtifacts(job.id, recipeNode.reads).map(({ artifact }) => artifact);
+      const read: Artifact[] = this.readArtifacts(job.id, workflowNode.reads).map(({ artifact }) => artifact);
       const show: Artifact[] = humanArtifacts(node, diff, read, current?.artifact);
       const item = humanItem(run.id, run.node, node, show, before, question, { title: request.title, request: request.request }, latest !== undefined && current === undefined);
       this.waitForHuman(job, run, item, `${run.node} waits for your ${node.interface === "decision" ? "decision" : "review"}`);
@@ -1206,8 +1206,8 @@ export class JobExecutor {
     }
     let profile: AgentProfile | null = null;
     let pools: string[] = ["jobs"];
-    const agentId: string = recipeNode.agentId ?? defaultAgentId;
-    const agentSession: AgentSession | undefined = node.kind === "agent" ? recipeNode.agentSession ?? node.agentSession : undefined;
+    const agentId: string = workflowNode.agentId ?? defaultAgentId;
+    const agentSession: AgentSession | undefined = node.kind === "agent" ? workflowNode.agentSession ?? node.agentSession : undefined;
     if (node.kind === "agent") {
       const agents = this.ctx.agents;
       const card: NodeAgent | undefined = this.ctx.agentCard(agentId);
@@ -1284,7 +1284,7 @@ export class JobExecutor {
           },
         ]);
         const context = this.placeholderContext(this.job(job.id));
-        const read: JobArtifact[] = this.readArtifacts(job.id, recipeNode.reads);
+        const read: JobArtifact[] = this.readArtifacts(job.id, workflowNode.reads);
         const agentRead: JobArtifact[] = node.kind === "agent" ? this.builderReviewInput(job.id, node, read) : read;
         const commandInputs: CommandInput[] = !("inputs" in node) ? [] : [...node.inputs, ...node.optionalInputs].flatMap((type) => {
           const found: JobArtifact | undefined = read.find(({ artifact }) => artifact.type === type);
@@ -1340,7 +1340,7 @@ export class JobExecutor {
                 outputs: outcomeOutputs(node),
                 nodeDir: this.ctx.defs.nodeDir,
                 sidecars,
-                params: paramsWithDefaults(node.params, recipeNode.params),
+                params: paramsWithDefaults(node.params, workflowNode.params),
                 workdir: wd,
                 context,
                 inputs: commandInputs,
@@ -1350,7 +1350,7 @@ export class JobExecutor {
                 stopping: () => this.stopRequested.has(job.id) || this.closing,
                 effect: effectRecorder(this.ctx.db, job.id, run.id, run.node),
               })
-            : await this.agentAttempt(job, run, node, recipeNode, profile!, attemptId, { id: agentId, session: agentSession! }, { wd, context, inputs: agentInputs, onStart, env: servicesEnv, continuation: resumed, sidecars, knowledge: definitions?.knowledgeByStep, deadline });
+            : await this.agentAttempt(job, run, node, workflowNode, profile!, attemptId, { id: agentId, session: agentSession! }, { wd, context, inputs: agentInputs, onStart, env: servicesEnv, continuation: resumed, sidecars, knowledge: definitions?.knowledgeByStep, deadline });
         this.running.delete(job.id);
         if (result.log) this.ctx.db.logs.write(attemptId, { dir: "cmd", text: result.log, at: Date.now() });
         if (this.closing) return false;
@@ -1389,7 +1389,7 @@ export class JobExecutor {
               updateBranches: this.ctx.project.updateBranches,
               workdir: wd,
               context,
-              params: paramsWithDefaults(node.params, recipeNode.params),
+              params: paramsWithDefaults(node.params, workflowNode.params),
               inputs: deliveryInputs(pullRequest),
               extraEnv: { ...servicesEnv, ...toolEnv },
               deadline: deliveryDeadline,
@@ -1709,7 +1709,7 @@ export class JobExecutor {
     job: JobRow,
     run: NodeRunRow,
     node: AgentNode,
-    recipeNode: Recipe["nodes"][string],
+    workflowNode: Workflow["nodes"][string],
     profile: AgentProfile,
     attemptId: string,
     agent: { id: string; session: AgentSession },
@@ -1744,7 +1744,7 @@ export class JobExecutor {
       node,
       nodeDir: this.ctx.defs.nodeDir,
       sidecars: x.sidecars,
-      params: paramsWithDefaults(node.params, recipeNode.params),
+      params: paramsWithDefaults(node.params, workflowNode.params),
       workdir: x.wd,
       context: x.context,
       inputs: x.inputs,
@@ -1852,8 +1852,8 @@ export class JobExecutor {
       }
       if (item.kind !== "human-node") return;
       const subject = JSON.parse(item.subject) as { nodeRunId: string; node: string; filesHash: string | null };
-      const recipe = this.recipe(job);
-      const node = this.nodeFor(recipe, subject.node, jobNodes(jobDefinitions(this.ctx.db, jobId), this.ctx.defs.nodes));
+      const workflow = this.workflow(job);
+      const node = this.nodeFor(workflow, subject.node, jobNodes(jobDefinitions(this.ctx.db, jobId), this.ctx.defs.nodes));
       if (!isHumanNode(node)) return;
       const pending: boolean = this.runs(jobId).some((run) => run.id === subject.nodeRunId && run.state === "waiting" && run.queue_item_id === itemId);
       if (!pending) throw new Error("the item changed or was resolved");

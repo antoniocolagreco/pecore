@@ -10,12 +10,12 @@ import { ProjectDb } from "./project-db";
 
 const job = "01JOB";
 
-const request = jobRequest({ key: job, title: "Fix login", request: "Fix login", recipe: "empty" });
+const request = jobRequest({ key: job, title: "Fix login", request: "Fix login", workflow: "empty" });
 
 const created = {
   jobId: job,
   type: "job.created" as const,
-  payload: { title: "Fix login", recipe: { name: "empty" }, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${job}` },
+  payload: { title: "Fix login", workflow: { name: "empty" }, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${job}` },
 };
 
 describe("pecore.db", () => {
@@ -24,14 +24,14 @@ describe("pecore.db", () => {
     const db = new ProjectDb(path);
     expect(db.db.pragma("journal_mode", { simple: true })).toBe("wal");
     expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_nodes') WHERE name IN ('repository_account', 'repository_script', 'tracker_provider', 'tracker_script', 'tracker_account', 'runs_as', 'clean_checkout')").all()).toEqual([]);
-    expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_recipes') WHERE name LIKE 'ci%'").all()).toEqual([]);
+    expect(db.db.prepare("SELECT name FROM pragma_table_info('catalog_workflows') WHERE name LIKE 'ci%'").all()).toEqual([]);
     expect(() => db.db.exec("INSERT INTO catalog_nodes (name, description, kind, shipped) VALUES ('tracker-node', 'Old tracker', 'tracker', 0)")).toThrow(/CHECK constraint failed/);
     expect(db.db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'catalog_node_waits'").get()).toEqual({ name: "catalog_node_waits" });
     const tables = db.db.prepare<[], string>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'catalog_%' ORDER BY name").pluck().all();
     expect(tables).toEqual([
       "artifacts", "attempt_logs", "attempts", "events", "human_queue", "jobs", "node_runs",
-      "project_creation", "project_credentials", "project_definition", "project_knowledge_reads", "project_knowledge_recipes",
-      "project_knowledge_steps", "project_recipes", "project_variables", "tickets_seen",
+      "project_creation", "project_credentials", "project_definition", "project_knowledge_reads", "project_knowledge_steps",
+      "project_knowledge_workflows", "project_variables", "project_workflows", "tickets_seen",
     ]);
     db.close();
     const again = new ProjectDb(path);

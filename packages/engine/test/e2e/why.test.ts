@@ -4,14 +4,14 @@ import { jobRequest, jobRequestHash } from "../../src/jobs/request";
 import type { NewEvent } from "../../src/store/project-db";
 import { apiProject } from "../api-project";
 
-const recipe = { name: "reviewed", start: "write", nodes: {}, edges: [] };
+const workflow = { name: "reviewed", start: "write", nodes: {}, edges: [] };
 
 function job(id: string, extra: Partial<{ parentJobId: string }> = {}): NewEvent {
-  const request = jobRequest({ key: id, title: `Job ${id}`, request: `Job ${id}`, recipe: recipe.name });
+  const request = jobRequest({ key: id, title: `Job ${id}`, request: `Job ${id}`, workflow: workflow.name });
   return {
     jobId: id,
     type: "job.created",
-    payload: { title: `Job ${id}`, recipe, request, requestHash: jobRequestHash(request), parentJobId: extra.parentJobId ?? null, baseBranch: "main", base: "0".repeat(40), target: "main", branch: `factory/${id}` },
+    payload: { title: `Job ${id}`, workflow, request, requestHash: jobRequestHash(request), parentJobId: extra.parentJobId ?? null, baseBranch: "main", base: "0".repeat(40), target: "main", branch: `factory/${id}` },
   };
 }
 

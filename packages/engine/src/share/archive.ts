@@ -15,7 +15,7 @@ export class ShareConflict extends Error {}
 
 export class InvalidArchive extends Error {}
 
-export const definitionDirs: readonly string[] = ["nodes", "recipes", "knowledge"];
+export const definitionDirs: readonly string[] = ["nodes", "workflows", "knowledge"];
 
 export function activeJobCount(db: ProjectDb["db"]): number {
   const row: { count: number } = db.prepare("SELECT count(*) AS count FROM jobs WHERE state IN ('queued', 'running', 'waiting', 'paused')").get() as { count: number };

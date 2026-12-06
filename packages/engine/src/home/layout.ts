@@ -9,7 +9,7 @@ export function homePaths(home: string) {
     harness: join(home, "harness"),
     templates: join(home, "templates"),
     templateNodes: join(home, "templates", "nodes"),
-    templateRecipes: join(home, "templates", "recipes"),
+    templateWorkflows: join(home, "templates", "workflows"),
     projects: join(home, "projects"),
     test: join(home, "test"),
     adapters: join(home, "adapters"),
@@ -23,7 +23,7 @@ export function projectPaths(projectDir: string) {
   return {
     dir: projectDir,
     nodes: join(projectDir, "nodes"),
-    recipes: join(projectDir, "recipes"),
+    workflows: join(projectDir, "workflows"),
     knowledge: join(projectDir, "knowledge"),
     db: join(projectDir, "pecore.db"),
     repo: join(projectDir, "repo.git"),

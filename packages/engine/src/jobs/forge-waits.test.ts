@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { forgeAccount } from "../../test/fake-forge";
 import { forgeHome, forgeProject, until } from "../../test/forge-project";
-import { createProjectWithRecipes } from "../../test/project";
+import { createProjectWithWorkflows } from "../../test/project";
 import { Engine } from "../main";
 
 describe("auth versus network on forge nodes (decision 4)", () => {
@@ -85,10 +85,10 @@ describe("auth versus network on forge nodes (decision 4)", () => {
   it("a queued job whose project account no longer exists stays queued with reason auth", async () => {
     const { forge, home, templates } = await forgeHome();
     await forge.createRepo("acme/empty");
-    await writeFile(join(templates, "recipes", "empty.json"), JSON.stringify({ name: "empty", description: "No steps" }));
+    await writeFile(join(templates, "workflows", "empty.json"), JSON.stringify({ name: "empty", description: "No steps" }));
     const engine = await Engine.start({ home, templates });
     try {
-      await createProjectWithRecipes(engine, { id: "empty", name: "Empty", repo: { url: "https://github.com/acme/empty.git", account: forgeAccount.id } }, ["empty"]);
+      await createProjectWithWorkflows(engine, { id: "empty", name: "Empty", repo: { url: "https://github.com/acme/empty.git", account: forgeAccount.id } }, ["empty"]);
       const p = engine.project("empty");
       const settings = p.ctx.settings;
       p.ctx.settings = { ...settings, minFreeDiskGb: 1e12 };

@@ -6,7 +6,7 @@ import { dirname, join, relative } from "node:path";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { list } from "tar";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { apiClient, Node, Recipe } from "@pecore/schemas";
+import { apiClient, Node, Workflow } from "@pecore/schemas";
 import { apiProject } from "../../test/api-project";
 import { forgeAccount } from "../../test/fake-forge";
 import { forgeProject, until } from "../../test/forge-project";
@@ -98,7 +98,7 @@ function reviewedDefinitions(dir: string): RawEntry[] {
   try {
     return [
       { name: "project.json", body: JSON.stringify(db.definition.read()) },
-      ...files(templates, ["nodes/write-hello.json", "nodes/human-code-review.json", "nodes/git-commit.json", "recipes/reviewed.json"]),
+      ...files(templates, ["nodes/write-hello.json", "nodes/human-code-review.json", "nodes/git-commit.json", "workflows/reviewed.json"]),
     ];
   } finally {
     db.close();
@@ -151,8 +151,8 @@ describe("project export (share/, section 8)", () => {
     expect(names).toContain("project.json");
     expect(names).toContain("knowledge/notes.md");
     expect(names).toContain("nodes/write-hello.json");
-    expect(names).toContain("recipes/reviewed.json");
-    expect(names.filter((n) => !/^(manifest\.json|project\.json|(nodes|recipes|knowledge)(\/|$))/.test(n))).toEqual([]);
+    expect(names).toContain("workflows/reviewed.json");
+    expect(names.filter((n) => !/^(manifest\.json|project\.json|(nodes|workflows|knowledge)(\/|$))/.test(n))).toEqual([]);
     expect(statSync(out).mode & 0o777).toBe(0o600);
 
     await expect(p.call("exportProject", { params: { id: "demo" }, body: { path: out } })).rejects.toMatchObject({ status: 409, message: expect.stringContaining("already exists") });
@@ -187,7 +187,7 @@ describe("project export (share/, section 8)", () => {
     expect(names).toContain("pecore.db");
     expect(names.filter((n) => /^artifacts(?:\/|$)/.test(n))).toEqual([]);
     expect(names.filter((n) => n.startsWith("logs"))).toEqual([]);
-    expect(names.filter((n) => /^(repo\.git|work|creating\.json)/.test(n))).toEqual([]);
+    expect(names.filter((n) => /^(repo\.git|work\/|creating\.json)/.test(n))).toEqual([]);
     expect(zstdDecompressSync(readFileSync(out)).includes(logText)).toBe(false);
     expect(db.logs.read(attemptId)).toContainEqual({ dir: "err", line: logText, at: 1 });
     expect(await p.call("importProject", { body: { path: out, id: "no-logs" } })).toMatchObject({ state: "imported", id: "no-logs" });
@@ -238,11 +238,11 @@ describe("project import (share/, CUJ 7)", () => {
     }
   });
 
-  it("imports history and runs new jobs with the recipe's human review only", async () => {
+  it("imports history and runs new jobs with the workflow's human review only", async () => {
     const p = await apiProject();
     const done = await finishedJob(p);
     const src = p.engine.project("demo").ctx.db;
-    const sourceRequest = jobRequest({ key: done, title: "Add hello", request: `Continue ${done}`, recipe: "reviewed" });
+    const sourceRequest = jobRequest({ key: done, title: "Add hello", request: `Continue ${done}`, workflow: "reviewed" });
     src.db.prepare("UPDATE jobs SET request = ?, job_request = ?, request_hash = ? WHERE id = ?").run(sourceRequest.request, JSON.stringify(sourceRequest), jobRequestHash(sourceRequest), done);
     src.db.prepare("UPDATE events SET payload = json_set(payload, '$.request', json(?), '$.requestHash', ?) WHERE job_id = ? AND type = 'job.created'").run(JSON.stringify(sourceRequest), jobRequestHash(sourceRequest), done);
     const attemptId: string = src.db.prepare<[], string>("SELECT id FROM attempts LIMIT 1").pluck().get()!;
@@ -376,7 +376,7 @@ describe("project import (share/, CUJ 7)", () => {
     const { ctx } = f.engine.project("shop");
     const { value: pr } = await loadNodeFile(join(f.templates, "forges", "nodes", "github-pr.json"));
     f.engine.catalog.saveNode(Node.parse({ ...pr, name: "pr-explicit", account: forgeAccount.id, inputs: [], optionalInputs: [], probe: undefined }));
-    f.engine.catalog.saveRecipe(Recipe.parse({
+    f.engine.catalog.saveWorkflow(Workflow.parse({
       name: "explicit", description: "PR with an explicit account", start: "commit",
       nodes: { commit: { use: "git-commit" }, finish: { use: "pr-explicit" } },
       edges: [{ from: "commit", on: "success", to: "finish" }],
@@ -387,7 +387,7 @@ describe("project import (share/, CUJ 7)", () => {
         { from: "finish", on: "pending", result: "failed" },
       ],
     }));
-    ctx.db.definition.write({ ...ctx.project, recipes: [...ctx.project.recipes!, "explicit"], folder: "/home/someone/shop" });
+    ctx.db.definition.write({ ...ctx.project, workflows: [...ctx.project.workflows!, "explicit"], folder: "/home/someone/shop" });
     await f.engine.reloadProject("shop");
     const out = join(await tempDir(), "shop.tar.zst");
     expect(await f.engine.exportProject("shop", { path: out, history: false, logs: false, acceptFindings: [] })).toEqual({ state: "written", path: out });

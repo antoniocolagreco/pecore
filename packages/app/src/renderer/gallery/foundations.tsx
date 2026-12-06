@@ -216,7 +216,7 @@ const colorGroups: { title: string; kind: "fill" | "text" | "line" | "shadow"; t
     kind: "line",
     tokens: [
       { name: "--separator", use: "dividers, card outlines, table rows" },
-      { name: "--recipe-grid", use: "workflow editor grid, quieter than --separator in dark themes" },
+      { name: "--workflow-grid", use: "workflow editor grid, quieter than --separator in dark themes" },
       { name: "--control-border", use: "field and button borders" },
       { name: "--control-border-hover", use: "hovered field borders" },
       { name: "--ring", use: "keyboard focus ring" },

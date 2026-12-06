@@ -78,7 +78,7 @@ function SectionLinks() {
   ))}</>;
 }
 
-const recipes = [
+const workflows = [
   { value: "bugfix", label: "Bug fix" },
   { value: "feature", label: "Feature" },
   { value: "refactor", label: "Refactor" },
@@ -141,7 +141,7 @@ function projectNameError(name: string): string | undefined {
 
 export function Showcase({ standalone = false }: { standalone?: boolean }) {
   const [name, setName] = useState("Pippo 2");
-  const [recipe, setRecipe] = useState<string | null>(null);
+  const [workflow, setWorkflow] = useState<string | null>(null);
   const [effort, setEffort] = useState(2);
   const [freeDisk, setFreeDisk] = useState<number | null>(10);
   const [color, setColor] = useState<Hue>("red");
@@ -240,8 +240,8 @@ export function Showcase({ standalone = false }: { standalone?: boolean }) {
 
       <Section title="Select and combobox" note="The select opens over its trigger with the chosen item aligned, as on macOS. Type to jump; the combobox filters.">
         <Example caption="Select">
-          <Select label="Workflow" options={recipes} value={recipe} onValueChange={setRecipe} placeholder="Choose a workflow" />
-          <span className={g.output}>value: {String(recipe)}</span>
+          <Select label="Workflow" options={workflows} value={workflow} onValueChange={setWorkflow} placeholder="Choose a workflow" />
+          <span className={g.output}>value: {String(workflow)}</span>
         </Example>
         <Example caption="Groups, details, disabled item">
           <Select label="Model" options={models} defaultValue="claude-sonnet" />
@@ -814,7 +814,7 @@ function MoreComponents() {
         footer={<><Button onClick={() => setDialog(false)}>Cancel</Button><Button variant="primary" onClick={() => setDialog(false)}>Create</Button></>}
       >
         <TextField label="Name" defaultValue="space-game" autoFocus />
-        <Select label="Workflow" options={recipes} defaultValue="feature" />
+        <Select label="Workflow" options={workflows} defaultValue="feature" />
       </Dialog>
       <Dialog
         open={confirm}

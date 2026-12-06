@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { hasCommandAccount, Node, Recipe } from "@pecore/schemas";
+import { hasCommandAccount, Node, Workflow } from "@pecore/schemas";
 import type { CommandNode, OutcomeRule, OutputRule } from "@pecore/schemas";
 import type Database from "better-sqlite3";
 
@@ -20,7 +20,7 @@ type NodeRow = {
   account: string | null;
 };
 
-type RecipeRow = {
+type WorkflowRow = {
   name: string;
   description: string;
   icon: string | null;
@@ -50,7 +50,7 @@ type EdgeRow = {
 
 type CommandAction = "command" | "probe" | "mergedCheck";
 type CommandRules = NonNullable<CommandNode["probeRules"]>;
-type CatalogTable = "nodes" | "recipes" | "node_content" | "icons";
+type CatalogTable = "nodes" | "workflows" | "node_content" | "icons";
 type NodeWait = NonNullable<CommandNode["wait"]>;
 
 export class Catalog {
@@ -218,33 +218,33 @@ export class Catalog {
     }
   }
 
-  recipe(name: string): Recipe | null {
-    const row: RecipeRow | undefined = this.db.prepare<[string], RecipeRow>("SELECT * FROM catalog_recipes WHERE name = ?").get(name);
+  workflow(name: string): Workflow | null {
+    const row: WorkflowRow | undefined = this.db.prepare<[string], WorkflowRow>("SELECT * FROM catalog_workflows WHERE name = ?").get(name);
     if (!row) return null;
     const layout: { step: string; x: number; y: number }[] = row.has_layout
-      ? this.db.prepare<[string], { step: string; x: number; y: number }>("SELECT step, x, y FROM catalog_recipe_layout WHERE recipe = ? ORDER BY step").all(name) : [];
-    const edges: EdgeRow[] = this.db.prepare<[string], EdgeRow>("SELECT * FROM catalog_recipe_edges WHERE recipe = ? ORDER BY position").all(name);
+      ? this.db.prepare<[string], { step: string; x: number; y: number }>("SELECT step, x, y FROM catalog_workflow_layout WHERE workflow = ? ORDER BY step").all(name) : [];
+    const edges: EdgeRow[] = this.db.prepare<[string], EdgeRow>("SELECT * FROM catalog_workflow_edges WHERE workflow = ? ORDER BY position").all(name);
     const connection = (edge: EdgeRow) => ({ from: edge.source, on: edge.outcome });
-    return Recipe.parse({
+    return Workflow.parse({
       name, description: row.description, icon: row.icon ?? undefined, start: row.start ?? undefined,
       ...(row.has_layout ? { layout: Object.fromEntries(layout.map(({ step, x, y }) => [step, { x, y }])) } : {}),
-      nodes: this.recipeSteps(name),
+      nodes: this.workflowSteps(name),
       edges: edges.filter(({ result }) => result === null).map((edge) => ({ ...connection(edge), to: edge.target, maxRounds: edge.max_rounds ?? undefined })),
       ...(row.has_ends ? { ends: edges.filter(({ result }) => result !== null).map((edge) => ({ ...connection(edge), result: edge.result })) } : {}),
     });
   }
 
-  private recipeSteps(name: string): Record<string, unknown> {
-    const steps: StepRow[] = this.db.prepare<[string], StepRow>("SELECT * FROM catalog_recipe_steps WHERE recipe = ? ORDER BY position").all(name);
+  private workflowSteps(name: string): Record<string, unknown> {
+    const steps: StepRow[] = this.db.prepare<[string], StepRow>("SELECT * FROM catalog_workflow_steps WHERE workflow = ? ORDER BY position").all(name);
     return Object.fromEntries(steps.map((step) => {
       const list = (field: string): string[] =>
-        this.strings("SELECT value FROM catalog_step_lists WHERE recipe = ? AND step = ? AND field = ? ORDER BY position", name, step.step, field);
+        this.strings("SELECT value FROM catalog_step_lists WHERE workflow = ? AND step = ? AND field = ? ORDER BY position", name, step.step, field);
       const profiles: string[] = step.has_agent ? list("profiles") : [];
       return [step.step, {
         use: step.node,
         agentId: step.agent_id ?? undefined, agentSession: step.agent_session ?? undefined,
         reads: list("reads"),
-        ...(step.has_params ? { params: this.params("SELECT name, value FROM catalog_step_params WHERE recipe = ? AND step = ? ORDER BY name", name, step.step) } : {}),
+        ...(step.has_params ? { params: this.params("SELECT name, value FROM catalog_step_params WHERE workflow = ? AND step = ? ORDER BY name", name, step.step) } : {}),
         ...(step.has_agent ? { agent: {
           tier: step.tier ?? undefined, ...(profiles.length ? { profiles } : {}),
           ...(step.has_provider_not ? { providerNot: list("providerNot") } : {}),
@@ -253,40 +253,40 @@ export class Catalog {
     }));
   }
 
-  saveRecipe(value: Recipe, shipped: boolean = false): void {
-    const recipe: Recipe = Recipe.parse(value);
-    const { name } = recipe;
+  saveWorkflow(value: Workflow, shipped: boolean = false): void {
+    const workflow: Workflow = Workflow.parse(value);
+    const { name } = workflow;
     this.db.transaction(() => {
-      this.delete("recipes", name);
-      this.db.prepare(`INSERT INTO catalog_recipes
+      this.delete("workflows", name);
+      this.db.prepare(`INSERT INTO catalog_workflows
         (name, description, icon, shipped, start,
           has_ends, has_layout)
         VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
-        name, recipe.description, recipe.icon ?? null, Number(shipped), recipe.start ?? null,
-        Number(recipe.ends !== undefined), Number(recipe.layout !== undefined),
+        name, workflow.description, workflow.icon ?? null, Number(shipped), workflow.start ?? null,
+        Number(workflow.ends !== undefined), Number(workflow.layout !== undefined),
       );
-      this.saveRecipeSteps(recipe);
-      const insert: Database.Statement = this.db.prepare(`INSERT INTO catalog_recipe_edges
-        (recipe, position, source, outcome, target, result, max_rounds) VALUES (?, ?, ?, ?, ?, ?, ?)`);
-      const connections: (Recipe["edges"][number] | NonNullable<Recipe["ends"]>[number])[] = [...recipe.edges, ...(recipe.ends ?? [])];
+      this.saveWorkflowSteps(workflow);
+      const insert: Database.Statement = this.db.prepare(`INSERT INTO catalog_workflow_edges
+        (workflow, position, source, outcome, target, result, max_rounds) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+      const connections: (Workflow["edges"][number] | NonNullable<Workflow["ends"]>[number])[] = [...workflow.edges, ...(workflow.ends ?? [])];
       for (const [i, edge] of connections.entries()) {
         insert.run(name, i, edge.from, edge.on, "to" in edge ? edge.to : null, "result" in edge ? edge.result : null,
           "to" in edge ? edge.maxRounds ?? null : null);
       }
-      const point: Database.Statement<[string, string, number, number]> = this.db.prepare("INSERT INTO catalog_recipe_layout (recipe, step, x, y) VALUES (?, ?, ?, ?)");
-      for (const [id, { x, y }] of Object.entries(recipe.layout ?? {})) point.run(name, id, x, y);
+      const point: Database.Statement<[string, string, number, number]> = this.db.prepare("INSERT INTO catalog_workflow_layout (workflow, step, x, y) VALUES (?, ?, ?, ?)");
+      for (const [id, { x, y }] of Object.entries(workflow.layout ?? {})) point.run(name, id, x, y);
     })();
   }
 
-  private saveRecipeSteps(recipe: Recipe): void {
-    const insert: Database.Statement = this.db.prepare(`INSERT INTO catalog_recipe_steps
-      (recipe, step, position, node, agent_id, agent_session, has_params, has_agent, tier, has_provider_not)
+  private saveWorkflowSteps(workflow: Workflow): void {
+    const insert: Database.Statement = this.db.prepare(`INSERT INTO catalog_workflow_steps
+      (workflow, step, position, node, agent_id, agent_session, has_params, has_agent, tier, has_provider_not)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-    for (const [i, [id, step]] of Object.entries(recipe.nodes).entries()) {
-      insert.run(recipe.name, id, i, step.use, step.agentId ?? null, step.agentSession ?? null,
+    for (const [i, [id, step]] of Object.entries(workflow.nodes).entries()) {
+      insert.run(workflow.name, id, i, step.use, step.agentId ?? null, step.agentSession ?? null,
         Number(step.params !== undefined), Number(step.agent !== undefined), step.agent?.tier ?? null, Number(step.agent?.providerNot !== undefined));
-      this.writeParams("INSERT INTO catalog_step_params (recipe, step, name, value) VALUES (?, ?, ?, ?)", [recipe.name, id], step.params ?? {});
-      this.writeLists("INSERT INTO catalog_step_lists (recipe, step, field, position, value) VALUES (?, ?, ?, ?, ?)", [recipe.name, id], {
+      this.writeParams("INSERT INTO catalog_step_params (workflow, step, name, value) VALUES (?, ?, ?, ?)", [workflow.name, id], step.params ?? {});
+      this.writeLists("INSERT INTO catalog_step_lists (workflow, step, field, position, value) VALUES (?, ?, ?, ?, ?)", [workflow.name, id], {
         reads: step.reads, profiles: step.agent?.profiles, providerNot: step.agent?.providerNot,
       });
     }

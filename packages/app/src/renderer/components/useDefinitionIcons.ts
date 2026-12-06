@@ -1,7 +1,7 @@
 import { call } from "../api/client";
 import { useData } from "../api/hooks";
 
-export type DefinitionType = "node" | "recipe";
+export type DefinitionType = "node" | "workflow";
 type IconLibrary = ReadonlyMap<string, string>;
 
 export function useDefinitionIcons() {

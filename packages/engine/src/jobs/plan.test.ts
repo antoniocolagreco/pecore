@@ -42,9 +42,9 @@ describe("orders (Phase 6 decision 1)", () => {
     const { engine, close } = await apiProject();
     const { ctx } = engine.project("demo");
     const orderId: string = "chat-order";
-    ctx.db.append([{ jobId: null, type: "order.planned", payload: { orderId, plan: plan.map((p) => ({ ...p, recipe: "reviewed" })) } }]);
-    const api = await createJob(ctx, { title: "API", request: "add the endpoint", recipe: "reviewed", orderId, orderKey: "api" });
-    await expect(createJob(ctx, { title: "API", request: "again", recipe: "reviewed", orderId, orderKey: "api" })).rejects.toThrow();
+    ctx.db.append([{ jobId: null, type: "order.planned", payload: { orderId, plan: plan.map((p) => ({ ...p, workflow: "reviewed" })) } }]);
+    const api = await createJob(ctx, { title: "API", request: "add the endpoint", workflow: "reviewed", orderId, orderKey: "api" });
+    await expect(createJob(ctx, { title: "API", request: "again", workflow: "reviewed", orderId, orderKey: "api" })).rejects.toThrow();
     await resumeOrders(ctx);
     const jobs = ctx.db.db.prepare("SELECT id, parent_job_id, order_key FROM jobs WHERE order_id = ? ORDER BY order_key").all(orderId);
     expect(jobs).toEqual([

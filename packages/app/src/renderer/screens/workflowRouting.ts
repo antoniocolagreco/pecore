@@ -1,15 +1,15 @@
 import type { XYPosition } from "@xyflow/react";
-import { PriorityQueue } from "./recipeRouteQueue";
-import { labelRecipeRoutes } from "./recipeRouteLabels";
-import { crossesRect, expand, routeSegments, segment } from "./recipeRouteGeometry";
-import type { Axis, RouteRect, RouteSegment } from "./recipeRouteGeometry";
-import type { RouteLabel } from "./recipeRouteLabels";
+import { PriorityQueue } from "./workflowRouteQueue";
+import { labelWorkflowRoutes } from "./workflowRouteLabels";
+import { crossesRect, expand, routeSegments, segment } from "./workflowRouteGeometry";
+import type { Axis, RouteRect, RouteSegment } from "./workflowRouteGeometry";
+import type { RouteLabel } from "./workflowRouteLabels";
 
 export type RouteSide = "left" | "right" | "top" | "bottom";
 export type RouteCard = RouteRect & { id: string; caption?: RouteRect };
 export type RouteLink = { from: string; to: string; label?: string };
 export type RoutePort = XYPosition & { side: RouteSide };
-export type RecipeRoute = { points: XYPosition[]; source: RoutePort; target: RoutePort; label?: RouteLabel };
+export type WorkflowRoute = { points: XYPosition[]; source: RoutePort; target: RoutePort; label?: RouteLabel };
 type Gateway = { port: RoutePort; lead: XYPosition; segment: RouteSegment };
 type End = { vertex: number; gate: Gateway; cost: number };
 type RouteSpacing = { track: number; lead: number };
@@ -122,7 +122,7 @@ function makeGrid(xs: number[], ys: number[], obstacles: RouteRect[], edgeGap: n
   return { xs, ys, width, size, horizontal, vertical, vertex, point, reserve };
 }
 
-function search(grid: ReturnType<typeof makeGrid>, starts: End[], ends: End[], target: RouteCard, live: boolean): RecipeRoute | undefined {
+function search(grid: ReturnType<typeof makeGrid>, starts: End[], ends: End[], target: RouteCard, live: boolean): WorkflowRoute | undefined {
   if (!starts.length || !ends.length) return undefined;
   const { xs, ys, width, size, horizontal, vertical, point } = grid;
   const distances: Float64Array = new Float64Array(size * 2).fill(Infinity);
@@ -187,7 +187,7 @@ function search(grid: ReturnType<typeof makeGrid>, starts: End[], ends: End[], t
 
 type Shaft = RouteSegment & { near: boolean };
 
-export function routeShafts(route: RecipeRoute): Shaft[] {
+export function routeShafts(route: WorkflowRoute): Shaft[] {
   const leadLength: number = compactSpacing.lead;
   const lengths: RouteSegment[] = routeSegments(route.points);
   return lengths.flatMap((s, index) => {
@@ -224,7 +224,7 @@ function gatewayShafts({ port, segment: stem }: Gateway): Shaft[] {
 }
 
 function routeWithSpace(links: RouteLink[], cards: RouteCard[], spacing: RouteSpacing, outer: number, longestFirst: boolean,
-  kept?: ReadonlyMap<number, RecipeRoute>): RecipeRoute[] | undefined {
+  kept?: ReadonlyMap<number, WorkflowRoute>): WorkflowRoute[] | undefined {
   const padded: RouteRect[] = cards.map((card) => expand(card, cardGap));
   const obstacles: RouteRect[] = [...padded, ...cards.flatMap(({ caption }) => caption ? [expand(caption, 4)] : [])];
   const byId: Map<string, RouteCard> = new Map(cards.map((card) => [card.id, card]));
@@ -240,8 +240,8 @@ function routeWithSpace(links: RouteLink[], cards: RouteCard[], spacing: RouteSp
   const grid = makeGrid(xs, ys, obstacles, spacing.track);
   const used: Map<string, RoutePort[]> = new Map();
   const taken: Shaft[] = [];
-  const routes: RecipeRoute[] = [];
-  const reserve = (index: number, route: RecipeRoute): void => {
+  const routes: WorkflowRoute[] = [];
+  const reserve = (index: number, route: WorkflowRoute): void => {
     const { from, to } = links[index]!;
     routes[index] = route;
     for (const [id, port] of [[from, route.source], [to, route.target]] as const) {
@@ -280,7 +280,7 @@ function routeWithSpace(links: RouteLink[], cards: RouteCard[], spacing: RouteSp
     };
     const starts: End[] = candidates(source, target);
     const ends: End[] = candidates(target, source);
-    let route: RecipeRoute | undefined;
+    let route: WorkflowRoute | undefined;
     if (from !== to) route = search(grid, starts, ends, target, !!kept);
     else {
       for (const side of sides) {
@@ -296,16 +296,16 @@ function routeWithSpace(links: RouteLink[], cards: RouteCard[], spacing: RouteSp
   return routes;
 }
 
-export function routeRecipe(links: RouteLink[], cards: RouteCard[], moved?: { card: string; routes: RecipeRoute[] }): RecipeRoute[] | undefined {
+export function routeWorkflow(links: RouteLink[], cards: RouteCard[], moved?: { card: string; routes: WorkflowRoute[] }): WorkflowRoute[] | undefined {
   if (links.length === 0) return [];
   const outer: number = Math.max(6, Math.ceil(links.length / 4)) * preferredSpacing.track;
-  let routes: RecipeRoute[] | undefined;
+  let routes: WorkflowRoute[] | undefined;
   if (moved) {
     const card: RouteCard = cards.find(({ id }) => id === moved.card)!;
     const blocked: RouteRect[] = [expand(card, cardGap), ...(card.caption ? [expand(card.caption, 4)] : [])];
-    const kept: Map<number, RecipeRoute> = new Map();
+    const kept: Map<number, WorkflowRoute> = new Map();
     for (const [index, { from, to }] of links.entries()) {
-      const route: RecipeRoute | undefined = moved.routes[index];
+      const route: WorkflowRoute | undefined = moved.routes[index];
       if (!route || from === card.id || to === card.id) continue;
       if (!routeSegments(route.points).some((line) => blocked.some((rect) => crossesRect(line, rect)))) kept.set(index, route);
     }
@@ -315,10 +315,10 @@ export function routeRecipe(links: RouteLink[], cards: RouteCard[], moved?: { ca
   routes ??= routeWithSpace(links, cards, preferredSpacing, outer, false, moved && new Map())
     ?? routeWithSpace(links, cards, compactSpacing, outer, false, moved && new Map())
     ?? routeWithSpace(links, cards, compactSpacing, outer * 2, true, moved && new Map());
-  if (routes) labelRecipeRoutes(links, routes, cards);
+  if (routes) labelWorkflowRoutes(links, routes, cards);
   if (routes && moved) {
     for (const [index, route] of routes.entries()) {
-      const prior: RecipeRoute | undefined = moved.routes[index];
+      const prior: WorkflowRoute | undefined = moved.routes[index];
       if (prior && prior.points === route.points && JSON.stringify(prior.label) === JSON.stringify(route.label)) routes[index] = prior;
     }
   }

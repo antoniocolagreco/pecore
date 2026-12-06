@@ -25,7 +25,7 @@ const helloNode = {
   retry: 0,
 };
 
-const helloRecipe = {
+const helloWorkflow = {
   name: "hello-file",
   description: "one agent node that writes hello.txt",
   start: "write",
@@ -46,7 +46,7 @@ describe.skipIf(!real)("one-node job through the local API with Claude Code", ()
       "End your turn with the required JSON result and the `success` outcome.",
       "",
     ].join("\n"));
-    await writeFile(join(templates, "recipes", "hello-file.json"), JSON.stringify(helloRecipe));
+    await writeFile(join(templates, "workflows", "hello-file.json"), JSON.stringify(helloWorkflow));
     await mkdir(home, { recursive: true });
     await setTestConfiguration(home, "accounts", { accounts: [{ id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }] });
     await setTestConfiguration(home, "profiles", { profiles: [{ id: "sonnet", account: "claude", model: "sonnet", effort: "medium" }] });
@@ -58,8 +58,8 @@ describe.skipIf(!real)("one-node job through the local API with Claude Code", ()
     const call = apiClient({ port: api.port, token: api.token });
     try {
       await call("createProject", { body: { project: { id: "hello", name: "Hello", repo: null, baseBranch: "main" } } });
-      await call("instantiate", { body: { kind: "recipe", name: "hello-file", project: "hello" } });
-      const { id } = await call("createJob", { body: { project: "hello", recipe: "hello-file", title: "Write hello.txt", request: "Create hello.txt containing hi." } });
+      await call("instantiate", { body: { kind: "workflow", name: "hello-file", project: "hello" } });
+      const { id } = await call("createJob", { body: { project: "hello", workflow: "hello-file", title: "Write hello.txt", request: "Create hello.txt containing hi." } });
       const p = engine.project("hello");
       const workdir = join(p.ctx.dir, "work", id);
       let seen: string | null = null;

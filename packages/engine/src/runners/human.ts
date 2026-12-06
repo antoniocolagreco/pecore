@@ -23,10 +23,10 @@ export function humanArtifacts(node: HumanNode, diff: Artifact | undefined, read
   return review && review.filesHash === diff.filesHash ? [diff, review] : [diff];
 }
 
-export function humanItem(nodeRunId: string, recipeNodeId: string, node: HumanNode, show: Artifact[], filesHash: string | null, question?: unknown, job?: HumanSubject["job"], staleReview = false) {
+export function humanItem(nodeRunId: string, workflowNodeId: string, node: HumanNode, show: Artifact[], filesHash: string | null, question?: unknown, job?: HumanSubject["job"], staleReview = false) {
   const subject: HumanSubject = {
     nodeRunId,
-    node: recipeNodeId,
+    node: workflowNodeId,
     description: node.interface === "decision" && typeof question === "string" && question.trim() ? question.trim() : node.description,
     interface: node.interface,
     filesHash,

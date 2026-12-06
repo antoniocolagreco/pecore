@@ -8,7 +8,7 @@ import { setTestConfiguration, testConfiguration } from "../../test/configuratio
 import { fakeHarnesses } from "../../test/fake-harness";
 import type { FakeHarness } from "../../test/fake-harness";
 import { until } from "../../test/forge-project";
-import { createProjectWithRecipes } from "../../test/project";
+import { createProjectWithWorkflows } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
@@ -258,7 +258,7 @@ describe("auto-setup", () => {
       `#!/bin/sh\nwhile [ ! -f "${gate}" ]; do /bin/sleep 0.05; done\nexit 1\n`, { mode: 0o700 });
     const app = await s.start(false);
     try {
-      await createProjectWithRecipes(app.engine, { id: "demo", name: "Demo", repo: null }, ["feature-to-local-commit"]);
+      await createProjectWithWorkflows(app.engine, { id: "demo", name: "Demo", repo: null }, ["feature-to-local-commit"]);
       const id: string = await app.engine.createJob("demo", { title: "Wait for setup", request: "Wait" });
       const p = app.engine.project("demo");
       const runs = (): number => (p.ctx.db.db.prepare("SELECT count(*) AS n FROM node_runs WHERE job_id = ?").get(id) as { n: number }).n;

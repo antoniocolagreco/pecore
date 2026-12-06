@@ -5,7 +5,7 @@ import { apiClient } from "@pecore/schemas";
 import type { ForgeAccount, LiveMessage } from "@pecore/schemas";
 import { setTestConfiguration } from "../../test/configuration";
 import { until } from "../../test/forge-project";
-import { createProjectWithRecipes } from "../../test/project";
+import { createProjectWithWorkflows } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { handlers } from "../api/handlers";
 import { startApi } from "../api/server";
@@ -263,7 +263,7 @@ it("reads a project's remote host, offers its login, adds the account and binds 
   const engine: Engine = await Engine.start({ home, templates: shippedTemplates });
   const project = async () => handlers("t")(engine).getProject({ params: { id: "shop" }, query: undefined, body: undefined });
   try {
-    await createProjectWithRecipes(engine, { id: "shop", name: "Shop", repo: null }, []);
+    await createProjectWithWorkflows(engine, { id: "shop", name: "Shop", repo: null }, []);
     const loaded = engine.projects.get("shop")!;
     loaded.ctx.db.definition.write({ ...loaded.ctx.project, repo: { url: "https://github.com/acme/shop.git", account: "gh-missing" } });
     await engine.reloadProject("shop");
@@ -288,7 +288,7 @@ it("uses the user's Git credentials for a private host without creating a login"
   const home: string = await cliFixture({}, false);
   const first: Engine = await Engine.start({ home, templates: shippedTemplates });
   try {
-    await createProjectWithRecipes(first, { id: "shop", name: "Shop", repo: null }, []);
+    await createProjectWithWorkflows(first, { id: "shop", name: "Shop", repo: null }, []);
     const loaded = first.projects.get("shop")!;
     loaded.ctx.db.definition.write({ ...loaded.ctx.project, repo: { url: "https://git.example.test/acme/shop.git", account: "missing" } });
   } finally {

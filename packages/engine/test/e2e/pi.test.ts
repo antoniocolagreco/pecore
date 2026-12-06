@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { Engine } from "../../src/main";
-import { createProjectWithRecipes } from "../project";
+import { createProjectWithWorkflows } from "../project";
 import { shippedTemplates, tempDir } from "../tmp";
 
 const real = process.env.PECORE_REAL === "1";
@@ -49,7 +49,7 @@ describe.skipIf(!real)("pi connector with the user's existing login", () => {
       timeoutSec: 600,
     }));
     await writeFile(join(templates, "nodes", "agent-x.md"), "Create the file done.txt containing the single word ok. Do nothing else.\n");
-    await writeFile(join(templates, "recipes", "one-agent.json"), JSON.stringify({ name: "one-agent", description: "one agent", start: "x", nodes: { x: { use: "agent-x" } }, edges: [], ends: [{ from: "x", on: "done", result: "succeeded" }] }));
+    await writeFile(join(templates, "workflows", "one-agent.json"), JSON.stringify({ name: "one-agent", description: "one agent", start: "x", nodes: { x: { use: "agent-x" } }, edges: [], ends: [{ from: "x", on: "done", result: "succeeded" }] }));
     const home = join(root, "home");
     await mkdir(home, { recursive: true });
     await setTestConfiguration(home, "accounts", { accounts });
@@ -64,7 +64,7 @@ describe.skipIf(!real)("pi connector with the user's existing login", () => {
     await setTestConfiguration(home, "profiles", { profiles: [{ id: "p", account: "pi", model, ...(effort ? { effort } : {}) }] });
     await setTestConfiguration(home, "tiers", { tiers: { frontier: ["p"], strong: ["p"], standard: ["p"], cheap: ["p"] } });
     const engine = await Engine.start({ home, templates, agents: { connectorsDir, adaptersDir: join(agentsRoot, "out", "adapters"), adapters: (await adapters()).adapters }, checkLogins: false });
-    await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, ["one-agent"]);
+    await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["one-agent"]);
     const p = engine.project("demo");
     const id = await engine.createJob("demo", { title: "Write done", request: "write done.txt" });
     for (;;) {

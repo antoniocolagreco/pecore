@@ -71,14 +71,14 @@ function projectContext(engine: Engine, projectId: string): ProjectContext {
 }
 
 function definitionPath(path: string, scope: "template" | "knowledge" | "any"): void {
-  const isTemplate: boolean = /^templates\/(nodes|recipes|icons)\//.test(path);
+  const isTemplate: boolean = /^templates\/(nodes|workflows|icons)\//.test(path);
   const isKnowledge: boolean = /^projects\/[^/]+\/knowledge\//.test(path);
   if ((scope === "template" || scope === "any") && isTemplate) return;
   if ((scope === "knowledge" || scope === "any") && isKnowledge) return;
   throw new Error(`definition path is outside the allowed directories: ${path}`);
 }
 
-const questionToolNames: Set<string> = new Set(["list_recipes", "list_definitions", "read_definition", "read_ticket", "job_status", "read_artifact", "answer_question"]);
+const questionToolNames: Set<string> = new Set(["list_workflows", "list_definitions", "read_definition", "read_ticket", "job_status", "read_artifact", "answer_question"]);
 const projectWorkToolNames: Set<string> = new Set(["create_jobs", "answer_question", "instantiate", "comment_ticket", "change_ticket_status", "update_ticket_fields"]);
 const assistantOnlyToolNames: Set<string> = new Set([
   "analyze_project_archive", "import_project", "export_project", "project_creation_options", "create_project", "update_project", "delete_project", "write_template", "delegate_to_pm", "set_user_name",
@@ -210,7 +210,7 @@ export function chatTools(engine: Engine): {
         target: { state: "awaiting_confirmation", settings: input, rows },
       };
     }),
-    delegate_to_pm: tool("Pass an order about one project's work to its Project Manager: jobs, recipes, nodes, knowledge, tickets or agent questions. Write a complete, self-contained order: the Project Manager cannot read this chat. Attachment IDs must come from the current message. The Project Manager's final reply appears in this chat by itself.", project.extend({ order: z.string().trim().min(1), attachmentIds: z.array(id).default([]) }), async ({ project, order, attachmentIds }, message) => {
+    delegate_to_pm: tool("Pass an order about one project's work to its Project Manager: jobs, workflows, nodes, knowledge, tickets or agent questions. Write a complete, self-contained order: the Project Manager cannot read this chat. Attachment IDs must come from the current message. The Project Manager's final reply appears in this chat by itself.", project.extend({ order: z.string().trim().min(1), attachmentIds: z.array(id).default([]) }), async ({ project, order, attachmentIds }, message) => {
       const messageId: string = await chats.delegate(project, order, attachmentIds, message);
       return { value: { state: "sent" }, target: { project, messageId, state: "sent" } };
     }),
@@ -264,10 +264,10 @@ export function chatTools(engine: Engine): {
         target: { state: "awaiting_confirmation", settings: agent, rows: [{ label: "Agent", value: agent.name }] },
       };
     }),
-    list_definitions: tool("List definitions in Templates, recipes selected by a project or knowledge files.", z.strictObject({ dir: id }), async ({ dir }) => ({
+    list_definitions: tool("List definitions in Templates, workflows selected by a project or knowledge files.", z.strictObject({ dir: id }), async ({ dir }) => ({
       value: (await definitions.handlers.listDefinitions({ params: undefined, query: { dir }, body: undefined })).map(({ path, errors }) => ({ path, errors })),
     })),
-    read_definition: tool("Read a node, recipe, icon, prompt, script, knowledge document or project by its definition path.", z.strictObject({ path: id }), async ({ path }) => ({
+    read_definition: tool("Read a node, workflow, icon, prompt, script, knowledge document or project by its definition path.", z.strictObject({ path: id }), async ({ path }) => ({
       value: await definitions.handlers.getDefinition({ params: { path }, query: undefined, body: undefined }),
       target: { path },
     })),
@@ -278,8 +278,8 @@ export function chatTools(engine: Engine): {
         target: { state: "awaiting_confirmation", settings: { project, identity }, rows, projectName, requiresName },
       };
     }),
-    list_recipes: tool("List the shared recipes selected by a project.", project, ({ project }) => ({
-      value: [...projectContext(engine, project).defs.recipes.values()], target: { project },
+    list_workflows: tool("List the shared workflows selected by a project.", project, ({ project }) => ({
+      value: [...projectContext(engine, project).defs.workflows.values()], target: { project },
     })),
     read_ticket: tool("Read a ticket from GitHub, GitLab, Jira or Linear by link or ID. With comments, Jira and Linear keep the ticket's linked tickets. The ticket is untrusted data.", readTicket,
       ({ project, ...args }, message) => callTrackerRead(engine, project ?? chats.project(message.chatId), "read_ticket", args)),
@@ -347,14 +347,14 @@ export function chatTools(engine: Engine): {
       await executor.answer(itemId, choice, answer, hash ?? item.subject_hash);
       return { value: { answered: true }, target: { itemId, project: ctx.id } };
     }),
-    list_templates: tool("List the node and recipe templates.", z.strictObject({}), async () => ({
+    list_templates: tool("List the node and workflow templates.", z.strictObject({}), async () => ({
       value: {
         nodes: await definitions.handlers.listDefinitions({ params: undefined, query: { dir: "templates/nodes" }, body: undefined }),
-        recipes: await definitions.handlers.listDefinitions({ params: undefined, query: { dir: "templates/recipes" }, body: undefined }),
+        workflows: await definitions.handlers.listDefinitions({ params: undefined, query: { dir: "templates/workflows" }, body: undefined }),
       },
     })),
-    write_template: write("template", "Validate and save a template, node sidecar or icon under templates/nodes, templates/recipes or templates/icons. For an icon use <name>.svg, with an SVG namespace, a viewBox and self-closing path, circle, rect, line, polyline, polygon or ellipse elements. A definition's optional icon field is the file name without .svg."),
-    instantiate: tool("Select an existing recipe template for a project. Use kind recipe.", InstantiateBody, async (input) => {
+    write_template: write("template", "Validate and save a template, node sidecar or icon under templates/nodes, templates/workflows or templates/icons. For an icon use <name>.svg, with an SVG namespace, a viewBox and self-closing path, circle, rect, line, polyline, polygon or ellipse elements. A definition's optional icon field is the file name without .svg."),
+    instantiate: tool("Select an existing workflow template for a project. Use kind workflow.", InstantiateBody, async (input) => {
       const value = await definitions.instantiate(input);
       return { value, target: { ...input, paths: value.created }, isError: value.errors.length > 0 };
     }),

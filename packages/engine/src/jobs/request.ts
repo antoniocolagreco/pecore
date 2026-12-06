@@ -4,7 +4,7 @@ import { definitionHash } from "../definitions/snapshot";
 export type JobRequestFields = {
   key?: string;
   title: string;
-  recipe?: string;
+  workflow?: string;
   request: string;
   ticketId?: string;
   dependsOn?: string[];
@@ -16,7 +16,7 @@ export type JobRequestRow = {
   id: string;
   title: string;
   request: string;
-  recipe: string;
+  workflow: string;
   ticket_id: string | null;
   order_key: string | null;
   base_branch: string;
@@ -31,10 +31,10 @@ export function canonicalJobRequest(value: JobRequest): JobRequest {
     ...(request.baseBranch !== undefined ? { baseBranch: request.baseBranch } : {}),
     dependsOn: request.dependsOn,
     key: request.key,
-    ...(request.recipe !== undefined ? { recipe: request.recipe } : {}),
     request: request.request,
     ...(request.ticketId !== undefined ? { ticketId: request.ticketId } : {}),
     title: request.title,
+    ...(request.workflow !== undefined ? { workflow: request.workflow } : {}),
   };
 }
 
@@ -42,7 +42,7 @@ export function jobRequest(fields: JobRequestFields): JobRequest {
   return canonicalJobRequest(JobRequest.parse({
     key: fields.key ?? "job",
     title: fields.title,
-    ...(fields.recipe !== undefined ? { recipe: fields.recipe } : {}),
+    ...(fields.workflow !== undefined ? { workflow: fields.workflow } : {}),
     request: fields.request,
     ...(fields.ticketId !== undefined ? { ticketId: fields.ticketId } : {}),
     dependsOn: fields.dependsOn ?? [],

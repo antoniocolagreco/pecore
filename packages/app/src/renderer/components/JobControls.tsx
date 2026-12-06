@@ -7,7 +7,7 @@ import { useConnected } from "../api/live";
 import { JobControls as JobControlsView } from "../ds/job-controls";
 import type { JobControlAction } from "../ds/job-controls";
 import { ErrorText } from "../ds/feedback";
-import { readRecipe } from "./useRecipe";
+import { readWorkflow } from "./useWorkflow";
 
 export function isFinal(job: JobView): boolean {
   return job.state === "succeeded" || job.state === "failed" || job.state === "not_delivered" || job.state === "stopped";
@@ -17,11 +17,11 @@ export function JobControls({ job, compact }: { job: JobView; compact?: boolean 
   const connected: boolean = useConnected();
   const navigate: ReturnType<typeof useNavigate> = useNavigate();
   const { pathname } = useLocation();
-  const path: string = `projects/${job.projectId}/recipes/${job.recipe}.json`;
+  const path: string = `projects/${job.projectId}/workflows/${job.workflow}.json`;
   const final: boolean = isFinal(job);
   const [inspecting, setInspecting] = useState<boolean>(false);
   const inspect: boolean = final && (!compact || inspecting);
-  const recipe = useData(() => inspect ? readRecipe(job) : Promise.resolve(null), [inspect, path], (m) => m.type === "definition.changed" && m.path === path);
+  const workflow = useData(() => inspect ? readWorkflow(job) : Promise.resolve(null), [inspect, path], (m) => m.type === "definition.changed" && m.path === path);
   const children = useData(async () => {
     if (!inspect) return null;
     const jobs: JobView[] = await call("listJobs", { query: { project: job.projectId } });
@@ -43,7 +43,7 @@ export function JobControls({ job, compact }: { job: JobView; compact?: boolean 
     if (route === "deleteJob" && pathname === `/jobs/${encodeURIComponent(job.id)}`) void navigate("/jobs", { replace: true });
   });
   return <JobControlsView job={job} compact={compact} connected={connected} busy={action.busy} enabled={enabled}
-    error={action.error} hasInspectError={inspect && Boolean(recipe.error || children.error)}
-    inspectError={inspect ? <><ErrorText error={recipe.error} /><ErrorText error={children.error} /></> : undefined}
+    error={action.error} hasInspectError={inspect && Boolean(workflow.error || children.error)}
+    inspectError={inspect ? <><ErrorText error={workflow.error} /><ErrorText error={children.error} /></> : undefined}
     onRun={(route, target) => action.run(route, target)} onClear={action.clear} onInspectChange={setInspecting} />;
 }

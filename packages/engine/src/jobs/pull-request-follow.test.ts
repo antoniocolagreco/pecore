@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { Recipe } from "@pecore/schemas";
+import { Workflow } from "@pecore/schemas";
 import type { CodeReviewArtifact, PullRequestState } from "@pecore/schemas";
 import { setTestConfiguration } from "../../test/configuration";
 import { forgeProject, until } from "../../test/forge-project";
@@ -10,10 +10,10 @@ import { Engine } from "../main";
 import { gitApp } from "../workdir/git-as";
 import { jobCommit } from "./stacked";
 
-async function useRecipe(f: Awaited<ReturnType<typeof forgeProject>>, recipe: unknown) {
-  f.engine.catalog.saveRecipe(Recipe.parse(recipe));
+async function useWorkflow(f: Awaited<ReturnType<typeof forgeProject>>, workflow: unknown) {
+  f.engine.catalog.saveWorkflow(Workflow.parse(workflow));
   const p = f.engine.project("shop");
-  p.ctx.db.definition.write({ ...p.ctx.project, recipes: [(recipe as { name: string }).name] });
+  p.ctx.db.definition.write({ ...p.ctx.project, workflows: [(workflow as { name: string }).name] });
   await f.engine.reloadProject("shop");
   return f.engine.project("shop");
 }
@@ -260,7 +260,7 @@ it("waits before opening a pull request when the jobs waiting for merge limit is
 }, 90_000);
 
 
-it("keeps a change request found while running when the recipe ends failed", async () => {
+it("keeps a change request found while running when the workflow ends failed", async () => {
   const f = await forgeProject({
     nodes: {
       "slow-fail": {
@@ -271,7 +271,7 @@ it("keeps a change request found while running when the recipe ends failed", asy
     },
   });
   try {
-    const p = await useRecipe(f, {
+    const p = await useWorkflow(f, {
       name: "deliver-fail", description: "Deliver, then fail", start: "write",
       nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] }, decide: { use: "human-decision" }, slow: { use: "slow-fail" } },
       edges: [
@@ -336,7 +336,7 @@ it("records the pushed commit and the pull request when delivery times out", asy
   const f = await forgeProject({ deliveryTimeoutSec: 1 });
   try {
     await f.forge.set({ hang: "pr checks" });
-    const p = await useRecipe(f, {
+    const p = await useWorkflow(f, {
       name: "deliver-timeout", description: "Deliver and stop on timeout", start: "write",
       nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] } },
       edges: [{ from: "write", on: "done", to: "commit" }, { from: "commit", on: "success", to: "delivery" }],
@@ -371,7 +371,7 @@ it("finds a pull request opened before its file was written when delivery times 
   const f = await forgeProject({ deliveryTimeoutSec: 1 });
   try {
     await f.forge.set({ hang: "pr create" });
-    const p = await useRecipe(f, {
+    const p = await useWorkflow(f, {
       name: "deliver-pr-timeout", description: "Deliver and time out during PR creation", start: "write",
       nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] } },
       edges: [{ from: "write", on: "done", to: "commit" }, { from: "commit", on: "success", to: "delivery" }],
@@ -396,7 +396,7 @@ it("does not record an unpushed commit when delivery times out during push", asy
   const f = await forgeProject({ deliveryTimeoutSec: 1 });
   try {
     await f.forge.set({ hangBefore: "push" });
-    const p = await useRecipe(f, {
+    const p = await useWorkflow(f, {
       name: "deliver-push-timeout", description: "Deliver and time out before push", start: "write",
       nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] } },
       edges: [{ from: "write", on: "done", to: "commit" }, { from: "commit", on: "success", to: "delivery" }],
@@ -421,7 +421,7 @@ it("records delivery artifacts when a pending delivery reaches its deadline", as
   const f = await forgeProject({ deliveryTimeoutSec: 1 });
   try {
     await f.forge.set({ checks: { "*": [{ name: "tests", bucket: "pending", link: "https://github.com/acme/shop/actions/runs/1" }] } });
-    const p = await useRecipe(f, {
+    const p = await useWorkflow(f, {
       name: "deliver-pending", description: "Deliver and wait for CI", start: "write",
       nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] } },
       edges: [{ from: "write", on: "done", to: "commit" }, { from: "commit", on: "success", to: "delivery" }],
@@ -469,7 +469,7 @@ it("does not restart a completed job after its pull request is merged", async ()
 it("waits for Resume to restart a stopped job after a change request", async () => {
   const f = await forgeProject();
   try {
-    const p = await useRecipe(f, {
+    const p = await useWorkflow(f, {
       name: "deliver-review", description: "Deliver and wait for a human review", start: "write",
       nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] }, review: { use: "human-code-review" } },
       edges: [
@@ -507,7 +507,7 @@ it("waits for Resume to restart a stopped job after a change request", async () 
 it("completes instead of resuming when the pull request merged while stopped", async () => {
   const f = await forgeProject();
   try {
-    const p = await useRecipe(f, {
+    const p = await useWorkflow(f, {
       name: "deliver-review-merged", description: "Deliver and wait for a human review", start: "write",
       nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] }, review: { use: "human-code-review" } },
       edges: [
@@ -599,7 +599,7 @@ it("gives needs_rework with the CI failure as feedback", async () => {
   try {
     await f.forge.set({ checks: { "*": [{ name: "tests", bucket: "fail", link: "https://github.com/acme/shop/actions/runs/1", description: "unit tests failed" }] } });
     const p = f.engine.project("shop");
-    f.engine.catalog.saveRecipe(Recipe.parse({
+    f.engine.catalog.saveWorkflow(Workflow.parse({
       name: "deliver-ci", description: "Deliver and stop on CI failure", start: "write",
       nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] } },
       edges: [{ from: "write", on: "done", to: "commit" }, { from: "commit", on: "success", to: "delivery" }],
@@ -609,7 +609,7 @@ it("gives needs_rework with the CI failure as feedback", async () => {
         { from: "delivery", on: "needs_rework", result: "not_delivered" },
       ],
     }));
-    p.ctx.db.definition.write({ ...p.ctx.project, recipes: ["deliver-ci"] });
+    p.ctx.db.definition.write({ ...p.ctx.project, workflows: ["deliver-ci"] });
     await f.engine.reloadProject("shop");
     const id: string = await f.engine.createJob("shop", { title: "CI failure", request: "x" });
     await until(() => f.engine.project("shop").executor.job(id).state === "not_delivered");
@@ -650,7 +650,7 @@ it("leaves code review change requests open when Delivery runs", async () => {
     },
   });
   try {
-    const p = await useRecipe(f, {
+    const p = await useWorkflow(f, {
       name: "deliver-reviewed", description: "Review, then deliver", start: "write",
       nodes: {
         write: { use: "write-spec" }, commit: { use: "git-commit" },

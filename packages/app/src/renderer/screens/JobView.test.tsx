@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import { Recipe } from "@pecore/schemas";
+import { Workflow } from "@pecore/schemas";
 import type { JobDetail } from "@pecore/schemas";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
@@ -17,19 +17,19 @@ afterEach(() => {
 });
 
 it("shows branch delivery for a Delivery step that produces no pull request URL", async () => {
-  const recipe = Recipe.parse({
+  const workflow = Workflow.parse({
     name: "branch", description: "Deliver a branch", start: "delivery",
     nodes: { delivery: { use: "delivery" } }, edges: [],
     ends: [{ from: "delivery", on: "success", result: "succeeded" }],
   });
   const detail: JobDetail = {
     job: {
-      id: "job-1", projectId: "demo", title: "Deliver the branch", recipe: "branch", state: "succeeded",
+      id: "job-1", projectId: "demo", title: "Deliver the branch", workflow: "branch", state: "succeeded",
       waitingReason: null, failureReason: null, parentJobId: null, baseBranch: "main", base: "0".repeat(40),
       target: "main", branch: "factory/job-1", archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
     },
     request: "Deliver the branch",
-    jobRequest: { key: "job-1", title: "Deliver the branch", recipe: "branch", request: "Deliver the branch", dependsOn: [] },
+    jobRequest: { key: "job-1", title: "Deliver the branch", workflow: "branch", request: "Deliver the branch", dependsOn: [] },
     requestHash: "a".repeat(64),
     nodeRuns: [{
       id: "job-1/delivery#0", node: "delivery", round: 0, state: "completed", outcome: "success", waitingReason: null,
@@ -43,7 +43,7 @@ it("shows branch delivery for a Delivery step that produces no pull request URL"
     if (route === "listJobs") return [];
     if (route === "whyJob") return { jobId: "job-1", state: "succeeded", reasons: [] };
     if (route === "getDefinition") {
-      if (input?.params?.path === "projects/demo/recipes/branch.json") return { path: input.params.path, content: JSON.stringify(recipe), sha256: "recipe" };
+      if (input?.params?.path === "projects/demo/workflows/branch.json") return { path: input.params.path, content: JSON.stringify(workflow), sha256: "workflow" };
     }
     if (route === "getAgents") return { value: { agents: [] }, sha256: "agents" };
     if (route === "listDefinitions") return [];
@@ -57,15 +57,15 @@ it("shows branch delivery for a Delivery step that produces no pull request URL"
   expect(screen.getByRole("button", { name: "Check merge" })).toBeTruthy();
 });
 
-it("loads graph icons and agents only after the recipe is available", async () => {
+it("loads graph icons and agents only after the workflow is available", async () => {
   const detail: JobDetail = {
     job: {
-      id: "job-1", projectId: "demo", title: "Fix login", recipe: "branch", state: "running",
+      id: "job-1", projectId: "demo", title: "Fix login", workflow: "branch", state: "running",
       waitingReason: null, failureReason: null, parentJobId: null, baseBranch: "main", base: "0".repeat(40),
       target: "main", branch: "factory/job-1", archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
     },
     request: "Fix login",
-    jobRequest: { key: "job-1", title: "Fix login", recipe: "branch", request: "Fix login", dependsOn: [] },
+    jobRequest: { key: "job-1", title: "Fix login", workflow: "branch", request: "Fix login", dependsOn: [] },
     requestHash: "a".repeat(64),
     nodeRuns: [],
     attempts: [],

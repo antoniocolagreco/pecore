@@ -3,7 +3,7 @@ import { setTestConfiguration } from "../../test/configuration";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createProjectWithRecipes } from "../../test/project";
+import { createProjectWithWorkflows } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { Engine } from "../main";
 import { gitApp } from "../workdir/git-as";
@@ -66,11 +66,11 @@ describe.skipIf(!ready())("job services (4.9)", () => {
         timeoutSec: 30,
       }),
     );
-    await writeFile(join(lib, "recipes", "svc.json"), JSON.stringify({ name: "svc", description: "reads a port", start: "read", nodes: { read: { use: "read-port" } }, ends: [{ from: "read", on: "done", result: "succeeded" }] }));
+    await writeFile(join(lib, "workflows", "svc.json"), JSON.stringify({ name: "svc", description: "reads a port", start: "read", nodes: { read: { use: "read-port" } }, ends: [{ from: "read", on: "done", result: "succeeded" }] }));
     await mkdir(home, { recursive: true });
     await setTestConfiguration(home, "settings", { servicesRuntime: "docker" });
     const engine = await Engine.start({ home, templates: lib });
-    await createProjectWithRecipes(engine, { id: "svc", name: "Svc", repo: null, services: "compose.yaml" }, ["svc"]);
+    await createProjectWithWorkflows(engine, { id: "svc", name: "Svc", repo: null, services: "compose.yaml" }, ["svc"]);
     const p = engine.project("svc");
     const repo = join(p.ctx.dir, "repo.git");
     const blob = (await gitApp(repo, ["hash-object", "-w", "--stdin"], { input: compose })).trim();
@@ -93,11 +93,11 @@ describe.skipIf(!ready())("job services (4.9)", () => {
     await writeFile(join(lib, "nodes", "noop.json"), JSON.stringify({
       name: "noop", description: "does nothing", kind: "command", script: "true", outcomes: ["done"], filesAccess: "read", outcomeRules: [{ exitCode: 0, outcome: "done" }], timeoutSec: 30,
     }));
-    await writeFile(join(lib, "recipes", "noop.json"), JSON.stringify({ name: "noop", description: "one node", start: "n", nodes: { n: { use: "noop" } }, ends: [{ from: "n", on: "done", result: "succeeded" }] }));
+    await writeFile(join(lib, "workflows", "noop.json"), JSON.stringify({ name: "noop", description: "one node", start: "n", nodes: { n: { use: "noop" } }, ends: [{ from: "n", on: "done", result: "succeeded" }] }));
     await mkdir(home, { recursive: true });
     await setTestConfiguration(home, "settings", { servicesRuntime: "docker" });
     const engine = await Engine.start({ home, templates: lib });
-    await createProjectWithRecipes(engine, { id: "auto", name: "Auto", repo: null }, ["noop"]);
+    await createProjectWithWorkflows(engine, { id: "auto", name: "Auto", repo: null }, ["noop"]);
     const p = engine.project("auto");
     await commitFile(join(p.ctx.dir, "repo.git"), "docker-compose.yml", compose);
     const id: string = await engine.createJob("auto", { title: "t", request: "x" });

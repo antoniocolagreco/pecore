@@ -52,7 +52,7 @@ type ChatPeople = { projects: Map<string, ProjectEntry> };
 type Trigger = { kind: "command"; query: string } | { kind: "mention"; query: string; start: number; end: number };
 type MentionItem = { id: string; label: string; scope: string; detail: string; reference: ChatReference };
 type MentionDefinition = { name: string; project: string };
-type MentionCatalog = { jobs: JobView[]; recipes: MentionDefinition[] };
+type MentionCatalog = { jobs: JobView[]; workflows: MentionDefinition[] };
 type MenuItem = { id: string; label: string; detail: string; disabled?: boolean; run(): void };
 const chatCommands: { name: string; description: string }[] = [{ name: chatCompactCommand, description: "Compact the conversation" }];
 type Suggestion = { text: string; icon: ReactNode };
@@ -108,7 +108,7 @@ function chatApi(project: string | null): ChatApi {
 const ChatContext = createContext<ChatTarget & ChatPeople>({ api: chatApi(null), agent: "Assistant", project: null, projects: new Map() });
 
 export function chatProject(pathname: string): string | null {
-  const match: RegExpExecArray | null = /^\/projects\/([^/]+)/.exec(pathname) ?? /^\/edit\/(?:node|recipe)\/projects\/([^/]+)\//.exec(pathname);
+  const match: RegExpExecArray | null = /^\/projects\/([^/]+)/.exec(pathname) ?? /^\/edit\/(?:node|workflow)\/projects\/([^/]+)\//.exec(pathname);
   const id: string | undefined = match?.[1];
   return id && id !== "new" ? decodeURIComponent(id) : null;
 }
@@ -173,10 +173,10 @@ function actionLinks(target: Record<string, unknown>): ActionLink[] {
   const agent: string = string(target.agentId);
   if (agent) links.push({ to: `/agents/edit/${encodeURIComponent(agent)}`, label: string(target.agentName) || agent });
   for (const path of paths) {
-    const section: string | undefined = /^(?:templates|projects\/[^/]+)\/(nodes|recipes|knowledge)\/.+/.exec(path)?.[1];
+    const section: string | undefined = /^(?:templates|projects\/[^/]+)\/(nodes|workflows|knowledge)\/.+/.exec(path)?.[1];
     if (!section) continue;
     const to: string = path.endsWith(".json") && section !== "knowledge"
-      ? definitionUrl(section === "nodes" ? "node" : "recipe", path)
+      ? definitionUrl(section === "nodes" ? "node" : "workflow", path)
       : `?${new URLSearchParams({ definition: path })}`;
     links.push({ to, label: path });
   }
@@ -469,7 +469,7 @@ const readTools: Record<string, string> = {
   agent_model_options: "model options",
   list_projects: "projects",
   get_project: "project settings",
-  list_recipes: "workflows",
+  list_workflows: "workflows",
   read_ticket: "ticket",
   read_web_page: "web page",
   job_status: "job status",
@@ -743,9 +743,9 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ s
     setCatalogLoading(true);
     setCatalogError(null);
     const owner: string | null = project;
-    const recipesRequest: Promise<{ value: MentionDefinition[]; error: unknown }> = owner === null
+    const workflowsRequest: Promise<{ value: MentionDefinition[]; error: unknown }> = owner === null
       ? Promise.resolve({ value: [], error: null })
-      : call("listDefinitions", { query: { dir: `projects/${owner}/recipes` } }).then((entries: DefinitionEntry[]) => ({
+      : call("listDefinitions", { query: { dir: `projects/${owner}/workflows` } }).then((entries: DefinitionEntry[]) => ({
         value: entries.filter(({ path }) => path.endsWith(".json")).map(({ path, value }) => ({
           name: string(object(value).name) || (path.split("/").at(-1) ?? path).replace(/\.json$/, ""),
           project: owner,
@@ -754,10 +754,10 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ s
       }), (error: unknown) => ({ value: [] as MentionDefinition[], error }));
     const jobsRequest: Promise<{ value: JobView[]; error: unknown }> = call("listJobs", { query: owner === null ? {} : { project: owner } })
       .then((value) => ({ value, error: null }), (error: unknown) => ({ value: [] as JobView[], error }));
-    void Promise.all([jobsRequest, recipesRequest]).then(([jobsResult, recipesResult]) => {
+    void Promise.all([jobsRequest, workflowsRequest]).then(([jobsResult, workflowsResult]) => {
       if (!live) return;
-      setCatalog({ jobs: jobsResult.value, recipes: recipesResult.value });
-      const failure: unknown = jobsResult.error ?? recipesResult.error ?? null;
+      setCatalog({ jobs: jobsResult.value, workflows: workflowsResult.value });
+      const failure: unknown = jobsResult.error ?? workflowsResult.error ?? null;
       setCatalogError(failure === null ? null : errorText(failure));
       setCatalogLoading(false);
     });
@@ -774,9 +774,9 @@ const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer({ s
     ...(catalog?.jobs ?? []).filter(({ projectId }) => project === null || projectId === project).map((job): MentionItem => ({
       id: `job:${job.id}`, label: job.title, scope: "Job", detail: `Job · ${projectNames.get(job.projectId) ?? job.projectId}`, reference: { jobId: job.id },
     })),
-    ...(catalog?.recipes ?? []).map((entry): MentionItem => ({
-      id: `recipe:${entry.project}:${entry.name}`, label: `${entry.name} (project ${projectNames.get(entry.project) ?? entry.project})`, scope: "Workflow",
-      detail: "Workflow", reference: { project: entry.project, recipe: entry.name },
+    ...(catalog?.workflows ?? []).map((entry): MentionItem => ({
+      id: `workflow:${entry.project}:${entry.name}`, label: `${entry.name} (project ${projectNames.get(entry.project) ?? entry.project})`, scope: "Workflow",
+      detail: "Workflow", reference: { project: entry.project, workflow: entry.name },
     })),
   ];
   const query: string = trigger?.query.trim().toLowerCase() ?? "";

@@ -119,7 +119,7 @@ export async function callTrackerReadTool(engine: Engine, project: string | null
 
 function catalogFor(engine: Engine, project: string) {
   const { ctx } = engine.project(project);
-  return ctx.project.recipes === undefined ? ctx.db.catalog : engine.catalog;
+  return ctx.project.workflows === undefined ? ctx.db.catalog : engine.catalog;
 }
 
 export const nodeToolPrefix: string = "node_";

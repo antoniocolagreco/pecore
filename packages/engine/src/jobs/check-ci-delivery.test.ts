@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { Node, Recipe } from "@pecore/schemas";
+import { Node, Workflow } from "@pecore/schemas";
 import { afterEach, expect, it, vi } from "vitest";
 import { forgeProject } from "../../test/forge-project";
 import { Engine } from "../main";
@@ -55,7 +55,7 @@ it("runs a correction with the CI report and completes delivery after the next c
   try {
     const { ctx } = engine.project("shop");
     fixturePr(engine);
-    const recipe: Recipe = Recipe.parse({
+    const workflow: Workflow = Workflow.parse({
       name: "with-ci", description: "Publish and check tests", start: "write",
       nodes: {
         write: { use: "write-spec" }, fix: { use: "fix-tests", reads: ["ci"] },
@@ -74,13 +74,13 @@ it("runs a correction with the CI report and completes delivery after the next c
         { from: "ci", on: "timeout", result: "not_delivered" },
       ],
     });
-    engine.catalog.saveRecipe(recipe);
+    engine.catalog.saveWorkflow(workflow);
     engine.catalog.saveNode(Node.parse({
       name: "fix-tests", description: "Make a new commit with the CI report", kind: "command",
       script: "jq -ej '.log' > ci-log.txt && echo fixed >> hello.txt", inputs: ["log"],
       filesAccess: "write", outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }], timeoutSec: 10,
     }));
-    ctx.db.definition.write({ ...ctx.project, recipes: ["with-ci"] });
+    ctx.db.definition.write({ ...ctx.project, workflows: ["with-ci"] });
     expect(await engine.reloadProject("shop")).toEqual([]);
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     const job: string = await engine.createJob("shop", { title: "Exercise CI", request: "x" });
@@ -121,7 +121,7 @@ it("routes unfinished CI to the timeout outcome at the node deadline", async () 
     const { ctx, executor } = engine.project("shop");
     fixturePr(engine);
     engine.catalog.saveNode(Node.parse({ ...engine.catalog.node("check-ci"), wait: { intervalSec: 30, timeoutSec: 15 } }));
-    const recipe: Recipe = Recipe.parse({
+    const workflow: Workflow = Workflow.parse({
       name: "with-timeout", description: "Publish and wait for CI", start: "write",
       nodes: {
         write: { use: "write-spec" }, commit: { use: "git-commit" }, push: { use: "git-push" },
@@ -138,8 +138,8 @@ it("routes unfinished CI to the timeout outcome at the node deadline", async () 
         { from: "ci", on: "timeout", result: "not_delivered" },
       ],
     });
-    engine.catalog.saveRecipe(recipe);
-    ctx.db.definition.write({ ...ctx.project, recipes: ["with-timeout"] });
+    engine.catalog.saveWorkflow(workflow);
+    ctx.db.definition.write({ ...ctx.project, workflows: ["with-timeout"] });
     expect(await engine.reloadProject("shop")).toEqual([]);
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     const job: string = await engine.createJob("shop", { title: "Check for timeout", request: "x" });

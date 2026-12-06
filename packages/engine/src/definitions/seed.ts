@@ -4,7 +4,7 @@ import type { Catalog } from "../store/catalog";
 import { validIcon } from "./icon";
 import { loadTemplates } from "./load";
 
-export const templatesFormat: string = "25";
+export const templatesFormat: string = "26";
 
 export async function seedTemplates(catalog: Catalog, shipped: string): Promise<void> {
   const db: Catalog["db"] = catalog.db;
@@ -30,12 +30,12 @@ export async function seedTemplates(catalog: Catalog, shipped: string): Promise<
   }
   db.transaction(() => {
     db.exec(`DELETE FROM catalog_nodes WHERE shipped = 1 AND (name <> 'create-repo' OR NOT EXISTS (
-        SELECT 1 FROM catalog_recipe_steps JOIN catalog_recipes ON catalog_recipes.name = catalog_recipe_steps.recipe
-        WHERE catalog_recipe_steps.node = catalog_nodes.name AND catalog_recipes.shipped = 0
-      )); DELETE FROM catalog_recipes WHERE shipped = 1;
+        SELECT 1 FROM catalog_workflow_steps JOIN catalog_workflows ON catalog_workflows.name = catalog_workflow_steps.workflow
+        WHERE catalog_workflow_steps.node = catalog_nodes.name AND catalog_workflows.shipped = 0
+      )); DELETE FROM catalog_workflows WHERE shipped = 1;
       DELETE FROM catalog_node_content WHERE shipped = 1; DELETE FROM catalog_icons WHERE shipped = 1`);
     for (const node of definitions.nodes.values()) if (!catalog.node(node.name)) catalog.saveNode(node, true);
-    for (const recipe of definitions.recipes.values()) if (!catalog.recipe(recipe.name)) catalog.saveRecipe(recipe, true);
+    for (const workflow of definitions.workflows.values()) if (!catalog.workflow(workflow.name)) catalog.saveWorkflow(workflow, true);
     for (const [name, body] of contents) if (catalog.content(name) === null) catalog.saveContent(name, body, true);
     for (const [name, svg] of icons) if (catalog.icon(name) === null) catalog.saveIcon(name, svg, true);
     db.prepare("INSERT OR REPLACE INTO catalog_version (id, format) VALUES (1, ?)").run(templatesFormat);

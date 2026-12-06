@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { Recipe } from "@pecore/schemas";
+import { Workflow } from "@pecore/schemas";
 import { canTransition } from "./job-machine";
 import { nextStep } from "./rules";
 import type { RunRecord } from "./rules";
@@ -18,7 +18,7 @@ const arbGraph = fc
     const es = edges
       .map((e) => ({ from: ids[e.from % size]!, on: e.on, to: ids[e.to % size]!, maxRounds: e.maxRounds }))
       .filter((e) => (seen.has(`${e.from}:${e.on}`) ? false : (seen.add(`${e.from}:${e.on}`), true)));
-    return Recipe.parse({
+    return Workflow.parse({
       name: "r",
       description: "r",
       start: "n0",
@@ -28,10 +28,10 @@ const arbGraph = fc
     });
   });
 
-function simulate(recipe: Recipe, choose: (i: number) => string) {
+function simulate(workflow: Workflow, choose: (i: number) => string) {
   const history: RunRecord[] = [];
   for (let step = 0; step < 1000; step++) {
-    const d = nextStep(recipe, history);
+    const d = nextStep(workflow, history);
     if (d.kind !== "run") return { history, last: d };
     history.push({ nodeId: d.nodeId, outcome: choose(step), viaEdge: d.viaEdge });
   }
@@ -41,9 +41,9 @@ function simulate(recipe: Recipe, choose: (i: number) => string) {
 describe("graph rules (4.2), property tests", () => {
   it("an edge never sends the job back more than maxRounds times", () => {
     fc.assert(
-      fc.property(arbGraph, fc.array(fc.constantFrom(...outcomeNames), { minLength: 1, maxLength: 50 }), (recipe, picks) => {
-        const { history } = simulate(recipe, (i) => picks[i % picks.length]!);
-        recipe.edges.forEach((e, i) => {
+      fc.property(arbGraph, fc.array(fc.constantFrom(...outcomeNames), { minLength: 1, maxLength: 50 }), (workflow, picks) => {
+        const { history } = simulate(workflow, (i) => picks[i % picks.length]!);
+        workflow.edges.forEach((e, i) => {
           if (e.maxRounds !== undefined) expect(history.filter((h) => h.viaEdge === i).length).toBeLessThanOrEqual(e.maxRounds);
         });
       }),
@@ -52,10 +52,10 @@ describe("graph rules (4.2), property tests", () => {
 
   it("rounds count earlier runs of the same node", () => {
     fc.assert(
-      fc.property(arbGraph, fc.array(fc.constantFrom(...outcomeNames), { minLength: 1, maxLength: 50 }), (recipe, picks) => {
+      fc.property(arbGraph, fc.array(fc.constantFrom(...outcomeNames), { minLength: 1, maxLength: 50 }), (workflow, picks) => {
         const history: RunRecord[] = [];
         for (let i = 0; i < 40; i++) {
-          const d = nextStep(recipe, history);
+          const d = nextStep(workflow, history);
           if (d.kind !== "run") break;
           expect(d.round).toBe(history.filter((h) => h.nodeId === d.nodeId).length);
           history.push({ nodeId: d.nodeId, outcome: picks[i % picks.length]!, viaEdge: d.viaEdge });
@@ -66,7 +66,7 @@ describe("graph rules (4.2), property tests", () => {
 });
 
 describe("graph rules (4.2), examples", () => {
-  const recipe = Recipe.parse({
+  const workflow = Workflow.parse({
     name: "r",
     description: "r",
     start: "lint",
@@ -83,14 +83,14 @@ describe("graph rules (4.2), examples", () => {
     ],
   });
   it("ends succeeded, failed or not_delivered on the connection to End", () => {
-    expect(nextStep(recipe, [{ nodeId: "commit", outcome: "done", viaEdge: null }])).toEqual({ kind: "end", state: "succeeded", reason: "commit:done" });
-    expect(nextStep(recipe, [{ nodeId: "lint", outcome: "broken", viaEdge: null }])).toEqual({ kind: "end", state: "failed", reason: "lint:broken" });
-    expect(nextStep(recipe, [{ nodeId: "commit", outcome: "stale", viaEdge: null }])).toEqual({ kind: "end", state: "failed", reason: "commit:stale" });
-    expect(nextStep(recipe, [{ nodeId: "commit", outcome: "rejected", viaEdge: null }])).toEqual({ kind: "end", state: "not_delivered", reason: "commit:rejected" });
+    expect(nextStep(workflow, [{ nodeId: "commit", outcome: "done", viaEdge: null }])).toEqual({ kind: "end", state: "succeeded", reason: "commit:done" });
+    expect(nextStep(workflow, [{ nodeId: "lint", outcome: "broken", viaEdge: null }])).toEqual({ kind: "end", state: "failed", reason: "lint:broken" });
+    expect(nextStep(workflow, [{ nodeId: "commit", outcome: "stale", viaEdge: null }])).toEqual({ kind: "end", state: "failed", reason: "commit:stale" });
+    expect(nextStep(workflow, [{ nodeId: "commit", outcome: "rejected", viaEdge: null }])).toEqual({ kind: "end", state: "not_delivered", reason: "commit:rejected" });
   });
 
   it("uses the result configured on each connection to End", () => {
-    const explicit: Recipe = Recipe.parse({
+    const explicit: Workflow = Workflow.parse({
       name: "review",
       description: "Review before delivery",
       start: "review",
@@ -119,12 +119,12 @@ describe("graph rules (4.2), examples", () => {
       { nodeId: "lint", outcome: "failed", viaEdge: 1 },
       { nodeId: "lint", outcome: "failed", viaEdge: 1 },
     ];
-    expect(nextStep(recipe, h)).toEqual({ kind: "round_limit", edge: 1, cap: "maxRounds" });
-    expect(nextStep(recipe, h, { extraRounds: { 1: 1 } })).toEqual({ kind: "run", nodeId: "lint", round: 3, viaEdge: 1 });
+    expect(nextStep(workflow, h)).toEqual({ kind: "round_limit", edge: 1, cap: "maxRounds" });
+    expect(nextStep(workflow, h, { extraRounds: { 1: 1 } })).toEqual({ kind: "run", nodeId: "lint", round: 3, viaEdge: 1 });
   });
 
   it("continues a loop whose edge has no round limit", () => {
-    const unlimited: Recipe = Recipe.parse({
+    const unlimited: Workflow = Workflow.parse({
       name: "repeat",
       description: "Repeat until lint passes",
       start: "lint",
@@ -137,8 +137,8 @@ describe("graph rules (4.2), examples", () => {
     expect(last).toEqual({ kind: "end", state: "succeeded", reason: "lint:passed" });
   });
 
-  it("the empty recipe ends succeeded", () => {
-    expect(nextStep(Recipe.parse({ name: "e", description: "e" }), [])).toEqual({ kind: "end", state: "succeeded", reason: null });
+  it("the empty workflow ends succeeded", () => {
+    expect(nextStep(Workflow.parse({ name: "e", description: "e" }), [])).toEqual({ kind: "end", state: "succeeded", reason: null });
   });
 
 });

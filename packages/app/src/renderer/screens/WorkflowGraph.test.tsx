@@ -1,27 +1,27 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { RenderResult } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { RecipeGraph } from "./RecipeGraph";
-import type { RecipeGraphLink, RecipeGraphNode } from "./RecipeGraph";
-import { recipeEnd, recipeStart } from "./recipeLayout";
-import type { RecipeLayout } from "./recipeLayout";
+import { WorkflowGraph } from "./WorkflowGraph";
+import type { WorkflowGraphLink, WorkflowGraphNode } from "./WorkflowGraph";
+import { workflowEnd, workflowStart } from "./workflowLayout";
+import type { WorkflowLayout } from "./workflowLayout";
 
-const layout: RecipeLayout = {
-  [recipeStart]: { x: -272, y: 0 },
+const layout: WorkflowLayout = {
+  [workflowStart]: { x: -272, y: 0 },
   read: { x: 0, y: 0 },
   review: { x: 272, y: 0 },
-  [recipeEnd]: { x: 544, y: 0 },
+  [workflowEnd]: { x: 544, y: 0 },
 };
-const steps: RecipeGraphNode[] = Object.keys(layout).map((id) => ({ id, label: <section>{id}</section>, invalid: false }));
-const links: RecipeGraphLink[] = [{ from: "read", to: "review", on: "failure", failed: true, invalid: false }];
+const steps: WorkflowGraphNode[] = Object.keys(layout).map((id) => ({ id, label: <section>{id}</section>, invalid: false }));
+const links: WorkflowGraphLink[] = [{ from: "read", to: "review", on: "failure", failed: true, invalid: false }];
 
 function setup() {
   const onConnect = vi.fn();
   const onReconnect = vi.fn();
   const onDelete = vi.fn();
   const onLayout = vi.fn();
-  const rendered: RenderResult = render(<RecipeGraph steps={steps} links={links} layout={layout} automatic={layout}
-    start={recipeStart} editable selected="" onSelect={vi.fn()} onConnect={onConnect} onReconnect={onReconnect}
+  const rendered: RenderResult = render(<WorkflowGraph steps={steps} links={links} layout={layout} automatic={layout}
+    start={workflowStart} editable selected="" onSelect={vi.fn()} onConnect={onConnect} onReconnect={onReconnect}
     onDelete={onDelete} onLayout={onLayout} />);
   const edge: Element = rendered.getByTestId("rf__edge-read:failure");
   const card = (id: string): HTMLElement => rendered.container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
@@ -46,13 +46,13 @@ afterEach(() => {
 
 it.each(["top", "right", "bottom", "left"])("connects from the %s to the body of End", (side) => {
   const { card, dropOn, onConnect } = setup();
-  const target: HTMLElement = dropOn(recipeEnd);
+  const target: HTMLElement = dropOn(workflowEnd);
   const handle: HTMLElement = card("read").querySelector<HTMLElement>(`[data-handleid="${side}"]`)!;
   fireEvent.mouseDown(handle, { button: 0, clientX: 70, clientY: 90 });
   expect(target.style.pointerEvents).toBe("all");
   fireEvent.mouseMove(document, { clientX: 700, clientY: 160 });
   fireEvent.mouseUp(document, { clientX: 700, clientY: 160 });
-  expect(onConnect).toHaveBeenCalledWith({ source: "read", target: recipeEnd, sourceHandle: side, targetHandle: "card" });
+  expect(onConnect).toHaveBeenCalledWith({ source: "read", target: workflowEnd, sourceHandle: side, targetHandle: "card" });
   expect(target.style.pointerEvents).toBe("none");
 });
 
@@ -60,11 +60,11 @@ it("uses React Flow to reconnect the destination with the same outcome and delet
   const { edge, dropOn, onReconnect, onDelete } = setup();
   fireEvent.click(edge);
   const updater: SVGCircleElement = edge.querySelector<SVGCircleElement>(".react-flow__edgeupdater-target")!;
-  dropOn(recipeEnd);
+  dropOn(workflowEnd);
   fireEvent.mouseDown(updater, { button: 0, clientX: 240, clientY: 130 });
   fireEvent.mouseMove(document, { clientX: 700, clientY: 160 });
   fireEvent.mouseUp(document, { clientX: 700, clientY: 160 });
-  expect(onReconnect).toHaveBeenCalledWith("read", "failure", recipeEnd);
+  expect(onReconnect).toHaveBeenCalledWith("read", "failure", workflowEnd);
   fireEvent.keyDown(document, { key: "Delete", code: "Delete" });
   await waitFor(() => expect(onDelete).toHaveBeenCalledWith([{ from: "read", on: "failure", to: "review" }]));
   fireEvent.keyUp(document, { key: "Delete", code: "Delete" });

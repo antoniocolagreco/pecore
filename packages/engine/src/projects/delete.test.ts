@@ -4,7 +4,7 @@ import { dirname, join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { apiProject } from "../../test/api-project";
 import { forgeHome, until } from "../../test/forge-project";
-import { createProjectWithRecipes } from "../../test/project";
+import { createProjectWithWorkflows } from "../../test/project";
 import { tempDir } from "../../test/tmp";
 import { definitionOperations } from "../api/routes/definitions";
 import { Engine } from "../main";
@@ -228,7 +228,7 @@ describe("project deletion", () => {
       name: "slow", description: "runs until stopped", kind: "command", script: "sleep 30",
       outcomes: ["success"], filesAccess: "read", outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 120,
     }));
-    await writeFile(join(templates, "recipes", "slow.json"), JSON.stringify({
+    await writeFile(join(templates, "workflows", "slow.json"), JSON.stringify({
       name: "slow", description: "a job that stays running", start: "slow",
       nodes: { slow: { use: "slow" } }, edges: [],
       ends: [{ from: "slow", on: "success", result: "succeeded" }],
@@ -236,7 +236,7 @@ describe("project deletion", () => {
     const folder: string = join(await tempDir(), "slow");
     const engine: Engine = await Engine.start({ home, templates });
     try {
-      await createProjectWithRecipes(engine, { id: "slow", name: "Slow", repo: null, folder }, ["slow"]);
+      await createProjectWithWorkflows(engine, { id: "slow", name: "Slow", repo: null, folder }, ["slow"]);
       const id = await engine.createJob("slow", { title: "Running job", request: "wait" });
       await until(() => engine.project("slow").executor.job(id).state === "running");
       await expect(engine.deleteProject("slow", "Slow")).rejects.toThrow("stop the running jobs first");
@@ -254,7 +254,7 @@ describe("project deletion", () => {
     const { engine, close } = await apiProject();
     const folder: string = join(await tempDir(), "local");
     try {
-      await createProjectWithRecipes(engine, { id: "local", name: "Local", repo: null, folder }, ["reviewed"]);
+      await createProjectWithWorkflows(engine, { id: "local", name: "Local", repo: null, folder }, ["reviewed"]);
       const id = await engine.createJob("local", { title: "Waiting job", request: "x" });
       await until(() => engine.project("local").executor.job(id).state === "waiting");
       await engine.project("local").executor.stop(id);
@@ -279,7 +279,7 @@ describe("project deletion", () => {
     const { engine, close } = await apiProject();
     const folder: string = join(await tempDir(), "local");
     try {
-      await createProjectWithRecipes(engine, { id: "local", name: "Local", repo: null, folder }, ["reviewed"]);
+      await createProjectWithWorkflows(engine, { id: "local", name: "Local", repo: null, folder }, ["reviewed"]);
       const db = engine.project("local").ctx.db;
       const closeDb = db.close.bind(db);
       db.close = () => { throw new Error("database still open"); };

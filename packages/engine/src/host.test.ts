@@ -2,9 +2,9 @@ import { EventEmitter } from "node:events";
 import { cp, mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiClient, Node, Recipe } from "@pecore/schemas";
+import { apiClient, Node, Workflow } from "@pecore/schemas";
 import type { EngineMessage, MainMessage } from "@pecore/schemas";
-import { createProjectWithRecipes } from "../test/project";
+import { createProjectWithWorkflows } from "../test/project";
 import { shippedTemplates, tempDir } from "../test/tmp";
 import { until } from "../test/forge-project";
 import { host } from "./host";
@@ -70,12 +70,12 @@ describe("engine host over parentPort", () => {
       outcomes: ["success"], wait: { intervalSec: 30, timeoutSec: 300 },
       outcomeRules: [{ exitCode: 3, outcome: "pending" }, { exitCode: 0, outcome: "success" }],
     }));
-    engine.catalog.saveRecipe(Recipe.parse({
+    engine.catalog.saveWorkflow(Workflow.parse({
       name: "wait", description: "Wait for readiness", start: "check",
       nodes: { check: { use: "wait-check" } },
       ends: [{ from: "check", on: "success", result: "succeeded" }, { from: "check", on: "timeout", result: "failed" }],
     }));
-    await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, ["wait"]);
+    await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["wait"]);
     const id: string = await engine.createJob("demo", { title: "Wait for readiness", request: "Wait" });
     await until(() => engine.findJob(id).job.waiting_reason === "node_wait");
     send({ type: "active?" });

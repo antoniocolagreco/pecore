@@ -5,10 +5,10 @@ import type { XYPosition } from "@xyflow/react";
 import { SearchField } from "./field";
 import { Card, EmptyState, Spinner } from "./feedback";
 import { NodeCard, nodeKindLabels } from "./node-card";
-import type { NodeAgentBadge, NodeWait, RecipeNodeKind } from "./node-card";
-import s from "./recipe-palette.module.css";
+import type { NodeAgentBadge, NodeWait, WorkflowNodeKind } from "./node-card";
+import s from "./workflow-palette.module.css";
 
-export type PaletteNode = { name: string; title: string; tags: string[]; icon: ReactNode; kind: RecipeNodeKind; agent?: NodeAgentBadge; wait?: NodeWait };
+export type PaletteNode = { name: string; title: string; tags: string[]; icon: ReactNode; kind: WorkflowNodeKind; agent?: NodeAgentBadge; wait?: NodeWait };
 
 type Gesture = {
   id: number;
@@ -18,7 +18,7 @@ type Gesture = {
   mode?: "scroll" | "node";
 };
 
-export function RecipePalette({ nodes, disabled, loading, onAdd, query, onQueryChange, railRef, children }: {
+export function WorkflowPalette({ nodes, disabled, loading, onAdd, query, onQueryChange, railRef, children }: {
   nodes: PaletteNode[];
   disabled: boolean;
   loading: boolean;

@@ -3,9 +3,9 @@ import { cp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { monotonicFactory } from "ulid";
 import { describe, expect, it } from "vitest";
-import { Node, Recipe } from "@pecore/schemas";
+import { Node, Workflow } from "@pecore/schemas";
 import { setTestConfiguration } from "../../test/configuration";
-import { createProjectWithRecipes } from "../../test/project";
+import { createProjectWithWorkflows } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { jobRequest, jobRequestHash } from "../jobs/request";
 import { Engine } from "../main";
@@ -37,11 +37,11 @@ async function setup() {
       timeoutSec: 30,
     }),
   );
-  await writeFile(join(lib, "recipes", "notify.json"), JSON.stringify({ name: "notify", description: "one Command with an account", start: "n", nodes: { n: { use: "notify" } }, ends: [{ from: "n", on: "done", result: "succeeded" }, { from: "n", on: "failed", result: "failed" }] }));
+  await writeFile(join(lib, "workflows", "notify.json"), JSON.stringify({ name: "notify", description: "one Command with an account", start: "n", nodes: { n: { use: "notify" } }, ends: [{ from: "n", on: "done", result: "succeeded" }, { from: "n", on: "failed", result: "failed" }] }));
   const home: string = join(root, "home");
   await setTestConfiguration(home, "accounts", { accounts: [{ id: "git-fixture", kind: "forge", forge: "git", tool: "git", host: "forge.example.com", user: "", author: { name: "", email: "" } }] });
   const engine = await Engine.start({ home, templates: lib });
-  await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, ["notify"]);
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["notify"]);
   return { root, home, lib, engine, p: engine.project("demo") };
 }
 
@@ -62,11 +62,11 @@ describe("commands with an account", () => {
     const itemId: string = ulid();
     const jobId: string = ulid();
     try {
-      const recipe = p.ctx.defs.recipes.get("notify")!;
-      const request = jobRequest({ key: jobId, title: "Pending draft", request: "Notify about the draft", recipe: recipe.name });
+      const workflow = p.ctx.defs.workflows.get("notify")!;
+      const request = jobRequest({ key: jobId, title: "Pending draft", request: "Notify about the draft", workflow: workflow.name });
       p.ctx.db.append([
-        { jobId: null, type: "queue.added", payload: { itemId, kind: "recipe-change", subject: {}, subjectHash: "a".repeat(64), choices: ["confirm", "reject"] } },
-        { jobId, type: "job.created", payload: { title: "Pending draft", recipe, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${jobId}`, recipeConfirmationId: itemId } },
+        { jobId: null, type: "queue.added", payload: { itemId, kind: "workflow-change", subject: {}, subjectHash: "a".repeat(64), choices: ["confirm", "reject"] } },
+        { jobId, type: "job.created", payload: { title: "Pending draft", workflow, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${jobId}`, workflowConfirmationId: itemId } },
         { jobId, type: "job.state_changed", payload: { state: "queued", reason: "confirmation" } },
       ]);
     } finally {
@@ -82,7 +82,7 @@ describe("commands with an account", () => {
     }
   });
 
-  it("runs an imported recipe and later edits to its script without queue items", async () => {
+  it("runs an imported workflow and later edits to its script without queue items", async () => {
     const { root, engine, p } = await setup();
     try {
       const first: string = await engine.createJob("demo", { title: "First", request: "x" });
@@ -118,7 +118,7 @@ describe("commands with an account", () => {
       expect((await readFile(marker(root), "utf8")).trim()).toBe("first\nsecond");
       const firstSnapshot = jobDefinitions(project.ctx.db, first);
       const secondSnapshot = jobDefinitions(project.ctx.db, second);
-      expect(firstSnapshot?.recipeHash).toBe(secondSnapshot?.recipeHash);
+      expect(firstSnapshot?.workflowHash).toBe(secondSnapshot?.workflowHash);
       expect(firstSnapshot?.nodes.notify?.hash).toMatch(/^[0-9a-f]{64}$/);
       expect(firstSnapshot?.nodes.notify?.hash).not.toBe(secondSnapshot?.nodes.notify?.hash);
     } finally {
@@ -133,7 +133,7 @@ describe("commands with an account", () => {
         name: "pick", description: "Choose a branch", kind: "human", interface: "decision",
         outcomes: ["approve", "b", "c"],
       }));
-      engine.catalog.saveRecipe(Recipe.parse({
+      engine.catalog.saveWorkflow(Workflow.parse({
         name: "pick", description: "Route a decision", start: "pick",
         nodes: { pick: { use: "pick", params: { question: "Which branch should run?" } }, gated: { use: "notify" }, free: { use: "notify" } },
         edges: [{ from: "pick", on: "approve", to: "gated" }, { from: "pick", on: "b", to: "free" }],
@@ -145,11 +145,11 @@ describe("commands with an account", () => {
           { from: "free", on: "failed", result: "failed" },
         ],
       }));
-      const project = { ...p.ctx.project, recipes: ["notify", "pick"] };
+      const project = { ...p.ctx.project, workflows: ["notify", "pick"] };
       p.ctx.db.definition.write(project);
       expect(await engine.reloadProject("demo")).toEqual([]);
       const decide = async (choice: string): Promise<string> => {
-        const id: string = await engine.createJob("demo", { title: choice, recipe: "pick", request: "x" });
+        const id: string = await engine.createJob("demo", { title: choice, workflow: "pick", request: "x" });
         const item = await until(() => p.ctx.db.db.prepare("SELECT id, subject_hash, subject FROM human_queue WHERE job_id = ? AND state = 'open'").get(id) as { id: string; subject_hash: string; subject: string } | undefined);
         expect(JSON.parse(item.subject)).toMatchObject({ interface: "decision", description: "Which branch should run?" });
         await p.executor.answer(item.id, choice, null, item.subject_hash);
@@ -175,7 +175,7 @@ describe("commands with an account", () => {
         outcomes: ["approved", "changes_requested", "rejected"],
         outputs: { approved: "code_review", changes_requested: "code_review", rejected: "code_review" },
       }));
-      engine.catalog.saveRecipe(Recipe.parse({
+      engine.catalog.saveWorkflow(Workflow.parse({
         name: "review", description: "Review a change", start: "review",
         nodes: { review: { use: "review" } },
         ends: [
@@ -184,9 +184,9 @@ describe("commands with an account", () => {
           { from: "review", on: "rejected", result: "not_delivered" },
         ],
       }));
-      p.ctx.db.definition.write({ ...p.ctx.project, recipes: ["notify", "review"] });
+      p.ctx.db.definition.write({ ...p.ctx.project, workflows: ["notify", "review"] });
       expect(await engine.reloadProject("demo")).toEqual([]);
-      const job: string = await engine.createJob("demo", { title: "Review", recipe: "review", request: "x" });
+      const job: string = await engine.createJob("demo", { title: "Review", workflow: "review", request: "x" });
       const item = await until(() => p.ctx.db.db.prepare("SELECT id, subject_hash FROM human_queue WHERE job_id = ? AND state = 'open'").get(job) as { id: string; subject_hash: string } | undefined);
       await writeFile(join(workdirOf(p.ctx.dir, job), "changed.txt"), "changed\n");
       await p.executor.answer(item.id, "approved", null, item.subject_hash);
@@ -210,7 +210,7 @@ describe("commands with an account", () => {
         outputs: { done: "sha" }, outputRules: { done: { stdoutLastLine: "sha" } },
         outcomeRules: [{ exitCode: 0, outcome: "done" }, { exitCode: "other", outcome: "failed" }],
       }));
-      engine.catalog.saveRecipe(Recipe.parse({
+      engine.catalog.saveWorkflow(Workflow.parse({
         name: "commit", description: "Commit after a gate", start: "gate",
         nodes: { gate: { use: "gate", params: { question: "Commit?" } }, commit: { use: "commit" } },
         edges: [{ from: "gate", on: "go", to: "commit" }],
@@ -220,9 +220,9 @@ describe("commands with an account", () => {
           { from: "commit", on: "failed", result: "failed" },
         ],
       }));
-      p.ctx.db.definition.write({ ...p.ctx.project, recipes: ["notify", "commit"] });
+      p.ctx.db.definition.write({ ...p.ctx.project, workflows: ["notify", "commit"] });
       expect(await engine.reloadProject("demo")).toEqual([]);
-      const job: string = await engine.createJob("demo", { title: "Commit", recipe: "commit", request: "x" });
+      const job: string = await engine.createJob("demo", { title: "Commit", workflow: "commit", request: "x" });
       const item = await until(() => p.ctx.db.db.prepare("SELECT id, subject_hash FROM human_queue WHERE job_id = ? AND state = 'open'").get(job) as { id: string; subject_hash: string } | undefined);
       await writeFile(join(workdirOf(p.ctx.dir, job), "changed.txt"), "changed\n");
       await p.executor.answer(item.id, "go", null, item.subject_hash);

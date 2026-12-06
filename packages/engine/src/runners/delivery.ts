@@ -1,15 +1,15 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PullRequestArtifact } from "@pecore/schemas";
-import type { ArtifactType, FailureReason, ForgeAccount, OutputRule, Recipe } from "@pecore/schemas";
+import type { ArtifactType, FailureReason, ForgeAccount, OutputRule, Workflow } from "@pecore/schemas";
 import { loadNodeFile } from "../definitions/load";
 import type { CommandInput, CommandRun } from "./command";
 import { runCommandNode } from "./command";
 import type { ForgeDefaults } from "../projects/defaults";
 import { loadForgeDefaults } from "../projects/defaults";
 
-export function deliveryStepId(recipe: Recipe): string | null {
-  return Object.entries(recipe.nodes).find(([, step]) => step.use === "delivery")?.[0] ?? null;
+export function deliveryStepId(workflow: Workflow): string | null {
+  return Object.entries(workflow.nodes).find(([, step]) => step.use === "delivery")?.[0] ?? null;
 }
 
 export type DeliveryOutcome =

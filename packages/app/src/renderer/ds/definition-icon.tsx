@@ -5,9 +5,9 @@ import type { IconSize } from "./icons";
 import { IconSelect } from "./select";
 import type { IconOption } from "./select";
 
-export type DefinitionType = "node" | "recipe";
+export type DefinitionType = "node" | "workflow";
 type IconLibrary = ReadonlyMap<string, string>;
-export const defaultDefinitionIcon: Record<DefinitionType, string> = { node: "node-default", recipe: "recipe-default" };
+export const defaultDefinitionIcon: Record<DefinitionType, string> = { node: "node-default", workflow: "workflow-default" };
 
 export function definitionIconName(icons: IconLibrary | undefined, type: DefinitionType, name: string): string {
   const currentName: string = `${type}-${name}`;

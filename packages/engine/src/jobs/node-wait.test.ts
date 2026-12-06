@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
-import { Node, Recipe } from "@pecore/schemas";
+import { Node, Workflow } from "@pecore/schemas";
 import type { StoredEvent } from "@pecore/schemas";
 import { expect, it, vi } from "vitest";
 import { apiProject } from "../../test/api-project";
@@ -46,7 +46,7 @@ async function setup(timeoutSec: number, pendingChecks: number) {
       params: { type: "object", properties: { message: { type: "string" } }, required: ["message"] },
       filesAccess: "read", timeoutSec: 5, outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }],
     }));
-    fixture.engine.catalog.saveRecipe(Recipe.parse({
+    fixture.engine.catalog.saveWorkflow(Workflow.parse({
       name: "preview", description: "Wait for the preview", start: "check",
       nodes: {
         check: { use: "poll-preview", params: { pendingChecks } },
@@ -56,7 +56,7 @@ async function setup(timeoutSec: number, pendingChecks: number) {
       edges: [{ from: "check", on: "success", to: "ready" }, { from: "check", on: "timeout", to: "expired" }],
       ends: [{ from: "ready", on: "success", result: "succeeded" }, { from: "expired", on: "success", result: "failed" }],
     }));
-    ctx.db.definition.write({ ...ctx.project, recipes: ["preview"] });
+    ctx.db.definition.write({ ...ctx.project, workflows: ["preview"] });
     expect(await fixture.engine.reloadProject("demo")).toEqual([]);
     fixture.engine.configuration.write({ settings: { ...ctx.settings, limits: { jobs: 1, agents: 4 } } });
     expect(await fixture.engine.reloadGlobal()).toEqual([]);

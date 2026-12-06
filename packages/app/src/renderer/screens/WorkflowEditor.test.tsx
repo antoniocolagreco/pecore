@@ -1,39 +1,39 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Node, Recipe } from "@pecore/schemas";
-import type { DefinitionEntry, RecipeInput, RouteInput } from "@pecore/schemas";
+import { Node, Workflow } from "@pecore/schemas";
+import type { DefinitionEntry, WorkflowInput, RouteInput } from "@pecore/schemas";
 import type { ReactNode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Connection } from "@xyflow/react";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { ToastProvider, ToastViewport, TooltipProvider } from "../ds/overlay";
-import { RecipeEditor } from "./RecipeEditor";
-import { recipeEnd, recipeStart } from "./recipeLayout";
-import type { RecipeLink } from "./recipeLayout";
+import { WorkflowEditor } from "./WorkflowEditor";
+import { workflowEnd, workflowStart } from "./workflowLayout";
+import type { WorkflowLink } from "./workflowLayout";
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("../api/client", () => ({ call: api.call }));
 vi.mock("../api/live", () => ({ useConnected: () => true, onLive: () => () => undefined, useLive: () => undefined }));
-vi.mock("./RecipeGraph", () => ({
-  RecipeGraph: ({ steps, onSelect, onConnect, onReconnect, onDelete }: {
+vi.mock("./WorkflowGraph", () => ({
+  WorkflowGraph: ({ steps, onSelect, onConnect, onReconnect, onDelete }: {
     steps: { id: string; label: ReactNode }[];
     onSelect(id: string): void;
     onConnect(connection: Connection): void;
     onReconnect(from: string, outcome: string, to: string): void;
-    onDelete(links: RecipeLink[]): void;
+    onDelete(links: WorkflowLink[]): void;
   }) => <>
-    <div data-testid="recipe-canvas">{steps.map(({ id, label }) => <div key={id}>{label}</div>)}</div>
+    <div data-testid="workflow-canvas">{steps.map(({ id, label }) => <div key={id}>{label}</div>)}</div>
     <button type="button" onClick={() => onSelect("review")}>Inspect review</button>
     <button type="button" onClick={() => onSelect("read")}>Inspect read</button>
     <button type="button" onClick={() => onSelect("choose")}>Inspect choose</button>
-    <button type="button" onClick={() => onConnect({ source: "read", target: recipeEnd, sourceHandle: "right", targetHandle: "left" })}>Connect read to End</button>
+    <button type="button" onClick={() => onConnect({ source: "read", target: workflowEnd, sourceHandle: "right", targetHandle: "left" })}>Connect read to End</button>
     <button type="button" onClick={() => onConnect({ source: "read", target: "review", sourceHandle: "right", targetHandle: null })}>Connect read to review</button>
-    <button type="button" onClick={() => onConnect({ source: "review", target: recipeEnd, sourceHandle: "right", targetHandle: null })}>Connect review to End</button>
+    <button type="button" onClick={() => onConnect({ source: "review", target: workflowEnd, sourceHandle: "right", targetHandle: null })}>Connect review to End</button>
     <button type="button" onClick={() => onReconnect("read", "failure", "review")}>Reconnect failure to review</button>
-    <button type="button" onClick={() => onReconnect("read", "success", recipeEnd)}>Reconnect success to End</button>
-    <button type="button" onClick={() => onReconnect("review", "approved", recipeEnd)}>Reconnect approval to End</button>
-    <button type="button" onClick={() => onReconnect(recipeStart, "", "review")}>Reconnect Start to review</button>
+    <button type="button" onClick={() => onReconnect("read", "success", workflowEnd)}>Reconnect success to End</button>
+    <button type="button" onClick={() => onReconnect("review", "approved", workflowEnd)}>Reconnect approval to End</button>
+    <button type="button" onClick={() => onReconnect(workflowStart, "", "review")}>Reconnect Start to review</button>
     <button type="button" onClick={() => onDelete([{ from: "read", on: "failure", to: "review" }])}>Delete failure</button>
   </>,
 }));
@@ -48,23 +48,23 @@ it("keeps the job request out of Reads from", async () => {
   const template: DefinitionEntry = {
     path: "templates/nodes/review.json", sha256: "node-v1", errors: [], value: { name: "review", kind: "human", outcomes: ["approved"] },
   };
-  const recipe: RecipeInput = {
+  const workflow: WorkflowInput = {
     name: "request-review", description: "Review the request", start: "review", nodes: { review: { use: "review" } },
     ends: [{ from: "review", on: "approved", result: "succeeded" }],
   };
   api.call.mockClear();
   api.call.mockImplementation(async (route: string, input?: RouteInput<"listDefinitions">) => {
     if (route === "listDefinitions") return input?.query.dir === "templates/nodes" ? [template] : [];
-    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "recipe-v1" };
+    if (route === "getDefinition") return { content: JSON.stringify(workflow), sha256: "workflow-v1" };
     if (route === "getAgents") return { value: { agents: [] } };
     if (route === "validateDefinition") return { errors: [], warnings: [] };
-    if (route === "saveDefinition") return { sha256: "recipe-v2" };
+    if (route === "saveDefinition") return { sha256: "workflow-v2" };
     throw new Error(`Unexpected route ${route}`);
   });
   const router = createMemoryRouter([
-    { path: "/edit/recipe/*", element: <RecipeEditor /> },
+    { path: "/edit/workflow/*", element: <WorkflowEditor /> },
     { path: "/edit/node/*", element: <h1>Node opened</h1> },
-  ], { initialEntries: ["/edit/recipe/templates/recipes/request-review.json"] });
+  ], { initialEntries: ["/edit/workflow/templates/workflows/request-review.json"] });
   render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Inspect review" }));
@@ -82,7 +82,7 @@ it("keeps the job request out of Reads from", async () => {
 });
 
 it("shows the validation sentence for a missing input", async () => {
-  const recipe: RecipeInput = {
+  const workflow: WorkflowInput = {
     name: "route", description: "Route the inputs", start: "spec",
     nodes: { spec: { use: "review-spec" }, pr: { use: "github-pr", reads: ["spec"] } },
   };
@@ -90,7 +90,7 @@ it("shows the validation sentence for a missing input", async () => {
   api.call.mockClear();
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
     if (route === "listDefinitions") return [];
-    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "v1" };
+    if (route === "getDefinition") return { content: JSON.stringify(workflow), sha256: "v1" };
     if (route === "getAgents") return { value: { agents: [] } };
     if (route === "validateDefinition") return {
       errors: JSON.parse(input!.body.content).start ? [{ file: "route.json", path: "nodes.pr.reads", message }] : [], warnings: [],
@@ -98,7 +98,7 @@ it("shows the validation sentence for a missing input", async () => {
     if (route === "saveDefinition") return { sha256: "v2" };
     throw new Error(`Unexpected route ${route}`);
   });
-  const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/route.json"] });
+  const router = createMemoryRouter([{ path: "/edit/workflow/*", element: <WorkflowEditor /> }], { initialEntries: ["/edit/workflow/templates/workflows/route.json"] });
   render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const toast: HTMLElement = await waitFor(() => {
     const element = document.querySelector<HTMLElement>('[data-type="danger"][role]');
@@ -110,7 +110,7 @@ it("shows the validation sentence for a missing input", async () => {
 });
 
 it("shows every workflow issue in one persistent toast", async () => {
-  const recipe: RecipeInput = {
+  const workflow: WorkflowInput = {
     name: "route", description: "Change the base branch", start: "spec",
     nodes: { spec: { use: "review-spec" }, pr: { use: "delivery" }, ci: { use: "check-ci" } },
   };
@@ -119,7 +119,7 @@ it("shows every workflow issue in one persistent toast", async () => {
   api.call.mockClear();
   api.call.mockImplementation(async (route: string) => {
     if (route === "listDefinitions") return [];
-    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "v1" };
+    if (route === "getDefinition") return { content: JSON.stringify(workflow), sha256: "v1" };
     if (route === "getAgents") return { value: { agents: [] } };
     if (route === "validateDefinition") return {
       errors: [
@@ -130,7 +130,7 @@ it("shows every workflow issue in one persistent toast", async () => {
     if (route === "saveDefinition") return { sha256: "v2" };
     throw new Error(`Unexpected route ${route}`);
   });
-  const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/route.json"] });
+  const router = createMemoryRouter([{ path: "/edit/workflow/*", element: <WorkflowEditor /> }], { initialEntries: ["/edit/workflow/templates/workflows/route.json"] });
   render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const toast: HTMLElement = await waitFor(() => {
     const element = document.querySelector<HTMLElement>('[data-type="danger"][role]');
@@ -151,7 +151,7 @@ it("uses one result selection per connection and asks for a job result only for 
     path: "templates/nodes/review.json", sha256: "node-v2", errors: [],
     value: { name: "review", kind: "human", outcomes: ["approved", "changes_requested", "rejected"] },
   };
-  const recipe: RecipeInput = {
+  const workflow: WorkflowInput = {
     name: "review", description: "Read and review the ticket", start: "read",
     nodes: { read: { use: "github-ticket-read" }, review: { use: "review" } },
     ends: [{ from: "read", on: "success", result: "succeeded" }],
@@ -159,13 +159,13 @@ it("uses one result selection per connection and asks for a job result only for 
   api.call.mockClear();
   api.call.mockImplementation(async (route: string, input?: RouteInput<"listDefinitions">) => {
     if (route === "listDefinitions") return input?.query.dir === "templates/nodes" ? [template, review] : [];
-    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "recipe-v1" };
+    if (route === "getDefinition") return { content: JSON.stringify(workflow), sha256: "workflow-v1" };
     if (route === "getAgents") return { value: { agents: [] } };
     if (route === "validateDefinition") return { errors: [], warnings: [] };
-    if (route === "saveDefinition") return { sha256: "recipe-v2" };
+    if (route === "saveDefinition") return { sha256: "workflow-v2" };
     throw new Error(`Unexpected route ${route}`);
   });
-  const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/review.json"] });
+  const router = createMemoryRouter([{ path: "/edit/workflow/*", element: <WorkflowEditor /> }], { initialEntries: ["/edit/workflow/templates/workflows/review.json"] });
   render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Connect read to End" }));
@@ -200,19 +200,19 @@ it("inherits, overrides and resets the template's session and saves the assigned
     path: "templates/nodes/reviewer.json", sha256: "node-v1", errors: [],
     value: { name: "reviewer", kind: "agent", outcomes: ["done"], agentSession: "new" },
   };
-  const recipe: RecipeInput = {
+  const workflow: WorkflowInput = {
     name: "review", description: "Review the change", start: "review", ends: [{ from: "review", on: "done", result: "succeeded" }],
     nodes: { review: { use: "reviewer" } },
   };
   api.call.mockImplementation(async (route: string, input?: RouteInput<"listDefinitions">) => {
     if (route === "listDefinitions") return input?.query.dir === "templates/nodes" ? [template] : [];
-    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "recipe-v1" };
+    if (route === "getDefinition") return { content: JSON.stringify(workflow), sha256: "workflow-v1" };
     if (route === "getAgents") return { value: { agents: [{ id: "agent-default", name: "Default Agent" }, { id: "peer", name: "Peer" }] } };
     if (route === "validateDefinition") return { errors: [], warnings: [] };
-    if (route === "saveDefinition") return { sha256: "recipe-v2" };
+    if (route === "saveDefinition") return { sha256: "workflow-v2" };
     throw new Error(`Unexpected route ${route}`);
   });
-  const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/review.json"] });
+  const router = createMemoryRouter([{ path: "/edit/workflow/*", element: <WorkflowEditor /> }], { initialEntries: ["/edit/workflow/templates/workflows/review.json"] });
   render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Inspect review" }));
@@ -239,7 +239,7 @@ it("inherits, overrides and resets the template's session and saves the assigned
 });
 
 it("keeps the outcome when reconnecting Start, steps and End, and saves deletion", async () => {
-  const recipe: RecipeInput = {
+  const workflow: WorkflowInput = {
     name: "review", description: "Read and review", start: "read",
     nodes: { read: { use: "github-ticket-read" }, review: { use: "review" }, retry: { use: "review" } },
     edges: [{ from: "read", on: "failure", to: "retry", maxRounds: 2 },
@@ -248,13 +248,13 @@ it("keeps the outcome when reconnecting Start, steps and End, and saves deletion
   api.call.mockClear();
   api.call.mockImplementation(async (route: string) => {
     if (route === "listDefinitions") return [];
-    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "recipe-v1" };
+    if (route === "getDefinition") return { content: JSON.stringify(workflow), sha256: "workflow-v1" };
     if (route === "getAgents") return { value: { agents: [] } };
     if (route === "validateDefinition") return { errors: [], warnings: [] };
-    if (route === "saveDefinition") return { sha256: "recipe-v2" };
+    if (route === "saveDefinition") return { sha256: "workflow-v2" };
     throw new Error(`Unexpected route ${route}`);
   });
-  const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/review.json"] });
+  const router = createMemoryRouter([{ path: "/edit/workflow/*", element: <WorkflowEditor /> }], { initialEntries: ["/edit/workflow/templates/workflows/review.json"] });
   render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   await screen.findByRole("button", { name: "Reconnect failure to review" });
@@ -301,7 +301,7 @@ it("shows inputs and results, removes one connection, and never offers a removed
   const choose = entry(Node.parse({
     name: "choose", description: "Choose", kind: "human", interface: "decision", outcomes: ["yes", "no"],
   }), "choose");
-  const recipe: RecipeInput = {
+  const workflow: WorkflowInput = {
     name: "read", description: "Read and finish", start: "spec",
     nodes: {
       spec: { use: "spec" },
@@ -325,13 +325,13 @@ it("shows inputs and results, removes one connection, and never offers a removed
   api.call.mockClear();
   api.call.mockImplementation(async (route: string, input?: RouteInput<"listDefinitions">) => {
     if (route === "listDefinitions") return input?.query.dir === "templates/nodes" ? [template, reader, finish, choose] : [];
-    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "recipe-v1" };
+    if (route === "getDefinition") return { content: JSON.stringify(workflow), sha256: "workflow-v1" };
     if (route === "getAgents") return { value: { agents: [] } };
     if (route === "validateDefinition") return { errors: [], warnings: [] };
-    if (route === "saveDefinition") return { sha256: "recipe-v2" };
+    if (route === "saveDefinition") return { sha256: "workflow-v2" };
     throw new Error(`Unexpected route ${route}`);
   });
-  const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/read.json"] });
+  const router = createMemoryRouter([{ path: "/edit/workflow/*", element: <WorkflowEditor /> }], { initialEntries: ["/edit/workflow/templates/workflows/read.json"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Inspect read" }));
@@ -373,7 +373,7 @@ it("shows inputs and results, removes one connection, and never offers a removed
   ]);
 });
 
-it("shows the wait clock and tooltip on the recipe canvas only for nodes that wait", async () => {
+it("shows the wait clock and tooltip on the workflow canvas only for nodes that wait", async () => {
   const waiting: DefinitionEntry = {
     path: "templates/nodes/waiting.json", sha256: "waiting", errors: [],
     value: { name: "waiting", kind: "command", outcomes: ["success"], wait: { intervalSec: 30, timeoutSec: 1800 } },
@@ -382,7 +382,7 @@ it("shows the wait clock and tooltip on the recipe canvas only for nodes that wa
     path: "templates/nodes/plain.json", sha256: "plain", errors: [],
     value: { name: "plain", kind: "command", outcomes: ["success"] },
   };
-  const recipe: RecipeInput = {
+  const workflow: WorkflowInput = {
     name: "waits", description: "Check and retry", start: "waiting",
     nodes: { waiting: { use: "waiting" }, plain: { use: "plain" } },
     ends: [{ from: "waiting", on: "success", result: "succeeded" }, { from: "plain", on: "success", result: "succeeded" }],
@@ -390,16 +390,16 @@ it("shows the wait clock and tooltip on the recipe canvas only for nodes that wa
   api.call.mockClear();
   api.call.mockImplementation(async (route: string, input?: RouteInput<"listDefinitions">) => {
     if (route === "listDefinitions") return input?.query.dir === "templates/nodes" ? [waiting, plain] : [];
-    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "recipe-v1" };
+    if (route === "getDefinition") return { content: JSON.stringify(workflow), sha256: "workflow-v1" };
     if (route === "getAgents") return { value: { agents: [] } };
     if (route === "validateDefinition") return { errors: [], warnings: [] };
-    if (route === "saveDefinition") return { sha256: "recipe-v2" };
+    if (route === "saveDefinition") return { sha256: "workflow-v2" };
     throw new Error(`Unexpected route ${route}`);
   });
-  const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/waits.json"] });
+  const router = createMemoryRouter([{ path: "/edit/workflow/*", element: <WorkflowEditor /> }], { initialEntries: ["/edit/workflow/templates/workflows/waits.json"] });
   render(<TooltipProvider><RouterProvider router={router} /></TooltipProvider>, { wrapper: EditorTestProviders });
 
-  const canvas: HTMLElement = await screen.findByTestId("recipe-canvas");
+  const canvas: HTMLElement = await screen.findByTestId("workflow-canvas");
   const clock: HTMLElement = within(canvas).getByLabelText("Checks every 30 s, up to 30 min");
   expect(clock.querySelector("svg")).not.toBeNull();
   expect(within(canvas).getAllByLabelText(/^Checks every/)).toHaveLength(1);
@@ -409,31 +409,31 @@ it("shows the wait clock and tooltip on the recipe canvas only for nodes that wa
   expect(await screen.findByText("Checks every 30 s, up to 30 min", {}, { timeout: 2000 })).toBeTruthy();
 });
 
-function stubRecipes(existing: DefinitionEntry[], recipe?: RecipeInput): void {
+function stubWorkflows(existing: DefinitionEntry[], workflow?: WorkflowInput): void {
   api.call.mockClear();
   api.call.mockImplementation(async (route: string, input?: { query?: { dir: string }; body?: { content: string } }) => {
-    if (route === "listDefinitions") return input?.query?.dir === "templates/recipes" ? existing : [];
-    if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "recipe-v1" };
+    if (route === "listDefinitions") return input?.query?.dir === "templates/workflows" ? existing : [];
+    if (route === "getDefinition") return { content: JSON.stringify(workflow), sha256: "workflow-v1" };
     if (route === "getAgents") return { value: { agents: [] } };
     if (route === "validateDefinition") {
-      const parsed = Recipe.safeParse(JSON.parse(input?.body?.content ?? ""));
+      const parsed = Workflow.safeParse(JSON.parse(input?.body?.content ?? ""));
       return { errors: parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path: path.join("."), message })), warnings: [] };
     }
-    if (route === "saveDefinition") return { sha256: "recipe-v2" };
+    if (route === "saveDefinition") return { sha256: "workflow-v2" };
     throw new Error(`Unexpected route ${route}`);
   });
 }
 
-it("creates a recipe with a free-text name and a unique file name", async () => {
-  stubRecipes([{ path: "templates/recipes/ship-it.json", sha256: "a".repeat(64), value: { name: "ship-it" }, errors: [] }]);
+it("creates a workflow with a free-text name and a unique file name", async () => {
+  stubWorkflows([{ path: "templates/workflows/ship-it.json", sha256: "a".repeat(64), value: { name: "ship-it" }, errors: [] }]);
   const router = createMemoryRouter([
-    { path: "/workflows/new", element: <RecipeEditor newTemplate /> },
-    { path: "/edit/recipe/*", element: <h1>Recipe saved</h1> },
+    { path: "/workflows/new", element: <WorkflowEditor newTemplate /> },
+    { path: "/edit/workflow/*", element: <h1>Workflow saved</h1> },
   ], { initialEntries: ["/workflows/new"] });
   render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
-  await waitFor(() => expect(api.call).toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/recipes" } }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/workflows" } }));
   await user.type(name, "Ship it! 🚀");
   expect(name.value).toBe("Ship it! 🚀");
   expect(screen.queryByText(/Lowercase letters/)).toBeNull();
@@ -441,15 +441,15 @@ it("creates a recipe with a free-text name and a unique file name", async () => 
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
-  await screen.findByRole("heading", { name: "Recipe saved" });
+  await screen.findByRole("heading", { name: "Workflow saved" });
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
-  expect(saved.params.path).toBe("templates/recipes/ship-it-2.json");
-  expect(Recipe.parse(JSON.parse(saved.body.content))).toMatchObject({ name: "ship-it-2", title: "Ship it! 🚀" });
+  expect(saved.params.path).toBe("templates/workflows/ship-it-2.json");
+  expect(Workflow.parse(JSON.parse(saved.body.content))).toMatchObject({ name: "ship-it-2", title: "Ship it! 🚀" });
 });
 
-it("renames a saved recipe and keeps its file name", async () => {
-  stubRecipes([], { name: "ship-it", description: "Deliver the change" });
-  const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/ship-it.json"] });
+it("renames a saved workflow and keeps its file name", async () => {
+  stubWorkflows([], { name: "ship-it", description: "Deliver the change" });
+  const router = createMemoryRouter([{ path: "/edit/workflow/*", element: <WorkflowEditor /> }], { initialEntries: ["/edit/workflow/templates/workflows/ship-it.json"] });
   render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
   const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
@@ -462,6 +462,6 @@ it("renames a saved recipe and keeps its file name", async () => {
   await user.click(save);
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("saveDefinition", expect.anything()));
   const saved: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
-  expect(saved.params.path).toBe("templates/recipes/ship-it.json");
-  expect(Recipe.parse(JSON.parse(saved.body.content))).toMatchObject({ name: "ship-it", title: "Ship it (fast)" });
+  expect(saved.params.path).toBe("templates/workflows/ship-it.json");
+  expect(Workflow.parse(JSON.parse(saved.body.content))).toMatchObject({ name: "ship-it", title: "Ship it (fast)" });
 });
