@@ -86,4 +86,10 @@ A review is incomplete until every item is evaluated. Report each finding with f
 - **Never wait:** agents, reviews, full checks and pushes always run in background, so the main agent stays available to Antonio.
 - **Which issues:** issues labelled `idea` are not worked on: they need brainstorming and analysis first. Issues labelled `planner`, and those depending on them, wait until a real job works end to end. All other open issues are worked on without asking. Issues and PRs always carry the right labels (see `docs/repository-workflow.md`).
 - **Merge:** every PR is reviewed before merge, small fixes too. When the review is clean and the checks pass, merge at once without asking Antonio.
-- **Compaction:** the main agent compacts OpenCode agents itself with `herdr agent prompt <pane> "/compact" --wait`: after a big job, or after 2-3 small ones, before assigning the next job.
+- **Agent panes:** OpenCode agents run in herdr tabs named `DS Coder N` and `DS Review N`. Find a pane by its tab name (`herdr tab list` gives the label, `herdr agent list` the pane and session of each tab), and send work with `herdr agent prompt <pane> "<text>"`.
+- **Workflow per issue:**
+  1. A new issue always starts a new session on a free `DS Coder` pane (`/new` first if the pane has an old session).
+  2. When the PR is ready, a new session on a free `DS Review` pane reviews it.
+  3. The same coder session fixes the findings; the same review session checks only the fixes. Repeat until the review is clean.
+  4. If the coder session is over 400k tokens of context, compact it (`herdr agent prompt <pane> "/compact" --wait`) before sending it the review findings.
+  5. Never give a coder or reviewer session a new issue: a new task is always a new session.
