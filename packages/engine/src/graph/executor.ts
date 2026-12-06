@@ -2067,10 +2067,10 @@ export class JobExecutor {
   }
 
   async restart(jobId: string): Promise<void> {
-    this.ctx.releaseMergeSlot?.(jobId);
     await this.exclusive(jobId, () => withProjectLocation(this.ctx, async () => {
       const job = this.job(jobId);
       if (!isFinal(job.state)) throw new Error(`job ${jobId} is ${job.state}; only a final job can restart`);
+      this.ctx.releaseMergeSlot?.(jobId);
       const { workflow, definitions } = await prepareJob(this.ctx, this.workflow(job).name);
       const knowledge = this.ctx.project.workflowKnowledge;
       if (knowledge && Object.hasOwn(knowledge, workflow.name)) definitions.knowledgeByStep = knowledge[workflow.name];
@@ -2089,8 +2089,7 @@ export class JobExecutor {
         db.prepare("DELETE FROM artifacts WHERE job_id = ? AND type <> 'attachment'").run(jobId);
         db.prepare("DELETE FROM attempts WHERE node_run_id IN (SELECT id FROM node_runs WHERE job_id = ?)").run(jobId);
         db.prepare("DELETE FROM node_runs WHERE job_id = ?").run(jobId);
-        db.prepare("DELETE FROM human_queue WHERE job_id = ?").run(jobId);
-        db.prepare("DELETE FROM events WHERE job_id = ? AND type <> 'job.created'").run(jobId);
+        db.prepare("DELETE FROM events WHERE job_id = ? AND type <> 'job.created' AND type NOT LIKE 'queue.%'").run(jobId);
       })();
       this.ctx.db.append([{ jobId, type: "job.recreated", payload: { workflow, definitions } }]);
       this.setState(jobId, "running", null, "restart");
@@ -2136,12 +2135,12 @@ export class JobExecutor {
   }
 
   async remove(jobId: string): Promise<void> {
-    this.ctx.releaseMergeSlot?.(jobId);
     await this.exclusive(jobId, async () => {
       const job = this.job(jobId);
       if (!isFinal(job.state)) throw new Error(`job ${jobId} is ${job.state}; stop it first`);
       const live = this.children(jobId).filter((c) => !isFinal(c.state));
       if (live.length > 0) throw new Error(`job ${jobId} has children that are not finished: ${live.map((c) => c.id).join(", ")}`);
+      this.ctx.releaseMergeSlot?.(jobId);
       await removeWorktree(this.ctx.dir, workdirOf(this.ctx.dir, jobId));
       await gitWork(this.ctx.dir, [`--git-dir=${join(this.ctx.dir, "repo.git")}`, "update-ref", "-d", `refs/heads/${jobBranch(jobId)}`]).catch(() => "");
       await this.services.down(jobId);

@@ -93,9 +93,9 @@ function remapHistory(db: ProjectDb["db"]): void {
       if (table === "jobs" && name === "workflow") return 'workflow = workflow';
       if (table === "attempt_logs" && name === "payload") return 'payload = payload';
       if (table === "events" && name === "payload") return `payload = CASE
-        WHEN type = 'job.created' AND json_type(payload, '$.definitions') IS NOT NULL
+        WHEN type IN ('job.created', 'job.recreated') AND json_type(payload, '$.definitions') IS NOT NULL
           THEN json_set(import_text(payload), '$.workflow', payload -> '$.workflow', '$.definitions', payload -> '$.definitions')
-        WHEN type = 'job.created' THEN json_set(import_text(payload), '$.workflow', payload -> '$.workflow')
+        WHEN type IN ('job.created', 'job.recreated') THEN json_set(import_text(payload), '$.workflow', payload -> '$.workflow')
         ELSE import_text(payload) END`;
       return `"${name}" = import_text("${name}")`;
     }).join(", ")}`);

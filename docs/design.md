@@ -418,7 +418,7 @@ The project definition lives in the project's `pecore.db` (`project_definition` 
 | `paused` | `running`, `waiting` | play, back to its earlier state |
 | `running` | `succeeded`, `not_delivered`, `failed` | the workflow ends (4.2) |
 | `queued`, `running`, `waiting`, `paused` | `stopped` | stop |
-| `failed`, `stopped` | `running` | resume, Restart (4.12), or restart from Start after a change request |
+| `failed`, `stopped` | `running` | resume or restart from Start after a change request, unless archived; Restart (4.12) |
 | `failed`, `stopped`, `not_delivered` | `succeeded` | its pull request is merged or closed (4.11) |
 | `waiting`, `paused` | `succeeded` | its pull request is merged or closed while it waits (4.11) |
 | `succeeded`, `not_delivered` | `running` | Restart (4.12), or restart from Start (4.11) |
@@ -536,7 +536,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 #### 4.12 Restart from scratch
 
 *   Restart runs a final job again from Start. It keeps the job id, request, request hash, ticket, parent and creation time, and takes a new snapshot of the current workflow, node templates, project variables and knowledge, so a workflow fixed after the failure applies.
-*   It removes the workdir, resets `factory/<job-id>` to the job base, deletes the job's node runs, attempts, attempt logs, human queue items and run events, and removes the artifacts of its runs. Attachments stay, because they are part of the request. The old branch commits remain only as unreachable Git objects.
+*   It removes the workdir, resets `factory/<job-id>` to the job base, deletes the job's node runs, attempts, attempt logs and run events, and removes the artifacts of its runs. Open queue items are cancelled and keep their history, so their detail can link to the job's new item. Attachments stay, because they are part of the request. The old branch commits remain only as unreachable Git objects.
 *   It forgets the pull request and merge state kept by the job; the forge is never changed. A restarted delivered job finds its existing pull request at Delivery.
 *   Restart is refused while the job is not final, and unarchives the job.
 

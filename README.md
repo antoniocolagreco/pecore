@@ -41,7 +41,7 @@ In **Settings > Accounts > Git hosting**, add or select the account for your pro
 
 Use the supplied Repository nodes as they are. They select the project's Git hosting account. For a custom Repository node, select **Project account** or a specific account and supply a shell script. The script runs in an empty directory with inputs as JSON on stdin. In Project Manager chat, actions that write to the host ask for confirmation.
 
-If a job stops at a Repository node, open that node's attempt log in **Jobs**. Check the CLI is on the app's `PATH`, the account matches the repository host and can push, and the base branch exists. After updating PE/CORE, start a new job to use the latest scripts. Existing jobs keep the scripts saved at creation.
+If a job stops at a Repository node, open that node's attempt log in **Jobs**. Check the CLI is on the app's `PATH`, the account matches the repository host and can push, and the base branch exists. After updating PE/CORE, start a new job or use **Restart** on an existing job to use the latest scripts. Existing jobs otherwise keep the scripts saved at creation.
 
 ## License
 

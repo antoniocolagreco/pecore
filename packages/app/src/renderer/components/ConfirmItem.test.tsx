@@ -228,3 +228,12 @@ it("shows the empty and error states only after the request finishes", async () 
   expect(screen.queryByText("Item not found")).toBeNull();
   expect(screen.queryByText("Loading item…")).toBeNull();
 });
+
+it("locks a cancelled item and links to the job's newest open item", async () => {
+  const cancelled = { ...item("old", "Old item"), state: "cancelled" as const };
+  const newest = { ...item("new", "New item"), jobId: cancelled.jobId };
+  render(<MemoryRouter><ConfirmItem itemId="old" queue={queueOf([cancelled, newest])} /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  expect(await screen.findByText("Item cancelled.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open newest item" }).getAttribute("href")).toBe("/notifications/new");
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+});

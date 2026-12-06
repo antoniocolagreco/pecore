@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { JobRequest } from "@pecore/schemas";
+import { Node } from "@pecore/schemas";
+import type { JobDefinitions, JobRequest } from "@pecore/schemas";
 import { tempDir } from "../../test/tmp";
 import { jobRequest, jobRequestHash, storedJobRequest } from "../jobs/request";
 import type { JobRequestRow } from "../jobs/request";
@@ -36,6 +37,46 @@ describe("imported history", () => {
       expect(jobRequestHash(request)).toBe(row.request_hash);
       const event = db.events(row.id).find((event) => event.type === "job.created");
       expect(event?.payload).toMatchObject({ request, requestHash: row.request_hash });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("preserves workflow and definitions on job.recreated when job ids are remapped", async () => {
+    const db: ProjectDb = new ProjectDb(join(await tempDir(), "pecore.db"));
+    try {
+      const request = jobRequest({ key: jobId, title: "Legacy work", request: "Old request", workflow: workflow.name });
+      const definitions: JobDefinitions = {
+        workflowHash: "a".repeat(64),
+        nodes: {
+          check: {
+            definition: Node.parse({ name: "check", description: "Checks the old id", kind: "command", script: `echo ${jobId}`, outcomes: ["success"], filesAccess: "read", outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 30 }),
+            sidecars: {},
+            hash: "b".repeat(64),
+          },
+        },
+      };
+      const current = {
+        name: workflow.name, description: "Reviewed", start: "check",
+        nodes: { check: { use: "check", params: { value: jobId } } },
+        edges: [], ends: [{ from: "check", on: "success", result: "succeeded" }],
+      };
+      db.append([
+        {
+          jobId,
+          type: "job.created",
+          payload: { title: request.title, workflow: current, definitions, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${jobId}` },
+        },
+        { jobId, type: "job.recreated", payload: { workflow: current, definitions } },
+        { jobId, type: "job.state_changed", payload: { state: "succeeded", reason: null } },
+      ]);
+      resetHistory(db);
+      const row = db.db.prepare("SELECT id FROM jobs").get() as { id: string };
+      const recreated = db.events(row.id).find((event) => event.type === "job.recreated");
+      expect(recreated?.type).toBe("job.recreated");
+      if (recreated?.type !== "job.recreated") throw new Error("missing job.recreated");
+      expect(recreated.payload.workflow).toMatchObject({ nodes: { check: { params: { value: jobId } } } });
+      expect(recreated.payload.definitions.nodes.check?.definition).toMatchObject({ script: `echo ${jobId}` });
     } finally {
       db.close();
     }
