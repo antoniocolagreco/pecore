@@ -66,3 +66,24 @@ Review agents must read the required documents above, then check the change agai
 12. **UI rules:** No new styling in pages, no component or variant missing from the Showcase, spacing only from tokens. A page CSS rule that duplicates a `ds/` component is a finding.
 
 A review is incomplete until every item is evaluated. Report each finding with file, location, impact, and suggested fix.
+
+## Project Rules
+
+- **Product goal, minimum friction:** PE/CORE saves time and works automatically from the start. No required configuration, defaults read from the system, questions to the user only when there is no other way.
+- **Name:** write PE/CORE in every text for Antonio and for users. PeCore stays only in code, folder and package names.
+- **Headless only:** agents test the app only in headless mode. Never open windows on Antonio's desktop.
+- **Record decisions:** every product decision by Antonio goes into `docs/design.md` and `docs/ui-design.md` in the same commit that implements it, or at once if no code is needed. The docs always describe the current state, with a short reason for important choices. No separate history: history is in the commits. Only product and architecture decisions, never minor visual details (hex colours, backgrounds, icon variants, logos).
+- **Showcase first:** a page must never contain a component, variant or pattern that is not in the Showcase. Every visual change is made first in the design system and the Showcase, then in the pages with the same components. Checked in review.
+- **No backward compatibility:** no migrations, converters or parsers for old data and formats. When a change alters the schema or a format, update the single schema and delete the local data (`~/.pecore`, keeping the harness logins). Deleting the database is always right, without asking. A change may stay compatible on its own, but no code is written or kept only for compatibility.
+- **Reviews:** never restart a review from scratch. After fixes, the new review goes to the same model in the same session (OpenCode `-s <id>`) and checks only the fixes and what they touch. An interrupted review resumes in its session.
+- **GPT blocks:** a block implemented by GPT is closed only when tests cover every implemented part, not only the main path. Missing tests are written before the next block.
+
+## Main Agent (Orchestrator)
+
+- **Orchestration only:** the main agent writes no code and does no reviews: only issues, prompts, git, checks and communication. Code and reviews go to DeepSeek Max on OpenCode.
+- **GPT:** GPT through Codex (`gpt-6.2-sol`) only for very hard tasks and only with Antonio's explicit permission, every time, because the weekly credits run out fast. Always effort medium.
+- **Checks never in Antonio's chat:** tests, lint, typecheck and checks always run in another agent, which reports only the result. Not even in background.
+- **Never wait:** agents, reviews, full checks and pushes always run in background, so the main agent stays available to Antonio.
+- **Which issues:** issues labelled `idea` are not worked on: they need brainstorming and analysis first. Issues labelled `planner`, and those depending on them, wait until a real job works end to end. All other open issues are worked on without asking. Issues and PRs always carry the right labels (see `docs/repository-workflow.md`).
+- **Merge:** every PR is reviewed before merge, small fixes too. When the review is clean and the checks pass, merge at once without asking Antonio.
+- **Compaction:** the main agent compacts OpenCode agents itself with `herdr agent prompt <pane> "/compact" --wait`: after a big job, or after 2-3 small ones, before assigning the next job.
