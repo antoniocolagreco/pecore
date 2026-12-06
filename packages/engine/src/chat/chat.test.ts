@@ -142,10 +142,16 @@ async function setup(build: (root: string) => object[][], extra: { tracker?: boo
   }
   await setTestConfiguration(home, "tiers", { tiers: { strong: ["p1"], standard: ["p1"] } });
   const agents = { connectorsDir: connectors, adaptersDir: join(root, "adapters"), adapters: {} };
-  const open = async () => {
-    const engine = await Engine.start({ home, templates, agents, checkLogins: extra.checkLogins ?? false, development: extra.development ?? false });
-    const api = await startApi(engine, { handlers: handlers("0.0.0-test"), validateResponses: true });
-    return { engine, api, call: apiClient({ port: api.port, token: api.token }), close: async () => { await api.close(); await engine.shutdown(); } };
+  const open = async (beforeApi?: (engine: Engine) => Promise<void>) => {
+    const engine: Engine = await Engine.start({ home, templates, agents, checkLogins: extra.checkLogins ?? false, development: extra.development ?? false, waitForApi: beforeApi !== undefined });
+    try {
+      await beforeApi?.(engine);
+      const api = await startApi(engine, { handlers: handlers("0.0.0-test"), validateResponses: true });
+      return { engine, api, call: apiClient({ port: api.port, token: api.token }), close: async () => { await api.close(); await engine.shutdown(); } };
+    } catch (error) {
+      await engine.shutdown();
+      throw error;
+    }
   };
   const first = await open();
   await createProjectWithWorkflows(first.engine, { id: "demo", name: "Demo", repo: null }, ["reviewed", "big"]);
@@ -270,7 +276,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       { expect: "session/prompt" }, { dump: join(root, "failure-prompt.json") }, { expect: "session/cancel" },
     ]] });
     try {
-      const { ctx, executor } = t.engine.project("demo");
+      const { ctx } = t.engine.project("demo");
       t.engine.catalog.saveContent("write-job.md", "Make the change.");
       t.engine.catalog.saveNode(Node.parse({
         kind: "agent", name: "write-job", description: "Make the change", prompt: "write-job.md", outcomes: ["success"],
@@ -282,8 +288,25 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       }));
       ctx.db.definition.write({ ...ctx.project, workflows: ["write-job"] });
       expect(await t.engine.reloadProject("demo")).toEqual([]);
+    } finally {
+      await t.close();
+    }
 
-      const job: string = await t.engine.createJob("demo", { title: "Make the change", request: "Make the change", workflow: "write-job" });
+    let job: string = "";
+    const active = await t.open(async (engine) => {
+      await engine.setupDone;
+      const { executor } = engine.project("demo");
+      const tick = vi.spyOn(executor, "tick");
+      try {
+        job = await engine.createJob("demo", { title: "Make the change", request: "Make the change", workflow: "write-job" });
+        expect(executor.job(job).state).toBe("queued");
+        expect(tick).not.toHaveBeenCalled();
+      } finally {
+        tick.mockRestore();
+      }
+    });
+    try {
+      const { executor } = active.engine.project("demo");
       const promptPath: string = join(t.root, "failure-prompt.json");
       await until(() => existsSync(promptPath));
       expect(await readFile(promptPath, "utf8")).toContain("fail_job");
@@ -303,16 +326,16 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
 
       await expect.poll(() => executor.job(job).state).toBe("failed");
       expect(executor.job(job).failure_reason).toBe("AGENT_FAILED_JOB");
-      const detail = await t.call("getJob", { params: { id: job } });
+      const detail = await active.call("getJob", { params: { id: job } });
       expect(detail.attempts).toHaveLength(1);
       expect(detail.nodeRuns).toMatchObject([{ state: "failed", failureReason: "AGENT_FAILED_JOB" }]);
-      expect((await t.call("whyJob", { params: { id: job } })).reasons).toMatchObject([{ text: reason }]);
-      expect((await t.call("listNotifications")).filter(({ target }) => target?.job === job)).toEqual([
+      expect((await active.call("whyJob", { params: { id: job } })).reasons).toMatchObject([{ text: reason }]);
+      expect((await active.call("listNotifications")).filter(({ target }) => target?.job === job)).toEqual([
         expect.objectContaining({ kind: "job-finished", body: reason }),
       ]);
       expect(existsSync(tokenPath)).toBe(false);
     } finally {
-      await t.close();
+      await active.close();
     }
   }, 30000);
 

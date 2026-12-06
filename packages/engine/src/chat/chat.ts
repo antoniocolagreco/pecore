@@ -127,7 +127,7 @@ export class AgentChats {
   private readonly locations: Map<string, { pending: Promise<ChatLocation> }> = new Map();
   private readonly routeKeys: Map<string, string> = new Map();
   private readonly agentRuns: Map<string, {
-    list: () => (typeof failJobTool)[];
+    list: () => (typeof failJobTool | ReturnType<typeof listTrackerTools>[number])[];
     call: (name: string, args: unknown) => Promise<unknown>;
   }> = new Map();
   private readonly active: Map<string, ActiveTurn> = new Map();
