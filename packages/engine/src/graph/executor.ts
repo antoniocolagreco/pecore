@@ -588,13 +588,13 @@ export class JobExecutor {
     }
   }
 
-  private recordDeliveryPullRequest(job: JobRow, pullRequest: PullRequestArtifact, draft: boolean | null): void {
+  private recordDeliveryPullRequest(job: JobRow, pullRequest: PullRequestArtifact, draft: "ready" | null): void {
     if (pullRequest.url === undefined) return;
     const previous = latestPullRequestState(this.ctx.db.events(job.id));
     const same = previous?.url === pullRequest.url ? previous : null;
     this.recordPullRequestState(job, {
-      url: pullRequest.url, state: "open", draft: draft ?? same?.draft ?? true,
-      mergeable: same?.mergeable ?? "unknown", review: same?.review ?? "none",
+      url: pullRequest.url, state: "open", draft: draft ?? same?.draft ?? "unknown",
+      mergeable: same?.mergeable ?? "unknown", review: same?.review ?? "unknown",
       base: job.target, comments: same?.comments ?? [], checkedAt: Date.now(),
     });
   }
@@ -1423,7 +1423,7 @@ export class JobExecutor {
             result = { kind: "failed", reason: delivery.reason, log: result.log + delivery.log };
           } else {
             if (delivery.pullRequest) {
-              this.recordDeliveryPullRequest(job, delivery.pullRequest, delivery.kind === "needs_rework" ? null : false);
+              this.recordDeliveryPullRequest(job, delivery.pullRequest, delivery.kind === "needs_rework" ? null : "ready");
               const delivered = await this.recordDeliveredBranch(job, wd);
               if (delivered) {
                 deliveredHead = delivered.head;

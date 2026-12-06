@@ -1,0 +1,17 @@
+{
+  "commentsForPullRequestData": [
+    {
+      "pullRequestId": "17",
+      "repositoryName": "shop",
+      "comments": [
+        {
+          "commentId": "901",
+          "content": "Use the schema.",
+          "authorArn": "arn:aws:iam::123456789012:user/ada",
+          "deleted": false,
+          "creationDate": "2026-12-06T11:00:00.000000+00:00"
+        }
+      ]
+    }
+  ]
+}

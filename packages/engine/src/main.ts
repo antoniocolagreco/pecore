@@ -22,7 +22,7 @@ import { LoginRunner } from "./accounts/login";
 import type { TrackerBridge } from "./accounts/tracker-mcp";
 import { trackerTimeoutMs } from "./accounts/tracker-mcp";
 import { discoverForgeAccounts, forgeLoginUser, newForgeAccounts } from "./accounts/forges";
-import { identityOk } from "./runners/forge-env";
+import { gitCredential, identityOk } from "./runners/forge-env";
 import { loadProject, validateGlobal } from "./definitions/load";
 import type { DefinitionError, Global } from "./definitions/load";
 import { seedTemplates } from "./definitions/seed";
@@ -945,6 +945,7 @@ export class Engine extends EventEmitter {
     if (!target) {
       const forge: ForgeKind = forgeForHost(normalized);
       if (forge === "git") throw new HttpError("bad_request", `${normalized} uses your Git credentials. No login is needed.`);
+      if (forge === "bitbucket") throw new HttpError("bad_request", `${normalized} uses your Git credentials. Add it from the project page.`);
       if (forge === "codecommit") throw new HttpError("bad_request", `Set up an AWS CLI profile for ${normalized}, then check Git hosting.`);
       target = await this.withConfiguration(() => this.createForgeAccount(normalized, forge));
     }
@@ -967,7 +968,7 @@ export class Engine extends EventEmitter {
       return { account: existing.id };
     }
     const forge: ForgeKind = forgeForHost(normalized);
-    if (forge !== "git") throw new HttpError("conflict", `Log in to ${normalized} before adding this project.`);
+    if (forge !== "git" && forge !== "bitbucket") throw new HttpError("conflict", `Log in to ${normalized} before adding this project.`);
     const account: ForgeAccount = await this.withConfiguration(() => this.createForgeAccount(normalized, forge));
     await this.bindProjects(account);
     return { account: account.id };
@@ -979,7 +980,8 @@ export class Engine extends EventEmitter {
     const id: string = nextForgeAccountId(tool, host, new Set(accounts.accounts.map((account) => account.id)));
     const git = await readGitAuthor();
     const author: CommitAuthor = CommitAuthor.safeParse(git).data ?? { name: git.name, email: "" };
-    const account: ForgeAccount = { id, kind: "forge", forge, host, tool, user: "", author };
+    const user: string = forge === "bitbucket" ? (await gitCredential(host))?.username ?? "" : "";
+    const account: ForgeAccount = { id, kind: "forge", forge, host, tool, user, author };
     this.configuration.write({ accounts: { accounts: [...accounts.accounts, account] } });
     this.accounts = withForgeHosts(this.configuration.accounts());
     this.configurationChanged("accounts");
@@ -1008,8 +1010,9 @@ export class Engine extends EventEmitter {
       db.definition.write(next);
       return next;
     }
-    if (forgeForHost(host) !== "git") return project;
-    const account: ForgeAccount = await this.createForgeAccount(host, "git");
+    const forge: ForgeKind = forgeForHost(host);
+    if (forge !== "git" && forge !== "bitbucket") return project;
+    const account: ForgeAccount = await this.createForgeAccount(host, forge);
     const next: Project = { ...project, repo: { ...repo, account: account.id } };
     db.definition.write(next);
     return next;

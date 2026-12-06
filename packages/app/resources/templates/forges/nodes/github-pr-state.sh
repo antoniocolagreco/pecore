@@ -6,7 +6,7 @@ gh pr view "$url" --repo "$repo" --json url,state,isDraft,mergeable,reviewDecisi
   | jq -c '{
       url: .url,
       state: (if .state == "MERGED" then "merged" elif .state == "CLOSED" then "closed" else "open" end),
-      draft: (.isDraft // false),
+      draft: (if .isDraft then "draft" else "ready" end),
       mergeable: (if .mergeable == "CONFLICTING" then "conflicting" elif .mergeable == "MERGEABLE" then "clean" else "unknown" end),
       review: (if .reviewDecision == "CHANGES_REQUESTED" then "changes_requested" elif .reviewDecision == "APPROVED" then "approved" else "none" end),
       base: .baseRefName,

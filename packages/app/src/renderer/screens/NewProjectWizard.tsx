@@ -89,6 +89,7 @@ export function NewProjectWizard() {
   const repoUrl: string = inputs.url ?? suggestedUrl;
   const host: string = repoUrl.trim() ? forgeHost(repoUrl) : "";
   const hostForge = host ? forgeForHost(host) : null;
+  const gitCredentialsHost: boolean = hostForge === "git" || hostForge === "bitbucket";
   const folder: string = inputs.folder ?? (projectsFolder && folderIn(projectsFolder, projectIdCandidate(inputs.name.trim(), 1)));
   const valid: boolean = !!inputs.name.trim() && !!inputs.baseBranch.trim() && !!folder.trim() &&
     (inputs.mode === "local" || (!!account && !!repoUrl.trim() && (!host || account.host === host)));
@@ -243,7 +244,7 @@ export function NewProjectWizard() {
               {inputs.mode === "new" && available.length === 0 && !loginHosts.length && <Notice tone="warning">
                 Add a GitHub or GitLab login in <Link to="/settings">Settings</Link>.
               </Notice>}
-              {inputs.mode === "existing" && !!host && hostForge === "git" && !account && <Notice tone="warning"
+              {inputs.mode === "existing" && !!host && gitCredentialsHost && !account && <Notice tone="warning"
                 title="This host uses your Git credentials. No login is needed."
                 action={<Button size="sm" loading={useGit.busy} disabled={!connected || useGit.busy} onClick={() => void useGit.run()}>Use Git credentials</Button>}>
                 <ErrorText error={useGit.error} />

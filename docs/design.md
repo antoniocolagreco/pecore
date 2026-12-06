@@ -18,7 +18,7 @@
 *   **Harness:** a vendor's agent program (Claude Code, Codex, OpenCode, Pi), installed and logged in by the user.
 *   **ACP:** Agent Client Protocol, JSON-RPC 2.0 over the agent's stdin and stdout. PE/CORE is an ACP client.
 *   **Connector:** the program PE/CORE starts to talk ACP with a harness: the harness in ACP mode (`opencode acp`) or an adapter (`claude-agent-acp`). A connector file describes how to start it (section 5).
-*   **Forge:** a Git hosting service: GitHub, GitLab, AWS CodeCommit, a private Git server.
+*   **Forge:** a Git hosting service: GitHub, GitLab, Bitbucket Cloud, AWS CodeCommit, a private Git server.
 *   **App user:** the OS user running PE/CORE and every process it starts.
 *   **Workdir:** the job's Git worktree, `work/<job-id>/`.
 *   **Base branch** (for example `dev`) and **base commit** (the commit a job branch starts from, `{job.base}`).
@@ -98,7 +98,7 @@ Keep friction low: defaults everywhere, and only what the user needs to understa
 *   Settings save by themselves once valid; invalid values show a readable message and stay unsaved. No raw JSON, typed ids or raw validation errors anywhere.
 *   The AI tools section lists every installed supported harness, even without an account. A harness that is not installed, and an account saved for one, has no row. The engine checks every enabled account and runs discovery once at app start and keeps the results; Settings shows them and starts nothing on its own. Check rechecks a card, a finished login checks its account, and turning an account back on checks it.
 *   Every account has a switch. A disabled account stays listed but is not checked, offered or used. New and discovered accounts start enabled.
-*   Git hosting accounts come from discovery at startup. There is no Add account: a project whose remote host has no login offers the `gh` or `glab` login for it, which adds the account and binds the project. A host other than GitHub, GitLab or CodeCommit uses the user's Git credentials and needs no login. The commit author comes from global Git settings.
+*   Git hosting accounts come from discovery at startup. There is no Add account: a project whose remote host has no login offers the `gh` or `glab` login for it, which adds the account and binds the project. Bitbucket Cloud and a host other than GitHub, GitLab or CodeCommit use the user's Git credentials and need no login; opening the project adds the Bitbucket account. The commit author comes from global Git settings.
 *   Trackers show one row per tracker account. GitHub and GitLab reuse Git hosting accounts. Jira prefers verified MCP access and falls back to the Atlassian CLI; Jira and Linear log in with native OAuth.
 *   Every account picker labels options `Provider · Technology · Account · Site`, leaving out unknown parts.
 *   There is no Models section: provider, model and effort are chosen on the Agents page. Model lists are read at startup and cached, with a refresh button.
@@ -348,7 +348,7 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 *   Each type has one purpose; a Command input connects only to a node producing that type.
 *   Attachments are stored apart; agents get a workdir copy of each with its path in the prompt.
 *   The latest `sha` is the job commit. At the end of the job Delivery records the commit it pushed as the latest `sha` and the target head it updated onto as the job base for the diff. PR delivery uses `pull_request.url`; branch delivery uses the job branch.
-*   `pull_request_state` is the latest state the engine read from the forge, with its comments. A step that reads the Delivery step receives it; its text and comments are untrusted.
+*   `pull_request_state` is the latest state the engine read from the forge, with its comments. A step that reads the Delivery step receives it; its text and comments are untrusted. `draft`, `mergeable` and `review` say `unknown` when the forge does not expose them.
 *   Write Tests names at least one test per BDD scenario; Code Review checks each scenario has a test.
 *   `code_review` holds every agent and human review of the job. Pull request review bodies stay in `pull_request_state.comments` for now; mapping them into `code_review` is deferred.
     *   `baseSha` is the last commit a human review approved, or the job's start. `riskSnippets[]` cover the diff from `baseSha` to the current commit, each with `location`, `description` and `riskAnalysis`.
@@ -367,7 +367,18 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 *   Every account has `enabled`, true for new accounts. Disabled accounts are skipped by checks, discovery and pickers and never used.
 *   A service is reached only through a tool that keeps its own login (Jira through `acli` or the Atlassian MCP server); a service without one is not supported.
 *   Tracker discovery reuses Git hosting discovery for GitHub and GitLab, reads the active Jira CLI login, and probes saved MCP sessions without a browser. Automatic Jira calls prefer verified MCP access and use the CLI only when it reaches the same site and supports the operation.
-*   A project's forge account is the account on its remote host. Private Git uses the user's Git credentials; CodeCommit uses the stored AWS profile and its region. Both need an existing repository and deliver by pushing a branch.
+*   A project's forge account is the account on its remote host. Private Git uses the user's Git credentials; Bitbucket Cloud uses the same Git credentials for Git and its API; CodeCommit uses the stored AWS profile and its region. All three need an existing repository. GitHub and GitLab also create repositories.
+*   **Forge support.** Delivery opens and updates a pull request where the forge has one, and the engine reads its state after delivery and at every check. A state a forge does not expose is `unknown` and starts nothing (4.11).
+
+    | Forge | Draft and ready | Merged or closed | Conflict | Change requested | CI | Comments | Create repository | Retarget |
+    |---|---|---|---|---|---|---|---|---|
+    | GitHub | yes | yes | yes | yes | checks | yes | yes | yes |
+    | GitLab | yes | yes | yes | yes | head pipeline | yes | yes | yes |
+    | Bitbucket Cloud | yes | yes | yes | yes | commit statuses | yes | no | yes |
+    | AWS CodeCommit | always ready (no drafts) | yes | yes | unknown | unknown | yes | no | no |
+    | Private Git | unknown | the commit reaches the target branch | unknown | unknown | unknown | unknown | no | no |
+
+    GitLab reads change requests from unresolved blocking discussions. Bitbucket reads them from reviewer decisions and CI from commit statuses. CodeCommit has no drafts, so its pull requests are always ready; it exposes no review decision or CI, so those states stay unknown. The forge definitions live in `templates/forges/<forge>.json`; each names its delivery, state, retarget and repository-creation scripts.
 *   **Harness logins.** A harness keeps its login in a config directory chosen by the variable its connector names (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`).
     *   The first account of each harness uses the harness's default directory, so the user's existing login works with no login in PE/CORE. A second account of the same harness gets `PECORE_HOME/harness/<app user>/<account-id>/` and one login there.
     *   A connector with no such variable supports one account per OS user.
@@ -524,6 +535,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
     *   merged or closed: the job completes, with no agent;
     *   branch behind the target without a conflict: nothing;
     *   new comments only: nothing.
+*   A forge that does not expose draft or ready, conflict, change requested or CI reports that state as `unknown`. An unknown state starts nothing and never counts as a change.
 *   A difference found while the job is running waits and joins the next restart. A change request on a failed or stopped job waits for Resume, which restarts the job from Start; it never starts by itself. There is no limit on restarts.
 *   Nodes can read the last known state of the pull request, comments included. Pull request text and comments are untrusted input.
 *   Only the job can resolve a conflict: a conflict in business logic needs the project, the job and the agents that worked on it. The restarted job resolves it with the same nodes, in the same order.
@@ -797,7 +809,7 @@ Unit tests sit next to the file they test (`<name>.test.ts`).
 *   **Forge choices as data:** `templates/forges/<forge>.json` names each forge's credential helper and its delivery, comment and repo creation nodes; the engine has no `if github`. A private Git server has no helper or repo creation, delivers the pushed branch and skips the ticket comment.
 *   **Delivery probes:** the `git-push` probe prints `{"state": "absent" | "same" | "other", "head"}` and fails when `ls-remote` fails; the push uses its `head` for `--force-with-lease`, so a branch moved by someone else is never overwritten. Repo creation is done only when the remote exists with `baseBranch`.
 *   **Auth or network:** a Command with an account waits on recognised login and network errors; an unclear error is settled by the tool's identity check. Missing tools and permanent errors fail the node.
-*   **Prerequisites by feature:** git always; `gh`, `glab`, `aws` when an account uses them; Compose when services are used.
+*   **Prerequisites by feature:** git always; `gh`, `glab`, `aws` when an account uses them; `curl` and `jq` when a Bitbucket account is used; Compose when services are used.
 *   **Project creation across a restart:** `project_creation` records the last finished step; an unfinished creation shows Retry and Cancel.
 *   **Renderer origin:** the packaged renderer loads from `app://pecore/`, the development one from the dev server (`PECORE_DEV_ORIGIN`). Its Content-Security-Policy allows connections only to the local API.
 *   **API checks:** `Host` must be exactly `127.0.0.1:<port>` (against DNS rebinding); `Origin` must be absent or the renderer's, else 403. `/live` gets `{"auth": "<token>"}` as its first message within 5 seconds, else closes with 4401.
@@ -943,7 +955,7 @@ The wizard and the Assistant collect name, repository (local, existing remote or
 `src/home/autosetup.ts` runs at engine start and after a harness login. It only adds what is missing and never edits or removes what the user has. A run that changes something adds one notification ("Set up Claude Code and Codex: 8 profiles").
 
 *   Harness and forge checks run in parallel, outside the configuration lock; each provider publishes its accounts when done, and Settings stays usable.
-*   Forges: the app user's `gh` and `glab` identities, and AWS profiles with a region, a working identity and CodeCommit access. Plain Git accounts are never discovered; a private host's project creates one when it opens. Then every enabled Git hosting and tracker account is checked once.
+*   Forges: the app user's `gh` and `glab` identities, and AWS profiles with a region, a working identity and CodeCommit access. Plain Git accounts are never discovered; a private host's project creates one when it opens. A Bitbucket project creates its account from the user's Git credentials when it opens. Then every enabled Git hosting and tracker account is checked once.
 *   Harnesses, in the order Claude Code, Codex, OpenCode, Pi: each one found in range and logged in gets a model account named after its connector.
 *   Profiles: models and efforts are read from the harness at every start, never written in PE/CORE. Each account gets `-frontier`, `-strong`, `-standard` and `-cheap` profiles by a name rule: `opus`, `pro`, `max`, `ultra` rank frontier, `sonnet` middle, `haiku`, `mini`, `flash`, `lite`, `nano` cheap. Frontier takes the best model, strong and standard the default, cheap the cheapest; efforts highest, highest, middle, lowest. A profile auto-setup created and the user never changed is updated at every start. OpenCode offers only models of its connected providers.
 *   Tiers get the new profiles appended in connector order. The Assistant and Default Agent exist even with no harness and get the first standard profile's model when theirs is unset.

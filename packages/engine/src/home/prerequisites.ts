@@ -3,7 +3,7 @@ import { accountEnabled } from "@pecore/schemas";
 import { baseEnv, run, SpawnError } from "../runners/process";
 import { composeBinary, withComposeDirectory } from "../services/runtime";
 
-export type PrerequisiteTool = "git" | "gh" | "glab" | "aws" | "compose";
+export type PrerequisiteTool = "git" | "gh" | "glab" | "aws" | "curl" | "jq" | "compose";
 export type Prerequisite = { tool: PrerequisiteTool; ok: boolean; version: string | null; problem: string | null };
 export type PrerequisiteOptions = {
   accounts?: readonly Account[];
@@ -52,6 +52,10 @@ export async function checkPrerequisites(options: PrerequisiteOptions = {}): Pro
   for (const account of options.accounts ?? []) {
     if (account.kind === "model" || !accountEnabled(account)) continue;
     if (account.tool === "gh" || account.tool === "glab" || account.tool === "aws") tools.add(account.tool);
+    if (account.kind === "forge" && account.forge === "bitbucket") {
+      tools.add("curl");
+      tools.add("jq");
+    }
   }
   const env = baseEnv();
   const checks = [...tools].map((tool) => checkTool(tool, env));

@@ -26,6 +26,13 @@ describe("prerequisites (decision 12)", () => {
     expect(found.map((p) => p.tool).sort()).toEqual(["git", "glab"]);
   });
 
+  it("adds curl and jq for a Bitbucket account", async () => {
+    const found = await checkPrerequisites({
+      accounts: [{ id: "bb", kind: "forge", forge: "bitbucket", tool: "git", host: "bitbucket.org", user: "ann", author: { name: "Ann", email: "ann@example.com" } }],
+    });
+    expect(found.map((p) => p.tool).sort()).toEqual(["curl", "git", "jq"]);
+  });
+
   it("skips the tools of disabled accounts", async () => {
     const found = await checkPrerequisites({
       accounts: [{ id: "work", kind: "forge", forge: "gitlab", tool: "glab", host: "gitlab.example.com", user: "ann", author: { name: "Ann", email: "ann@example.com" }, enabled: false }],

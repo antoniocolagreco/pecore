@@ -36,7 +36,7 @@ type Progress = AccountLoginProgress;
 type ExtraAccountRow = { key: string; name: string; logo: AiLogoName; detail?: ReactNode; state: string; actions?: ReactNode; children?: ReactNode };
 type RowOverride = { detail?: ReactNode; state?: string; badge?: ReactNode; actions?: ReactNode };
 
-const serviceLogos: Readonly<Record<string, AiLogoName>> = { github: "github", gitlab: "gitlab", codecommit: "aws", git: "git", atlassian: "jira", linear: "linear" };
+const serviceLogos: Readonly<Record<string, AiLogoName>> = { github: "github", gitlab: "gitlab", bitbucket: "git", codecommit: "aws", git: "git", atlassian: "jira", linear: "linear" };
 const noStates: Record<string, string> = {};
 
 const sections: { id: string; title: string }[] = [

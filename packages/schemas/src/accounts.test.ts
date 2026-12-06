@@ -24,6 +24,7 @@ describe("forge host", () => {
     expect(forgeForHost("github.com")).toBe("github");
     expect(forgeForHost("https://GitHub.com/acme/app.git")).toBe("github");
     expect(forgeForHost("gitlab.com")).toBe("gitlab");
+    expect(forgeForHost("https://bitbucket.org/acme/app.git")).toBe("bitbucket");
     expect(forgeForHost("git-codecommit.eu-west-1.amazonaws.com")).toBe("codecommit");
     expect(forgeForHost("git-codecommit.cn-north-1.amazonaws.com.cn")).toBe("codecommit");
     expect(forgeForHost("github.example.com")).toBe("git");

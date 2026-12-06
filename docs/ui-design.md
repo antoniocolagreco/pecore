@@ -163,7 +163,7 @@ Each control has a tooltip saying what it does.
 
 *   Cards: project name, Project Manager avatar and name, repository (or "local only") and base branch, then the state as a dot with text (Idle, needs you, running, failed, login needed). A badge only for an unfinished creation or definition errors.
 *   "New project" and "Import" side by side, also in the empty state. The sidebar lists the projects with their Project Manager avatar; the open one is highlighted.
-*   When the remote host has no Git hosting login, the project page offers Log in for that host, with the same login flow as Settings. A host other than GitHub, GitLab or CodeCommit uses the user's Git credentials and needs no login.
+*   When the remote host has no Git hosting login, the project page offers Log in for that host, with the same login flow as Settings. Bitbucket Cloud and a host other than GitHub, GitLab or CodeCommit use the user's Git credentials and need no login; opening a Bitbucket project adds its account.
 
 ### Project page
 
@@ -177,7 +177,7 @@ Each control has a tooltip saying what it does.
 
 ### New project wizard
 
-1.  **Inputs:** name, repository, its host's account, folder (projects folder plus id, following the name until edited) and base branch. A host with no login shows Log in; a private host offers "Use Git credentials". The wizard assigns a free Project Manager identity and the Default Agent. Workflows are added after creation.
+1.  **Inputs:** name, repository, its host's account, folder (projects folder plus id, following the name until edited) and base branch. A host with no login shows Log in; a private host or Bitbucket offers "Use Git credentials". The wizard assigns a free Project Manager identity and the Default Agent. Workflows are added after creation.
 2.  **Create:** the tasks of design.md "Project creation", each with its state. A failure undoes the done tasks, says why and returns to Inputs with the values kept. A repo created on the forge is never deleted; the page lists it.
 3.  No logins page: logins belong to the user and live in Settings > Accounts.
 
@@ -246,7 +246,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
     *   Every account has a switch. Off: Disabled, not checked, not offered in pickers, not used by agents, chats or jobs.
     *   **AI tools:** every installed supported harness has a row; a harness that is not installed is never listed, even with Show unavailable, including an account saved for it. A model account shows Ready, No models or Not ready. Ready has no action. No models is a warning with "No models available" and never Log in. Not ready uses the error tone and shows the action for its reason: Log in when logged out, Retry after an error, Check again when unknown or not yet checked. The first account of each harness uses the login already on the computer: when it is logged out, the row explains how to log in there and offers Check, not Log in. An installed harness with no account is Not ready with Log in. An installed harness is listed as soon as its binary is found, even while its check is still running. A verified model read with no usable models is No models, never unknown.
     *   **Harness login:** Log in runs the harness's own login in the row: "Sign in in your browser." with Open login page and copy link, "Paste the code." when asked, then Done; output under Details; Cancel stops it. An `https://` login page opens in the browser once by itself. A finished login rechecks the row. OpenCode and Pi are logged in when their model read is verified, even when the list is empty; their rows show the connected provider names (from `opencode auth list --format json` and Pi's `auth.json`), never keys. Pi's Log in first offers a searchable provider list. OpenCode's Log in connects OpenCode's own service; other providers are set up in OpenCode. Unavailable rows include "Coming soon" tools with no action.
-    *   **Git hosting:** accounts found at startup (GitHub, GitLab, self-hosted, CodeCommit with its region). No Add account: a project's page offers the login for its host.
+    *   **Git hosting:** accounts found at startup (GitHub, GitLab, self-hosted, CodeCommit with its region). No Add account: a project's page offers the login for its host. A Bitbucket project adds its account from the user's Git credentials when it opens.
     *   **Trackers:** one row per tracker account with name, site and state; GitHub and GitLab rows reuse Git hosting accounts. Jira prefers verified MCP access and falls back to the Atlassian CLI login, offering Connect MCP. Log in uses native OAuth for Jira and Linear.
 *   **Projects:** "Projects folder", typed or chosen, default `~`.
 *   **Services runtime:** None until Docker (or OrbStack, Colima) or Podman is found running at start; changeable.

@@ -1,0 +1,9 @@
+{
+  "forge": "bitbucket",
+  "tool": "git",
+  "credentialHelper": null,
+  "delivery": "bitbucket-pr",
+  "pullRequestCheck": "bitbucket-pr-state.sh",
+  "retarget": "bitbucket-pr-retarget.sh",
+  "createRepo": null
+}

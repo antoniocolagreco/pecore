@@ -2,8 +2,8 @@
   "forge": "codecommit",
   "tool": "aws",
   "credentialHelper": "!aws codecommit credential-helper $@",
-  "delivery": "git-delivery",
-  "pullRequestCheck": null,
+  "delivery": "codecommit-pr",
+  "pullRequestCheck": "codecommit-pr-state.sh",
   "retarget": null,
   "createRepo": null
 }

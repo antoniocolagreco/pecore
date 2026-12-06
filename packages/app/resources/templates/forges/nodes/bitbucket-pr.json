@@ -1,0 +1,60 @@
+{
+  "name": "bitbucket-pr",
+  "tags": [
+    "bitbucket",
+    "source control"
+  ],
+  "description": "Open or update a Bitbucket draft pull request, update its branch, push it and read CI.",
+  "kind": "command",
+  "account": "project.account",
+  "inputs": [
+    "pull_request"
+  ],
+  "outcomes": [
+    "success",
+    "needs_rework",
+    "pending"
+  ],
+  "outputs": {
+    "success": "pull_request",
+    "needs_rework": "feedback"
+  },
+  "failOutcomes": [],
+  "filesAccess": "write",
+  "script": "set -eu\nmkdir -p .pecore\nfeedback() {\n  printf '%s\\n' \"$1\" > .pecore/delivery-feedback.txt\n}\ndraft=$(jq -ce '.pull_request') || { feedback 'Delivery needs a pull request title and body.'; exit 1; }\ntitle=$(printf '%s\\n' \"$draft\" | jq -er '.title')\nbody=$(printf '%s\\n' \"$draft\" | jq -r '.body')\nrepo=\"$PECORE_PROJECT_REPO_OWNER/$PECORE_PROJECT_REPO_NAME\"\nbranch=\"$PECORE_JOB_BRANCH\"\ntarget=\"$PECORE_JOB_TARGET\"\napi=\"https://api.bitbucket.org/2.0/repositories/$repo\"\n\ncredentials=$(printf 'protocol=https\\nhost=bitbucket.org\\n\\n' | GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git credential fill 2>/dev/null) || {\n  feedback 'Bitbucket needs your Git credentials for bitbucket.org. Log in with your Git credential helper and deliver the job again.'\n  exit 1\n}\nuser=$(printf '%s\\n' \"$credentials\" | sed -n 's/^username=//p')\npassword=$(printf '%s\\n' \"$credentials\" | sed -n 's/^password=//p')\n[ -n \"$user\" ] && [ -n \"$password\" ] || {\n  feedback 'Bitbucket needs your Git credentials for bitbucket.org. Log in with your Git credential helper and deliver the job again.'\n  exit 1\n}\nrequest() {\n  method=$1\n  path=$2\n  payload=${3-}\n  if [ -n \"$payload\" ]; then\n    if response=$(curl -sS -f -u \"$user:$password\" -X \"$method\" -H 'Content-Type: application/json' -d \"$payload\" \"$api$path\" 2>/dev/null); then\n      printf '%s\\n' \"$response\"\n      return 0\n    fi\n    curl -sS -f -H \"Authorization: Bearer $password\" -X \"$method\" -H 'Content-Type: application/json' -d \"$payload\" \"$api$path\"\n  else\n    if response=$(curl -sS -f -u \"$user:$password\" -X \"$method\" \"$api$path\" 2>/dev/null); then\n      printf '%s\\n' \"$response\"\n      return 0\n    fi\n    curl -sS -f -H \"Authorization: Bearer $password\" -X \"$method\" \"$api$path\"\n  fi\n}\n\ngit fetch --no-tags --no-recurse-submodules --no-write-fetch-head origin \"+refs/heads/$target:refs/remotes/origin/$target\" >&2 || {\n  feedback \"Cannot read $target from the repository.\"\n  exit 1\n}\nif ! git merge-base --is-ancestor \"refs/remotes/origin/$target\" HEAD; then\n  if [ \"$PECORE_PROJECT_UPDATE_BRANCHES\" = \"merge\" ]; then\n    if ! git merge --no-edit \"refs/remotes/origin/$target\" >&2; then\n      git merge --abort || :\n      feedback \"The pull request conflicts with $target. Resolve the conflict and deliver the job again.\"\n      exit 1\n    fi\n  else\n    if ! git rebase \"refs/remotes/origin/$target\" >&2; then\n      git rebase --abort || :\n      feedback \"The pull request conflicts with $target. Resolve the conflict and deliver the job again.\"\n      exit 1\n    fi\n  fi\nfi\n\nhead=$(git rev-parse HEAD)\nexpected=$(git ls-remote --refs origin \"refs/heads/$branch\" | sed -n '1s/[[:space:]].*//p')\ngit push --force-with-lease=\"refs/heads/$branch:$expected\" origin \"$head:refs/heads/$branch\" >&2\n\nquery=$(printf 'source.branch.name=\"%s\"' \"$branch\" | jq -sRr @uri)\npull_requests=$(request GET \"/pullrequests?state=OPEN&pagelen=50&q=$query\") || {\n  feedback 'Cannot read pull requests from Bitbucket.'\n  exit 1\n}\npr=$(printf '%s\\n' \"$pull_requests\" | jq -c --arg branch \"$branch\" '[.values[]? | select(.source.branch.name == $branch and .state == \"OPEN\")] | sort_by(.created_on // \"\") | last // empty')\nid=$(printf '%s\\n' \"$pr\" | jq -r '.id // empty')\nif [ -n \"$id\" ]; then\n  update=$(jq -nc --arg title \"$title\" --arg body \"$body\" --arg target \"$target\" '{title:$title, description:$body, destination:{branch:{name:$target}}}')\n  request PUT \"/pullrequests/$id\" \"$update\" >/dev/null || {\n    feedback 'Cannot update the pull request on Bitbucket.'\n    exit 1\n  }\nelse\n  create=$(jq -nc --arg title \"$title\" --arg body \"$body\" --arg branch \"$branch\" --arg target \"$target\" '{title:$title, description:$body, source:{branch:{name:$branch}}, destination:{branch:{name:$target}}, draft:true}')\n  pr=$(request POST \"/pullrequests\" \"$create\") || {\n    feedback 'Cannot open the pull request on Bitbucket.'\n    exit 1\n  }\n  id=$(printf '%s\\n' \"$pr\" | jq -er '.id')\nfi\nurl=$(printf '%s\\n' \"$pr\" | jq -er '.links.html.href')\nprintf '%s\\n' \"$draft\" | jq -c --arg url \"$url\" '. + {url: $url}' > .pecore/delivery-pull-request.json\n\nstatuses=$(request GET \"/pullrequests/$id/statuses?pagelen=100\" 2>/dev/null) || statuses='{\"values\":[]}'\nif printf '%s\\n' \"$statuses\" | jq -e '[.values[]? | .state] | any(. == \"INPROGRESS\")' >/dev/null 2>&1; then\n  exit 75\nfi\nif printf '%s\\n' \"$statuses\" | jq -e '[.values[]? | .state] | any(. == \"FAILED\" or . == \"STOPPED\")' >/dev/null 2>&1; then\n  {\n    printf 'CI failed for the pull request.\\n'\n    printf '%s\\n' \"$statuses\" | jq -r '.values[]? | select(.state == \"FAILED\" or .state == \"STOPPED\") | \"\\(.name // .key): \\(.description // .state)\\n\\((.url // \"\") | tostring)\"'\n  } > .pecore/delivery-feedback.txt\n  exit 1\nfi\nif [ \"$(printf '%s\\n' \"$pr\" | jq -r '.draft // false')\" = true ]; then\n  request PUT \"/pullrequests/$id\" '{\"draft\":false}' >/dev/null || {\n    feedback 'Could not move the pull request to ready.'\n    exit 1\n  }\nfi\nprintf '%s\\n' \"$draft\" | jq -c --arg url \"$url\" '. + {url: $url}' > .pecore/delivery-pull-request.json\n",
+  "outcomeRules": [
+    {
+      "exitCode": 0,
+      "outcome": "success"
+    },
+    {
+      "exitCode": 75,
+      "outcome": "pending"
+    },
+    {
+      "exitCode": "other",
+      "outcome": "needs_rework"
+    }
+  ],
+  "outputRules": {
+    "success": {
+      "file": ".pecore/delivery-pull-request.json"
+    },
+    "needs_rework": {
+      "file": ".pecore/delivery-feedback.txt"
+    }
+  },
+  "timeoutSec": 1800,
+  "probe": {
+    "script": "bitbucket-pr-probe.sh"
+  },
+  "probeRules": {
+    "stdoutJson": "state",
+    "done": [
+      "delivered"
+    ],
+    "notDone": [
+      "needed"
+    ]
+  }
+}

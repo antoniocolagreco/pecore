@@ -26,18 +26,19 @@ Tests run under Electron's Node, so `better-sqlite3` is built once, for Electron
 
 ## Connect a Git host
 
-In **Settings > Accounts > Git hosting**, add or select the account for your provider. Use **Log in** for GitHub and GitLab, or sign in with their CLI before opening PE/CORE. Install `jq` for GitHub and GitLab delivery.
+In **Settings > Accounts > Git hosting**, add or select the account for your provider. Use **Log in** for GitHub and GitLab, or sign in with their CLI before opening PE/CORE. Install `jq` for GitHub, GitLab and Bitbucket delivery, and `curl` for Bitbucket.
 
 | Provider | Account setup | What the project can deliver |
 |---|---|---|
 | GitHub | Install `gh`. Use `gh auth login --hostname github.com --git-protocol https`. For Enterprise, use the same hostname in the CLI, account and repository URL. | Create a private repository or use an existing one. Push and open a PR. |
 | GitLab | Install `glab`. Use `glab auth login --hostname gitlab.com --git-protocol https`. For self-managed GitLab, use your server hostname. | Create a private repository or use an existing one. Push and open an MR. |
+| Bitbucket Cloud | Install `curl` and `jq`. Store your Bitbucket API token in your Git credential helper for `bitbucket.org`, for example with `git credential approve`. Open the project once to add the account. | Push and open or update a PR. |
 | Private Git | Select Git, enter the server hostname and configure SSH or a Git credential helper. Confirm Git can access the repository with `git ls-remote <url>`. | Push a branch to an existing repository. |
-| AWS CodeCommit | Install the AWS CLI. Select CodeCommit and enter an AWS profile with the repository's region and read and push access. Use the repository's HTTPS clone URL. | Push a branch to an existing repository. |
+| AWS CodeCommit | Install the AWS CLI. Select CodeCommit and enter an AWS profile with the repository's region and read and push access. Use the repository's HTTPS clone URL. | Push and open or update a pull request in an existing repository. |
 
 1. In **New project**, choose **Existing repository** or **New repository**. Select the **Forge account**, enter the repository URL and set the base branch, for example `main` or `dev`. You can also set the repository and account in an existing project's settings.
 2. In the project's **Workflows** tab, add **Feature to PR** or **Bug Fix to PR**. Run a job with that workflow.
-3. The workflow commits and runs **Git Push** with the project account. **Open PR** opens or updates the PR on GitHub and the MR on GitLab. On private Git and CodeCommit it verifies the pushed branch.
+3. The workflow commits and runs **Delivery** with the project account. Delivery opens or updates the PR on GitHub and Bitbucket, the MR on GitLab and the pull request on CodeCommit, then reads its state. On private Git it verifies the pushed branch.
 
 Use the supplied Repository nodes as they are. They select the project's Git hosting account. For a custom Repository node, select **Project account** or a specific account and supply a shell script. The script runs in an empty directory with inputs as JSON on stdin. In Project Manager chat, actions that write to the host ask for confirmation.
 

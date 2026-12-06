@@ -3,12 +3,31 @@ import { promisify } from "node:util";
 import { codeCommitProfile } from "@pecore/schemas";
 import type { Account, ForgeAccount } from "@pecore/schemas";
 import { gitIdentityEnv } from "../workdir/git-as";
+import { baseEnv, run } from "./process";
 
 const execFileP = promisify(execFile);
 
 export class ToolAuthError extends Error {
   constructor(readonly account: string, detail: string) {
     super(`login of ${account} is not usable: ${detail}`);
+  }
+}
+
+export async function gitCredential(host: string): Promise<{ username: string; password: string } | null> {
+  try {
+    const result = await run({
+      argv: ["git", "credential", "fill"],
+      env: { ...baseEnv(), GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_ASKPASS: "/bin/false" },
+      cwd: baseEnv().HOME!,
+      input: `protocol=https\nhost=${host}\n\n`,
+      timeoutMs: 15_000,
+    });
+    if (result.code !== 0) return null;
+    const username: string = /^username=(.*)$/m.exec(result.stdout)?.[1] ?? "";
+    const password: string = /^password=(.*)$/m.exec(result.stdout)?.[1] ?? "";
+    return username && password ? { username, password } : null;
+  } catch {
+    return null;
   }
 }
 
@@ -23,6 +42,7 @@ export async function identityOk(a: ForgeAccount): Promise<boolean> {
   try {
     if (a.tool === "gh" || a.tool === "glab") return (await token(a)) !== "";
     if (a.tool === "aws") return (await execFileP("aws", ["sts", "get-caller-identity", "--profile", codeCommitProfile(a), "--output", "json"], { timeout: 20_000 })).stdout.includes("Account");
+    if (a.forge === "bitbucket") return (await gitCredential(a.host)) !== null;
     return true;
   } catch {
     return false;
