@@ -681,6 +681,7 @@ The Assistant manages what is global: templates and projects themselves. Each pr
 
 ### 7. Trackers
 
+*   PE/CORE has no internal tracker: a project's tracker is optional and always external (GitHub, GitLab, Jira, Linear). Jobs never need a ticket. Work is planned in chat with the Project Manager or in a Markdown plan file in the project knowledge, which the user can edit and the Project Manager follows to start jobs. Reason: an internal tracker adds screens and state the user does not need; a team that wants one already has an external tracker.
 *   The Project Manager and the Assistant search and read tickets, Confluence pages, linked tickets and repository items on the connected accounts and choose which tickets become jobs. A job has at most one ticket. Automatic scheduling is a later feature.
 *   Agent nodes default to no tracker access. Read gives `read_ticket` and `search_tickets`; read and write adds `comment_ticket`, `change_ticket_status` and `update_ticket_fields`. Each attempt gets its own tool scope through the app's MCP server; results are untrusted and calls are logged. In chat every write needs approval.
 *   Chat lists the read tools of connected Atlassian and Linear MCP accounts (`atlassian_<account>_<tool>` when several accounts share a server). Atlassian uses `https://mcp.atlassian.com/v2/mcp` (listing with `?tools=all`), Linear `https://mcp.linear.app/mcp/readonly`. A tool is listed when it is in the curated read allowlist, or has `readOnlyHint` true, no `destructiveHint` and no write verb in its name. A failing account is skipped. Read tools need no card and are marked untrusted.
@@ -979,5 +980,5 @@ Bundled under `packages/app/resources/` as data, so adding one needs no engine c
 
 *   The build phases are done on Linux: definitions and storage, engine core, agents, isolation and delivery, API and GUI, chat, sharing and four connectors.
 *   **macOS pass, before the first release:** the Claude Code Keychain for a managed login, process groups without `setsid`, detached-process cleanup without `/proc`, and dmg signing and notarization.
-*   **Milestone 1, tickets of an existing project automated:** a new GitHub issue labelled for PE/CORE becomes a verified open PR with no user action; the user only reviews and merges. Issues in order: #56, #59, #67, #62, #65, #95. Jira, GitLab and Linear adapters (#68, #69, #70) follow once GitHub works.
-*   **Milestone 2, from an idea to software** (interview, plan, tasks running on their own): on hold as ideas (#17, #58, #60, #61, #63, #75, #96) until a real job runs end to end.
+*   **Milestone 1, tickets of an existing project automated:** a new GitHub issue labelled for PE/CORE becomes a verified open PR with no user action; the user only reviews and merges. Issues in order: #62, #65, #95.
+*   **Milestone 2, from an idea to software** (interview, plan file, jobs running on their own): on hold as ideas (#17, #75, #96) until a real job runs end to end.
