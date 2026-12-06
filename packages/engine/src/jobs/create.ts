@@ -1,14 +1,15 @@
 import { monotonicFactory } from "ulid";
 import { definitionTitle, hasCommandAccount, isForgeOperation } from "@pecore/schemas";
 import type { Artifact, JobDefinitions, JobRequest, Node, Workflow } from "@pecore/schemas";
-import { checkWorkflow, hasCommitNode, workflowParameterIssues } from "../definitions/workflow-check";
+import { checkWorkflow, hasUnblockStep, workflowParameterIssues } from "../definitions/workflow-check";
 import { definitionHash, jobDefinitions, jobNodes, snapshotNode } from "../definitions/snapshot";
 import type { JobRow, ProjectContext } from "../graph/executor";
+import { isFinal } from "../graph/job-machine";
 import { ProjectLocationConflict, withProjectLocation } from "../projects/location";
 import { repositoryAccount, repositoryDefinition } from "../runners/repository";
 import { jobBranch } from "../workdir/repo";
 import { canonicalJobRequest, jobRequest, jobRequestHash } from "./request";
-import { fetchBase, jobCommit } from "./stacked";
+import { fetchBase, unblockCommit } from "./stacked";
 
 const ulid = monotonicFactory();
 
@@ -136,15 +137,17 @@ async function createJobInProject(ctx: ProjectContext, req: CreateJob): Promise<
   let base: string;
   let reason: "parent_job" | "parent_failed" | null = null;
   if (parent) {
-    if (!hasCommitNode(JSON.parse(parent.workflow) as Workflow, jobNodes(jobDefinitions(ctx.db, parent.id), ctx.defs.nodes))) throw new JobCreateError(`the workflow of parent job ${parent.id} has no commit node`);
+    const parentWorkflow: Workflow = JSON.parse(parent.workflow) as Workflow;
+    const parentNodes: Map<string, Node> = jobNodes(jobDefinitions(ctx.db, parent.id), ctx.defs.nodes);
+    if (!hasUnblockStep(parentWorkflow, parentNodes)) throw new JobCreateError(`the workflow of parent job ${parent.id} has no step marked Unblock child jobs`);
     baseBranch = parent.base_branch;
     target = parent.merged_at === null ? parent.branch : parent.target;
-    const sha: string | null = jobCommit(ctx.db, ctx.db.events(parent.id));
+    const sha: string | null = unblockCommit(ctx.db, ctx.db.events(parent.id), parentWorkflow, parentNodes);
     if (parent.merged_at !== null) base = await fetchBase(ctx, target).catch((e: unknown) => fail(e));
-    else if (parent.state === "succeeded" && sha) base = sha;
+    else if (sha !== null) base = sha;
     else {
       base = parent.base;
-      reason = parent.state === "not_delivered" || parent.state === "failed" || parent.state === "stopped" ? "parent_failed" : "parent_job";
+      reason = isFinal(parent.state) ? "parent_failed" : "parent_job";
     }
   } else base = await fetchBase(ctx, baseBranch).catch((e: unknown) => fail(e));
   const id = ulid();

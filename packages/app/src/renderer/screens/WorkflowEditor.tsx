@@ -14,6 +14,7 @@ import { usePageScroll } from "../components/usePageScroll";
 import { Badge, Card, ErrorText } from "../ds/feedback";
 import { Page } from "../components/Page";
 import { Button, IconButton } from "../ds/button";
+import { Switch } from "../ds/choice";
 import { FieldGroup, TextArea, TextField } from "../ds/field";
 import { FieldRow, Inline, RowList, Stack } from "../ds/layout";
 import { Text } from "../ds/text";
@@ -400,6 +401,7 @@ function WorkflowFile({ path, project, projectContext, newTemplate }: { path: st
     });
   };
   const humanInterface: HumanInterface | undefined = nodeValue.kind === "human" ? HumanInterface.safeParse(nodeValue.interface).data : undefined;
+  const canUnblockChildJobs: boolean = producedFor(nodeValue, "success").includes("sha") || selectedNode.unblockChildJobs === true;
 
   const workflowOptions = templateOptions(workflowTemplates.data);
   const nodeOptions = templateOptions(nodeTemplates.data).filter(({ value }) => !palette.some((item) => object(item.value).name === value));
@@ -506,6 +508,10 @@ function WorkflowFile({ path, project, projectContext, newTemplate }: { path: st
                       </Stack> : <Text tone="muted" size="sm">No outgoing connection.</Text>}
                     </FieldGroup>)}
                   </RowList>
+                </FieldGroup>}
+                {canUnblockChildJobs && <FieldGroup label="Advanced">
+                  <Switch label="Unblock child jobs" detail="Child jobs can start from this commit." checked={selectedNode.unblockChildJobs === true} disabled={!editable}
+                    onCheckedChange={(checked) => updateNode("unblockChildJobs", checked ? true : undefined)} />
                 </FieldGroup>}
               </> : <>
                 <TextField label="Name" required disabled={!editable} value={typeof draft.title === "string" ? draft.title : templateTitle(string(draft.name))}

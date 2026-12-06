@@ -34,6 +34,7 @@ type StepRow = {
   node: string;
   agent_id: string | null;
   agent_session: string | null;
+  unblock_child_jobs: number;
   has_params: number;
   has_agent: number;
   tier: string | null;
@@ -243,6 +244,7 @@ export class Catalog {
       return [step.step, {
         use: step.node,
         agentId: step.agent_id ?? undefined, agentSession: step.agent_session ?? undefined,
+        ...(step.unblock_child_jobs ? { unblockChildJobs: true } : {}),
         reads: list("reads"),
         ...(step.has_params ? { params: this.params("SELECT name, value FROM catalog_step_params WHERE workflow = ? AND step = ? ORDER BY name", name, step.step) } : {}),
         ...(step.has_agent ? { agent: {
@@ -280,10 +282,10 @@ export class Catalog {
 
   private saveWorkflowSteps(workflow: Workflow): void {
     const insert: Database.Statement = this.db.prepare(`INSERT INTO catalog_workflow_steps
-      (workflow, step, position, node, agent_id, agent_session, has_params, has_agent, tier, has_provider_not)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      (workflow, step, position, node, agent_id, agent_session, unblock_child_jobs, has_params, has_agent, tier, has_provider_not)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     for (const [i, [id, step]] of Object.entries(workflow.nodes).entries()) {
-      insert.run(workflow.name, id, i, step.use, step.agentId ?? null, step.agentSession ?? null,
+      insert.run(workflow.name, id, i, step.use, step.agentId ?? null, step.agentSession ?? null, Number(step.unblockChildJobs === true),
         Number(step.params !== undefined), Number(step.agent !== undefined), step.agent?.tier ?? null, Number(step.agent?.providerNot !== undefined));
       this.writeParams("INSERT INTO catalog_step_params (workflow, step, name, value) VALUES (?, ?, ?, ?)", [workflow.name, id], step.params ?? {});
       this.writeLists("INSERT INTO catalog_step_lists (workflow, step, field, position, value) VALUES (?, ?, ?, ?, ?)", [workflow.name, id], {

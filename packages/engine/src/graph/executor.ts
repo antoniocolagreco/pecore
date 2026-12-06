@@ -18,7 +18,7 @@ import { runAgentNode } from "../runners/agent";
 import type { AgentChats } from "../chat/chat";
 import type { LogLine } from "../observability/logs";
 import type { AgentContinuation, AgentInput, AgentQuestion } from "../runners/agent";
-import { fetchBase, jobArtifacts, jobCommit, latestPullRequest, latestPullRequestState, nodeOfRun, restartFeedback } from "../jobs/stacked";
+import { fetchBase, jobArtifacts, jobCommit, latestPullRequest, latestPullRequestState, nodeOfRun, restartFeedback, unblockCommit } from "../jobs/stacked";
 import type { JobArtifact } from "../jobs/stacked";
 import { pullRequestChange, samePullRequestState } from "../jobs/pull-request";
 import { deliveryInputs, deliveryPullRequest, deliveryStepId, runDeliveryStep } from "../runners/delivery";
@@ -396,6 +396,7 @@ export class JobExecutor {
     while (!this.closing) {
       const job = this.job(jobId);
       if (job.state === "queued") {
+        if (this.applyParentBase(job)) continue;
         if (!(await this.startJob(job))) return;
         continue;
       }
@@ -693,36 +694,61 @@ export class JobExecutor {
     const parent = this.job(parentId);
     if (parentId === setupJobId) this.ctx.setupEnded?.(parent.state);
     void this.applyBaseChange(parentId).catch((e: unknown) => console.error(`base change of job ${parentId}:`, e));
+    this.settleChildren(parentId);
+  }
+
+  private unblockSha(parent: JobRow): string | null {
+    return unblockCommit(this.ctx.db, this.ctx.db.events(parent.id), this.workflow(parent), jobNodes(jobDefinitions(this.ctx.db, parent.id), this.ctx.defs.nodes));
+  }
+
+  private settleChildren(parentId: string): void {
+    const parent = this.job(parentId);
+    const sha: string | null = this.unblockSha(parent);
     for (const child of this.children(parentId)) {
       if (child.state !== "queued") continue;
-      if (parent.state === "succeeded") void this.startChild(parentId, child.id);
-      else if (child.waiting_reason !== "parent_failed") {
-        this.ctx.db.append([{ jobId: child.id, type: "job.state_changed", payload: { state: "queued", reason: "parent_failed" } }]);
-        this.ctx.changed(child.id);
-        this.ctx.notify({ kind: "needs-user", title: child.title, body: `its parent job ended ${parent.state}`, jobId: child.id });
+      if (sha === null) {
+        if (isFinal(parent.state) && child.waiting_reason !== "parent_failed") {
+          this.ctx.db.append([{ jobId: child.id, type: "job.state_changed", payload: { state: "queued", reason: "parent_failed" } }]);
+          this.ctx.changed(child.id);
+          this.ctx.notify({ kind: "needs-user", title: child.title, body: `its parent job ended ${parent.state}`, jobId: child.id });
+        }
+        continue;
       }
+      const events: NewEvent[] = [];
+      if (parent.merged_at === null && child.base !== sha) {
+        events.push({ jobId: child.id, type: "job.base_changed", payload: { cause: "parent_commit", base: sha, oldBase: child.base, target: child.target } });
+      }
+      if (child.waiting_reason === "parent_job" || child.waiting_reason === "parent_failed") {
+        events.push({ jobId: child.id, type: "job.state_changed", payload: { state: "queued", reason: null } });
+      }
+      if (!events.length) continue;
+      this.ctx.db.append(events);
+      this.ctx.changed(child.id);
+      void this.tick(child.id);
     }
   }
 
-  private async startChild(parentId: string, childId: string): Promise<void> {
-    const sha = jobCommit(this.ctx.db, this.ctx.db.events(parentId));
-    if (!sha) return;
-    await this.exclusive(childId, async () => {
-      const child = this.job(childId);
-      if (child.state !== "queued") return;
-      this.ctx.db.append([
-        { jobId: childId, type: "job.base_changed", payload: { cause: "parent_commit", base: sha, oldBase: sha, target: child.target } },
-        { jobId: childId, type: "job.state_changed", payload: { state: "queued", reason: null } },
-      ]);
-      this.ctx.changed(childId);
-    });
-    void this.tick(childId);
-  }
-
-  private parentCommitted(parentId: string, sha: string): void {
-    for (const child of this.children(parentId)) {
-      if (child.state !== "queued") void this.requestBaseChange(child.id, "parent_commit", child.target, sha).catch((e: unknown) => this.crash(child.id, e));
+  private applyParentBase(job: JobRow): boolean {
+    if ((job.waiting_reason !== "parent_job" && job.waiting_reason !== "parent_failed") || job.parent_job_id === null) return false;
+    const parent = this.job(job.parent_job_id);
+    const sha: string | null = this.unblockSha(parent);
+    if (sha === null) {
+      if (isFinal(parent.state) && job.waiting_reason !== "parent_failed") {
+        this.ctx.db.append([{ jobId: job.id, type: "job.state_changed", payload: { state: "queued", reason: "parent_failed" } }]);
+        this.ctx.changed(job.id);
+        this.ctx.notify({ kind: "needs-user", title: job.title, body: `its parent job ended ${parent.state}`, jobId: job.id });
+        return true;
+      }
+      return false;
     }
+    const events: NewEvent[] = [];
+    if (parent.merged_at === null && job.base !== sha) {
+      events.push({ jobId: job.id, type: "job.base_changed", payload: { cause: "parent_commit", base: sha, oldBase: job.base, target: job.target } });
+    }
+    events.push({ jobId: job.id, type: "job.state_changed", payload: { state: "queued", reason: null } });
+    this.ctx.db.append(events);
+    this.ctx.changed(job.id);
+    return true;
   }
 
   private idle(job: JobRow): boolean {
@@ -1609,7 +1635,7 @@ export class JobExecutor {
           if (approved) artifacts.push(this.saveArtifact(job.id, runDir, "code_review", JSON.stringify(approved), after));
         }
         this.complete(job.id, run.id, result.outcome, before, after, artifacts);
-        if (committed) this.parentCommitted(job.id, committed);
+        if (committed && workflow.nodes[run.node]?.unblockChildJobs) this.settleChildren(job.id);
         return true;
       }
       return false;

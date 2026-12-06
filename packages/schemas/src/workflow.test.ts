@@ -63,6 +63,12 @@ describe("workflow schema", () => {
     expect(WorkflowNode.safeParse({ use: "write-code", agentId: "assistant" }).success).toBe(false);
   });
 
+  it("accepts Unblock child jobs on a step", () => {
+    expect(WorkflowNode.parse({ use: "git-commit", unblockChildJobs: true })).toMatchObject({ unblockChildJobs: true });
+    expect(WorkflowNode.parse({ use: "git-commit" })).not.toHaveProperty("unblockChildJobs");
+    expect(WorkflowNode.safeParse({ use: "git-commit", unblockChildJobs: "yes" }).success).toBe(false);
+  });
+
   it("accepts the feature workflow of design 3.2", () => {
     expect(issues(feature)).toEqual([]);
   });

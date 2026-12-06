@@ -474,7 +474,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 
 #### 4.6 Stacked jobs
 
-*   A child job stays `queued` with `parent_job` until the parent's step marked Unblock child jobs completes with a SHA. The engine uses that stored `node_run.completed` event, also for children queued later or after a restart.
+*   A child job stays `queued` with `parent_job` until the parent's step marked Unblock child jobs completes with a SHA. The engine uses that stored `node_run.completed` event, also for children queued later or after a restart. Shipped workflows mark Git Commit.
 *   A queued child starts from the latest SHA of that step.
 *   `{job.target}` is the parent's branch while the parent is not merged, so the child's PR shows only its changes; otherwise the job's base branch.
 *   When the parent's pull request is merged, the child's pull request targets the parent's target. A conflict then restarts the child from Start (4.11).

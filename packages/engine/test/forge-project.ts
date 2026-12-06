@@ -26,7 +26,7 @@ const deliver = {
   name: "deliver",
   description: "Write, commit and deliver a pull request",
   start: "write",
-  nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] } },
+  nodes: { write: { use: "write-spec" }, commit: { use: "git-commit", unblockChildJobs: true }, delivery: { use: "delivery", reads: ["write"] } },
   edges: [
     { from: "write", on: "done", to: "commit" },
     { from: "commit", on: "success", to: "delivery" },

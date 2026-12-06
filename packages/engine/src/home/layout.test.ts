@@ -25,12 +25,12 @@ describe("PECORE_HOME layout", () => {
       await seedTemplates(catalog, shippedTemplates);
       expect(catalog.node("git-commit")).toMatchObject({ kind: "command", script: expect.stringContaining("git commit") });
       expect(catalog.content("git-commit.sh")).toBeNull();
-      expect(catalog.workflow("feature-to-pr")).toMatchObject({ name: "feature-to-pr", start: "spec", nodes: { spec: { reads: [] } } });
+      expect(catalog.workflow("feature-to-pr")).toMatchObject({ name: "feature-to-pr", start: "spec", nodes: { spec: { reads: [] }, commit: { use: "git-commit", unblockChildJobs: true } } });
       const node: Node = Node.parse({ name: "write-code", kind: "human", interface: "decision", description: "Mine", outcomes: ["accept"] });
       catalog.saveNode(node);
       catalog.saveContent("custom.md", "My context");
       catalog.saveWorkflow(Workflow.parse({ name: "old-shipped", description: "Retired" }), true);
-      catalog.saveWorkflow(Workflow.parse({ name: "my-workflow", description: "Kept" }));
+      catalog.saveWorkflow(Workflow.parse({ name: "my-workflow", description: "Kept", start: "commit", nodes: { commit: { use: "git-commit", unblockChildJobs: true } }, ends: [{ from: "commit", on: "success", result: "succeeded" }] }));
       await seedTemplates(catalog, shippedTemplates);
       expect(catalog.workflow("old-shipped")).not.toBeNull();
 
@@ -40,7 +40,7 @@ describe("PECORE_HOME layout", () => {
       expect(catalog.node("write-code")).toMatchObject(node);
       expect(catalog.content("custom.md")).toBe("My context");
       expect(catalog.workflow("old-shipped")).toBeNull();
-      expect(catalog.workflow("my-workflow")).toMatchObject({ description: "Kept" });
+      expect(catalog.workflow("my-workflow")).toMatchObject({ description: "Kept", nodes: { commit: { unblockChildJobs: true } } });
       expect(catalog.content("review-spec.md")).toContain("Open relevant attachments");
       expect(catalog.content("write-spec.md")).toContain("ticket content arrives in the job request");
       expect(catalog.content("write-spec.md")).toContain("the spec has no other fields");
