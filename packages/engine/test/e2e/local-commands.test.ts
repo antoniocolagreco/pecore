@@ -334,6 +334,26 @@ const recipes: Record<string, object> = {
       { from: "human-after", on: "rejected", result: "not_delivered" },
     ],
   },
+  "approved-commit-answer": {
+    name: "approved-commit-answer",
+    description: "a later human review of an approved commit uses its canonical review version",
+    start: "write",
+    nodes: { write: { use: "touch-file" }, review: { use: "emit-risk-review" }, human: { use: "human-skip-review" }, commit: { use: "git-commit" }, "human-after": { use: "human-code-review" } },
+    edges: [
+      { from: "write", on: "done", to: "review" },
+      { from: "review", on: "success", to: "human" },
+      { from: "human", on: "approved", to: "commit" },
+      { from: "commit", on: "success", to: "human-after" },
+      { from: "human-after", on: "changes_requested", to: "write" },
+    ],
+    ends: [
+      { from: "human", on: "changes_requested", result: "failed" },
+      { from: "human", on: "rejected", result: "not_delivered" },
+      { from: "commit", on: "failure", result: "failed" },
+      { from: "human-after", on: "approved", result: "succeeded" },
+      { from: "human-after", on: "rejected", result: "not_delivered" },
+    ],
+  },
   "stale-risk-answer": {
     name: "stale-risk-answer",
     description: "a stale review answer never saves risk from an older tree",
@@ -583,6 +603,29 @@ describe("phase 2 gate: command-only recipe on a local-only project", () => {
     await until(() => project.executor.job(id).state === "succeeded", 20000);
     const final = project.executor.artifacts(id).findLast(({ type }) => type === "code_review")!;
     expect(JSON.parse(project.ctx.db.requireArtifact(final).toString("utf8"))).toMatchObject({ riskSnippets: [] });
+    await engine.shutdown();
+  }, 30000);
+
+  it("uses the approved commit artifact when a later human answers the same tree", async () => {
+    const { engine, project } = await setup("approved-commit-answer");
+    const id = await engine.createJob("demo", { title: "Approve then answer", request: "x" });
+    const item = (node: string) => project.ctx.db.db.prepare(
+      "SELECT id, subject, subject_hash FROM human_queue WHERE job_id = ? AND kind = 'human-node' AND state = 'open' AND json_extract(subject, '$.node') = ?",
+    ).get(id, node) as { id: string; subject: string; subject_hash: string } | undefined;
+    const first = await until(() => item("human"), 20000);
+    await project.executor.answer(first.id, "approved", null, first.subject_hash);
+    const second = await until(() => item("human-after"), 20000);
+    const subject = JSON.parse(second.subject) as { staleReview?: boolean; show: Artifact[] };
+    expect(subject.staleReview).toBeUndefined();
+    expect(subject.show.map(({ type }) => type)).toEqual(["diff", "code_review"]);
+    const review = JSON.parse(project.ctx.db.requireArtifact(subject.show.find(({ type }) => type === "code_review")!).toString("utf8")) as { baseSha: string; riskSnippets: unknown[]; reviews: { headSha: string }[] };
+    const commit = project.ctx.db.requireArtifact(project.executor.artifacts(id).find(({ type }) => type === "sha")!).toString("utf8");
+    expect(review).toMatchObject({ baseSha: commit, riskSnippets: [] });
+    expect(review.reviews.at(-1)?.headSha).toBe(commit);
+    await project.executor.answer(second.id, "approved", null, second.subject_hash);
+    await until(() => project.executor.job(id).state === "succeeded", 20000);
+    const saved = project.executor.artifacts(id).findLast(({ type, run }) => type === "code_review" && run === "human-after-0")!;
+    expect(JSON.parse(project.ctx.db.requireArtifact(saved).toString("utf8"))).toMatchObject({ baseSha: commit, riskSnippets: [] });
     await engine.shutdown();
   }, 30000);
 

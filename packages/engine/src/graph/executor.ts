@@ -286,7 +286,7 @@ export class JobExecutor {
     return value ? { ...found, value } : undefined;
   }
 
-  private reviewProducerArtifact(jobId: string, artifact: Artifact): boolean {
+  private canonicalReviewArtifact(jobId: string, artifact: Artifact): boolean {
     const run = this.runs(jobId).find((candidate) => runDirName(candidate.id) === artifact.run);
     if (!run) return false;
     const recipe = this.recipe(this.job(jobId));
@@ -295,12 +295,13 @@ export class JobExecutor {
     if (isHumanNode(node) && node.interface === "code-review") return true;
     if (!("outputs" in node)) return false;
     const outputs: string[] = Object.values(node.outputs);
+    // A commit node writes the engine-approved review version for its tree.
     return outputs.includes("code_review") || outputs.includes("sha");
   }
 
   private latestReviewForTree(jobId: string, filesHash: string): (JobArtifact & { value: CodeReviewArtifact }) | undefined {
     const found: JobArtifact | undefined = jobArtifacts(this.ctx.db.events(jobId))
-      .findLast(({ artifact }) => artifact.type === "code_review" && artifact.filesHash === filesHash && this.reviewProducerArtifact(jobId, artifact));
+      .findLast(({ artifact }) => artifact.type === "code_review" && artifact.filesHash === filesHash && this.canonicalReviewArtifact(jobId, artifact));
     if (!found) return undefined;
     const value: CodeReviewArtifact | null = parseCodeReview(this.ctx.db.requireArtifact(found.artifact));
     return value ? { ...found, value } : undefined;
