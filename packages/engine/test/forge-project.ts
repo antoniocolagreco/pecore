@@ -1,4 +1,4 @@
-import { cp, mkdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Engine } from "../src/main";
@@ -91,9 +91,14 @@ export async function forgeHome() {
   return { forge, root, home, templates };
 }
 
-export async function forgeProject() {
+export async function forgeProject(options: { deliveryTimeoutSec?: number } = {}) {
   const h = await forgeHome();
   await h.forge.createRepo("acme/shop");
+  if (options.deliveryTimeoutSec !== undefined) {
+    const file = join(h.templates, "nodes", "delivery.json");
+    const node = JSON.parse(await readFile(file, "utf8")) as { timeoutSec: number };
+    await writeFile(file, JSON.stringify({ ...node, timeoutSec: options.deliveryTimeoutSec }));
+  }
   const agents = await fakeAgentConfig(h.root);
   await setTestConfiguration(h.home, "accounts", { accounts: [forgeAccount, modelAccount] });
   await setTestConfiguration(h.home, "agents", { agents: [{

@@ -1,3 +1,5 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import { Recipe } from "@pecore/schemas";
 import type { PullRequestState } from "@pecore/schemas";
@@ -6,6 +8,14 @@ import { forgeProject, until } from "../../test/forge-project";
 import { Engine } from "../main";
 import { gitApp } from "../workdir/git-as";
 import { jobCommit } from "./stacked";
+
+async function useRecipe(f: Awaited<ReturnType<typeof forgeProject>>, recipe: unknown) {
+  f.engine.catalog.saveRecipe(Recipe.parse(recipe));
+  const p = f.engine.project("shop");
+  p.ctx.db.definition.write({ ...p.ctx.project, recipes: [(recipe as { name: string }).name] });
+  await f.engine.reloadProject("shop");
+  return f.engine.project("shop");
+}
 
 async function delivered() {
   const fixture = await forgeProject();
@@ -248,6 +258,182 @@ it("waits before opening a pull request when the jobs waiting for merge limit is
   }
 }, 90_000);
 
+
+it("records the pushed commit and the pull request when delivery times out", async () => {
+  const f = await forgeProject({ deliveryTimeoutSec: 1 });
+  try {
+    await f.forge.set({ hang: "pr checks" });
+    const p = await useRecipe(f, {
+      name: "deliver-timeout", description: "Deliver and stop on timeout", start: "write",
+      nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] } },
+      edges: [{ from: "write", on: "done", to: "commit" }, { from: "commit", on: "success", to: "delivery" }],
+      ends: [
+        { from: "commit", on: "failure", result: "failed" },
+        { from: "delivery", on: "success", result: "succeeded" },
+        { from: "delivery", on: "needs_rework", result: "not_delivered" },
+      ],
+    });
+    const id: string = await f.engine.createJob("shop", { title: "Timeout", request: "x" });
+    await until(() => p.executor.job(id).state === "not_delivered", 60_000);
+    const job = p.executor.job(id);
+    expect(job.pull_request_url).not.toBeNull();
+    expect(p.executor.artifacts(id).some(({ type }) => type === "pull_request")).toBe(true);
+    expect(jobCommit(p.ctx.db, p.ctx.db.events(id))).toBe(f.forge.remoteHead("acme/shop", `factory/${id}`));
+    const feedback = p.executor.artifacts(id).filter(({ type }) => type === "feedback").at(-1)!;
+    expect(p.ctx.db.requireArtifact(feedback).toString("utf8")).toContain("timeout");
+    const state = await f.forge.state();
+    const pr = state.prs[0]!;
+    await f.forge.set({ prs: state.prs.map((item) => item.url === pr.url ? { ...item, state: "CLOSED" } : item) });
+    await p.executor.checkPullRequests();
+    await setTestConfiguration(f.home, "settings", { jobsWaitingForMerge: 1 });
+    await f.engine.reloadGlobal();
+    expect(f.engine.reserveMergeSlot("next")).toBe(true);
+    f.engine.releaseMergeSlot("next");
+  } finally {
+    await f.engine.shutdown();
+  }
+}, 90_000);
+
+it("records delivery artifacts when a pending delivery reaches its deadline", async () => {
+  const f = await forgeProject({ deliveryTimeoutSec: 1 });
+  try {
+    await f.forge.set({ checks: { "*": [{ name: "tests", bucket: "pending", link: "https://github.com/acme/shop/actions/runs/1" }] } });
+    const p = await useRecipe(f, {
+      name: "deliver-pending", description: "Deliver and wait for CI", start: "write",
+      nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] } },
+      edges: [{ from: "write", on: "done", to: "commit" }, { from: "commit", on: "success", to: "delivery" }],
+      ends: [
+        { from: "commit", on: "failure", result: "failed" },
+        { from: "delivery", on: "success", result: "succeeded" },
+        { from: "delivery", on: "needs_rework", result: "not_delivered" },
+      ],
+    });
+    const id: string = await f.engine.createJob("shop", { title: "Pending", request: "x" });
+    await until(() => p.ctx.db.db.prepare("SELECT 1 FROM node_runs WHERE job_id = ? AND node = 'delivery' AND state = 'waiting'").get(id), 60_000);
+    p.ctx.db.db.prepare("UPDATE node_runs SET reset_at = ?, wait_deadline_at = ? WHERE job_id = ? AND state = 'waiting'").run(Date.now() - 1, Date.now() - 1, id);
+    await p.executor.checkNodeWaits();
+    await until(() => p.executor.job(id).state === "not_delivered", 30_000);
+    const job = p.executor.job(id);
+    expect(job.pull_request_url).not.toBeNull();
+    expect(p.executor.artifacts(id).some(({ type }) => type === "pull_request")).toBe(true);
+    expect(jobCommit(p.ctx.db, p.ctx.db.events(id))).toBe(f.forge.remoteHead("acme/shop", `factory/${id}`));
+  } finally {
+    await f.engine.shutdown();
+  }
+}, 90_000);
+
+it("does not restart a completed job after its pull request is merged", async () => {
+  const f = await delivered();
+  const held = f.p.ctx.held;
+  try {
+    f.p.ctx.held = () => true;
+    await f.setPr({ reviewDecision: "CHANGES_REQUESTED" });
+    await f.p.executor.checkPullRequests();
+    expect(f.p.executor.job(f.id)).toMatchObject({ state: "succeeded", restart_pending: 1 });
+    expect(f.restarted()).toHaveLength(0);
+    await f.forge.merge(f.pr.url);
+    await f.p.executor.checkPullRequests();
+    expect(f.p.executor.job(f.id)).toMatchObject({ state: "succeeded", restart_pending: 0 });
+    f.p.ctx.held = held;
+    await f.p.executor.kick();
+    expect(f.restarted()).toHaveLength(0);
+  } finally {
+    f.p.ctx.held = held;
+    await f.engine.shutdown();
+  }
+}, 60_000);
+
+it("waits for Resume to restart a stopped job after a change request", async () => {
+  const f = await forgeProject();
+  try {
+    const p = await useRecipe(f, {
+      name: "deliver-review", description: "Deliver and wait for a human review", start: "write",
+      nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] }, review: { use: "human-code-review" } },
+      edges: [
+        { from: "write", on: "done", to: "commit" },
+        { from: "commit", on: "success", to: "delivery" },
+        { from: "delivery", on: "success", to: "review" },
+      ],
+      ends: [
+        { from: "commit", on: "failure", result: "failed" },
+        { from: "delivery", on: "needs_rework", result: "not_delivered" },
+        { from: "review", on: "approved", result: "succeeded" },
+        { from: "review", on: "changes_requested", result: "failed" },
+        { from: "review", on: "rejected", result: "not_delivered" },
+      ],
+    });
+    const id: string = await f.engine.createJob("shop", { title: "Review", request: "x" });
+    await until(() => p.ctx.db.db.prepare("SELECT 1 FROM human_queue WHERE job_id = ? AND state = 'open'").get(id), 60_000);
+    const pr = (await f.forge.state()).prs[0]!;
+    await p.executor.stop(id);
+    expect(p.executor.job(id).state).toBe("stopped");
+    const state = await f.forge.state();
+    await f.forge.set({ prs: state.prs.map((item) => item.url === pr.url ? { ...item, reviewDecision: "CHANGES_REQUESTED" } : item) });
+    await p.executor.checkPullRequests();
+    expect(p.executor.job(id)).toMatchObject({ state: "stopped", restart_pending: 1 });
+    expect(p.ctx.db.events(id).filter((e) => e.type === "job.restarted")).toHaveLength(0);
+    await p.executor.resume(id);
+    expect(p.ctx.db.events(id).filter((e) => e.type === "job.restarted")).toHaveLength(1);
+    await until(() => p.ctx.db.db.prepare("SELECT 1 FROM human_queue WHERE job_id = ? AND state = 'open'").get(id), 60_000);
+    expect(p.executor.job(id).restart_count).toBe(1);
+  } finally {
+    await f.engine.shutdown();
+  }
+}, 90_000);
+
+it("completes a merged job even when a child retarget fails, then retries it", async () => {
+  const f = await forgeProject();
+  const forgeFile = join(f.templates, "forges", "github.json");
+  const original = await readFile(forgeFile, "utf8");
+  try {
+    const p = f.engine.project("shop");
+    const parent: string = await f.engine.createJob("shop", { title: "Parent", request: "x" });
+    await until(() => p.executor.job(parent).state === "succeeded");
+    const child: string = await f.engine.createJob("shop", { title: "Child", request: "y", parentJobId: parent });
+    await until(() => p.executor.job(child).state === "succeeded");
+    const prs = (await f.forge.state()).prs;
+    const parentPr = prs.find((item) => item.head === `factory/${parent}`)!;
+    const childPr = prs.find((item) => item.head === `factory/${child}`)!;
+    await writeFile(join(f.templates, "forges", "nodes", "fail-retarget.sh"), "exit 1\n");
+    await writeFile(forgeFile, JSON.stringify({ ...JSON.parse(original), retarget: "fail-retarget.sh" }));
+    await f.forge.merge(parentPr.url);
+    await p.executor.checkPullRequests();
+    await until(() => p.executor.job(parent).state === "succeeded", 60_000);
+    expect(p.executor.job(parent).merged_at).not.toBeNull();
+    expect(p.executor.job(child).target).toBe("main");
+    expect(p.ctx.db.events(child).some((e) => e.type === "job.retarget_requested")).toBe(true);
+    expect(p.ctx.db.events(child).some((e) => e.type === "job.retarget_done")).toBe(false);
+    await writeFile(forgeFile, original);
+    await p.executor.checkPullRequests();
+    expect(p.ctx.db.events(child).some((e) => e.type === "job.retarget_done")).toBe(true);
+    expect((await f.forge.state()).prs.find((item) => item.url === childPr.url)?.base).toBe("main");
+  } finally {
+    await writeFile(forgeFile, original);
+    await f.engine.shutdown();
+  }
+}, 120_000);
+
+it("releases a merge slot when a job is stopped or deleted", async () => {
+  const f = await delivered();
+  try {
+    const state = await f.forge.state();
+    await f.setPr({ state: "CLOSED" });
+    await f.p.executor.checkPullRequests();
+    await setTestConfiguration(f.home, "settings", { jobsWaitingForMerge: 1 });
+    await f.engine.reloadGlobal();
+    expect(f.engine.reserveMergeSlot(f.id)).toBe(true);
+    await f.p.executor.stop(f.id);
+    expect(f.engine.reserveMergeSlot("next")).toBe(true);
+    f.engine.releaseMergeSlot("next");
+    expect(f.engine.reserveMergeSlot(f.id)).toBe(true);
+    await f.p.executor.remove(f.id);
+    expect(f.engine.reserveMergeSlot("next")).toBe(true);
+    f.engine.releaseMergeSlot("next");
+    expect(state.prs).toHaveLength(1);
+  } finally {
+    await f.engine.shutdown();
+  }
+}, 90_000);
 
 it("gives needs_rework with the CI failure as feedback", async () => {
   const f = await forgeProject();

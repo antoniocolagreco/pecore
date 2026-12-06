@@ -230,7 +230,8 @@ describe("stacked jobs (4.6, decision 10)", () => {
     const review = openItem(child)!;
     await p.executor.answer(review.id, "approved", null, review.subject_hash);
     await until(() => job(child).state === "succeeded");
-    expect(job(child).base).toBe(await branchHead(repo, "main"));
+    const main = await branchHead(repo, "main");
+    await until(() => job(child).base === main);
     await engine.shutdown();
   });
 });

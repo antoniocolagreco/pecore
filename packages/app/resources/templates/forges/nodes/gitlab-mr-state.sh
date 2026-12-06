@@ -9,7 +9,7 @@ glab mr view "$iid" -R "$repo" --output json \
       url: .web_url,
       state: (if .state == "merged" then "merged" elif .state == "closed" then "closed" else "open" end),
       draft: (.draft // .work_in_progress // false),
-      mergeable: (if ((.detailed_merge_status // .merge_status // "") | test("conflict|cannot_be_merged")) then "conflicting" else "clean" end),
+      mergeable: (if ((.detailed_merge_status // .merge_status // "") | test("conflict|cannot_be_merged")) then "conflicting" elif ((.detailed_merge_status // .merge_status // "") | test("mergeable|can_be_merged")) then "clean" else "unknown" end),
       review: (if .blocking_discussions_resolved == false then "changes_requested" else "none" end),
       base: .target_branch,
       comments: [$notes[]? | { id: (.id | tostring), author: (.author.username // null), body: .body, createdAt: (.created_at // null) }],

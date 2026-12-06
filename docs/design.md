@@ -345,7 +345,7 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 
 *   Each type has one purpose; a Command input connects only to a node producing that type.
 *   Attachments are stored apart; agents get a workdir copy of each with its path in the prompt.
-*   The latest `sha` is the job commit, including the commit Delivery pushed after updating the branch. PR delivery uses `pull_request.url`; branch delivery uses the job branch.
+*   The latest `sha` is the job commit. At the end of the job Delivery records the commit it pushed as the latest `sha` and the target head it updated onto as the job base for the diff. PR delivery uses `pull_request.url`; branch delivery uses the job branch.
 *   `pull_request_state` is the latest state the engine read from the forge, with its comments. A step that reads the Delivery step receives it; its text and comments are untrusted.
 *   Write Tests names at least one test per BDD scenario; Code Review checks each scenario has a test.
 *   `code_review` holds every agent and human review of the job. Pull request review bodies stay in `pull_request_state.comments` for now; mapping them into `code_review` is deferred.
@@ -413,7 +413,7 @@ The project definition lives in the project's `pecore.db` (`project_definition` 
 | `paused` | `running`, `waiting` | play, back to its earlier state |
 | `running` | `succeeded`, `not_delivered`, `failed` | the recipe ends (4.2) |
 | `queued`, `running`, `waiting`, `paused` | `stopped` | stop |
-| `failed`, `stopped` | `running` | resume, unless archived |
+| `failed`, `stopped` | `running` | resume, or restart from Start after a change request, unless archived |
 | `failed`, `stopped`, `not_delivered` | `succeeded` | its pull request is merged or closed (4.11) |
 | `waiting`, `paused` | `succeeded` | its pull request is merged or closed while it waits (4.11) |
 | `succeeded` | `running` | restart from Start (4.11) |
@@ -429,7 +429,7 @@ The project definition lives in the project's `pecore.db` (`project_definition` 
 *   **Edges:** a node's outcome starts the edge `from` that node `on` that outcome; two edges with the same pair are invalid.
 *   **End:** an outcome continues along an edge or reaches End with its `ends` result. The empty recipe succeeds at once. An unrouted outcome is a validation error.
 *   **Rounds:** an edge with `maxRounds: n` fires at most `n` times; then the job waits with `round_limit` until the user allows one more round or ends it `failed`.
-*   **No rebase during a job:** a running job keeps its base. A queued job starts from its latest base. A finished job updates its branch only through Delivery, Git Merge or a restart (4.11).
+*   **No rebase during a job:** a running job keeps its base until Delivery or Git Merge updates the branch at the end of the job. A queued job starts from its latest base. A finished job updates its branch only through Delivery, Git Merge or a restart (4.11).
 
 #### 4.3 Node run states
 
@@ -452,7 +452,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 *   After every node run that can write files (a Command or Agent with Files Access Write), the engine computes the **files hash**: the Git tree hash of tracked and untracked files, built with a temporary index. Ignored files and `.pecore/` are excluded.
 *   Every run records the files hash before and after. A check result is bound to the hash it saw; a check whose before and after differ counts for neither. A human review is bound to the hash of the diff it showed.
 *   The engine recomputes the hash before a commit, because another job runs as the same app user. Before a commit-like Command (Write access and a `sha` output) starts, the current hash must equal the hash the previous completed run left. Otherwise the Command does not run: it ends with its first failure outcome and a log that says the files changed after that step and the checks must run again.
-*   A commit node must produce a tree equal to the hash at the start of its run, else `READ_ONLY_VIOLATION`. Delivery records the commit it pushed as the latest `sha` (`{job.commit}`) and the target head it updated onto as the job base for the diff.
+*   A commit node must produce a tree equal to the hash at the start of its run, else `READ_ONLY_VIOLATION`. At the end of the job Delivery records the commit it pushed as the latest `sha` (`{job.commit}`) and the target head it updated onto as the job base for the diff.
 *   Ignored files (`node_modules/`, caches, `.env`) are outside the hash, so local checks can pass because of them; Check CI checks the commit itself.
 *   New files matching `scratchPaths` are deleted before the hash. A Read Command or Agent must leave the hash unchanged, else the engine restores it and fails with `READ_ONLY_VIOLATION`; test output must be ignored or in `scratchPaths`.
 *   Before each run the engine records the branch SHA and HEAD; an interrupted run aborts any Git operation, resets them and restores the files hash, so a new attempt starts clean. `refs/stash` is shared by all worktrees, so nothing uses it.
@@ -519,7 +519,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
     *   merged or closed: the job completes, with no agent;
     *   branch behind the target without a conflict: nothing;
     *   new comments only: nothing.
-*   A difference found while the job is running waits and joins the next restart. There is no limit on restarts.
+*   A difference found while the job is running waits and joins the next restart. A change request on a failed or stopped job waits for Resume, which restarts the job from Start; it never starts by itself. There is no limit on restarts.
 *   Nodes can read the last known state of the pull request, comments included. Pull request text and comments are untrusted input.
 *   Only the job can resolve a conflict: a conflict in business logic needs the project, the job and the agents that worked on it. The restarted job resolves it with the same nodes, in the same order.
 *   The project setting next to the repository chooses how a branch is updated: rebase or merge.
