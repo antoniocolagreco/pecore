@@ -1,5 +1,5 @@
 import { hasCommandAccount } from "@pecore/schemas";
-import type { JobDefinitions, Node, Recipe } from "@pecore/schemas";
+import type { JobDefinitions, Node, Workflow } from "@pecore/schemas";
 import type { Catalog } from "../store/catalog";
 import { nodeSidecars } from "./load";
 import type { LoadedProject } from "./load";
@@ -51,10 +51,10 @@ export async function importCatalog(catalog: Catalog, loaded: LoadedProject): Pr
   const differences: string[] = [];
   catalog.db.transaction(() => {
     for (const snapshot of snapshots) importNode(catalog, snapshot, differences);
-    for (const recipe of loaded.recipes.values()) {
-      const before: Recipe | null = catalog.recipe(recipe.name);
-      if (before === null) catalog.saveRecipe(recipe);
-      else if (definitionHash(before) !== definitionHash(recipe)) differences.push(`recipes/${recipe.name}.json`);
+    for (const workflow of loaded.workflows.values()) {
+      const before: Workflow | null = catalog.workflow(workflow.name);
+      if (before === null) catalog.saveWorkflow(workflow);
+      else if (definitionHash(before) !== definitionHash(workflow)) differences.push(`workflows/${workflow.name}.json`);
     }
   })();
   return differences;

@@ -250,7 +250,7 @@ export type NodeInput = z.input<typeof NodeDefinition>;
 export type CommandNode = z.infer<typeof CommandNode>;
 export type AgentNode = z.infer<typeof AgentNode>;
 
-export function recipeNodeOutcomes(outcomes: readonly string[], wait: boolean): string[] {
+export function workflowNodeOutcomes(outcomes: readonly string[], wait: boolean): string[] {
   if (!wait) return [...outcomes];
   return [...outcomes.filter((outcome) => outcome !== "pending" && outcome !== "timeout"), "timeout"];
 }
@@ -273,7 +273,7 @@ export function automaticOutputs(node: Node): ArtifactType[] {
 }
 
 export function nodeOutcomes(node: Node): string[] {
-  return recipeNodeOutcomes(node.outcomes, "wait" in node && node.wait !== undefined);
+  return workflowNodeOutcomes(node.outcomes, "wait" in node && node.wait !== undefined);
 }
 
 export function producedOn(node: Node, outcome: string): ArtifactType[] {

@@ -1,4 +1,4 @@
-import type { Recipe } from "@pecore/schemas";
+import type { Workflow } from "@pecore/schemas";
 
 export type RunRecord = { nodeId: string; outcome: string; viaEdge: number | null };
 
@@ -16,17 +16,17 @@ function roundOf(history: RunRecord[], nodeId: string): number {
   return history.filter((h) => h.nodeId === nodeId).length;
 }
 
-export function nextStep(recipe: Recipe, history: RunRecord[], allow: Allowances = noAllowances): Decision {
-  if (Object.keys(recipe.nodes).length === 0) return { kind: "end", state: "succeeded", reason: null };
+export function nextStep(workflow: Workflow, history: RunRecord[], allow: Allowances = noAllowances): Decision {
+  if (Object.keys(workflow.nodes).length === 0) return { kind: "end", state: "succeeded", reason: null };
   const last = history.at(-1);
-  if (!last) return { kind: "run", nodeId: recipe.start!, round: 0, viaEdge: null };
-  const edgeIndex = recipe.edges.findIndex((e) => e.from === last.nodeId && e.on === last.outcome);
+  if (!last) return { kind: "run", nodeId: workflow.start!, round: 0, viaEdge: null };
+  const edgeIndex = workflow.edges.findIndex((e) => e.from === last.nodeId && e.on === last.outcome);
   if (edgeIndex < 0) {
     const reason: string = `${last.nodeId}:${last.outcome}`;
-    const end = recipe.ends?.find(({ from, on }) => from === last.nodeId && on === last.outcome);
+    const end = workflow.ends?.find(({ from, on }) => from === last.nodeId && on === last.outcome);
     return end ? { kind: "end", state: end.result, reason } : { kind: "invalid_route", reason: `unrouted_outcome:${reason}` };
   }
-  const edge = recipe.edges[edgeIndex]!;
+  const edge = workflow.edges[edgeIndex]!;
   if (edge.maxRounds !== undefined) {
     const taken = history.filter((h) => h.viaEdge === edgeIndex).length;
     if (taken >= edge.maxRounds + (allow.extraRounds[edgeIndex] ?? 0)) return { kind: "round_limit", edge: edgeIndex, cap: "maxRounds" };

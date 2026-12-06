@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NodeInput } from "./node";
-import { AgentNode, automaticOutputs, Node, placeholderEnvName, recipeNodeOutcomes, unknownPlaceholders } from "./node";
+import { AgentNode, automaticOutputs, Node, placeholderEnvName, workflowNodeOutcomes, unknownPlaceholders } from "./node";
 
 const githubPr = {
   name: "github-pr",
@@ -136,8 +136,8 @@ describe("node schema", () => {
     expect(issues({ ...poll, wait, failOutcomes: ["pending"] })).toContain("failOutcomes.0: Pending schedules another check.");
     expect(issues({ ...poll, wait, outputs: { pending: "feedback" } })).toContain("outputs.pending: Wait outcomes do not produce artifacts.");
     expect(issues({ ...poll, wait, outputs: { timeout: "feedback" } })).toContain("outputs.timeout: Wait outcomes do not produce artifacts.");
-    expect(recipeNodeOutcomes(["success", "pending", "timeout"], true)).toEqual(["success", "timeout"]);
-    expect(recipeNodeOutcomes(["success", "timeout"], false)).toEqual(["success", "timeout"]);
+    expect(workflowNodeOutcomes(["success", "pending", "timeout"], true)).toEqual(["success", "timeout"]);
+    expect(workflowNodeOutcomes(["success", "timeout"], false)).toEqual(["success", "timeout"]);
   });
 
   it("pairs each command output with an output rule on the same outcome", () => {

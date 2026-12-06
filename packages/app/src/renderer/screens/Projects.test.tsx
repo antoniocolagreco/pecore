@@ -25,7 +25,7 @@ const project = {
 } as unknown as ProjectView;
 
 const job = (id: string, state: JobView["state"]): JobView => ({
-  id, projectId: "garden", title: id, recipe: "feature", state, waitingReason: null, failureReason: null,
+  id, projectId: "garden", title: id, workflow: "feature", state, waitingReason: null, failureReason: null,
   parentJobId: null, baseBranch: "main", base: null, target: "main", branch: `factory/${id}`,
   archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
 });

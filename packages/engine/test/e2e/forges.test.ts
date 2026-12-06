@@ -7,7 +7,7 @@ import { jobCommit } from "../../src/jobs/stacked";
 import { Engine } from "../../src/main";
 import { fakeAgentConfig, modelAccount, until } from "../forge-project";
 import { readCreation } from "../../src/projects/create";
-import { createProjectWithRecipes } from "../project";
+import { createProjectWithWorkflows } from "../project";
 import { shippedTemplates, tempDir } from "../tmp";
 
 type Request = { url: string; target: string };
@@ -62,7 +62,7 @@ const writeFileNode = {
   timeoutSec: 30,
 };
 
-const recipe = {
+const workflow = {
   name: "forge-e2e",
   description: "write, commit and deliver a pull or merge request",
   start: "write",
@@ -105,7 +105,7 @@ for (const c of cases) {
       const flag = join(root, "hang-push");
       await cp(shippedTemplates, templates, { recursive: true });
       await writeFile(join(templates, "nodes", "write-job-file.json"), JSON.stringify(writeFileNode));
-      await writeFile(join(templates, "recipes", "forge-e2e.json"), JSON.stringify(recipe));
+      await writeFile(join(templates, "workflows", "forge-e2e.json"), JSON.stringify(workflow));
       await mkdir(bin);
       await writeFile(join(bin, "git"), gitWrapper(execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim(), flag));
       await chmod(join(bin, "git"), 0o755);
@@ -120,7 +120,7 @@ for (const c of cases) {
       }] });
 
       let engine = await Engine.start({ home, templates, agents, checkLogins: false });
-      await createProjectWithRecipes(engine, { id: "e2e", name: "E2E", repo: { url, account: c.forge }, createRepo: c.createRepo }, ["forge-e2e"]);
+      await createProjectWithWorkflows(engine, { id: "e2e", name: "E2E", repo: { url, account: c.forge }, createRepo: c.createRepo }, ["forge-e2e"]);
       let p = engine.project("e2e");
       await until(async () => !(await readCreation(p.ctx.dir)), 180_000);
       expect(remoteHead("main")).not.toBeNull();

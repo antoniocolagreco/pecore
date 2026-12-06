@@ -10,7 +10,7 @@ Goal: every visual component lives in `packages/app/src/renderer/ds/` and is sho
    - `components/ui.module.css`: `Page` (title, back link, page width) becomes a `ds/` component.
    - `screens/KnowledgeBase.module.css`: list, editor, header and issues panel become `ds/` components.
    - `shell/Layout.module.css`: check it holds only the window layout; move anything generic.
-   - `screens/Editors.module.css`: keep only the recipe graph canvas; move the rest.
+   - `screens/Editors.module.css`: keep only the workflow graph canvas; move the rest.
    - `components/JobGraph.module.css`: graph canvas, may stay.
 2. Move the visual components still in `components/` (JobGraph, DiffView, ArtifactView and the others) into `ds/`, keeping data fetching out of them.
 3. Record in `docs/ui-design.md` the rule: every visual component lives in `ds/`, domain ones too, so agents have no exception to copy.

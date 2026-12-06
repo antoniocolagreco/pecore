@@ -258,7 +258,7 @@ CREATE TABLE catalog_icons (
   shipped INTEGER NOT NULL CHECK (shipped IN (0, 1))
 ) STRICT;
 
-CREATE TABLE catalog_recipes (
+CREATE TABLE catalog_workflows (
   name TEXT PRIMARY KEY,
   description TEXT NOT NULL,
   icon TEXT,
@@ -268,16 +268,16 @@ CREATE TABLE catalog_recipes (
   has_layout INTEGER NOT NULL
 ) STRICT;
 
-CREATE TABLE catalog_recipe_lists (
-  recipe TEXT NOT NULL REFERENCES catalog_recipes(name) ON DELETE CASCADE,
+CREATE TABLE catalog_workflow_lists (
+  workflow TEXT NOT NULL REFERENCES catalog_workflows(name) ON DELETE CASCADE,
   field TEXT NOT NULL,
   position INTEGER NOT NULL,
   value TEXT NOT NULL,
-  PRIMARY KEY (recipe, field, position)
+  PRIMARY KEY (workflow, field, position)
 ) STRICT;
 
-CREATE TABLE catalog_recipe_steps (
-  recipe TEXT NOT NULL REFERENCES catalog_recipes(name) ON DELETE CASCADE,
+CREATE TABLE catalog_workflow_steps (
+  workflow TEXT NOT NULL REFERENCES catalog_workflows(name) ON DELETE CASCADE,
   step TEXT NOT NULL,
   position INTEGER NOT NULL,
   node TEXT NOT NULL,
@@ -287,45 +287,45 @@ CREATE TABLE catalog_recipe_steps (
   has_provider_not INTEGER NOT NULL,
   agent_id TEXT,
   agent_session TEXT CHECK (agent_session IN ('job', 'node', 'new')),
-  PRIMARY KEY (recipe, step)
+  PRIMARY KEY (workflow, step)
 ) STRICT;
 
 CREATE TABLE catalog_step_params (
-  recipe TEXT NOT NULL,
+  workflow TEXT NOT NULL,
   step TEXT NOT NULL,
   name TEXT NOT NULL,
   value TEXT NOT NULL CHECK (json_valid(value)),
-  PRIMARY KEY (recipe, step, name),
-  FOREIGN KEY (recipe, step) REFERENCES catalog_recipe_steps(recipe, step) ON DELETE CASCADE
+  PRIMARY KEY (workflow, step, name),
+  FOREIGN KEY (workflow, step) REFERENCES catalog_workflow_steps(workflow, step) ON DELETE CASCADE
 ) STRICT;
 
 CREATE TABLE catalog_step_lists (
-  recipe TEXT NOT NULL,
+  workflow TEXT NOT NULL,
   step TEXT NOT NULL,
   field TEXT NOT NULL,
   position INTEGER NOT NULL,
   value TEXT NOT NULL,
-  PRIMARY KEY (recipe, step, field, position),
-  FOREIGN KEY (recipe, step) REFERENCES catalog_recipe_steps(recipe, step) ON DELETE CASCADE
+  PRIMARY KEY (workflow, step, field, position),
+  FOREIGN KEY (workflow, step) REFERENCES catalog_workflow_steps(workflow, step) ON DELETE CASCADE
 ) STRICT;
 
-CREATE TABLE catalog_recipe_edges (
-  recipe TEXT NOT NULL REFERENCES catalog_recipes(name) ON DELETE CASCADE,
+CREATE TABLE catalog_workflow_edges (
+  workflow TEXT NOT NULL REFERENCES catalog_workflows(name) ON DELETE CASCADE,
   position INTEGER NOT NULL,
   source TEXT NOT NULL,
   outcome TEXT NOT NULL,
   target TEXT,
   result TEXT,
   max_rounds INTEGER,
-  PRIMARY KEY (recipe, position)
+  PRIMARY KEY (workflow, position)
 ) STRICT;
 
-CREATE TABLE catalog_recipe_layout (
-  recipe TEXT NOT NULL REFERENCES catalog_recipes(name) ON DELETE CASCADE,
+CREATE TABLE catalog_workflow_layout (
+  workflow TEXT NOT NULL REFERENCES catalog_workflows(name) ON DELETE CASCADE,
   step TEXT NOT NULL,
   x REAL NOT NULL,
   y REAL NOT NULL,
-  PRIMARY KEY (recipe, step)
+  PRIMARY KEY (workflow, step)
 ) STRICT;
 
 INSERT INTO chats (id) VALUES ('assistant');

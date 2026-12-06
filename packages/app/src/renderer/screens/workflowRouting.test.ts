@@ -1,12 +1,12 @@
 import type { XYPosition } from "@xyflow/react";
-import { Recipe, templateTitle } from "@pecore/schemas";
+import { Workflow, templateTitle } from "@pecore/schemas";
 import { expect, it } from "vitest";
-import { arrangeRecipe, recipeEnd, recipeStart, withRecipeBoundaries } from "./recipeLayout";
-import type { RecipeLayout } from "./recipeLayout";
-import { routeRecipe, routeShafts } from "./recipeRouting";
-import type { RecipeRoute, RouteCard, RouteLink, RouteSide } from "./recipeRouting";
-import { crossesRect, expand, overlaps, routeSegments, segment } from "./recipeRouteGeometry";
-import type { RouteRect, RouteSegment } from "./recipeRouteGeometry";
+import { arrangeWorkflow, workflowEnd, workflowStart, withWorkflowBoundaries } from "./workflowLayout";
+import type { WorkflowLayout } from "./workflowLayout";
+import { routeWorkflow, routeShafts } from "./workflowRouting";
+import type { WorkflowRoute, RouteCard, RouteLink, RouteSide } from "./workflowRouting";
+import { crossesRect, expand, overlaps, routeSegments, segment } from "./workflowRouteGeometry";
+import type { RouteRect, RouteSegment } from "./workflowRouteGeometry";
 
 function card(id: string, x: number, y: number, caption?: string): RouteCard {
   const width: number = Math.min(168, (caption?.length ?? 0) * 9);
@@ -14,7 +14,7 @@ function card(id: string, x: number, y: number, caption?: string): RouteCard {
     caption: caption ? { x: x + (120 - width) / 2, y: y + 124, width, height: 18 } : undefined };
 }
 
-function expectClean(links: RouteLink[], routes: RecipeRoute[] | undefined, cards: RouteCard[], trackGap: number = 20): void {
+function expectClean(links: RouteLink[], routes: WorkflowRoute[] | undefined, cards: RouteCard[], trackGap: number = 20): void {
   expect(routes).toHaveLength(links.length);
   const drawn: ReturnType<typeof routeShafts> = [];
   const ports: Map<string, XYPosition[]> = new Map();
@@ -77,7 +77,7 @@ it("routes twenty parallel arrows and crossing retries at full clearance in a cr
     { from: "obstacle-4", to: "obstacle-15" },
     { from: "obstacle-8", to: "obstacle-8" },
   ];
-  expectClean(links, routeRecipe(links, cards), cards);
+  expectClean(links, routeWorkflow(links, cards), cards);
 });
 
 it.each<[number, number, RouteSide, RouteSide]>([
@@ -88,15 +88,15 @@ it.each<[number, number, RouteSide, RouteSide]>([
 ])("uses the facing sides from (%s, %s) and routes both endpoints anew", (x, y, source, target) => {
   const cards: RouteCard[] = [card("a", 0, 0), card("b", x, y)];
   const links: RouteLink[] = [{ from: "a", to: "b" }];
-  const routes: RecipeRoute[] | undefined = routeRecipe(links, cards);
+  const routes: WorkflowRoute[] | undefined = routeWorkflow(links, cards);
   expect(routes?.[0]).toMatchObject({ source: { side: source }, target: { side: target } });
   expectClean(links, routes, cards);
 });
 
 it("centers an unobstructed connection and moves its ports along the facing sides when a card moves", () => {
   const links: RouteLink[] = [{ from: "a", to: "b" }];
-  const straight: RecipeRoute = routeRecipe(links, [card("a", 0, 0), card("b", 200, 0)])![0]!;
-  const moved: RecipeRoute = routeRecipe(links, [card("a", 0, 0), card("b", 200, 60)])![0]!;
+  const straight: WorkflowRoute = routeWorkflow(links, [card("a", 0, 0), card("b", 200, 0)])![0]!;
+  const moved: WorkflowRoute = routeWorkflow(links, [card("a", 0, 0), card("b", 200, 60)])![0]!;
   expect(straight.points).toEqual([{ x: 120, y: 60, side: "right" }, { x: 200, y: 60, side: "left" }]);
   expect(moved.points).toHaveLength(2);
   expect(moved.source.y).toBeGreaterThan(straight.source.y);
@@ -106,7 +106,7 @@ it("centers an unobstructed connection and moves its ports along the facing side
 it("uses a clear one-bend route between diagonally placed cards", () => {
   const cards: RouteCard[] = [card("spec", 0, 0, "Spec"), card("tests", 275, 355, "Tests")];
   const links: RouteLink[] = [{ from: "spec", to: "tests", label: "success" }];
-  const routes: RecipeRoute[] | undefined = routeRecipe(links, cards);
+  const routes: WorkflowRoute[] | undefined = routeWorkflow(links, cards);
   expectClean(links, routes, cards);
   expect(routes?.[0]?.points).toHaveLength(3);
 });
@@ -121,35 +121,35 @@ it("reuses clear shafts during a drag and reroutes an unrelated arrow when the m
     card("a", 0, 0), card("b", 500, 0), card("c", 0, 580), card("d", 500, 580),
     card("moving", 240, 280), card("e", 500, 280),
   ];
-  const before: RecipeRoute[] = routeRecipe(links, original)!;
+  const before: WorkflowRoute[] = routeWorkflow(links, original)!;
   const moved: RouteCard[] = original.map((item) => item.id === "moving" ? card("moving", 240, 0) : item);
-  const after: RecipeRoute[] | undefined = routeRecipe(links, moved, { card: "moving", routes: before });
+  const after: WorkflowRoute[] | undefined = routeWorkflow(links, moved, { card: "moving", routes: before });
   expectClean(links, after, moved);
   expect(after?.[0]?.points).not.toBe(before[0]?.points);
   expect(after?.[1]).toBe(before[1]);
   expect(after?.[2]?.source).not.toEqual(before[2]?.source);
 });
 
-const recipes: Record<string, unknown> = import.meta.glob("../../../resources/templates/recipes/*.json", { eager: true, import: "default" });
-it.each(Object.entries(recipes).map(([file, value]) => [file.split("/").at(-1)!, value] as const))(
-  "keeps ports, tracks, card margins and labels clear in the shipped %s recipe", (_, value) => {
-  const recipe: Recipe = Recipe.parse(value);
-  const positions: RecipeLayout = withRecipeBoundaries(
-    arrangeRecipe(Object.keys(recipe.nodes), recipe.edges, recipe.start!), recipe.start!,
+const workflows: Record<string, unknown> = import.meta.glob("../../../resources/templates/workflows/*.json", { eager: true, import: "default" });
+it.each(Object.entries(workflows).map(([file, value]) => [file.split("/").at(-1)!, value] as const))(
+  "keeps ports, tracks, card margins and labels clear in the shipped %s workflow", (_, value) => {
+  const workflow: Workflow = Workflow.parse(value);
+  const positions: WorkflowLayout = withWorkflowBoundaries(
+    arrangeWorkflow(Object.keys(workflow.nodes), workflow.edges, workflow.start!), workflow.start!,
   );
   const cards: RouteCard[] = Object.entries(positions).map(([id, { x, y }]) => {
-    const use: string | undefined = recipe.nodes[id]?.use;
+    const use: string | undefined = workflow.nodes[id]?.use;
     return card(id, x, y, use && id !== use ? templateTitle(id) : undefined);
   });
   const links: RouteLink[] = [
-    ...recipe.edges.map(({ from, to, on }) => ({ from, to, label: on })),
-    ...recipe.ends!.map(({ from, on, result }) => {
+    ...workflow.edges.map(({ from, to, on }) => ({ from, to, label: on })),
+    ...workflow.ends!.map(({ from, on, result }) => {
       const caption: string = { failed: "Failure", succeeded: "Success", not_delivered: "Not delivered" }[result];
-      return { from, to: recipeEnd, label: on === "success" || on === "failure" ? caption : `${on} · ${caption}` };
+      return { from, to: workflowEnd, label: on === "success" || on === "failure" ? caption : `${on} · ${caption}` };
     }),
-    { from: recipeStart, to: recipe.start! },
+    { from: workflowStart, to: workflow.start! },
   ];
-  const routes: RecipeRoute[] | undefined = routeRecipe(links, cards);
+  const routes: WorkflowRoute[] | undefined = routeWorkflow(links, cards);
   expectClean(links, routes, cards, 27);
   for (const { points, label } of routes!) {
     const segments: RouteSegment[] = routeSegments(points);

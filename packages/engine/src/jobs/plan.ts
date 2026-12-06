@@ -1,8 +1,8 @@
 import { JobRequest } from "@pecore/schemas";
-import type { Recipe, StoredEvent } from "@pecore/schemas";
-import { hasCommitNode } from "../definitions/recipe-check";
+import type { Workflow, StoredEvent } from "@pecore/schemas";
+import { hasCommitNode } from "../definitions/workflow-check";
 import type { ProjectContext } from "../graph/executor";
-import { createJob, JobCreateError, jobRecipeName, prepareJob } from "./create";
+import { createJob, JobCreateError, jobWorkflowName, prepareJob } from "./create";
 
 export type CreateJobsResult = { accepted: boolean; plan: JobRequest[]; jobIds: Record<string, string> };
 
@@ -15,19 +15,19 @@ function orderJobs(ctx: ProjectContext, orderId: string): Map<string, string> {
 }
 
 async function validatePlan(ctx: ProjectContext, plan: JobRequest[]): Promise<PlannedOrder["plan"]> {
-  const recipes: Map<string, Recipe> = new Map();
+  const workflows: Map<string, Workflow> = new Map();
   const validated: PlannedOrder["plan"] = [];
   for (const entry of JobRequest.array().parse(plan)) {
-    if (recipes.has(entry.key)) throw new JobCreateError(`duplicate order key ${entry.key}`);
+    if (workflows.has(entry.key)) throw new JobCreateError(`duplicate order key ${entry.key}`);
     const parentKey: string | undefined = entry.dependsOn[0];
     if (parentKey !== undefined) {
-      const parent: Recipe | undefined = recipes.get(parentKey);
+      const parent: Workflow | undefined = workflows.get(parentKey);
       if (!parent) throw new JobCreateError(`${entry.key} must depend on an earlier key`);
-      if (!hasCommitNode(parent, ctx.defs.nodes)) throw new JobCreateError(`the recipe for parent key ${parentKey} has no commit node`);
+      if (!hasCommitNode(parent, ctx.defs.nodes)) throw new JobCreateError(`the workflow for parent key ${parentKey} has no commit node`);
     }
-    const recipe: string = jobRecipeName(ctx, entry.recipe);
-    recipes.set(entry.key, (await prepareJob(ctx, recipe)).recipe);
-    validated.push({ ...entry, recipe });
+    const workflow: string = jobWorkflowName(ctx, entry.workflow);
+    workflows.set(entry.key, (await prepareJob(ctx, workflow)).workflow);
+    validated.push({ ...entry, workflow });
   }
   return validated;
 }

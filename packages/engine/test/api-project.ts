@@ -5,7 +5,7 @@ import { apiClient } from "@pecore/schemas";
 import { handlers } from "../src/api/handlers";
 import { startApi } from "../src/api/server";
 import { Engine } from "../src/main";
-import { createProjectWithRecipes } from "./project";
+import { createProjectWithWorkflows } from "./project";
 import { shippedTemplates, tempDir } from "./tmp";
 
 const writeHello = {
@@ -42,13 +42,13 @@ export async function apiProject(minFreeDiskGb?: number) {
   const templates = join(root, "templates");
   await cp(shippedTemplates, templates, { recursive: true });
   await writeFile(join(templates, "nodes", "write-hello.json"), JSON.stringify(writeHello));
-  await writeFile(join(templates, "recipes", "reviewed.json"), JSON.stringify(reviewed));
+  await writeFile(join(templates, "workflows", "reviewed.json"), JSON.stringify(reviewed));
   if (minFreeDiskGb !== undefined) {
     await mkdir(home);
     await setTestConfiguration(home, "settings", { minFreeDiskGb });
   }
   const engine = await Engine.start({ home, templates });
-  await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, ["reviewed"]);
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["reviewed"]);
   const api = await startApi(engine, { handlers: handlers("0.0.0-test"), validateResponses: true });
   const call = apiClient({ port: api.port, token: api.token });
   const close = async () => {

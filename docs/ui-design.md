@@ -31,7 +31,7 @@ PE/CORE runs many jobs at once, each through a workflow graph of agents, checks,
 
 *   **Factory:** the home screen, a summary dashboard.
 *   **Notifications:** the items to decide (open `human_queue` rows except a job agent's question until the Project Manager escalates it, plus the Project Manager's own waiting questions) and the notification log. Its counter counts items to decide plus unseen notifications.
-*   **Workflow:** a recipe template as the desktop app calls it. The engine, API, project files and CLI still use "recipe".
+*   **Workflow:** a graph of steps that use node templates, and the only name for it in the app, engine, API, project files and CLI.
 *   Agents, the Assistant and Project Managers use the app user's harness logins.
 *   **Back edge:** an edge to a node that already ran in the job, for example `review` to `code`.
 *   **Home check:** the start-up check of `PECORE_HOME` permissions.
@@ -201,7 +201,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 *   Clicking empty canvas, Start or End shows Workflow settings: Name (free text). A step that produces a SHA on success can set **Unblock child jobs** ("Child jobs can start from this commit").
 *   Validation marks the faulty node or edge with the card names; a missing input names its source.
 *   The page does not scroll: canvas and inspector fill the height, and the inspector (29% of the width, at most 420 px) scrolls inside under a fixed title. On narrow pages it sits below the canvas.
-*   Delivery ends a recipe that opens a pull request; its `needs_rework` result connects to an agent step. Git Merge ends a recipe that merges without a pull request.
+*   Delivery ends a workflow that opens a pull request; its `needs_rework` result connects to an agent step. Git Merge ends a workflow that merges without a pull request.
 
 ## Node editor
 
@@ -225,7 +225,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 *   A grid of entries: a square card (large icon, two-line title as typed, a left stripe in the kind colour or accent) with its description. An agent node's badge shows its agent's name and colour, truncated with the full name on hover.
 *   No empty workflow ships: New Workflow starts empty. Human Code Review and Human Report Review ship.
 *   Delete node and Delete workflow are in the editor and confirm. Delete node is disabled while in use, with the references as tooltip.
-*   Icons: `node-<name>.svg` or `recipe-<name>.svg` from the shared library, a default otherwise, or one picked from a grid. The Assistant saves new SVGs in `templates/icons/` and mentions icons only when creating a node, workflow or asked.
+*   Icons: `node-<name>.svg` or `workflow-<name>.svg` from the shared library, a default otherwise, or one picked from a grid. The Assistant saves new SVGs in `templates/icons/` and mentions icons only when creating a node, workflow or asked.
 
 ## Agents
 
@@ -371,4 +371,4 @@ The first matching row wins.
 
 *   One window, one user, one machine. English only.
 *   "Merged" is shown only for succeeded jobs with children.
-*   Workflow positions live only in the recipe file; a workflow without `layout` is laid out automatically once.
+*   Workflow positions live only in the workflow file; a workflow without `layout` is laid out automatically once.

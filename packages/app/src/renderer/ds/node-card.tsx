@@ -8,7 +8,7 @@ import { Tooltip } from "./overlay";
 import { duration } from "./format";
 import s from "./node-card.module.css";
 
-export type RecipeNodeKind = Node["kind"];
+export type WorkflowNodeKind = Node["kind"];
 export type NodeWait = { intervalSec: number; timeoutSec: number };
 
 export function nodeWait(value: unknown): NodeWait | undefined {
@@ -23,7 +23,7 @@ function waitDescription(wait: NodeWait): string {
 
 export const nodeKindLabels: Record<Node["kind"], string> = { agent: "Agent", command: "Command", human: "Human" };
 
-export function recipeNodeKind(kind: unknown): RecipeNodeKind | undefined {
+export function workflowNodeKind(kind: unknown): WorkflowNodeKind | undefined {
   if (kind === "agent" || kind === "command" || kind === "human") return kind;
   if (kind === "human-decision" || kind === "human-review") return "human";
   return undefined;
@@ -31,14 +31,14 @@ export function recipeNodeKind(kind: unknown): RecipeNodeKind | undefined {
 
 export type NodeAgentBadge = Pick<NodeAgent, "name" | "color">;
 
-export function RecipeNodeKindBadge({ kind, agent }: { kind: RecipeNodeKind; agent?: NodeAgentBadge }) {
+export function WorkflowNodeKindBadge({ kind, agent }: { kind: WorkflowNodeKind; agent?: NodeAgentBadge }) {
   const label: string = kind === "agent" ? agent?.name ?? builtInAgentNames.get(defaultAgentId)! : nodeKindLabels[kind];
   const color: string | undefined = kind === "agent" ? hueVar(agent?.color ?? defaultAgentColor) : undefined;
   const style: CSSProperties | undefined = color ? { "--badge-kind-color": color } as CSSProperties : undefined;
   return <span className={`${s.kindBadge} ${s[kind]}`} style={style} title={label}><Badge><span className={s.badgeLabel}>{label}</span></Badge></span>;
 }
 
-export function NodeCard({ icon, title, kind, badge, agent, accentStripe, wait }: { icon: ReactNode; title: string; kind?: RecipeNodeKind; badge?: ReactNode; agent?: NodeAgentBadge; accentStripe?: boolean; wait?: NodeWait }) {
+export function NodeCard({ icon, title, kind, badge, agent, accentStripe, wait }: { icon: ReactNode; title: string; kind?: WorkflowNodeKind; badge?: ReactNode; agent?: NodeAgentBadge; accentStripe?: boolean; wait?: NodeWait }) {
   const description: string | undefined = wait && waitDescription(wait);
   return <Card className={[s.card, kind && s[kind], accentStripe && s.accentStripe].filter(Boolean).join(" ")}>
     {description && <Tooltip content={description} side="top">
@@ -46,7 +46,7 @@ export function NodeCard({ icon, title, kind, badge, agent, accentStripe, wait }
     </Tooltip>}
     <span className={s.glyph}>{icon}</span>
     <strong title={title}><span>{title}</span></strong>
-    {(badge || kind) && <div className={s.kind}>{badge ?? (kind && <RecipeNodeKindBadge kind={kind} agent={agent} />)}</div>}
+    {(badge || kind) && <div className={s.kind}>{badge ?? (kind && <WorkflowNodeKindBadge kind={kind} agent={agent} />)}</div>}
   </Card>;
 }
 

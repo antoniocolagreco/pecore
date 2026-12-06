@@ -35,16 +35,16 @@ const pageSize: number = 100;
 
 function Workflows({ id }: { id: string }) {
   const connected: boolean = useConnected();
-  const recipesSearch: string = "?tab=workflows";
+  const workflowsSearch: string = "?tab=workflows";
   const icons = useDefinitionIcons();
-  const dir: string = `projects/${id}/recipes`;
-  const templatesDir: string = "templates/recipes";
+  const dir: string = `projects/${id}/workflows`;
+  const templatesDir: string = "templates/workflows";
   const entries = useData(() => call("listDefinitions", { query: { dir } }), [dir], (m) => m.type === "project.updated" && m.projectId === id);
   const available = useData(() => call("listDefinitions", { query: { dir: templatesDir } }), [], (m) => m.type === "definition.changed" && m.path.startsWith(templatesDir + "/"));
-  const [name, setName] = useViewState("project.recipes.template", "");
-  const [page, setPage] = useViewState("project.recipes.page", 0);
+  const [name, setName] = useViewState("project.workflows.template", "");
+  const [page, setPage] = useViewState("project.workflows.page", 0);
   const add = useAction(async () => {
-    await call("instantiate", { body: { kind: "recipe", name, project: id } });
+    await call("instantiate", { body: { kind: "workflow", name, project: id } });
     setName("");
     entries.reload();
   });
@@ -52,8 +52,8 @@ function Workflows({ id }: { id: string }) {
     const path: string = `projects/${id}/project.json`;
     const project = await call("getDefinition", { params: { path } });
     const value = object(JSON.parse(project.content));
-    if (!Array.isArray(value.recipes)) return;
-    const content: string = JSON.stringify({ ...value, recipes: value.recipes.filter((recipe) => recipe !== name) }, null, 2) + "\n";
+    if (!Array.isArray(value.workflows)) return;
+    const content: string = JSON.stringify({ ...value, workflows: value.workflows.filter((workflow) => workflow !== name) }, null, 2) + "\n";
     await call("saveDefinition", { params: { path }, body: { content, baseSha256: project.sha256 } });
     entries.reload();
   });
@@ -68,8 +68,8 @@ function Workflows({ id }: { id: string }) {
           <Card padded><ItemList label="Workflows">{files.slice(start, start + pageSize).map(({ path, value, errors }) => {
             const name: string = string(object(value).name);
             const title: string = definitionTitle(name, object(value).title);
-            return <Item key={path} leading={<DefinitionIcon icons={icons.data} type="recipe" name={name} selected={string(object(value).icon)} size="sm" />}
-              title={connected ? <Link to={`/edit/recipe/${path.split("/").map(encodeURIComponent).join("/")}?project=${encodeURIComponent(id)}`} state={{ recipesSearch }}>{title}</Link> : title}
+            return <Item key={path} leading={<DefinitionIcon icons={icons.data} type="workflow" name={name} selected={string(object(value).icon)} size="sm" />}
+              title={connected ? <Link to={`/edit/workflow/${path.split("/").map(encodeURIComponent).join("/")}?project=${encodeURIComponent(id)}`} state={{ workflowsSearch }}>{title}</Link> : title}
               badges={errors.length > 0 && <Badge tone="danger">Definition errors</Badge>}
               actions={path.startsWith("templates/") && <Button size="sm" variant="ghost" disabled={!connected || remove.busy} onClick={() => void remove.run(name)}>Remove</Button>} />;
           })}</ItemList></Card>
@@ -392,18 +392,18 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
 
 function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
   const connected: boolean = useConnected();
-  const dir: string = `projects/${id}/recipes`;
-  const recipes = useData(() => call("listDefinitions", { query: { dir } }), [dir], (m) => m.type === "project.updated" && m.projectId === id);
-  const recipeOptions: { value: string; label: string }[] = (recipes.data ?? []).filter(({ path, errors }) => path.endsWith(".json") && errors.length === 0)
+  const dir: string = `projects/${id}/workflows`;
+  const workflows = useData(() => call("listDefinitions", { query: { dir } }), [dir], (m) => m.type === "project.updated" && m.projectId === id);
+  const workflowOptions: { value: string; label: string }[] = (workflows.data ?? []).filter(({ path, errors }) => path.endsWith(".json") && errors.length === 0)
     .map(({ value }) => ({ value: string(object(value).name), label: definitionTitle(string(object(value).name), object(value).title) }));
-  const names: string[] = recipeOptions.map(({ value }) => value);
+  const names: string[] = workflowOptions.map(({ value }) => value);
   const [title, setTitle] = useState<string>("");
   const [text, setText] = useState<string>("");
   const [chosen, setChosen] = useState<string | null>(null);
-  const recipe: string | null = chosen ?? (names.length === 1 ? names[0]! : null);
-  const valid: boolean = !!title.trim() && !!text.trim() && recipe !== null;
+  const workflow: string | null = chosen ?? (names.length === 1 ? names[0]! : null);
+  const valid: boolean = !!title.trim() && !!text.trim() && workflow !== null;
   const create = useAction(async () => {
-    await call("createJob", { body: { project: id, recipe: recipe!, title: title.trim(), request: text.trim(), parentJobId: null } });
+    await call("createJob", { body: { project: id, workflow: workflow!, title: title.trim(), request: text.trim(), parentJobId: null } });
     onClose();
   });
   const disabled: boolean = !connected || create.busy;
@@ -417,10 +417,10 @@ function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
         <Stack>
         <TextField label="Title" required autoFocus value={title} onValueChange={setTitle} disabled={disabled} placeholder="e.g. Add dark mode" />
         <TextArea label="What to do" required value={text} onValueChange={setText} disabled={disabled} placeholder="Describe the change, as in a ticket." />
-        {recipes.data && names.length === 0
+        {workflows.data && names.length === 0
           ? <Notice tone="warning">This project has no workflows. Add one in the Workflows tab.</Notice>
-          : <Select label="Workflow" value={recipe} onValueChange={setChosen} disabled={disabled || names.length < 2} options={recipeOptions} />}
-        <ErrorText error={recipes.error ?? create.error} />
+          : <Select label="Workflow" value={workflow} onValueChange={setChosen} disabled={disabled || names.length < 2} options={workflowOptions} />}
+        <ErrorText error={workflows.error ?? create.error} />
         </Stack>
       </form>
     </Dialog>

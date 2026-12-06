@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Connection, XYPosition } from "@xyflow/react";
-import { AgentSession, ArtifactType, Node, assistantAgentId, builtInAgentNames, defaultAgentId, definitionTitle, HumanInterface, humanInterfaces, KnowledgeFileName, Name, nodeOutcomes, Outcome, producedOn, producedTypes, ProjectId, RecipeEnd, RecipeEndResult, recipeNodeOutcomes, templateTitle, uniqueName } from "@pecore/schemas";
+import { AgentSession, ArtifactType, Node, assistantAgentId, builtInAgentNames, defaultAgentId, definitionTitle, HumanInterface, humanInterfaces, KnowledgeFileName, Name, nodeOutcomes, Outcome, producedOn, producedTypes, ProjectId, WorkflowEnd, WorkflowEndResult, workflowNodeOutcomes, templateTitle, uniqueName } from "@pecore/schemas";
 import type { DefinitionEntry, NodeAgent } from "@pecore/schemas";
 import { artifactTypeLabels } from "../components/artifactLabels";
 import { call } from "../api/client";
@@ -25,31 +25,31 @@ import { NumberField } from "../ds/values";
 import { EditorCanvasPanel, EditorInspector, EditorWorkspace } from "../ds/editor";
 import { DefinitionToasts, DeleteTemplateButton, definitionUrl, object, parseDraft, string, useDefinitionDraft, useTakenNames, useUnsaved } from "./NodeEditor";
 import type { NewDefinition } from "./NodeEditor";
-import { RecipeGraph } from "./RecipeGraph";
-import type { RecipeCanvas, RecipeGraphLink, RecipeGraphNode } from "./RecipeGraph";
-import { BoundaryCard, NodeCard, RecipeNodeKindBadge, nodeWait, recipeNodeKind } from "../ds/node-card";
+import { WorkflowGraph } from "./WorkflowGraph";
+import type { WorkflowCanvas, WorkflowGraphLink, WorkflowGraphNode } from "./WorkflowGraph";
+import { BoundaryCard, NodeCard, WorkflowNodeKindBadge, nodeWait, workflowNodeKind } from "../ds/node-card";
 import { useNodeAgents } from "../components/useNodeAgents";
-import { RecipePalette } from "../components/RecipePalette";
-import type { PaletteNode } from "../ds/recipe-palette";
-import { arrangeRecipe, freeRecipeSlot, recipeEnd, recipeLayout, recipeStart, snapRecipePosition, withRecipeBoundaries } from "./recipeLayout";
-import type { RecipeLayout, RecipeLink } from "./recipeLayout";
+import { WorkflowPalette } from "../components/WorkflowPalette";
+import type { PaletteNode } from "../ds/workflow-palette";
+import { arrangeWorkflow, freeWorkflowSlot, workflowEnd, workflowLayout, workflowStart, snapWorkflowPosition, withWorkflowBoundaries } from "./workflowLayout";
+import type { WorkflowLayout, WorkflowLink } from "./workflowLayout";
 import s from "./Editors.module.css";
 
 const failureOutcomes: ReadonlySet<string> = new Set<string>([
   "failure", "rebase_conflict",
 ]);
-const endLabels: Record<RecipeEndResult, string> = { succeeded: "Success", failed: "Failure", not_delivered: "Not delivered" };
+const endLabels: Record<WorkflowEndResult, string> = { succeeded: "Success", failed: "Failure", not_delivered: "Not delivered" };
 const endOptions: Option[] = Object.entries(endLabels).map(([value, label]) => ({ value, label }));
-type DraftConnection = RecipeLink & { result?: RecipeEndResult; reconnect?: boolean };
+type DraftConnection = WorkflowLink & { result?: WorkflowEndResult; reconnect?: boolean };
 
-function standardEndResult(outcome: string): RecipeEndResult | undefined {
+function standardEndResult(outcome: string): WorkflowEndResult | undefined {
   if (outcome === "success") return "succeeded";
   if (outcome === "failure") return "failed";
 }
 
 function graphTitle(id: string): string {
-  if (id === recipeStart) return "Start";
-  if (id === recipeEnd) return "End";
+  if (id === workflowStart) return "Start";
+  if (id === workflowEnd) return "End";
   return templateTitle(id);
 }
 
@@ -67,21 +67,21 @@ function producedFor(value: unknown, outcome: string): ArtifactType[] {
 
 type InputRow = { key: string; type: ArtifactType; optional?: boolean; sources: string[] };
 
-function RecipeFile({ path, project, projectContext, newTemplate }: { path: string; project?: string; projectContext?: string; newTemplate: boolean }) {
+function WorkflowFile({ path, project, projectContext, newTemplate }: { path: string; project?: string; projectContext?: string; newTemplate: boolean }) {
   const navigate = useNavigate();
   const { state } = useLocation();
-  const { page: inspectorPage } = usePageScroll("recipe.inspector");
-  const recipesSearch = (state as { recipesSearch?: string } | null)?.recipesSearch ?? "?tab=workflows";
-  const scope: string = newTemplate ? "templates" : project ? `projects/${project}` : path.slice(0, path.lastIndexOf("/recipes/"));
+  const { page: inspectorPage } = usePageScroll("workflow.inspector");
+  const workflowsSearch = (state as { workflowsSearch?: string } | null)?.workflowsSearch ?? "?tab=workflows";
+  const scope: string = newTemplate ? "templates" : project ? `projects/${project}` : path.slice(0, path.lastIndexOf("/workflows/"));
   const creation = useMemo<NewDefinition | undefined>(() => newTemplate || project ? {
-    content: JSON.stringify({ name: "", title: "", description: "", icon: defaultDefinitionIcon.recipe, nodes: {}, edges: [], ends: [] }, null, 2) + "\n",
+    content: JSON.stringify({ name: "", title: "", description: "", icon: defaultDefinitionIcon.workflow, nodes: {}, edges: [], ends: [] }, null, 2) + "\n",
     path(content) {
       const name = Name.safeParse(parseDraft(content)?.name);
-      return name.success ? `${scope}/recipes/${name.data}.json` : "";
+      return name.success ? `${scope}/workflows/${name.data}.json` : "";
     },
   } : undefined, [newTemplate, project, scope]);
   const file = useDefinitionDraft(path, false, creation);
-  const takenNames: string[] = useTakenNames(`${scope}/recipes`, !!creation);
+  const takenNames: string[] = useTakenNames(`${scope}/workflows`, !!creation);
   const knowledgeMode: boolean = !!projectContext;
   const projectFile = useDefinitionDraft(projectContext ? `projects/${projectContext}/project.json` : "");
   const projectConfig = parseDraft(projectFile.content);
@@ -94,37 +94,37 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const duplicate = useAction(async () => {
     const source = parseDraft(file.content);
     if (!source || file.dirty) return;
-    const recipes = await call("listDefinitions", { query: { dir: "templates/recipes" } });
-    const used: Set<string> = new Set(recipes.map((entry) => entry.path));
+    const workflows = await call("listDefinitions", { query: { dir: "templates/workflows" } });
+    const used: Set<string> = new Set(workflows.map((entry) => entry.path));
     const base: string = string(source.name) + "-copy";
     let name: string = base;
-    for (let index: number = 2; used.has(`templates/recipes/${name}.json`); index++) name = `${base}-${index}`;
-    const target: string = `templates/recipes/${name}.json`;
-    const icon: string = string(source.icon) || definitionIconName(icons.data, "recipe", string(source.name));
+    for (let index: number = 2; used.has(`templates/workflows/${name}.json`); index++) name = `${base}-${index}`;
+    const target: string = `templates/workflows/${name}.json`;
+    const icon: string = string(source.icon) || definitionIconName(icons.data, "workflow", string(source.name));
     const content: string = JSON.stringify({ ...source, name, icon }, null, 2) + "\n";
     await call("saveDefinition", { params: { path: target }, body: { content, baseSha256: null } });
-    await navigate(definitionUrl("recipe", target));
+    await navigate(definitionUrl("workflow", target));
   });
   const [destination, setDestination] = useState<string>();
   const warn = useUnsaved((file.dirty && !destination) || projectFile.dirty);
   useEffect(() => {
     const saved: string | undefined = destination ?? file.savedPath;
-    if (saved) void navigate(definitionUrl("recipe", saved), { replace: true });
+    if (saved) void navigate(definitionUrl("workflow", saved), { replace: true });
   }, [destination, file.savedPath]);
-  const [selected, setSelected] = useViewState("recipe.selection", "");
+  const [selected, setSelected] = useViewState("workflow.selection", "");
   const [connection, setConnection] = useState<DraftConnection>();
-  const canvas = useRef<RecipeCanvas>(null);
+  const canvas = useRef<WorkflowCanvas>(null);
   const projectId: string | undefined = projectContext ?? project ?? /^projects\/([^/]+)$/.exec(scope)?.[1];
   const directory: string = scope + "/nodes";
   const definitions = useData(() => call("listDefinitions", { query: { dir: directory } }), [directory], (event) => event.type === "definition.changed" && event.path.startsWith(directory + "/"));
-  const [recipeTemplate, setRecipeTemplate] = useViewState<string | null>("recipe.recipeTemplate", null);
-  const [templateNode, setTemplateNode] = useViewState<string | null>("recipe.nodeTemplate", null);
-  const recipeTemplates = useTemplates("recipes", !!project);
+  const [workflowTemplate, setWorkflowTemplate] = useViewState<string | null>("workflow.workflowTemplate", null);
+  const [templateNode, setTemplateNode] = useViewState<string | null>("workflow.nodeTemplate", null);
+  const workflowTemplates = useTemplates("workflows", !!project);
   const nodeTemplates = useTemplates("nodes", !!project);
-  const importRecipe = useAction(async () => {
-    if (!project || !recipeTemplate || (file.dirty && !window.confirm("Replace your unsaved draft with this workflow?"))) return;
-    await call("instantiate", { body: { kind: "recipe", name: recipeTemplate, project } });
-    setDestination(`${scope}/recipes/${recipeTemplate}.json`);
+  const importWorkflow = useAction(async () => {
+    if (!project || !workflowTemplate || (file.dirty && !window.confirm("Replace your unsaved draft with this workflow?"))) return;
+    await call("instantiate", { body: { kind: "workflow", name: workflowTemplate, project } });
+    setDestination(`${scope}/workflows/${workflowTemplate}.json`);
   });
   const importNode = useAction(async () => {
     if (!project || !templateNode) return;
@@ -132,7 +132,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     definitions.reload();
     setTemplateNode(null);
   });
-  const importing: boolean = importRecipe.busy || importNode.busy;
+  const importing: boolean = importWorkflow.busy || importNode.busy;
   const editable: boolean = file.editable && !importing && !knowledgeMode;
   const draft = parseDraft(file.content);
   const nodes = object(draft?.nodes);
@@ -143,7 +143,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const nodeDefinitions = new Map<string, DefinitionEntry>(palette.map((item) => [string(object(item.value).name), item]));
   const definition: DefinitionEntry | undefined = nodeDefinitions.get(string(selectedNode.use));
   const nodeValue = object(definition?.value);
-  const selectedKind = recipeNodeKind(nodeValue.kind);
+  const selectedKind = workflowNodeKind(nodeValue.kind);
   const selectedAgentId: string = string(selectedNode.agentId) || defaultAgentId;
   const agentOptions: Option[] = [
     { value: defaultAgentId, label: builtInAgentNames.get(defaultAgentId)! },
@@ -152,19 +152,19 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   if (!agentOptions.some(({ value }) => value === selectedAgentId)) agentOptions.push({ value: selectedAgentId, label: `${selectedAgentId} (Unavailable)` });
   const templateSession: AgentSession = AgentSession.safeParse(nodeValue.agentSession).data ?? "job";
   const stepSession: AgentSession | undefined = AgentSession.safeParse(selectedNode.agentSession).data;
-  const recipeName: string = string(draft?.name);
-  const projectRecipes: unknown = projectConfig?.recipes;
+  const workflowName: string = string(draft?.name);
+  const projectWorkflows: unknown = projectConfig?.workflows;
   const knowledgeEditable: boolean = projectFile.editable && !!projectConfig &&
-    (scope === "templates" ? Array.isArray(projectRecipes) && projectRecipes.includes(recipeName) : scope === `projects/${projectContext}`);
-  const allKnowledge = object(projectConfig?.recipeKnowledge);
-  const recipeKnowledge = Object.hasOwn(allKnowledge, recipeName) ? object(allKnowledge[recipeName]) : {};
-  const stepKnowledge: unknown = Object.hasOwn(recipeKnowledge, selected) ? recipeKnowledge[selected] : nodeValue.knowledge;
+    (scope === "templates" ? Array.isArray(projectWorkflows) && projectWorkflows.includes(workflowName) : scope === `projects/${projectContext}`);
+  const allKnowledge = object(projectConfig?.workflowKnowledge);
+  const workflowKnowledge = Object.hasOwn(allKnowledge, workflowName) ? object(allKnowledge[workflowName]) : {};
+  const stepKnowledge: unknown = Object.hasOwn(workflowKnowledge, selected) ? workflowKnowledge[selected] : nodeValue.knowledge;
   const knowledge: string[] = Array.isArray(stepKnowledge) ? stepKnowledge.map(string).filter(Boolean) : [];
   const knowledgeOptions: string[] = (knowledgeFiles.data ?? []).map(({ path }) => path.slice(knowledgeDir.length + 1))
     .filter((name) => KnowledgeFileName.safeParse(name).success);
   const paletteNodes: PaletteNode[] = palette.flatMap(({ value }) => {
     const node = object(value);
-    const kind = recipeNodeKind(node.kind);
+    const kind = workflowNodeKind(node.kind);
     if (!kind) return [];
     const name: string = string(node.name);
     return [{
@@ -193,19 +193,19 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const updateNode = (key: string, value: unknown): void => update({ nodes: { ...nodes, [selected]: { ...selectedNode, [key]: value } } });
   const highlight = (key: string): boolean => !!file.errors?.some(({ path: at }) => at === key || at.startsWith(key + "."));
   const start: string = string(draft?.start);
-  const ends: RecipeEnd[] = Array.isArray(draft?.ends)
+  const ends: WorkflowEnd[] = Array.isArray(draft?.ends)
     ? draft.ends.flatMap((value) => {
-      const parsed = RecipeEnd.safeParse(value);
+      const parsed = WorkflowEnd.safeParse(value);
       return parsed.success ? [parsed.data] : [];
     })
     : [];
   const updateGraph = (changes: Record<string, unknown>): void => update({ ends, ...changes });
-  const graphNodes: RecipeGraphNode[] = entries.map(([id, value]) => {
+  const graphNodes: WorkflowGraphNode[] = entries.map(([id, value]) => {
     const name: string = string(object(value).use);
     const stepTitle: string = templateTitle(id);
     const definitionValue = object(nodeDefinitions.get(name)?.value);
     const title: string = name ? definitionTitle(name, definitionValue.title) : stepTitle;
-    const kind = recipeNodeKind(definitionValue.kind);
+    const kind = workflowNodeKind(definitionValue.kind);
     const wait = nodeWait(definitionValue.wait);
     const agentId: string = string(object(value).agentId) || defaultAgentId;
     const showStepTitle: boolean = stepTitle !== (templateTitle(name) || stepTitle) && stepTitle.toLowerCase() !== kind;
@@ -219,7 +219,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       invalid: highlight("nodes." + id),
     };
   });
-  const graphEdges: RecipeGraphLink[] = edges.flatMap((value, index) => {
+  const graphEdges: WorkflowGraphLink[] = edges.flatMap((value, index) => {
     const edge = object(value);
     const from: string = string(edge.from);
     const to: string = string(edge.to);
@@ -236,26 +236,26 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       failed: failureOutcomes.has(on) || (Array.isArray(declaredFailures) && declaredFailures.includes(on)),
     }];
   });
-  const automatic: RecipeLayout = arrangeRecipe(Object.keys(nodes), graphEdges, string(draft?.start));
-  const savedLayout: RecipeLayout = Object.fromEntries(Object.entries(object(draft?.layout)).flatMap(([id, value]) => {
+  const automatic: WorkflowLayout = arrangeWorkflow(Object.keys(nodes), graphEdges, string(draft?.start));
+  const savedLayout: WorkflowLayout = Object.fromEntries(Object.entries(object(draft?.layout)).flatMap(([id, value]) => {
     const { x, y } = object(value);
     return typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y) ? [[id, { x, y }]] : [];
   }));
-  const layout: RecipeLayout = recipeLayout(automatic, savedLayout);
-  const graphLayout: RecipeLayout = recipeLayout(withRecipeBoundaries(layout, start), { ...savedLayout, ...layout });
-  const startTarget: string = entries.length ? start : recipeEnd;
-  const boundaryLinks: RecipeGraphLink[] = ends.filter(({ from }) => Object.hasOwn(nodes, from)).map(({ from, on, result }) => ({
-    from, on, to: recipeEnd,
+  const layout: WorkflowLayout = workflowLayout(automatic, savedLayout);
+  const graphLayout: WorkflowLayout = workflowLayout(withWorkflowBoundaries(layout, start), { ...savedLayout, ...layout });
+  const startTarget: string = entries.length ? start : workflowEnd;
+  const boundaryLinks: WorkflowGraphLink[] = ends.filter(({ from }) => Object.hasOwn(nodes, from)).map(({ from, on, result }) => ({
+    from, on, to: workflowEnd,
     caption: standardEndResult(on) === result ? endLabels[result] : `${on} · ${endLabels[result]}`, invalid: false, failed: result === "failed", neutral: result === "not_delivered",
   }));
-  if (startTarget === recipeEnd || Object.hasOwn(nodes, startTarget)) {
+  if (startTarget === workflowEnd || Object.hasOwn(nodes, startTarget)) {
     boundaryLinks.push({
-      from: recipeStart, on: "", to: startTarget,
+      from: workflowStart, on: "", to: startTarget,
       failed: false, invalid: false,
     });
   }
-  const boundaryNodes: RecipeGraphNode[] = [recipeStart, recipeEnd].map((id) => ({
-    id, label: <BoundaryCard boundary={id === recipeStart ? "start" : "end"} />, invalid: id === recipeStart && highlight("start"),
+  const boundaryNodes: WorkflowGraphNode[] = [workflowStart, workflowEnd].map((id) => ({
+    id, label: <BoundaryCard boundary={id === workflowStart ? "start" : "end"} />, invalid: id === workflowStart && highlight("start"),
   }));
   const add = (template: string, point: XYPosition): void => {
     if (!editable || !nodeDefinitions.has(template)) return;
@@ -263,7 +263,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     if (!drop) return;
     let id: string = template;
     for (let number: number = 2; Object.hasOwn(nodes, id); number++) id = template + "-" + number;
-    const position: XYPosition = freeRecipeSlot(graphLayout, snapRecipePosition(drop));
+    const position: XYPosition = freeWorkflowSlot(graphLayout, snapWorkflowPosition(drop));
     updateGraph({
       nodes: { ...nodes, [id]: { use: template } },
       layout: { ...savedLayout, ...layout, [id]: position },
@@ -289,10 +289,10 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     setSelected("");
   };
   const connect = ({ source, target }: Connection): void => {
-    if (!editable || source === recipeEnd || target === recipeStart) return;
-    if (source === recipeStart) {
-      if (Object.hasOwn(nodes, target) || (target === recipeEnd && entries.length === 0)) {
-        updateGraph({ start: target === recipeEnd ? undefined : target });
+    if (!editable || source === workflowEnd || target === workflowStart) return;
+    if (source === workflowStart) {
+      if (Object.hasOwn(nodes, target) || (target === workflowEnd && entries.length === 0)) {
+        updateGraph({ start: target === workflowEnd ? undefined : target });
       }
       return;
     }
@@ -304,16 +304,16 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     const parsed = parseNodeValue(definition);
     if (parsed) return nodeOutcomes(parsed);
     const declared: string[] = Array.isArray(definition.outcomes) ? definition.outcomes.map(string).filter(Boolean) : [];
-    return recipeNodeOutcomes(declared, Boolean(definition.wait));
+    return workflowNodeOutcomes(declared, Boolean(definition.wait));
   }
   const outcomes: Option[] = connection ? outcomesFor(connection.from).map((outcome) => ({ value: outcome, label: templateTitle(outcome.replaceAll("_", "-")) })) : [];
-  const connectionEnd: boolean = connection?.to === recipeEnd;
-  const standardResult: RecipeEndResult | undefined = standardEndResult(connection?.on ?? "");
-  const selectedEndResult: RecipeEndResult | undefined = standardResult ?? connection?.result;
-  const suggestedResult = (from: string, on: string): RecipeEndResult => {
+  const connectionEnd: boolean = connection?.to === workflowEnd;
+  const standardResult: WorkflowEndResult | undefined = standardEndResult(connection?.on ?? "");
+  const selectedEndResult: WorkflowEndResult | undefined = standardResult ?? connection?.result;
+  const suggestedResult = (from: string, on: string): WorkflowEndResult => {
     const definition = object(nodeDefinitions.get(string(object(nodes[from]).use))?.value);
     const failures: unknown = definition.failOutcomes;
-    const saved: RecipeEndResult | undefined = ends.find((end) => end.from === from && end.on === on)?.result;
+    const saved: WorkflowEndResult | undefined = ends.find((end) => end.from === from && end.on === on)?.result;
     const failed: boolean = failureOutcomes.has(on) || (Array.isArray(failures) && failures.includes(on));
     const positive: boolean = ["approved", "yes"].includes(on);
     return saved ?? (failed ? "failed" : positive ? "succeeded" : "not_delivered");
@@ -321,10 +321,10 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   const chooseOutcome = (on: string): void => {
     if (connection) setConnection({ ...connection, on, result: on ? suggestedResult(connection.from, on) : undefined });
   };
-  const writeConnection = ({ from, on, to }: RecipeLink, result?: RecipeEndResult): void => {
+  const writeConnection = ({ from, on, to }: WorkflowLink, result?: WorkflowEndResult): void => {
     const existing: number = edges.findIndex((value) => object(value).from === from && object(value).on === on);
-    const remainingEnds: RecipeEnd[] = ends.filter((item) => item.from !== from || item.on !== on);
-    if (to === recipeEnd) {
+    const remainingEnds: WorkflowEnd[] = ends.filter((item) => item.from !== from || item.on !== on);
+    if (to === workflowEnd) {
       if (!result) return;
       updateGraph({ edges: edges.filter((_, index) => index !== existing), ends: [...remainingEnds, { from, on, result }] });
     } else {
@@ -335,23 +335,23 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     setConnection(undefined);
   };
   const reconnect = (from: string, on: string, to: string): void => {
-    if (!editable || from === recipeEnd || to === recipeStart) return;
-    if (from === recipeStart) {
+    if (!editable || from === workflowEnd || to === workflowStart) return;
+    if (from === workflowStart) {
       if (to !== start) connect({ source: from, target: to, sourceHandle: null, targetHandle: null });
       return;
     }
     if (edges.some((value) => object(value).from === from && object(value).on === on && object(value).to === to)
-      || to === recipeEnd && ends.some((end) => end.from === from && end.on === on)) return;
-    const result: RecipeEndResult | undefined = standardEndResult(on);
-    if (to === recipeEnd && !result) {
+      || to === workflowEnd && ends.some((end) => end.from === from && end.on === on)) return;
+    const result: WorkflowEndResult | undefined = standardEndResult(on);
+    if (to === workflowEnd && !result) {
       setConnection({ from, on, to, result: suggestedResult(from, on), reconnect: true });
     } else writeConnection({ from, on, to }, result);
   };
-  const deleteConnections = (removed: RecipeLink[]): void => {
+  const deleteConnections = (removed: WorkflowLink[]): void => {
     if (!editable || !removed.length) return;
     const has = (from: string, on: string): boolean => removed.some((edge) => edge.from === from && edge.on === on);
     updateGraph({
-      start: has(recipeStart, "") ? undefined : start || undefined,
+      start: has(workflowStart, "") ? undefined : start || undefined,
       edges: edges.filter((value) => !has(string(object(value).from), string(object(value).on))),
       ends: ends.filter(({ from, on }) => !has(from, on)),
     });
@@ -401,11 +401,11 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
   };
   const humanInterface: HumanInterface | undefined = nodeValue.kind === "human" ? HumanInterface.safeParse(nodeValue.interface).data : undefined;
 
-  const recipeOptions = templateOptions(recipeTemplates.data);
+  const workflowOptions = templateOptions(workflowTemplates.data);
   const nodeOptions = templateOptions(nodeTemplates.data).filter(({ value }) => !palette.some((item) => object(item.value).name === value));
   const title: string = definitionTitle(string(draft?.name) || path.split("/").at(-1)?.replace(/\.json$/, "") || "", draft?.title);
   return <Page fillHeight title={creation ? "New Workflow" : title || "Workflow editor"}
-    back={projectId ? { to: { pathname: `/projects/${encodeURIComponent(projectId)}`, search: recipesSearch }, label: "Back to workflows" }
+    back={projectId ? { to: { pathname: `/projects/${encodeURIComponent(projectId)}`, search: workflowsSearch }, label: "Back to workflows" }
       : !knowledgeMode && scope === "templates" ? { to: "/workflows", label: "Back to workflows" } : undefined} actions={<>
     {!knowledgeMode && !creation && scope === "templates" && <DeleteTemplateButton path={path} sha256={file.sha256} title={title}
       disabled={!editable || duplicate.busy || file.dirty} />}
@@ -416,12 +416,12 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
     {file.feedback}
     {knowledgeMode && <>{projectFile.feedback}<ErrorText error={knowledgeFiles.error} /></>}
     <ErrorText error={duplicate.error} />
-    {project && <Card padded><FieldRow fields={1} action={<Button loading={importRecipe.busy} disabled={!editable || !recipeTemplate} onClick={() => void importRecipe.run()}>Import workflow</Button>}>
-      <Select label="Workflow template" value={recipeTemplate} onValueChange={setRecipeTemplate} options={recipeOptions} disabled={!editable || !recipeOptions.length} placeholder="Choose a workflow" />
-    </FieldRow><ErrorText error={recipeTemplates.error ?? importRecipe.error} /></Card>}
+    {project && <Card padded><FieldRow fields={1} action={<Button loading={importWorkflow.busy} disabled={!editable || !workflowTemplate} onClick={() => void importWorkflow.run()}>Import workflow</Button>}>
+      <Select label="Workflow template" value={workflowTemplate} onValueChange={setWorkflowTemplate} options={workflowOptions} disabled={!editable || !workflowOptions.length} placeholder="Choose a workflow" />
+    </FieldRow><ErrorText error={workflowTemplates.error ?? importWorkflow.error} /></Card>}
     {file.ready && <EditorCanvasPanel>
       {draft ? <>
-        {!knowledgeMode && <RecipePalette nodes={paletteNodes} disabled={!editable} loading={definitions.loading} onAdd={add}>
+        {!knowledgeMode && <WorkflowPalette nodes={paletteNodes} disabled={!editable} loading={definitions.loading} onAdd={add}>
           <ErrorText error={definitions.error} />
           {project && <Stack>
             <FieldRow fields={1} action={<Button loading={importNode.busy} disabled={!editable || !templateNode} onClick={() => void importNode.run()}>Import node</Button>}>
@@ -430,11 +430,11 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
             </FieldRow>
             <ErrorText error={nodeTemplates.error ?? importNode.error} />
           </Stack>}
-        </RecipePalette>}
+        </WorkflowPalette>}
         <EditorWorkspace>
-          <RecipeGraph ref={canvas} steps={[...graphNodes, ...boundaryNodes]} links={[...graphEdges, ...boundaryLinks]}
-            layout={graphLayout} automatic={withRecipeBoundaries(automatic, start)}
-            start={recipeStart} editable={editable} inspectable={knowledgeMode} selected={selected} onSelect={setSelected}
+          <WorkflowGraph ref={canvas} steps={[...graphNodes, ...boundaryNodes]} links={[...graphEdges, ...boundaryLinks]}
+            layout={graphLayout} automatic={withWorkflowBoundaries(automatic, start)}
+            start={workflowStart} editable={editable} inspectable={knowledgeMode} selected={selected} onSelect={setSelected}
             onConnect={connect} onReconnect={reconnect} onDelete={deleteConnections} onLayout={(next) => update({ layout: next })} />
            <EditorInspector bodyRef={inspectorPage} title={selected ? definitionTitle(string(selectedNode.use) || selected, nodeValue.title) : knowledgeMode ? "Knowledge" : "Workflow settings"}
             actions={selected && !knowledgeMode ? <IconButton label="Remove node" icon={<TrashIcon />} disabled={!editable} onClick={removeSelected} /> : undefined}
@@ -443,15 +443,15 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
               {selectedKind === "agent" ? <MultiCombobox label="Knowledge" placeholder="Choose knowledge files"
                 disabled={!knowledgeEditable || !knowledgeFiles.data || !!knowledgeFiles.error} value={knowledge}
                 options={[...new Set([...knowledgeOptions, ...knowledge])].map((name) => ({ value: name, label: name }))}
-                onValueChange={(next) => projectFile.update(JSON.stringify({ ...projectConfig, recipeKnowledge: {
-                  ...allKnowledge, [recipeName]: { ...recipeKnowledge, [selected]: next },
+                onValueChange={(next) => projectFile.update(JSON.stringify({ ...projectConfig, workflowKnowledge: {
+                  ...allKnowledge, [workflowName]: { ...workflowKnowledge, [selected]: next },
                 } }, null, 2) + "\n")} />
                 : <Text tone="muted">Select an agent node to attach project knowledge.</Text>}
             </Stack> : <Stack disabled={!editable}>
               {selected ? <>
                 <Inline>
                   <DefinitionIcon icons={icons.data} type="node" name={string(selectedNode.use)} selected={string(nodeValue.icon)} size="sm" />
-                  {selectedKind && <RecipeNodeKindBadge kind={selectedKind} agent={agents?.find(({ id }) => id === selectedAgentId)} />}
+                  {selectedKind && <WorkflowNodeKindBadge kind={selectedKind} agent={agents?.find(({ id }) => id === selectedAgentId)} />}
                   {humanInterface && <Text tone="muted" size="sm">{humanInterfaces[humanInterface].label}</Text>}
                   {definition && file.editable && <Link to={definitionUrl("node", definition.path)}>Edit definition</Link>}
                 </Inline>
@@ -500,7 +500,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                         {result.end && !standardEndResult(result.end.on) && <Select label="Job result" value={result.end.result} disabled={!editable}
                           options={endOptions}
                           onValueChange={(value) => {
-                            const next = RecipeEndResult.safeParse(value);
+                            const next = WorkflowEndResult.safeParse(value);
                             if (next.success) updateGraph({ ends: ends.map((item, index) => index === result.endIndex ? { ...item, result: next.data } : item) });
                           }} />}
                       </Stack> : <Text tone="muted" size="sm">No outgoing connection.</Text>}
@@ -510,10 +510,10 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
               </> : <>
                 <TextField label="Name" required disabled={!editable} value={typeof draft.title === "string" ? draft.title : templateTitle(string(draft.name))}
                   error={highlight("name") || highlight("title") ? true : undefined}
-                  onValueChange={(title) => update(creation ? { title, name: title.trim() ? uniqueName(title, takenNames, "recipe") : "" } : { title })} />
+                  onValueChange={(title) => update(creation ? { title, name: title.trim() ? uniqueName(title, takenNames, "workflow") : "" } : { title })} />
                 <TextArea label="Description" required disabled={!editable} value={string(draft.description)}
                   onValueChange={(description) => update({ description })} />
-                <DefinitionIconField icons={icons.data} type="recipe" name={string(draft.name)} value={string(draft.icon)} disabled={!editable}
+                <DefinitionIconField icons={icons.data} type="workflow" name={string(draft.name)} value={string(draft.icon)} disabled={!editable}
                   onChange={(icon) => update({ icon })} />
               </>}
             </Stack>}
@@ -526,10 +526,10 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       description={connection && `${graphTitle(connection.from)} → ${graphTitle(connection.to)}`}
       footer={<>
         <Button onClick={() => setConnection(undefined)}>Cancel</Button>
-        <Button variant="primary" type="submit" form="recipe-connection"
+        <Button variant="primary" type="submit" form="workflow-connection"
           disabled={!connection || !editable || !Outcome.safeParse(connection.on).success || (connectionEnd && !selectedEndResult)}>{connection?.reconnect ? "Reconnect" : "Connect"}</Button>
       </>}>
-      {connection && <form id="recipe-connection" onSubmit={(event) => {
+      {connection && <form id="workflow-connection" onSubmit={(event) => {
         event.preventDefault();
         if (!editable || !Outcome.safeParse(connection.on).success) return;
         writeConnection(connection, selectedEndResult);
@@ -539,14 +539,14 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
             onValueChange={(on) => chooseOutcome(on ?? "")} />
           : <TextField label="Result" disabled={!editable} value={connection.on} onValueChange={chooseOutcome} />)}
         {connectionEnd && !standardResult && connection.on && <Select label="Job result" options={endOptions} value={connection.result ?? null} disabled={!editable}
-          onValueChange={(value) => setConnection({ ...connection, result: RecipeEndResult.safeParse(value).data })} />}
+          onValueChange={(value) => setConnection({ ...connection, result: WorkflowEndResult.safeParse(value).data })} />}
       </Stack></form>}
     </Dialog>
     {warn}
   </Page>;
 }
 
-function useTemplates(section: "recipes" | "nodes", enabled: boolean) {
+function useTemplates(section: "workflows" | "nodes", enabled: boolean) {
   const dir: string = `templates/${section}`;
   return useData(() => enabled ? call("listDefinitions", { query: { dir } }) : Promise.resolve([]), [dir, enabled],
     (event) => event.type === "definition.changed" && event.path.startsWith(dir + "/"));
@@ -559,9 +559,9 @@ function templateOptions(entries: DefinitionEntry[] | undefined): { value: strin
   });
 }
 
-export function RecipeEditor({ newTemplate = false }: { newTemplate?: boolean }) {
+export function WorkflowEditor({ newTemplate = false }: { newTemplate?: boolean }) {
   const { id, "*": path = "" } = useParams();
   const [query] = useSearchParams();
   const projectContext: string | undefined = !newTemplate ? ProjectId.safeParse(query.get("project")).data : undefined;
-  return <RecipeFile key={newTemplate ? "new-template" : `${id ?? path}:${projectContext ?? ""}`} path={path} project={id} projectContext={projectContext} newTemplate={newTemplate} />;
+  return <WorkflowFile key={newTemplate ? "new-template" : `${id ?? path}:${projectContext ?? ""}`} path={path} project={id} projectContext={projectContext} newTemplate={newTemplate} />;
 }

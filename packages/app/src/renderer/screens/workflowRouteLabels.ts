@@ -1,7 +1,7 @@
 import type { XYPosition } from "@xyflow/react";
-import { arrowheadLength, arrowheadWidth, crossesRect, expand, overlaps, routeSegments, segment } from "./recipeRouteGeometry";
-import type { RouteRect, RouteSegment } from "./recipeRouteGeometry";
-import type { RecipeRoute, RouteCard, RouteLink } from "./recipeRouting";
+import { arrowheadLength, arrowheadWidth, crossesRect, expand, overlaps, routeSegments, segment } from "./workflowRouteGeometry";
+import type { RouteRect, RouteSegment } from "./workflowRouteGeometry";
+import type { WorkflowRoute, RouteCard, RouteLink } from "./workflowRouting";
 
 type Interval = { low: number; high: number };
 export type RouteLabel = RouteRect & { leader?: [XYPosition, XYPosition] };
@@ -83,7 +83,7 @@ function placeRouteLabel(label: string, path: RouteSegment[], otherPaths: RouteS
   }
 }
 
-export function labelRecipeRoutes(links: RouteLink[], routes: RecipeRoute[], cards: RouteCard[]): void {
+export function labelWorkflowRoutes(links: RouteLink[], routes: WorkflowRoute[], cards: RouteCard[]): void {
   const paths: RouteSegment[][] = routes.map(({ points }) => routeSegments(points));
   const occupied: RouteRect[] = cards.flatMap((card) => [card, ...(card.caption ? [card.caption] : [])]);
   for (const { target: { x, y, side } } of routes) {

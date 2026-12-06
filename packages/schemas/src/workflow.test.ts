@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Recipe, RecipeNode } from "./recipe";
+import { Workflow, WorkflowNode } from "./workflow";
 
 const feature = {
   name: "feature-to-pr",
@@ -47,27 +47,27 @@ const feature = {
 };
 
 const issues = (value: unknown) => {
-  const r = Recipe.safeParse(value);
+  const r = Workflow.safeParse(value);
   return r.success ? [] : r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
 };
 
-describe("recipe schema", () => {
+describe("workflow schema", () => {
   it("validates agent step overrides", () => {
-    const step: RecipeNode = RecipeNode.parse({ use: "write-code", agentId: "reviewer", agentSession: "new" });
+    const step: WorkflowNode = WorkflowNode.parse({ use: "write-code", agentId: "reviewer", agentSession: "new" });
     expect(step).toMatchObject({ agentId: "reviewer", agentSession: "new" });
-    expect(RecipeNode.parse({ use: "write-code" })).not.toHaveProperty("agentSession");
+    expect(WorkflowNode.parse({ use: "write-code" })).not.toHaveProperty("agentSession");
     for (const agentSession of ["job", "node", "new"]) {
-      expect(RecipeNode.parse({ use: "write-code", agentSession })).toMatchObject({ agentSession });
+      expect(WorkflowNode.parse({ use: "write-code", agentSession })).toMatchObject({ agentSession });
     }
-    expect(RecipeNode.safeParse({ use: "write-code", agentSession: "isolated" }).success).toBe(false);
-    expect(RecipeNode.safeParse({ use: "write-code", agentId: "assistant" }).success).toBe(false);
+    expect(WorkflowNode.safeParse({ use: "write-code", agentSession: "isolated" }).success).toBe(false);
+    expect(WorkflowNode.safeParse({ use: "write-code", agentId: "assistant" }).success).toBe(false);
   });
 
-  it("accepts the feature recipe of design 3.2", () => {
+  it("accepts the feature workflow of design 3.2", () => {
     expect(issues(feature)).toEqual([]);
   });
 
-  it("accepts the empty recipe", () => {
+  it("accepts the empty workflow", () => {
     expect(issues({ name: "empty", description: "No nodes" })).toEqual([]);
   });
 
@@ -90,19 +90,19 @@ describe("recipe schema", () => {
     expect(issues(requires).some((issue) => issue.includes("Unrecognized key: \"requires\""))).toBe(true);
   });
 
-  it("reads only recipe nodes, each once", () => {
+  it("reads only workflow nodes, each once", () => {
     expect(issues({ ...feature, nodes: { ...feature.nodes, code: { use: "write-code", reads: ["spec", "review"] } } })).toEqual([]);
     expect(issues({ ...feature, nodes: { ...feature.nodes, code: { use: "write-code", reads: ["nope"] } } })).toContain("nodes.code.reads.0: Write Code reads from Nope, which is missing. Choose an existing step in Reads from.");
     expect(issues({ ...feature, nodes: { ...feature.nodes, code: { use: "write-code", reads: ["spec", "spec"] } } })).toContain("nodes.code.reads: Write Code reads the same step twice. Select it once in Reads from.");
   });
 
-  it("requires connections to End in a recipe with steps", () => {
+  it("requires connections to End in a workflow with steps", () => {
     expect(issues({ ...feature, ends: undefined })).toContain("ends: Connect at least one outcome to End.");
     expect(issues({ ...feature, ends: [] })).toContain("ends: Connect at least one outcome to End.");
     expect(issues({ ...feature, successOutcomes: ["pr:success"] }).some((issue) => issue.includes("Unrecognized key: \"successOutcomes\""))).toBe(true);
   });
 
-  it("rejects providerNot targets that are not recipe nodes", () => {
+  it("rejects providerNot targets that are not workflow nodes", () => {
     expect(issues({ ...feature, nodes: { ...feature.nodes, review: { use: "code-review", agent: { providerNot: ["coder"] } } } })).toContain("nodes.review.agent.providerNot.0: The provider restriction on Code Review refers to Coder, which is missing. Choose an existing Agent step.");
   });
 });

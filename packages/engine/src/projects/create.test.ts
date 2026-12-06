@@ -1,11 +1,11 @@
 import { mkdir, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Node, Recipe } from "@pecore/schemas";
+import { Node, Workflow } from "@pecore/schemas";
 import { forgeHome, forgeProject, until } from "../../test/forge-project";
 import { Engine } from "../main";
 import { loadNodeFile } from "../definitions/load";
-import { createProjectWithRecipes } from "../../test/project";
+import { createProjectWithWorkflows } from "../../test/project";
 import { tempDir } from "../../test/tmp";
 import { gitApp, gitAppIn } from "../workdir/git-as";
 import { branchHead } from "../workdir/repo";
@@ -43,7 +43,7 @@ describe("project creation with a remote (section Project creation, decision 13)
     expect(await branchHead(repo, "factory/project-setup")).toBeNull();
     const created = p.ctx.db.events("project-setup").find((event) => event.type === "job.created")!;
     expect(created.payload).toMatchObject({
-      request: { key: "project-setup", title: "Create the remote repository", request: "Create the remote repository.", recipe: "project-setup", dependsOn: [], baseBranch: "main" },
+      request: { key: "project-setup", title: "Create the remote repository", request: "Create the remote repository.", workflow: "project-setup", dependsOn: [], baseBranch: "main" },
       requestHash: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
     expect(engine.creating.has("fresh")).toBe(false);
@@ -115,26 +115,26 @@ describe("project creation with a remote (section Project creation, decision 13)
     await engine.shutdown();
   });
 
-  it("creates a project with no recipes, and a job needs one (decisions 72, 77)", async () => {
+  it("creates a project with no workflows, and a job needs one (decisions 72, 77)", async () => {
     const { home, templates } = await forgeHome();
     const engine = await Engine.start({ home, templates });
     await engine.createProject({ id: "plain", name: "Plain", repo: null });
     const p = engine.project("plain");
-    expect(p.ctx.defs.recipes.size).toBe(0);
-    expect(p.ctx.project).not.toHaveProperty("defaultRecipe");
-    await expect(engine.createJob("plain", { title: "Add a file", request: "add a file" })).rejects.toThrow("project plain has no recipes; add one");
+    expect(p.ctx.defs.workflows.size).toBe(0);
+    expect(p.ctx.project).not.toHaveProperty("defaultWorkflow");
+    await expect(engine.createJob("plain", { title: "Add a file", request: "add a file" })).rejects.toThrow("project plain has no workflows; add one");
     await engine.shutdown();
   });
 
-  it("a job without a recipe uses the project's only recipe, and must choose when there are more (decision 77)", async () => {
+  it("a job without a workflow uses the project's only workflow, and must choose when there are more (decision 77)", async () => {
     const { home, templates } = await forgeHome();
     const engine = await Engine.start({ home, templates });
-    await createProjectWithRecipes(engine, { id: "one", name: "One", repo: null }, ["feature-to-local-commit"]);
+    await createProjectWithWorkflows(engine, { id: "one", name: "One", repo: null }, ["feature-to-local-commit"]);
     const id = await engine.createJob("one", { title: "Nothing", request: "nothing" });
-    expect(JSON.parse(engine.project("one").executor.job(id).recipe)).toMatchObject({ name: "feature-to-local-commit" });
-    engine.catalog.saveRecipe(Recipe.parse({ name: "nothing", description: "No nodes" }));
-    await createProjectWithRecipes(engine, { id: "two", name: "Two", repo: null }, ["feature-to-local-commit", "nothing"]);
-    await expect(engine.createJob("two", { title: "Nothing", request: "nothing" })).rejects.toThrow("project two has 2 recipes; choose one");
+    expect(JSON.parse(engine.project("one").executor.job(id).workflow)).toMatchObject({ name: "feature-to-local-commit" });
+    engine.catalog.saveWorkflow(Workflow.parse({ name: "nothing", description: "No nodes" }));
+    await createProjectWithWorkflows(engine, { id: "two", name: "Two", repo: null }, ["feature-to-local-commit", "nothing"]);
+    await expect(engine.createJob("two", { title: "Nothing", request: "nothing" })).rejects.toThrow("project two has 2 workflows; choose one");
     await engine.shutdown();
   });
 });

@@ -21,7 +21,7 @@ it("sets the error flag only for a real error", () => {
     error={null} hasInspectError={false} inspectError={<span>Still loading</span>} onRun={async () => true} onClear={() => undefined} />);
   expect(document.querySelector("[data-job-controls]")?.getAttribute("data-error")).toBeNull();
   rerender(<JobControls job={{ title: "Fix login", target: "main" }} connected busy={false} enabled={disabled}
-    error={null} hasInspectError inspectError={<span>Could not read the recipe</span>} onRun={async () => true} onClear={() => undefined} />);
+    error={null} hasInspectError inspectError={<span>Could not read the workflow</span>} onRun={async () => true} onClear={() => undefined} />);
   expect(document.querySelector("[data-job-controls]")?.getAttribute("data-error")).toBe("true");
 });
 

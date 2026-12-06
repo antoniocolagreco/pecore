@@ -137,7 +137,7 @@ async function setupFolder(repo: string, project: Project): Promise<void> {
 export async function beginProject(home: string, input: ProjectInput, opts: CreateOptions, otherFolders: readonly string[] = []): Promise<Project> {
   const parsed = Project.safeParse(input);
   if (!parsed.success) throw new ProjectCreateError(1, parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
-  const project: Project = { ...parsed.data, recipes: parsed.data.recipes ?? [], folder: await checkFolder(parsed.data.folder, parsed.data, home, otherFolders) };
+  const project: Project = { ...parsed.data, workflows: parsed.data.workflows ?? [], folder: await checkFolder(parsed.data.folder, parsed.data, home, otherFolders) };
   const account = forgeAccountOf(project, opts.accounts);
   const dir = join(homePaths(home).projects, project.id);
   try {

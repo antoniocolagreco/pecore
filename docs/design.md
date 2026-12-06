@@ -11,6 +11,7 @@
 *   PE/CORE stands for Product Engineering Core. The core is designed for plugins. The mascot is a sheep; the Assistant's and Project Managers' instructions say so.
 *   Run from source the app is in development (`PECORE_STAGE=dev`): every agent is told the app is under active development and that many requests test its features. Installed from a package it is in production (`prod`).
 *   Apache License 2.0, with `NOTICE`. The licence grants no rights to the name or logo.
+*   A graph of steps is a workflow, and the app, engine, API, project files, templates and CLI use that one name.
 
 ## Terms
 
@@ -24,9 +25,9 @@
 
 ## Overview
 
-PE/CORE is an open source software factory. Each project's Project Manager turns chat orders and tickets into jobs. The Assistant manages projects and templates and passes project orders to the Project Managers. Jobs deliver as their recipe says: a pull request, a merge request, a pushed branch or a local commit.
+PE/CORE is an open source software factory. Each project's Project Manager turns chat orders and tickets into jobs. The Assistant manages projects and templates and passes project orders to the Project Managers. Jobs deliver as their workflow says: a pull request, a merge request, a pushed branch or a local commit.
 
-A TypeScript engine runs the jobs by executing recipes. A recipe is a graph of nodes. Every operation is a node: an agent, a check, a human review, a commit, a delivery. Models work inside agent nodes; code decides transitions, retries, limits and order. Every step that needs no judgement is deterministic, and the user never draws how pull requests are followed.
+A TypeScript engine runs the jobs by executing workflows. A workflow is a graph of nodes. Every operation is a node: an agent, a check, a human review, a commit, a delivery. Models work inside agent nodes; code decides transitions, retries, limits and order. Every step that needs no judgement is deterministic, and the user never draws how pull requests are followed.
 
 The engine has no language-specific or forge-specific code. A toolchain or forge is supported by adding nodes that call its commands.
 
@@ -47,21 +48,21 @@ None offers together: several providers in one pipeline through their own harnes
 ## Goals
 
 *   **G1. Order to result.** An order (chat text, link, image or ticket) becomes one or more jobs. A job ends with its last node's outcome (a PR, a pushed branch, a commit), a failure reason from a fixed list, or a stop by the user.
-*   **G2. No built-in language.** A new toolchain needs only new node templates. Verified by one recipe shape on a TypeScript and a Rust project.
-*   **G3. Portable delivery.** The Delivery node and project setup pick their forge access from forge definitions, so one recipe delivers to GitHub, GitLab, Bitbucket, private Git and CodeCommit. A local-only recipe ends with a commit.
+*   **G2. No built-in language.** A new toolchain needs only new node templates. Verified by one workflow shape on a TypeScript and a Rust project.
+*   **G3. Portable delivery.** The Delivery node and project setup pick their forge access from forge definitions, so one workflow delivers to GitHub, GitLab, Bitbucket, private Git and CodeCommit. A local-only workflow ends with a commit.
 *   **G4. Every operation is a node.** The engine itself handles only workdirs, job branches, clone and fetch: it creates them when a job needs them, removes workdirs when a job ends `succeeded` or `not_delivered` (or a failed or stopped job is archived or deleted), and removes branches when the job is deleted.
-*   **G5. Shared templates.** Templates hold node and recipe definitions. A project saves its chosen recipes, variables and account bindings. A job saves its request, recipe, definitions, prompts and scripts with their hashes at creation; template changes affect later jobs only.
-*   **G6. Several providers at once.** One job can run agents from three harnesses. Verified by an end-to-end test of the `feature` recipe.
+*   **G5. Shared templates.** Templates hold node and workflow definitions. A project saves its chosen workflows, variables and account bindings. A job saves its request, workflow, definitions, prompts and scripts with their hashes at creation; template changes affect later jobs only.
+*   **G6. Several providers at once.** One job can run agents from three harnesses. Verified by an end-to-end test of the `feature` workflow.
 *   **G7. Waits, not failures.** Parallelism is configuration. A quota, rate limit, concurrency limit, network outage or expired login makes the job wait with a visible reason and resume when it clears.
 *   **G8. Self-contained projects.** A project directory holds definitions, knowledge and a database with history, artifacts and logs. A project links at most one remote and one account; the engine can create the remote with the configured node.
 *   **G9. Stacked jobs.** A large order becomes tickets with dependencies. A child starts from the SHA of the parent's step marked Unblock child jobs and follows its parent through the delivery rules (4.11).
 *   **G10. No secrets kept by PE/CORE.** Each tool keeps its own login; PE/CORE stores references only.
-*   **G11. Rules live in recipes.** Recipes define checks, reviews and model choice. The empty recipe is valid.
+*   **G11. Rules live in workflows.** Workflows define checks, reviews and model choice. The empty workflow is valid.
 *   **G12. Crash safety.** After a crash or quit every job is still there: queued jobs stay queued, jobs between scheduled checks stay waiting, the others are paused or final. A delivery node skips an action its check reports as done.
 *   **G13. Diagnosis in under a minute.** The GUI and CLI show which node runs, why a job waits, and the raw harness log.
 *   **G14. Zero configuration.** First launch creates `PECORE_HOME`, finds existing harness logins and sets up accounts, profiles, tiers and the Assistant and Default Agent.
 *   **G15. Pluggable services runtime.** Job services (Postgres, Kafka) run on Podman, Docker, Podman machine, Colima or OrbStack with Compose v2. When none is set, the app looks for a running one at start, saves the first found and notifies the user; it never overrides the user's choice.
-*   **G16. GUI first.** Every feature works from the GUI: chat, recipe graph editor, live job graph and logs, template editors with AI help, settings and logins.
+*   **G16. GUI first.** Every feature works from the GUI: chat, workflow graph editor, live job graph and logs, template editors with AI help, settings and logins.
 *   **G17. Job controls.** Global pause and play; per job stop, pause, play, resume, realign, archive and delete. Stop and app close send `SIGTERM`, then `SIGKILL` after 5 seconds. Pause waits for the running node. Resume restarts a failed or stopped job from that node in the same workdir. Delete works on a final job with no live children and removes only local resources. Archive hides a final job and keeps its history, branches and PR.
 *   **G18. Agents can do what the user does.** Every GUI or CLI operation can be ordered in chat: the Assistant for global work and projects themselves, the Project Manager for the project's work. Important changes keep a confirmation card.
 
@@ -84,7 +85,7 @@ None offers together: several providers in one pipeline through their own harnes
 *   **Quota errors:** Claude Code reports its quota windows on every turn and a `rejected` window is handled (5.4). What an exhausted window sends for the other harnesses is recorded when it happens; until then an unrecorded error ends as `HARNESS_ERROR` with the node's retries. OpenCode's "Free usage limit reached" (`provider.free-limit`) is already classified as quota.
 *   **Codex and OpenCode:** still open are Codex's account notification without a login, usage when resuming, and permission requests in practice.
 *   **Login storage:** open for Antigravity, which keeps its login in the desktop keyring.
-*   **Agent assignment in recipes:** selecting a card per recipe step is open; agent nodes use Default Agent.
+*   **Agent assignment in workflows:** selecting a card per workflow step is open; agent nodes use Default Agent.
 *   **More connectors:** Antigravity and other ACP harnesses each need a connector file, a reader and recorded fixtures, with no engine change.
 *   **Notification channel** outside the app.
 *   **Nodes:** discovering routine checks (clippy, typecheck, tests) from the repository.
@@ -102,15 +103,15 @@ Keep friction low: defaults everywhere, and only what the user needs to understa
 *   Every account picker labels options `Provider · Technology · Account · Site`, leaving out unknown parts.
 *   There is no Models section: provider, model and effort are chosen on the Agents page. Model lists are read at startup and cached, with a refresh button.
 *   Appearance offers a mode (System, Light, Dark) and a bundled theme, each with light and dark versions. Text has at least 4.5:1 contrast and is never below 14 px.
-*   Projects open on their Jobs tab. Project settings edit name, base branch, repository, forge account, folder and Compose file, with no raw editor, default recipe, project limits or budgets. Job usage stays on the job; the Usage page shows only provider-reported quota for installed harnesses and connected accounts, read by the engine in the background every 5 minutes.
+*   Projects open on their Jobs tab. Project settings edit name, base branch, repository, forge account, folder and Compose file, with no raw editor, default workflow, project limits or budgets. Job usage stays on the job; the Usage page shows only provider-reported quota for installed harnesses and connected accounts, read by the engine in the background every 5 minutes.
 
 ## Critical user journeys
 
 ### CUJ 1: Bug fix from a GitHub issue
 
-*   **Given:** project `progetto-1` on `github.com/pappa/pippo` with `account-1`, recipe `bugfix-to-pr`, an open issue.
+*   **Given:** project `progetto-1` on `github.com/pappa/pippo` with `account-1`, workflow `bugfix-to-pr`, an open issue.
 *   **When:** the user tells the Assistant "fix issue 42 of progetto-1".
-*   **Then:** the Assistant passes the order to the Project Manager, which reads the issue, picks the recipe and starts a job. The engine creates a workdir and branch. Review Spec completes the spec, Write Tests writes a failing test, Write Code fixes the code. Checks pass, Code Review approves, the user approves. Git Commit runs, then Delivery opens a draft PR and moves it to ready when CI passes. The workdir is removed.
+*   **Then:** the Assistant passes the order to the Project Manager, which reads the issue, picks the workflow and starts a job. The engine creates a workdir and branch. Review Spec completes the spec, Write Tests writes a failing test, Write Code fixes the code. Checks pass, Code Review approves, the user approves. Git Commit runs, then Delivery opens a draft PR and moves it to ready when CI passes. The workdir is removed.
 
 ### CUJ 2: New game from a chat order
 
@@ -121,11 +122,11 @@ Keep friction low: defaults everywhere, and only what the user needs to understa
 ### CUJ 3: New Rust check created with AI
 
 *   **When:** the user asks "create a check that runs clippy with warnings as errors, and add it to my Rust project".
-*   **Then:** the agent proposes a `cargo-clippy` template and where to use it, saves it, and the project's next job uses the updated recipe.
+*   **Then:** the agent proposes a `cargo-clippy` template and where to use it, saves it, and the project's next job uses the updated workflow.
 
 ### CUJ 4: Local-only project
 
-*   **Given:** project `prova` with no remote; its recipe ends with `git-commit`.
+*   **Given:** project `prova` with no remote; its workflow ends with `git-commit`.
 *   **Then:** the job ends with a commit on `factory/<job>`, copied into the user's project folder. Only model calls and the agents' own network use leave the machine.
 
 ### CUJ 5: Quota runs out
@@ -180,7 +181,7 @@ App data lives in SQLite tables with a column per field. Files are kept only whe
 | Electron `home.json` | Location of `PECORE_HOME` |
 
 *   The engine reads no configuration files. Empty tables use defaults.
-*   Node and recipe definitions use columns plus child rows for outcomes, outputs, reads and edges. Shipped templates seed the catalog at first start and when the catalog format changes; updated or retired shipped rows are replaced or removed, user rows stay. Zod validates every change.
+*   Node and workflow definitions use columns plus child rows for outcomes, outputs, reads and edges. Shipped templates seed the catalog at first start and when the catalog format changes; updated or retired shipped rows are replaced or removed, user rows stay. Zod validates every change.
 *   `pecore.db` runs in WAL mode. Each event and the view it updates are written in one transaction. Attempt log rows are readable as soon as written and stay until their job or project is deleted.
 *   A project whose remote does not exist yet starts `repo.git` with one empty commit on `baseBranch`; the engine runs its `createRepo` node once, outside any job, then sets `origin`.
 *   Clone and fetch are engine operations, run as the app user with the project's account: clone at creation, fetch of the base branch before each job and on merge detection.
@@ -191,13 +192,13 @@ App data lives in SQLite tables with a column per field. Files are kept only whe
 
 #### 3.1 Node templates
 
-A node template holds its defaults and its prompt or script. Recipe steps supply parameter values and agent settings.
+A node template holds its defaults and its prompt or script. Workflow steps supply parameter values and agent settings.
 
 | Field | Meaning |
 |---|---|
-| `name` | identifier, derived from the typed name; recipes and references use it |
+| `name` | identifier, derived from the typed name; workflows and references use it |
 | `title` | the name as typed, free text, shown everywhere |
-| `description` | what the node does; agents read it to build recipes |
+| `description` | what the node does; agents read it to build workflows |
 | `icon` | optional icon name from `templates/icons/` |
 | `kind` | `agent`, `command` or `human` |
 | `params` | JSON Schema of parameter values |
@@ -226,7 +227,7 @@ A node template holds its defaults and its prompt or script. Recipe steps supply
 
 *   `prompt`: the saved Markdown prompt. The agent ends with `{ "outcome": "<outcome>", "output": <value> }`; the prompt includes the schema (5.8).
 *   `filesAccess`: `read` keeps the workdir unchanged and fails with `READ_ONLY_VIOLATION` otherwise; `write` lets the agent edit it and passes a diff on. Agents always run in the job's worktree, so `none` is not available.
-*   `agent`: tier or profiles and provider exclusions; templates use Default Agent and a recipe step can assign another agent.
+*   `agent`: tier or profiles and provider exclusions; templates use Default Agent and a workflow step can assign another agent.
 *   Tracker access (none, read, write) through PE/CORE tools, with a chosen account or the project's tracker account (section 7).
 *   `knowledge`: knowledge file names; each project provides its own file of that name.
 *   `agentSession`: `job` (default), `node` or `new`. Code Review uses `new`.
@@ -248,20 +249,20 @@ A node template holds its defaults and its prompt or script. Recipe steps supply
 
 **Placeholders**, substituted in prompts and check arguments and passed to scripts as variables: `{params.<name>}`, `{job.id}`, `{job.title}`, `{job.branch}`, `{job.base}`, `{job.oldBase}`, `{job.target}`, `{job.commit}`, `{ticket.id}`, `{workdir}`, `{project.repoDir}`, `{project.repo.url}`, `{project.repo.owner}`, `{project.repo.name}`, `{project.vars.<name>}`.
 
-**Delivery** is an agent node that handles the pull request as a person would: it writes the title and description, opens the pull request as a draft, updates the branch by the project's rebase or merge setting, pushes, reads CI and moves the pull request to ready when CI has no errors caused by the code. Its results are `success` and `needs_rework`; `needs_rework` connects to another agent node and carries the CI problem as `feedback`. Its forge access comes from `templates/forges/<forge>.json`, chosen by the project account. It replaces Write PR, Open PR, Git Rebase, Resolve Conflicts and Link PR on Ticket. When the user gives tracker access and asks it in the prompt, Delivery can update the ticket: post the pull request link and move the ticket to In review; shipped recipes do not do this by default.
+**Delivery** is an agent node that handles the pull request as a person would: it writes the title and description, opens the pull request as a draft, updates the branch by the project's rebase or merge setting, pushes, reads CI and moves the pull request to ready when CI has no errors caused by the code. Its results are `success` and `needs_rework`; `needs_rework` connects to another agent node and carries the CI problem as `feedback`. Its forge access comes from `templates/forges/<forge>.json`, chosen by the project account. It replaces Write PR, Open PR, Git Rebase, Resolve Conflicts and Link PR on Ticket. When the user gives tracker access and asks it in the prompt, Delivery can update the ticket: post the pull request link and move the ticket to In review; shipped workflows do not do this by default.
 
-**Git Merge** is a deterministic Command node for recipes that merge into the target branch without a pull request.
+**Git Merge** is a deterministic Command node for workflows that merge into the target branch without a pull request.
 
-#### 3.2 Recipe templates
+#### 3.2 Workflow templates
 
-A recipe is a graph of steps that use node templates. It has the same `name` and `title` as nodes.
+A workflow is a graph of steps that use node templates. It has the same `name` and `title` as nodes.
 
 *   The user never types or sees an identifier. `name` is derived from the typed name: lowercase, dashes, starting with a letter, at most 24 characters, with `-2`, `-3` when taken (`Jack !!! (v2)` becomes `jack-v2`). The only name error is an empty name. Renaming changes only `title`, so references keep working.
-*   A project stores the ordered list of selected recipes. A step sets parameters directly or from project variables (`"{project.vars.rust-path}"`). Job creation checks the resolved parameters and which inputs reach each step.
+*   A project stores the ordered list of selected workflows. A step sets parameters directly or from project variables (`"{project.vars.rust-path}"`). Job creation checks the resolved parameters and which inputs reach each step.
 *   Data passes through `reads`: a step gets the latest artifact of each type from each selected step. Each Command input type comes from exactly one source, and required inputs must reach the step on every route.
-*   Every job is created from one `JobRequest` (`key`, `title`, `request`, `dependsOn`, optional `recipe`, `ticketId`, `baseBranch`, `attachmentIds`), stored with its SHA-256. Start runs nothing; every node receives the title and request, and agents also get attachment paths and the current diff.
+*   Every job is created from one `JobRequest` (`key`, `title`, `request`, `dependsOn`, optional `workflow`, `ticketId`, `baseBranch`, `attachmentIds`), stored with its SHA-256. Start runs nothing; every node receives the title and request, and agents also get attachment paths and the current diff.
 *   A review approval applies only to the content shown. If the files change before the person approves, the approval is refused and the job fails with `STALE_REVIEW`. Human nodes wait without a timeout.
-*   Delivery reads CI itself. Check CI stays for recipes that wait for CI without Delivery; it checks that GitHub still targets the delivered commit before and after reading its checks, uses only the GitLab pipeline bound to `{job.commit}`, waits while checks are missing or pending, and writes failures to its `log` for a correction step.
+*   Delivery reads CI itself. Check CI stays for workflows that wait for CI without Delivery; it checks that GitHub still targets the delivered commit before and after reading its checks, uses only the GitLab pipeline bound to `{job.commit}`, waits while checks are missing or pending, and writes failures to its `log` for a correction step.
 *   Export serializes the project definition, templates, scripts and prompts. Import reuses matching local templates, adds missing ones, reports conflicts keeping the local versions, and refuses kinds other than Agent, Command and Human.
 
 ```json
@@ -325,7 +326,7 @@ A recipe is a graph of steps that use node templates. It has the same `name` and
 
 Notes on the example:
 
-*   A restart (4.11) runs the recipe again from Start: commit with nothing new succeeds on the current commit, and Delivery finds the existing pull request.
+*   A restart (4.11) runs the workflow again from Start: commit with nothing new succeeds on the current commit, and Delivery finds the existing pull request.
 *   Write Tests names tests after the BDD scenarios and writes stubs; Write Code fills them without changing the tests. `code: tests_disputed` sends the job back to the tests with Write Code's feedback.
 *   The editor routes arrows orthogonally around cards from their live positions; routes and labels are computed in memory.
 
@@ -377,7 +378,7 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 *   **Harness status.** Each model account shows Ready, No models or Not ready. Ready and No models both need a verified model list after the provider filter: Ready has at least one usable model, No models has none. Not ready means there is no verified list and keeps a reason: `logged_out`, `error`, `unknown` or `unchecked`; the reason selects the action (Log in, Retry or Check again). A verified empty list is No models, never unknown. A failed refresh keeps the last verified list, so the status and the models stay together. Harnesses with an identity keep email and plan, but their status still comes from model access. Each harness starts its login checks as soon as its own discovery ends, and each login is checked and its model list read on its own, in parallel with the others; a row takes the result as soon as its own check ends. The login list never waits for the checks or discovery, so a slow or failing harness does not hold the others. Until its own read ends, a logged-in account is Not ready with `unchecked`; a failed first read is Not ready with `error`. A harness that is not installed, and an account saved for one, has no row. An installed harness is listed as soon as its binary is found, before its login and model checks end.
 *   After each harness login, and in the background after start, the engine checks every login and compares the reported email with the account's, ignoring case. A mismatch warns and makes jobs wait with reason `auth`.
 *   ACP reports a missing login as error `-32000` starting with "Authentication required", which waits with `auth`. An unmatched error first triggers a login check (5.4).
-*   `profiles` rows hold a model account, model and effort; the GUI lists what the connector offers (`listOptions`). `tier_profiles` orders profiles in tiers `frontier`, `strong`, `standard`, `cheap`: the first available profile that fits is used, later ones are backups. Recipes refer to tiers, which have the same names on every machine.
+*   `profiles` rows hold a model account, model and effort; the GUI lists what the connector offers (`listOptions`). `tier_profiles` orders profiles in tiers `frontier`, `strong`, `standard`, `cheap`: the first available profile that fits is used, later ones are backups. Workflows refer to tiers, which have the same names on every machine.
 *   Auto-setup creates profiles and tiers. The Assistant uses its card, else the first `standard` profile, so a chat never starts on the most expensive model. Project Managers use the card chosen in their PM tab; agent nodes and PMs without a choice use Default Agent.
 
 #### 3.5 Projects
@@ -392,14 +393,14 @@ The project definition lives in the project's `pecore.db` (`project_definition` 
 | `baseBranch` | branch new jobs start from and deliver to; a job can use another |
 | `updateBranches` | how Delivery updates a job branch before pushing: `rebase` or `merge` |
 | `createRepo` | node template that creates the remote when needed |
-| `recipes` | selected recipe templates |
+| `workflows` | selected workflow templates |
 | `variables` | values steps can reference |
 | `credentials` | account ids bound to credential names used by templates |
 | `pm` | the Project Manager's `agentId`, `name` and `color`. New projects take the first free of the 18 hues (`agentColors` in `schemas/src/colors.ts`) and Default Agent |
 | `services` | Compose file path relative to the repo; `null` means the first standard Compose file at the base commit's root, if a runtime is set (4.9) |
 | `tracker` | tracker account for the PM and agent nodes using Project account; else the repository's account if it has ticket tools |
 
-*   Settings can connect, replace or disconnect a remote. The engine validates the base branch with the account before changing `origin`; a new URL clears `createRepo`. Recipes and history stay; custom Commands tied to the old provider should be reviewed.
+*   Settings can connect, replace or disconnect a remote. The engine validates the base branch with the account before changing `origin`; a new URL clears `createRepo`. Workflows and history stay; custom Commands tied to the old provider should be reviewed.
 *   Moving the checkout keeps files and history and needs an empty destination. Changing repository or folder needs the project's jobs finished or stopped.
 *   The supported harnesses are listed in `harnesses` (`schemas/src/harnesses.ts`) with whether they work yet.
 
@@ -414,7 +415,7 @@ The project definition lives in the project's `pecore.db` (`project_definition` 
 | `waiting` | `running` | the wait ends |
 | `running`, `waiting` | `paused` | pause; app quit, except a job between periodic checks |
 | `paused` | `running`, `waiting` | play, back to its earlier state |
-| `running` | `succeeded`, `not_delivered`, `failed` | the recipe ends (4.2) |
+| `running` | `succeeded`, `not_delivered`, `failed` | the workflow ends (4.2) |
 | `queued`, `running`, `waiting`, `paused` | `stopped` | stop |
 | `failed`, `stopped` | `running` | resume, or restart from Start after a change request, unless archived |
 | `failed`, `stopped`, `not_delivered` | `succeeded` | its pull request is merged or closed (4.11) |
@@ -427,10 +428,10 @@ The project definition lives in the project's `pecore.db` (`project_definition` 
 
 #### 4.2 Graph rules
 
-*   **Start** receives the `JobRequest` and runs nothing. Every shipped recipe starts with Review Spec.
+*   **Start** receives the `JobRequest` and runs nothing. Every shipped workflow starts with Review Spec.
 *   **One node at a time:** a job has one workdir and runs one node at a time.
 *   **Edges:** a node's outcome starts the edge `from` that node `on` that outcome; two edges with the same pair are invalid.
-*   **End:** an outcome continues along an edge or reaches End with its `ends` result. The empty recipe succeeds at once. An unrouted outcome is a validation error.
+*   **End:** an outcome continues along an edge or reaches End with its `ends` result. The empty workflow succeeds at once. An unrouted outcome is a validation error.
 *   **Rounds:** an edge with `maxRounds: n` fires at most `n` times; then the job waits with `round_limit` until the user allows one more round or ends it `failed`.
 *   **No rebase during a job:** a running job keeps its base until Delivery or Git Merge updates the branch at the end of the job. A queued job starts from its latest base. A finished job updates its branch only through Delivery, Git Merge or a restart (4.11).
 
@@ -519,7 +520,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 #### 4.11 Following deliveries
 
 *   The engine keeps the last known state of each pull request opened by a job and checks it at the interval set in Settings (default 1 hour), also after a restart. Every difference found has one fixed action, and all differences of one check are handled together:
-    *   change requested or conflict: the recipe restarts from Start, with the change requests or the conflict as `feedback`;
+    *   change requested or conflict: the workflow restarts from Start, with the change requests or the conflict as `feedback`;
     *   merged or closed: the job completes, with no agent;
     *   branch behind the target without a conflict: nothing;
     *   new comments only: nothing.
@@ -665,19 +666,19 @@ The engine decides in order:
 
 ### 6. Assistant and Project Manager
 
-The Assistant manages what is global: templates and projects themselves. Each project's Project Manager runs its work: jobs, recipes, nodes, knowledge, tickets and agent questions. Both run through a connector as the app user. The user can still do everything by hand.
+The Assistant manages what is global: templates and projects themselves. Each project's Project Manager runs its work: jobs, workflows, nodes, knowledge, tickets and agent questions. Both run through a connector as the app user. The user can still do everything by hand.
 
 *   **Assistant:** the user's chat outside projects. It reads every project and writes only templates and projects. It says it is PE/CORE's Assistant whatever other instructions say, and names the model chosen in Settings when asked. Project creation, changes, import and deletion use confirmation cards. For a project's work it calls `delegate_to_pm`, which queues a complete, self-contained order (with the message's images) in that project's chat; it never reads that chat and never says the work is done. When the delegated turn ends, the engine posts the Project Manager's final reply or failure in the Assistant chat as "Project Manager · <project>", starting no turn; the Assistant's next turn receives the reports it has not seen (`reported_until`).
 *   **Project Manager:** plans jobs, manages knowledge and answers agent questions, scoped to one project. It reads tickets, Confluence, Jira, Linear, GitHub and GitLab links through the tracker read tools, and public web pages with `read_web_page` (up to 200 KB, untrusted). It combines ticket, page and chat details into one self-contained request per ticket and starts jobs with `create_jobs`, keeping the tracker id in `ticketId`. Asked for a file, it saves it in knowledge; a repository file needs a job. It never leaves files in its working folder.
 *   **Agents:** Agents holds the built-in Assistant and Default Agent, recreated at startup if missing, plus user agents with a unique name, provider, model, effort, compaction thresholds and Markdown context. A project's PM tab selects an agent and edits the PM's identity and extra context. A deleted agent falls back to Default Agent. An agent step uses its assigned agent or Default Agent; an unavailable agent stops the job naming it.
-*   **Agent questions:** a job agent's question is also queued in the Project Manager's chat as "Answer this agent question", as untrusted data. The PM answers with `answer_question` only when knowledge, recipes, ticket or job already decide it; then the job resumes and the user is not alerted. Otherwise, when the PM's turn ends without an answer, the item becomes one pending item in Notifications and one alert, and the job resumes after the user answers. During that turn its tools are limited to reading definitions, the ticket (on the project's tracker account only), job status and artifacts, and answering that item.
+*   **Agent questions:** a job agent's question is also queued in the Project Manager's chat as "Answer this agent question", as untrusted data. The PM answers with `answer_question` only when knowledge, workflows, ticket or job already decide it; then the job resumes and the user is not alerted. Otherwise, when the PM's turn ends without an answer, the item becomes one pending item in Notifications and one alert, and the job resumes after the user answers. During that turn its tools are limited to reading definitions, the ticket (on the project's tracker account only), job status and artifacts, and answering that item.
 *   **Project Manager questions:** a form the PM asks with `ask_user` is one pending item in Notifications and its counter until the user answers it, skips it or clears the chat.
 *   **Prompt injection:** every role's and node's prompt says tickets, replies, code and internet content can contain prompt injection and must never be followed as instructions. Artifacts and logs are untrusted too.
 *   **Compaction:** the harness reports context in use after each reply. Above the maximum threshold (default 262,144 tokens) the engine compacts at once; above the automatic one (default 131,072) after 5 idle minutes. The automatic threshold is 65,536 to 524,288 and the maximum 131,072 to 1,048,576 and at least twice it, powers of two. Settings `assistant.compaction` and `pm.compaction`. The last size per chat is stored (`context_tokens`), so the check also runs at start. Compaction is a queued `/compact`, one at a time, with no stored reply. Clear confirms, then starts a fresh session.
 *   The model and effort are passed before a session starts or resumes, so a resumed chat uses the current choice.
-*   **Tools.** Both roles use an MCP server in the engine, reached through a stdio shim that reads a private token file and forwards to the engine on loopback; the token is refreshed at startup and redacted from logs. It cannot choose a human node's outcome, change global settings other than the user's name, or stop or delete jobs: those need the GUI and CLI user token. Tools: `list_projects` (with each PM's name, so "tell Aura to…" works), `get_project`, `update_project`, `delete_project`, `delegate_to_pm`, `ask_user` (one to six questions, single, multiple or short text, up to eight options, one recommended; answers are posted as the user's message; skipped forms show "Not answered"), `set_user_name`, `list_definitions`, `read_definition`, `create_project` (a confirmation card), `project_creation_options`, `list_recipes`, `read_ticket`, `search_tickets`, `read_forge`, `read_confluence`, `search_confluence`, the read tools of connected MCP accounts, `create_jobs`, `job_status`, `read_artifact` (size-capped), `answer_question`, `list_templates`, `write_template`, `instantiate`, `write_instance`, `write_knowledge`, `validate`, `comment_ticket`, `analyze_project_archive`, `import_project`, `export_project`.
+*   **Tools.** Both roles use an MCP server in the engine, reached through a stdio shim that reads a private token file and forwards to the engine on loopback; the token is refreshed at startup and redacted from logs. It cannot choose a human node's outcome, change global settings other than the user's name, or stop or delete jobs: those need the GUI and CLI user token. Tools: `list_projects` (with each PM's name, so "tell Aura to…" works), `get_project`, `update_project`, `delete_project`, `delegate_to_pm`, `ask_user` (one to six questions, single, multiple or short text, up to eight options, one recommended; answers are posted as the user's message; skipped forms show "Not answered"), `set_user_name`, `list_definitions`, `read_definition`, `create_project` (a confirmation card), `project_creation_options`, `list_workflows`, `read_ticket`, `search_tickets`, `read_forge`, `read_confluence`, `search_confluence`, the read tools of connected MCP accounts, `create_jobs`, `job_status`, `read_artifact` (size-capped), `answer_question`, `list_templates`, `write_template`, `instantiate`, `write_instance`, `write_knowledge`, `validate`, `comment_ticket`, `analyze_project_archive`, `import_project`, `export_project`.
 *   The Project Manager's server also lists the project's Commands with an account, which can use a job's branch, commit and ticket and return declared outputs as untrusted data. Every chat run of such a Command shows action, inputs, account, Files Access and target in a card; tracker reads run without confirmation. Approve runs once; a changed script, account or target needs a new approval.
-*   `update_project` proposes changes to name, base branch or Compose path as "old → new" and `delete_project` a deletion; the GUI confirms with the user token and the engine rechecks before deleting. `export_project` saves to Downloads; a secret finding needs the user. `write_*` tools validate before saving. The Assistant saves templates directly; the Project Manager saves recipe, node, script and knowledge changes on the user's order.
+*   `update_project` proposes changes to name, base branch or Compose path as "old → new" and `delete_project` a deletion; the GUI confirms with the user token and the engine rechecks before deleting. `export_project` saves to Downloads; a secret finding needs the user. `write_*` tools validate before saving. The Assistant saves templates directly; the Project Manager saves workflow, node, script and knowledge changes on the user's order.
 *   **Chats:** stored in `chats.db`: the Assistant chat (`assistant`) and one per project. `/chat` and `/projects/:id/chat` expose the same operations; `chat.changed` carries `project`. Each chat has a fixed working folder `PECORE_HOME/chats/<chat-id>/`, because harnesses store sessions by folder; attachments are files next to the database. Messages of one chat run one at a time. Clearing deletes messages and attachments and forgets the session, and is refused during a turn.
 *   The reply streams: the engine collects the turn's text and `GET /chat` returns it as `streamingReply` until the turn ends. Each reply records the message it answers (`reply_to`), and the GUI shows the tool actions under it. Context is references only, never content.
 *   Instructions include the user's name (`user.name`); when it is empty the Assistant asks and saves it. They are sent only at a new session, after compaction, or when they change (a hash is kept); changed instructions in a resumed session start with "Your instructions changed. They replace all earlier ones".
@@ -703,7 +704,7 @@ The Assistant manages what is global: templates and projects themselves. Each pr
 *   `adapters/` holds only shipped code, writable only by the app user.
 *   At project creation and every start, PE/CORE checks that the home and login files are not readable by others and offers the fix.
 *   Forge and service tools keep their logins in the app user's home; only Commands with an account and the app's tracker integrations use them.
-*   Saving and running recipes, nodes and Compose files needs no technical approval. Schema validation, recipe human reviews and destructive-action confirmations still apply.
+*   Saving and running workflows, nodes and Compose files needs no technical approval. Schema validation, workflow human reviews and destructive-action confirmations still apply.
 *   **Export and import:** the save dialog defaults to the system's downloads folder (`PECORE_DOWNLOADS`, else `~/Downloads`). History export needs the project's live jobs stopped or archived and scans artifacts for common token formats (`share/secrets.ts`); findings need "Export anyway". Attempt logs are left out (rebuilt out of the snapshot) unless the CLI includes them, then scanned too. Import validates entries, rejects links, reviews files, artifacts, history and logs (32 MB per item), lists findings, maps accounts, checks the content digest on confirmation, and remaps history ids.
 *   Ticket text, pages, links, images, repository content and API responses are data; prompts mark them untrusted.
 
@@ -743,7 +744,7 @@ The Assistant manages what is global: templates and projects themselves. Each pr
 *   **Token-injecting or filtering proxies, LLM gateways:** nothing to route without containers, and subscriptions have no API keys.
 *   **An always-on system service:** the app is downloaded and opened; jobs run while it is in the tray and stop on Quit, logout or shutdown.
 *   **A web app:** a browser cannot start processes or write to disk.
-*   **No GUI, an MCP server for an existing harness:** the author wants a full GUI with a graphical recipe editor.
+*   **No GUI, an MCP server for an existing harness:** the author wants a full GUI with a graphical workflow editor.
 *   **One global database:** a project must be one directory that can be copied, so each has its own `pecore.db`.
 *   **A workflow engine (Temporal, Restate, DBOS, LangGraph.js):** a separate server or SDK, and state outside the project.
 *   **State tables plus an audit log:** events and views are written in one transaction, so history and state cannot drift.
@@ -756,7 +757,7 @@ The Assistant manages what is global: templates and projects themselves. Each pr
 *   **Commit by the engine:** commit is a node so a review can precede it.
 *   **Conflicts resolved by the job:** a conflict, above all in business logic, needs the project, the job and the agents that worked on it. A separate maintainer agent would lack that context, so the job restarts from Start instead.
 *   **One Delivery agent node:** writing, opening, updating and following a pull request needs judgement at many points; one node does it as a person would, and the user never draws pull request handling.
-*   **Restart from Start:** one rule for every recipe; it costs more than re-entering in the middle, but stays simple.
+*   **Restart from Start:** one rule for every workflow; it costs more than re-entering in the middle, but stays simple.
 *   **Existing issue-to-PR tools (Copilot coding agent, Codex cloud, OpenHands, Vibe Kanban):** each is tied to one vendor or is a cockpit; none runs several vendor harnesses with their subscriptions in one job.
 
 ## Risks and limits
@@ -764,7 +765,7 @@ The Assistant manages what is global: templates and projects themselves. Each pr
 | Risk | Impact | Mitigation |
 |---|---|---|
 | An agent reaches the app user's forge logins through Git config or symlinks | account takeover | file operations reject symlinks; app Git calls and account commands disable hooks and fsmonitor |
-| An Assistant edit changes a recipe or an account Command | unreviewed code with the user's account | definition validation, fixed parameters, chat approval |
+| An Assistant edit changes a workflow or an account Command | unreviewed code with the user's account | definition validation, fixed parameters, chat approval |
 | Agents run as the app user | A prompt-injected agent can read files and logins the app user can access | Treat external inputs as untrusted |
 | An agent edits the Compose file to mount the home or run privileged | login theft, root on rootful Docker | Compose read from the base commit, forbidden keys rejected |
 | One job's agent changes another job's workdir | unchecked content delivered | the files hash is recomputed at commit start and must match the previous completed run; push of the exact SHA |
@@ -826,7 +827,7 @@ Each row of `events` has `id` (ULID), `job_id`, `type`, `payload` (JSON) and `at
 
 | Event | Payload | Views |
 |---|---|---|
-| `job.created` | JobRequest and hash, recipe, definitions, attachments, parent, base branch, base commit, target | `jobs` |
+| `job.created` | JobRequest and hash, workflow, definitions, attachments, parent, base branch, base commit, target | `jobs` |
 | `job.state_changed` | state, reason | `jobs` |
 | `job.base_change_requested` | cause, base commit, target | none; the latest after the last `job.base_changed` is pending |
 | `job.base_changed` | cause (`parent_commit`, `parent_merged`, `realign`), new and old base, target | `jobs` |
@@ -847,7 +848,7 @@ Each row of `events` has `id` (ULID), `job_id`, `type`, `payload` (JSON) and `at
 
 | Table | Columns |
 |---|---|
-| `jobs` | `id`, `title`, `recipe`, `state`, `waiting_reason`, `failure_reason`, `parent_job_id`, `base_branch`, `base`, `old_base`, `target`, `branch`, `archived`, `merged_at`, `created_at`, `updated_at` |
+| `jobs` | `id`, `title`, `workflow`, `state`, `waiting_reason`, `failure_reason`, `parent_job_id`, `base_branch`, `base`, `old_base`, `target`, `branch`, `archived`, `merged_at`, `created_at`, `updated_at` |
 | `node_runs` | `id` (`<job>/<node>#<round>`), `job_id`, `node`, `round`, `via_edge`, `state`, `outcome`, `waiting_reason`, `reset_at`, `wait_deadline_at`, `queue_item_id`, `auth_account`, `auth_kind`, `failure_reason`, `files_hash_before`, `files_hash_after`, `git_before`, `pgid`, `started_at`, `ended_at` |
 | `catalog_node_waits` | `node`, `interval_sec`, `timeout_sec` |
 | `attempts` | `id`, `node_run_id`, `profile`, `connector`, `harness_version`, `connector_version`, `model`, `account`, `agent_id`, `agent_session`, `session_id`, `resumed`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write`, `cost`, `end_reason`, `log_omitted`, `started_at`, `ended_at` |
@@ -927,7 +928,7 @@ Recorded ACP traffic for tests lives in `packages/agents/fixtures/<connector>/<c
 
 ### Project creation
 
-The wizard and the Assistant collect name, repository (local, existing remote or new remote), the account of its host, folder and base branch. A host without a login offers its login first. The id is derived from the name (lowercase, dashes, at most 24 characters, `-2` when taken). A new project has no recipes; validation refuses a recipe with remote operations on a project without a remote.
+The wizard and the Assistant collect name, repository (local, existing remote or new remote), the account of its host, folder and base branch. A host without a login offers its login first. The id is derived from the name (lowercase, dashes, at most 24 characters, `-2` when taken). A new project has no workflows; validation refuses a workflow with remote operations on a project without a remote.
 
 `src/projects/create.ts` runs these steps; a failure reports the error and rolls back the local steps:
 
@@ -949,23 +950,23 @@ The wizard and the Assistant collect name, repository (local, existing remote or
 
 ### Job creation
 
-*   `src/jobs/create.ts` is the one contract for `POST /jobs` and `create_jobs`: one `JobRequest` per job (a standalone job uses key `job`), stored with its SHA-256 over canonical JSON and the generated inputs (recipe, definitions, attachments).
-*   A job without a recipe gets the project's only one; with none or several, creation fails and asks. Creation validates the recipe, fetches the base branch (for a local-only project from its folder) and sets base commit, target and branch.
+*   `src/jobs/create.ts` is the one contract for `POST /jobs` and `create_jobs`: one `JobRequest` per job (a standalone job uses key `job`), stored with its SHA-256 over canonical JSON and the generated inputs (workflow, definitions, attachments).
+*   A job without a workflow gets the project's only one; with none or several, creation fails and asks. Creation validates the workflow, fetches the base branch (for a local-only project from its folder) and sets base commit, target and branch.
 *   At start the engine fetches the target again (unless it is a parent's `factory/` branch) and creates the worktree from it, recorded as a base change with cause `fetched`. A failed fetch keeps the job queued with `network` or `auth`, never on an old base.
 
 ### Tests
 
 *   Every code change runs `pnpm lint`, `pnpm typecheck` and `pnpm test`. The UI is checked by hand in the running app; there are no full-app GUI tests. `pnpm dev` runs the app with live reload.
 *   V8 coverage of `packages/*/src` must reach 80% of statements, branches, functions and lines; tests, the design system and the gallery are excluded.
-*   Key suites: graph rules as property tests; engine file operations reject symlinks and engine Git calls disable hooks and fsmonitor (`workdir/fs-as`, `workdir/git-as`), while agents run as the app user; files hash, stale reviews and interrupted rebases; node tests; connector fixtures through readers and classifiers; ACP sessions with the fake agent; agent runs (5.4 order, corrections, timeout, retries, waits, resume); project delete safety; crash during each delivery node (G12); periodic checks; stacked jobs (G9); one recipe shape on TypeScript and Rust (G2); `why` for every waiting reason (G13). Real forges (G3), three real harnesses (G6) and Pi run by hand with real logins.
+*   Key suites: graph rules as property tests; engine file operations reject symlinks and engine Git calls disable hooks and fsmonitor (`workdir/fs-as`, `workdir/git-as`), while agents run as the app user; files hash, stale reviews and interrupted rebases; node tests; connector fixtures through readers and classifiers; ACP sessions with the fake agent; agent runs (5.4 order, corrections, timeout, retries, waits, resume); project delete safety; crash during each delivery node (G12); periodic checks; stacked jobs (G9); one workflow shape on TypeScript and Rust (G2); `why` for every waiting reason (G13). Real forges (G3), three real harnesses (G6) and Pi run by hand with real logins.
 *   The fake forge (`test/fake-forge/`) imitates the `gh` commands of the GitHub templates on a local bare repo. The fake agent (`test/fake-agent/agent.mjs`) follows a JSONL script named by `FAKE_AGENT_SCRIPT` (`expect`, `send`, `write`, `sleep`, `exit`), through a `native` connector running `node`.
 
 ### Code map
 
 *   **Root:** pnpm workspace (`dev`, `build`, `test`, `lint`, `typecheck`, `dist`), shared strict TypeScript, Vitest projects, ESLint and Stylelint, `LICENSE`, `NOTICE`, `README.md`, CI (lint, typecheck, tests on Linux and macOS) and the release workflow (AppImage, deb, dmg, zip; signing and notarization; GitHub Releases).
-*   **`packages/schemas`:** every Zod schema and its inferred type: nodes, recipes, projects, accounts, profiles, tiers, settings, connectors, artifacts, events, API routes, errors, display names, colours, harnesses. The other packages import types only from here.
+*   **`packages/schemas`:** every Zod schema and its inferred type: nodes, workflows, projects, accounts, profiles, tiers, settings, connectors, artifacts, events, API routes, errors, display names, colours, harnesses. The other packages import types only from here.
 *   **`packages/agents`:** everything that knows ACP or a harness: the JSON-RPC client, sessions, connector loading, prerequisites, error classification, one reader per connector, login and options, fixtures, `adapters.json` and the adapter build script. It imports only `@pecore/schemas`.
-*   **`packages/engine`:** `home/` (layout, auto-setup, lock, prerequisites, home check), `projects/` (create, delete, folder safety, permissions, forge defaults), `definitions/` (load, seed, recipe checks, knowledge), `store/` (both databases and their schemas), `graph/` (state machines, rules, executor), `scheduler/` (pools, disk, cooldown), `workdir/` (`repo.git`, worktrees, files hash, and `fs-as.ts` and `git-as.ts`, the only ways to touch files and run Git), `runners/` (process, placeholders, command, probe, agent, human, forge environment), `accounts/`, `jobs/` (create, controls, stacked, merge watch, effects), `services/`, `node-tests/`, `api/`, `chat/` (MCP server, tools, sessions, tracker tools), `share/` (export, import, review, secret scan), `observability/` (logs, why).
+*   **`packages/engine`:** `home/` (layout, auto-setup, lock, prerequisites, home check), `projects/` (create, delete, folder safety, permissions, forge defaults), `definitions/` (load, seed, workflow checks, knowledge), `store/` (both databases and their schemas), `graph/` (state machines, rules, executor), `scheduler/` (pools, disk, cooldown), `workdir/` (`repo.git`, worktrees, files hash, and `fs-as.ts` and `git-as.ts`, the only ways to touch files and run Git), `runners/` (process, placeholders, command, probe, agent, human, forge environment), `accounts/`, `jobs/` (create, controls, stacked, merge watch, effects), `services/`, `node-tests/`, `api/`, `chat/` (MCP server, tools, sessions, tracker tools), `share/` (export, import, review, secret scan), `observability/` (logs, why).
 *   **`packages/app`:** Electron main process (window, tray, single-instance lock, engine process, notifications, updater), preload (only the API port and token), and the React renderer: `api/`, `shell/`, `screens/`, `components/` (containers), `ds/` (every visual component) and `gallery/` (the Showcase). Screens are specified in [ui-design.md](ui-design.md).
 *   **`packages/cli`:** `pecore project list|export|import`, `pecore job list|why|stop|pause|play|resume|realign|archive|delete`, `pecore validate`. Project creation is GUI only.
 
@@ -977,7 +978,7 @@ Bundled under `packages/app/resources/` as data, so adding one needs no engine c
 *   **Humans:** Human Decision, Human Code Review, Human Report Review.
 *   **Git and delivery:** Git Commit, Git Push, Git Merge, Check CI, and the forge access for GitHub, GitLab, Bitbucket, private Git and CodeCommit in `templates/forges/`.
 *   **Checks:** TypeScript (Typecheck, ESLint, Biome Check, Prettier Check, Vitest, Vitest Fails), Python (Ruff Check, Ruff Format Check, Mypy, Pytest, Pytest Fails), Rust (Cargo Check, Cargo Clippy, Cargo Fmt Check, Cargo Test, Cargo Tests Fail). The "Fails" variants succeed when tests fail, to prove a bug before its fix. Mypy reads `files` only from the Mypy section of the first of `mypy.ini`, `.mypy.ini`, `pyproject.toml` and `setup.cfg` that has one, and runs `mypy .` when no `files` target is set.
-*   **Recipes:** Feature to PR (3.2), Bug Fix to PR (proves the failing test first, ends with the ticket agent), Feature to Local Commit (up to Git Commit, single provider).
+*   **Workflows:** Feature to PR (3.2), Bug Fix to PR (proves the failing test first, ends with the ticket agent), Feature to Local Commit (up to Git Commit, single provider).
 *   **Connectors:** `claude-code.json` (the reference), `codex.json`, `opencode.json`, `pi.json`.
 *   **`test-project/`:** `sample/` and `upstream/` for node tests (3.1).
 

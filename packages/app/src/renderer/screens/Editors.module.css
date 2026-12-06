@@ -1,8 +1,8 @@
 .graph {
   /* The brighter 600/400 Tailwind steps keep the arrows legible in every theme. */
-  --recipe-edge-forward: var(--hue-green);
-  --recipe-edge-return: var(--hue-amber);
-  --recipe-edge-failed: var(--hue-red);
+  --workflow-edge-forward: var(--hue-green);
+  --workflow-edge-return: var(--hue-amber);
+  --workflow-edge-failed: var(--hue-red);
   min-height: 25rem;
   background: var(--surface);
   border: 1px solid var(--separator);

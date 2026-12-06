@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Engine } from "../src/main";
 import { setTestConfiguration } from "./configuration";
 import { FakeForge, forgeAccount } from "./fake-forge";
-import { createProjectWithRecipes } from "./project";
+import { createProjectWithWorkflows } from "./project";
 import { shippedTemplates, tempDir } from "./tmp";
 
 const fakeAgent = fileURLToPath(new URL("../../agents/test/fake-agent/agent.mjs", import.meta.url));
@@ -85,7 +85,7 @@ export async function forgeHome() {
   const templates = join(root, "templates");
   await cp(shippedTemplates, templates, { recursive: true });
   await writeFile(join(templates, "nodes", "write-spec.json"), JSON.stringify(writeSpec));
-  await writeFile(join(templates, "recipes", "deliver.json"), JSON.stringify(deliver));
+  await writeFile(join(templates, "workflows", "deliver.json"), JSON.stringify(deliver));
   await mkdir(home, { recursive: true });
   await setTestConfiguration(home, "accounts", { accounts: [forgeAccount] });
   return { forge, root, home, templates };
@@ -109,6 +109,6 @@ export async function forgeProject(options: { deliveryTimeoutSec?: number; nodes
     model: { account: modelAccount.id, model: "m1", effort: null }, compaction: { auto: 131_072, max: 262_144 },
   }] });
   const engine = await Engine.start({ home: h.home, templates: h.templates, agents, checkLogins: false });
-  await createProjectWithRecipes(engine, { id: "shop", name: "Shop", repo: { url: "https://github.com/acme/shop.git", account: forgeAccount.id } }, ["deliver"]);
+  await createProjectWithWorkflows(engine, { id: "shop", name: "Shop", repo: { url: "https://github.com/acme/shop.git", account: forgeAccount.id } }, ["deliver"]);
   return { ...h, agents, engine };
 }

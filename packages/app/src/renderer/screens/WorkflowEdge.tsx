@@ -1,12 +1,12 @@
 import { BaseEdge } from "@xyflow/react";
 import type { Edge, EdgeProps } from "@xyflow/react";
 import { memo, useId } from "react";
-import { arrowheadLength, arrowheadWidth } from "./recipeRouteGeometry";
-import type { RecipeRoute } from "./recipeRouting";
+import { arrowheadLength, arrowheadWidth } from "./workflowRouteGeometry";
+import type { WorkflowRoute } from "./workflowRouting";
 
-export type RoutedRecipeEdge = Edge<{ outcome: string; route: RecipeRoute }, "routed">;
+export type RoutedWorkflowEdge = Edge<{ outcome: string; route: WorkflowRoute }, "routed">;
 
-export const RecipeEdge = memo(function RecipeEdge({ id, label, style, data, interactionWidth }: EdgeProps<RoutedRecipeEdge>) {
+export const WorkflowEdge = memo(function WorkflowEdge({ id, label, style, data, interactionWidth }: EdgeProps<RoutedWorkflowEdge>) {
   const marker: string = useId();
   if (!data) return null;
   const { points, label: box } = data.route;

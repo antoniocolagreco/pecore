@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { hasCommandAccount, recipeNodeOutcomes } from "@pecore/schemas";
+import { hasCommandAccount, workflowNodeOutcomes } from "@pecore/schemas";
 import { describe, expect, it } from "vitest";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { loadNodeFile } from "../definitions/load";
@@ -38,7 +38,7 @@ describe("Check CI", () => {
     const loaded = await loadNodeFile(nodeFile);
     expect(loaded.errors).toEqual([]);
     expect(loaded.value).toMatchObject({ kind: "command", account: "project.account", wait: { intervalSec: 30, timeoutSec: 1800 }, outputs: { failure: "log" } });
-    expect(recipeNodeOutcomes(loaded.value!.outcomes, true)).toEqual(["success", "failure", "timeout"]);
+    expect(workflowNodeOutcomes(loaded.value!.outcomes, true)).toEqual(["success", "failure", "timeout"]);
   });
 
   it("explains when the pull request has no URL", async () => {

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Node, Recipe } from "@pecore/schemas";
+import { Node, Workflow } from "@pecore/schemas";
 import type { DefinitionEntry, LiveMessage } from "@pecore/schemas";
 import { apiProject } from "../../test/api-project";
 import { testConfiguration } from "../../test/configuration";
@@ -51,7 +51,7 @@ describe("definition routes", () => {
     expect(nodes.find((n) => n.path === "templates/nodes/human-code-review.json")).toMatchObject({ value: { kind: "human", interface: "code-review" }, errors: [] });
     expect(nodes.some((n) => n.path === "templates/nodes/git-commit.json")).toBe(true);
     expect(nodes.some((n) => n.path === "templates/nodes/git-commit.sh")).toBe(false);
-    expect((await call("listDefinitions", { query: { dir: "projects/demo/recipes" } })).map((r) => r.path)).toEqual(["templates/recipes/reviewed.json"]);
+    expect((await call("listDefinitions", { query: { dir: "projects/demo/workflows" } })).map((r) => r.path)).toEqual(["templates/workflows/reviewed.json"]);
 
     const file = await call("getDefinition", { params: { path: "projects/demo/project.json" } });
     const edited = JSON.stringify({ ...(JSON.parse(file.content) as object), name: "Demo renamed" }, null, 2);
@@ -98,32 +98,32 @@ describe("definition routes", () => {
       const live: LiveMessage[] = [];
       engine.on("live", (message: LiveMessage) => live.push(message));
       const node: string = "templates/nodes/delete-me.json";
-      const recipe: string = "templates/recipes/delete-me.json";
+      const workflow: string = "templates/workflows/delete-me.json";
       const { sha256: nodeHash } = await call("saveDefinition", { params: { path: node }, body: {
         content: JSON.stringify({ name: "delete-me", description: "Decide", kind: "human", interface: "decision", outcomes: ["yes"] }),
         baseSha256: null,
       } });
       const usage = () => call("getNodeTemplateUsage", { params: { name: "delete-me" } });
       expect(await usage()).toEqual([]);
-      const { sha256: recipeHash } = await call("saveDefinition", { params: { path: recipe }, body: {
+      const { sha256: workflowHash } = await call("saveDefinition", { params: { path: workflow }, body: {
         content: JSON.stringify({
           name: "delete-me", description: "Decide", start: "decision",
           nodes: { decision: { use: "delete-me" } }, edges: [], ends: [{ from: "decision", on: "yes", result: "succeeded" }],
         }),
         baseSha256: null,
       } });
-      expect(await usage()).toEqual(["recipe delete-me"]);
-      await expect(call("deleteTemplate", { params: { path: node }, body: { baseSha256: nodeHash } })).rejects.toThrow("recipe delete-me");
-      const assigned: string = "templates/recipes/reviewed.json";
-      expect(await call("getNodeTemplateUsage", { params: { name: "write-hello" } })).toEqual(["recipe reviewed"]);
+      expect(await usage()).toEqual(["workflow delete-me"]);
+      await expect(call("deleteTemplate", { params: { path: node }, body: { baseSha256: nodeHash } })).rejects.toThrow("workflow delete-me");
+      const assigned: string = "templates/workflows/reviewed.json";
+      expect(await call("getNodeTemplateUsage", { params: { name: "write-hello" } })).toEqual(["workflow reviewed"]);
       const { sha256: assignedHash } = await call("getDefinition", { params: { path: assigned } });
       await expect(call("deleteTemplate", { params: { path: assigned }, body: { baseSha256: assignedHash } })).rejects.toThrow("project demo");
-      await expect(call("deleteTemplate", { params: { path: recipe }, body: { baseSha256: "0".repeat(64) } })).rejects.toMatchObject({ status: 409 });
+      await expect(call("deleteTemplate", { params: { path: workflow }, body: { baseSha256: "0".repeat(64) } })).rejects.toMatchObject({ status: 409 });
 
-      await expect(call("deleteTemplate", { params: { path: recipe }, body: { baseSha256: recipeHash } })).resolves.toEqual({ ok: true });
+      await expect(call("deleteTemplate", { params: { path: workflow }, body: { baseSha256: workflowHash } })).resolves.toEqual({ ok: true });
       expect(await usage()).toEqual([]);
       await expect(call("deleteTemplate", { params: { path: node }, body: { baseSha256: nodeHash } })).resolves.toEqual({ ok: true });
-      for (const path of [node, recipe]) {
+      for (const path of [node, workflow]) {
         await expect(call("getDefinition", { params: { path } })).rejects.toMatchObject({ status: 404 });
         expect(live).toContainEqual({ type: "definition.changed", path, sha256: null });
       }
@@ -149,7 +149,7 @@ describe("definition routes", () => {
     }
   });
 
-  it("lists Review Spec and Write Spec in the palette and the shipped recipes that use them", async () => {
+  it("lists Review Spec and Write Spec in the palette and the shipped workflows that use them", async () => {
     const { call, close } = await apiProject();
     try {
       const nodes: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/nodes" } });
@@ -168,17 +168,17 @@ describe("definition routes", () => {
         filesAccess: "read",
       });
       expect(nodes.some(({ path }) => path === "templates/nodes/spec-writer.json")).toBe(false);
-      const recipes: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/recipes" } });
+      const workflows: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/workflows" } });
       for (const name of ["feature-to-pr", "feature-to-local-commit", "bugfix-to-pr"]) {
-        const recipe: DefinitionEntry | undefined = recipes.find(({ path }) => path === `templates/recipes/${name}.json`);
-        expect(Recipe.parse(recipe?.value).nodes.spec).toMatchObject({ use: "review-spec" });
+        const workflow: DefinitionEntry | undefined = workflows.find(({ path }) => path === `templates/workflows/${name}.json`);
+        expect(Workflow.parse(workflow?.value).nodes.spec).toMatchObject({ use: "review-spec" });
       }
     } finally {
       await close();
     }
   });
 
-  it("lists Human Code Review and Human Report Review in the palette and the shipped recipes that use them", async () => {
+  it("lists Human Code Review and Human Report Review in the palette and the shipped workflows that use them", async () => {
     const { call, close } = await apiProject();
     try {
       const nodes: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/nodes" } });
@@ -199,32 +199,32 @@ describe("definition routes", () => {
         outputs: { changes_requested: "feedback" },
       });
       expect(nodes.some(({ path }) => path === "templates/nodes/human-review.json")).toBe(false);
-      const recipes: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/recipes" } });
+      const workflows: DefinitionEntry[] = await call("listDefinitions", { query: { dir: "templates/workflows" } });
       for (const name of ["feature-to-pr", "feature-to-local-commit", "bugfix-to-pr"]) {
-        const recipe: DefinitionEntry | undefined = recipes.find(({ path }) => path === `templates/recipes/${name}.json`);
-        expect(Recipe.parse(recipe?.value).nodes.human).toMatchObject({ use: "human-code-review" });
+        const workflow: DefinitionEntry | undefined = workflows.find(({ path }) => path === `templates/workflows/${name}.json`);
+        expect(Workflow.parse(workflow?.value).nodes.human).toMatchObject({ use: "human-code-review" });
       }
     } finally {
       await close();
     }
   });
 
-  it("blocks deletion when a project has a local recipe that uses the node", async () => {
+  it("blocks deletion when a project has a local workflow that uses the node", async () => {
     const { engine, call, close } = await apiProject();
     try {
       const path: string = "templates/nodes/write-hello.json";
       const { sha256, content } = await call("getDefinition", { params: { path } });
       const { ctx } = engine.project("demo");
       ctx.db.catalog.saveNode(Node.parse(JSON.parse(content)));
-      ctx.db.catalog.saveRecipe(Recipe.parse({
+      ctx.db.catalog.saveWorkflow(Workflow.parse({
         name: "local", description: "Write a file", start: "write",
         nodes: { write: { use: "write-hello" } }, edges: [], ends: [{ from: "write", on: "done", result: "succeeded" }],
       }));
-      ctx.db.definition.write({ ...ctx.project, recipes: undefined });
+      ctx.db.definition.write({ ...ctx.project, workflows: undefined });
       expect(await engine.reloadProject("demo")).toEqual([]);
 
-      expect(await call("getNodeTemplateUsage", { params: { name: "write-hello" } })).toContain("recipe local in project demo");
-      await expect(call("deleteTemplate", { params: { path }, body: { baseSha256: sha256 } })).rejects.toThrow("recipe local in project demo");
+      expect(await call("getNodeTemplateUsage", { params: { name: "write-hello" } })).toContain("workflow local in project demo");
+      await expect(call("deleteTemplate", { params: { path }, body: { baseSha256: sha256 } })).rejects.toThrow("workflow local in project demo");
     } finally {
       await close();
     }
@@ -254,25 +254,25 @@ describe("definition routes", () => {
     }
   });
 
-  it("assigns a shared recipe without copying its files or creating a queue item", async () => {
+  it("assigns a shared workflow without copying its files or creating a queue item", async () => {
     const { engine, call, close } = await apiProject();
-    const r = await call("instantiate", { body: { kind: "recipe", name: "feature-to-local-commit", project: "demo" } });
-    expect(r.created).toEqual(["templates/recipes/feature-to-local-commit.json"]);
+    const r = await call("instantiate", { body: { kind: "workflow", name: "feature-to-local-commit", project: "demo" } });
+    expect(r.created).toEqual(["templates/workflows/feature-to-local-commit.json"]);
     expect(await call("listQueue", { query: { state: "open" } })).toEqual([]);
-    expect(engine.project("demo").ctx.project.recipes).toEqual(["reviewed", "feature-to-local-commit"]);
+    expect(engine.project("demo").ctx.project.workflows).toEqual(["reviewed", "feature-to-local-commit"]);
     expect(existsSync(join(engine.projectDir("demo"), "nodes"))).toBe(false);
-    const again = await call("instantiate", { body: { kind: "recipe", name: "feature-to-local-commit", project: "demo" } });
-    expect(again).toMatchObject({ created: [], kept: ["templates/recipes/feature-to-local-commit.json"] });
+    const again = await call("instantiate", { body: { kind: "workflow", name: "feature-to-local-commit", project: "demo" } });
+    expect(again).toMatchObject({ created: [], kept: ["templates/workflows/feature-to-local-commit.json"] });
     await close();
   });
 
-  it("refuses to add or save a recipe that needs a remote repository in a local project (decision 72)", async () => {
+  it("refuses to add or save a workflow that needs a remote repository in a local project (decision 72)", async () => {
     const { engine, call, close } = await apiProject();
     const refusal = "Delivery needs a remote repository. Add one in Project Settings or remove this step.";
-    await expect(call("instantiate", { body: { kind: "recipe", name: "feature-to-pr", project: "demo" } })).rejects.toThrow(refusal);
-    expect(existsSync(join(engine.projectDir("demo"), "recipes", "feature.json"))).toBe(false);
+    await expect(call("instantiate", { body: { kind: "workflow", name: "feature-to-pr", project: "demo" } })).rejects.toThrow(refusal);
+    expect(existsSync(join(engine.projectDir("demo"), "workflows", "feature.json"))).toBe(false);
     expect(existsSync(join(engine.projectDir("demo"), "nodes", "delivery.json"))).toBe(false);
-    const result = await definitionOperations(engine).instantiate({ kind: "recipe", name: "feature-to-pr", project: "demo" });
+    const result = await definitionOperations(engine).instantiate({ kind: "workflow", name: "feature-to-pr", project: "demo" });
     expect(result.errors.map(({ message }) => message)).toContain(refusal);
     expect(await call("listQueue", { query: { state: "open" } })).toEqual([]);
     const content = JSON.stringify({ name: "push", description: "commit and push", start: "commit",
@@ -282,11 +282,11 @@ describe("definition routes", () => {
         { from: "push", on: "success", result: "succeeded" },
         { from: "push", on: "failure", result: "failed" },
       ] });
-    await call("saveDefinition", { params: { path: "templates/recipes/push.json" }, body: { content, baseSha256: null } });
+    await call("saveDefinition", { params: { path: "templates/workflows/push.json" }, body: { content, baseSha256: null } });
     const pushRefusal = "Git Push needs a remote repository. Add one in Project Settings or remove this step.";
-    await expect(call("instantiate", { body: { kind: "recipe", name: "push", project: "demo" } })).rejects.toThrow(pushRefusal);
-    expect(existsSync(join(engine.projectDir("demo"), "recipes", "push.json"))).toBe(false);
-    expect((await call("instantiate", { body: { kind: "recipe", name: "feature-to-local-commit", project: "demo" } })).created).toContain("templates/recipes/feature-to-local-commit.json");
+    await expect(call("instantiate", { body: { kind: "workflow", name: "push", project: "demo" } })).rejects.toThrow(pushRefusal);
+    expect(existsSync(join(engine.projectDir("demo"), "workflows", "push.json"))).toBe(false);
+    expect((await call("instantiate", { body: { kind: "workflow", name: "feature-to-local-commit", project: "demo" } })).created).toContain("templates/workflows/feature-to-local-commit.json");
     await close();
   });
 });

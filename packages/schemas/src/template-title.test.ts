@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { definitionTitle, templateTitle } from "./template-title";
 import { Node } from "./node";
-import { Recipe } from "./recipe";
+import { Workflow } from "./workflow";
 import { uniqueName } from "./common";
 
 describe("templateTitle", () => {
@@ -28,7 +28,7 @@ describe("uniqueName", () => {
   it("makes a file name from any typed name", () => {
     expect(uniqueName("Jack !!! (v2)", [], "node")).toBe("jack-v2");
     expect(uniqueName("🚀 !!!", [], "node")).toBe("node");
-    expect(uniqueName("42 Deploy", [], "recipe")).toBe("deploy");
+    expect(uniqueName("42 Deploy", [], "workflow")).toBe("deploy");
     expect(uniqueName("A very long name that does not fit on a card", [], "node")).toBe("a-very-long-name-that-do");
   });
 
@@ -38,10 +38,10 @@ describe("uniqueName", () => {
     expect(uniqueName("A very long name that does not fit on a card", ["a-very-long-name-that-do"], "node")).toBe("a-very-long-name-that-2");
   });
 
-  it("accepts any non-empty title on nodes and recipes", () => {
+  it("accepts any non-empty title on nodes and workflows", () => {
     const node = { name: "jack-v2", title: "Jack !!! (v2)", description: "Ask", kind: "human", interface: "decision", outcomes: ["yes"] };
     expect(Node.parse(node).title).toBe("Jack !!! (v2)");
     expect(Node.safeParse({ ...node, title: " " }).error?.issues[0]?.message).toBe("Enter a name.");
-    expect(Recipe.parse({ name: "ship-it", title: "Ship it! 🚀", description: "Deliver" }).title).toBe("Ship it! 🚀");
+    expect(Workflow.parse({ name: "ship-it", title: "Ship it! 🚀", description: "Deliver" }).title).toBe("Ship it! 🚀");
   });
 });

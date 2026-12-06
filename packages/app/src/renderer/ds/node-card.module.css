@@ -22,19 +22,19 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 3px;
-  background: var(--recipe-node-stripe, var(--recipe-node-kind));
+  background: var(--workflow-node-stripe, var(--workflow-node-kind));
   content: "";
 }
 
 .glyph {
   display: grid;
   place-items: center;
-  color: var(--recipe-node-kind, var(--accent));
+  color: var(--workflow-node-kind, var(--accent));
 }
 
 .glyph [data-icon-tile] {
-  color: var(--recipe-node-kind, var(--accent));
-  background: color-mix(in srgb, var(--recipe-node-kind, var(--accent)) 10%, var(--surface));
+  color: var(--workflow-node-kind, var(--accent));
+  background: color-mix(in srgb, var(--workflow-node-kind, var(--accent)) 10%, var(--surface));
 }
 
 .wait {
@@ -80,19 +80,19 @@
 }
 
 .agent {
-  --recipe-node-kind: var(--hue-violet);
+  --workflow-node-kind: var(--hue-violet);
 }
 
 .command {
-  --recipe-node-kind: var(--hue-green);
+  --workflow-node-kind: var(--hue-green);
 }
 
 .human {
-  --recipe-node-kind: var(--hue-amber);
+  --workflow-node-kind: var(--hue-amber);
 }
 
 .accentStripe {
-  --recipe-node-stripe: var(--accent);
+  --workflow-node-stripe: var(--accent);
 }
 
 .kindBadge {
@@ -102,9 +102,9 @@
 }
 
 .kindBadge > span {
-  --tone: var(--badge-kind-color, var(--recipe-node-kind));
+  --tone: var(--badge-kind-color, var(--workflow-node-kind));
   --tag-h: 20px;
-  color: color-mix(in srgb, var(--badge-kind-color, var(--recipe-node-kind)) 55%, var(--text));
+  color: color-mix(in srgb, var(--badge-kind-color, var(--workflow-node-kind)) 55%, var(--text));
   min-width: 0;
   max-width: 100%;
   padding: 0 var(--space-label);

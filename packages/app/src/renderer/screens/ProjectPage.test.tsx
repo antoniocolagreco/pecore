@@ -9,7 +9,7 @@ import { pageWidth, pageStyles as ui } from "../ds/page";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { ToastProvider, ToastViewport } from "../ds/overlay";
 import { ProjectPage } from "./ProjectPage";
-import { RecipeEditor } from "./RecipeEditor";
+import { WorkflowEditor } from "./WorkflowEditor";
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
 const live = vi.hoisted(() => ({ connected: true }));
@@ -405,7 +405,7 @@ it("disables project deletion and says why while a job runs", async () => {
   const project = Project.parse({ id: "garden", name: "Garden", repo: null });
   const view = { id: "garden", project, creating: false, errors: [] };
   const job: JobView = {
-    id: "job-1", title: "Fix login", projectId: "garden", recipe: "feature", state: "running", waitingReason: null,
+    id: "job-1", title: "Fix login", projectId: "garden", workflow: "feature", state: "running", waitingReason: null,
     failureReason: null, parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/job-1",
     archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
   };
@@ -616,7 +616,7 @@ it("deletes a project with a remote without asking for the project name", async 
 });
 
 it("shows the project's workflows and returns to the Workflows tab from the editor", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null, recipes: ["feature"] });
+  const project = Project.parse({ id: "garden", name: "Garden", repo: null, workflows: ["feature"] });
   const view = { id: "garden", project, creating: false, errors: [] };
   const workflow = { name: "feature", title: "Feature to PR", description: "Delivers a feature", nodes: {}, edges: [], ends: [] };
   api.call.mockImplementation(async (route: string, input?: { query?: { dir: string }; params?: { path: string } }) => {
@@ -624,13 +624,13 @@ it("shows the project's workflows and returns to the Workflows tab from the edit
     if (route === "listProjects") return [view];
     if (route === "listJobs") return [];
     if (route === "listDefinitions") {
-      if (input?.query?.dir === "projects/garden/recipes") {
-        return [{ path: "projects/garden/recipes/feature.json", sha256: "feature", value: workflow, errors: [] }];
+      if (input?.query?.dir === "projects/garden/workflows") {
+        return [{ path: "projects/garden/workflows/feature.json", sha256: "feature", value: workflow, errors: [] }];
       }
       return [];
     }
     if (route === "getDefinition") {
-      if (input?.params?.path === "projects/garden/recipes/feature.json") return { content: JSON.stringify(workflow), sha256: "feature" };
+      if (input?.params?.path === "projects/garden/workflows/feature.json") return { content: JSON.stringify(workflow), sha256: "feature" };
       return { content: JSON.stringify(project), sha256: "project-start" };
     }
     if (route === "getAgents") return { value: { agents: [] } };
@@ -639,7 +639,7 @@ it("shows the project's workflows and returns to the Workflows tab from the edit
   });
   const router = createMemoryRouter([
     { path: "/projects/:id", element: <ProjectPage /> },
-    { path: "/edit/recipe/*", element: <RecipeEditor /> },
+    { path: "/edit/workflow/*", element: <WorkflowEditor /> },
   ], { initialEntries: ["/projects/garden?tab=workflows"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
@@ -656,16 +656,16 @@ it("shows the project's workflows and returns to the Workflows tab from the edit
 });
 
 it("preselects the project's only workflow when starting a job", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null, recipes: ["feature"] });
+  const project = Project.parse({ id: "garden", name: "Garden", repo: null, workflows: ["feature"] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string, input?: { query?: { dir: string } }) => {
     if (route === "getProject") return view;
     if (route === "listProjects") return [view];
     if (route === "listJobs") return [];
     if (route === "listDefinitions") {
-      if (input?.query?.dir === "projects/garden/recipes") {
+      if (input?.query?.dir === "projects/garden/workflows") {
         return [{
-          path: "projects/garden/recipes/feature.json", sha256: "feature", errors: [],
+          path: "projects/garden/workflows/feature.json", sha256: "feature", errors: [],
           value: { name: "feature", title: "Feature to PR", description: "Delivers a feature", nodes: {}, edges: [], ends: [] },
         }];
       }

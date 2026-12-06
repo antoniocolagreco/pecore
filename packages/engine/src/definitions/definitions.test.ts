@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { Node, Recipe } from "@pecore/schemas";
+import { Node, Workflow } from "@pecore/schemas";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { apiProject } from "../../test/api-project";
 import type { RouteOutput } from "@pecore/schemas";
 import { setTestConfiguration, testConfiguration } from "../../test/configuration";
 import { loadTemplates, validateGlobal } from "./load";
-import { checkRecipe, producedOn, hasCommitNode } from "./recipe-check";
+import { checkWorkflow, producedOn, hasCommitNode } from "./workflow-check";
 
 const check = (name: string, outcomes: string[], extra: object = {}) =>
   Node.parse({
@@ -52,7 +52,7 @@ const nodes = new Map<string, Node>([
   ["publish", check("publish", ["done"], { inputs: ["spec"], optionalInputs: ["feedback", "log"] })],
 ]);
 
-const recipe = (r: object) => Recipe.parse({ name: "r", description: "r", ...r });
+const workflow = (r: object) => Workflow.parse({ name: "r", description: "r", ...r });
 
 const local = {
   start: "spec",
@@ -70,10 +70,10 @@ const local = {
   ],
 };
 
-describe("recipe check", () => {
-  it("accepts a valid recipe and knows it has a commit node", () => {
-    expect(checkRecipe(recipe(local), nodes, false)).toEqual([]);
-    expect(hasCommitNode(recipe(local), nodes)).toBe(true);
+describe("workflow check", () => {
+  it("accepts a valid workflow and knows it has a commit node", () => {
+    expect(checkWorkflow(workflow(local), nodes, false)).toEqual([]);
+    expect(hasCommitNode(workflow(local), nodes)).toBe(true);
   });
 
   it("produces no artifacts for the wait timeout outcome", () => {
@@ -83,27 +83,27 @@ describe("recipe check", () => {
   });
 
   it("requires each outcome to continue or reach End", () => {
-    const valid: Recipe = recipe({
+    const valid: Workflow = workflow({
       start: "lint",
       nodes: { lint: { use: "lint" } },
       ends: [{ from: "lint", on: "passed", result: "succeeded" }, { from: "lint", on: "failed", result: "failed" }],
     });
-    const missing: Recipe = recipe({ ...valid, ends: [{ from: "lint", on: "passed", result: "succeeded" }] });
-    const unknown: Recipe = recipe({ ...valid, ends: [{ from: "lint", on: "missing", result: "succeeded" }] });
-    expect(checkRecipe(valid, nodes, false)).toEqual([]);
-    expect(checkRecipe(missing, nodes, false)).toContainEqual({ path: "nodes.lint", message: "Connect the remaining outcomes of Lint to another step or End (Failed)." });
-    expect(checkRecipe(unknown, nodes, false)).toContainEqual({ path: "ends.0.on", message: "Lint has no Missing outcome. Choose another outcome for this connection to End." });
+    const missing: Workflow = workflow({ ...valid, ends: [{ from: "lint", on: "passed", result: "succeeded" }] });
+    const unknown: Workflow = workflow({ ...valid, ends: [{ from: "lint", on: "missing", result: "succeeded" }] });
+    expect(checkWorkflow(valid, nodes, false)).toEqual([]);
+    expect(checkWorkflow(missing, nodes, false)).toContainEqual({ path: "nodes.lint", message: "Connect the remaining outcomes of Lint to another step or End (Failed)." });
+    expect(checkWorkflow(unknown, nodes, false)).toContainEqual({ path: "ends.0.on", message: "Lint has no Missing outcome. Choose another outcome for this connection to End." });
   });
 
   it("rejects a missing node instance", () => {
-    expect(checkRecipe(recipe({ ...local, nodes: { ...local.nodes, lint: { use: "eslint" } } }), nodes, true)).toContainEqual({ path: "nodes.lint.use", message: "The ESLint node template is missing. Choose another node." });
+    expect(checkWorkflow(workflow({ ...local, nodes: { ...local.nodes, lint: { use: "eslint" } } }), nodes, true)).toContainEqual({ path: "nodes.lint.use", message: "The ESLint node template is missing. Choose another node." });
   });
 
   it("accepts card and session overrides only on agent steps", () => {
-    const valid: Recipe = recipe({ ...local, nodes: { ...local.nodes, code: { use: "write-code", agentId: "reviewer", agentSession: "new" } } });
-    expect(checkRecipe(valid, nodes, false)).toEqual([]);
-    const invalid: Recipe = recipe({ ...local, nodes: { ...local.nodes, lint: { use: "lint", agentId: "reviewer", agentSession: "new" } } });
-    expect(checkRecipe(invalid, nodes, false)).toEqual([
+    const valid: Workflow = workflow({ ...local, nodes: { ...local.nodes, code: { use: "write-code", agentId: "reviewer", agentSession: "new" } } });
+    expect(checkWorkflow(valid, nodes, false)).toEqual([]);
+    const invalid: Workflow = workflow({ ...local, nodes: { ...local.nodes, lint: { use: "lint", agentId: "reviewer", agentSession: "new" } } });
+    expect(checkWorkflow(invalid, nodes, false)).toEqual([
       { path: "nodes.lint.agentId", message: "Choose an Agent node to use agent settings. Lint is a different kind of node." },
       { path: "nodes.lint.agentSession", message: "Choose an Agent node to use agent settings. Lint is a different kind of node." },
     ]);
@@ -111,10 +111,10 @@ describe("recipe check", () => {
 
   it("rejects an edge on an outcome the node does not produce", () => {
     const edges = [...local.edges, { from: "code", on: "stale", to: "lint" }];
-    expect(checkRecipe(recipe({ ...local, edges }), nodes, true)).toContainEqual({ path: "edges.4.on", message: "Write Code has no Stale outcome. Choose another outcome for this connection." });
+    expect(checkWorkflow(workflow({ ...local, edges }), nodes, true)).toContainEqual({ path: "edges.4.on", message: "Write Code has no Stale outcome. Choose another outcome for this connection." });
   });
 
-  const publishing = (publish: object, edges: { from: string; on: string; to: string }[]) => recipe({
+  const publishing = (publish: object, edges: { from: string; on: string; to: string }[]) => workflow({
     start: "spec",
     nodes: { spec: { use: "review-spec" }, lint: { use: "lint" }, code: { use: "write-code" }, publish: { use: "publish", ...publish } },
     edges,
@@ -133,51 +133,51 @@ describe("recipe check", () => {
   const onlyAccepted = throughSpec.filter((edge) => edge.on !== "rejected");
 
   it("gives a command its required input from the node it reads, on every path", () => {
-    expect(checkRecipe(publishing({ reads: ["spec"] }, throughSpec), nodes, true)).toContainEqual({ path: "nodes.publish.reads", message: "Publish needs the spec from Review Spec. A path reaches Publish without that output. Route it through an outcome of Review Spec that produces the spec." });
-    expect(checkRecipe(publishing({ reads: ["spec"] }, onlyAccepted), nodes, true)).toEqual([]);
+    expect(checkWorkflow(publishing({ reads: ["spec"] }, throughSpec), nodes, true)).toContainEqual({ path: "nodes.publish.reads", message: "Publish needs the spec from Review Spec. A path reaches Publish without that output. Route it through an outcome of Review Spec that produces the spec." });
+    expect(checkWorkflow(publishing({ reads: ["spec"] }, onlyAccepted), nodes, true)).toEqual([]);
   });
 
   it("asks a command to read a node that produces each required input", () => {
-    expect(checkRecipe(publishing({}, throughSpec), nodes, true)).toContainEqual({ path: "nodes.publish.reads", message: "Publish needs a spec input. Select a step that produces it in Reads from." });
+    expect(checkWorkflow(publishing({}, throughSpec), nodes, true)).toContainEqual({ path: "nodes.publish.reads", message: "Publish needs a spec input. Select a step that produces it in Reads from." });
   });
 
   it("rejects two read nodes that produce the same input of a command", () => {
     const candidates: Map<string, Node> = new Map([...nodes, ["lint", check("lint", ["passed", "failed"], { outputs: { passed: "feedback" }, outputRules: { passed: { file: "feedback.txt" } } })]]);
-    expect(checkRecipe(publishing({ reads: ["spec", "lint"] }, onlyAccepted), candidates, true)).toContainEqual({ path: "nodes.publish.reads", message: "Review Spec and Lint produce the same input for Publish (feedback). Select one source in Reads from." });
+    expect(checkWorkflow(publishing({ reads: ["spec", "lint"] }, onlyAccepted), candidates, true)).toContainEqual({ path: "nodes.publish.reads", message: "Review Spec and Lint produce the same input for Publish (feedback). Select one source in Reads from." });
   });
 
   it("rejects reading a node that produces nothing", () => {
     const silent = new Map<string, Node>([...nodes, ["lint", check("lint", ["passed", "failed"], { script: "true" })], ["quiet", Node.parse({ ...writer, name: "quiet", outputs: {} })]]);
-    const r = recipe({ ...local, nodes: { ...local.nodes, code: { use: "write-code", reads: ["spec"] }, spec: { use: "quiet" } } });
-    expect(checkRecipe(r, silent, true)).toContainEqual({ path: "nodes.code.reads", message: "Quiet produces no output for Write Code to read. Remove it from Reads from." });
+    const r = workflow({ ...local, nodes: { ...local.nodes, code: { use: "write-code", reads: ["spec"] }, spec: { use: "quiet" } } });
+    expect(checkWorkflow(r, silent, true)).toContainEqual({ path: "nodes.code.reads", message: "Quiet produces no output for Write Code to read. Remove it from Reads from." });
   });
 
   it("rejects a successful connection to End from a fail outcome", () => {
     const ends = local.ends.map((end) => end.from === "commit" && end.on === "failed" ? { ...end, result: "succeeded" as const } : end);
-    const r = recipe({ ...local, ends });
-    expect(checkRecipe(r, nodes, true)).toContainEqual({ path: "ends.2.result", message: "Git Commit reports Failed as a failure. Choose another result for this connection to End." });
+    const r = workflow({ ...local, ends });
+    expect(checkWorkflow(r, nodes, true)).toContainEqual({ path: "ends.2.result", message: "Git Commit reports Failed as a failure. Choose another result for this connection to End." });
   });
 
-  it("rejects optional steps in new recipes", () => {
-    expect(() => recipe({ ...local, nodes: { ...local.nodes, lint: { use: "lint", optional: true } } })).toThrow(/optional/);
+  it("rejects optional steps in new workflows", () => {
+    expect(() => workflow({ ...local, nodes: { ...local.nodes, lint: { use: "lint", optional: true } } })).toThrow(/optional/);
   });
 
   it("rejects params overrides on Commands with an account", () => {
     const repository: Node = Node.parse({ name: "push", description: "Push", kind: "command", timeoutSec: 120, filesAccess: "none", script: "true", account: "project.account",
       outcomes: ["pushed", "failed"], outcomeRules: [{ exitCode: 0, outcome: "pushed" }] });
-    const r = recipe({ start: "push", nodes: { push: { use: "push", params: { x: 1 } } },
+    const r = workflow({ start: "push", nodes: { push: { use: "push", params: { x: 1 } } },
       ends: [{ from: "push", on: "pushed", result: "succeeded" }, { from: "push", on: "failed", result: "failed" }] });
-    expect(checkRecipe(r, new Map([["push", repository]]), true)).toContainEqual({ path: "nodes.push.params", message: "Recipes cannot change parameters for Commands with an account." });
+    expect(checkWorkflow(r, new Map([["push", repository]]), true)).toContainEqual({ path: "nodes.push.params", message: "Workflows cannot change parameters for Commands with an account." });
   });
 
   it("rejects a node that needs the project's remote repository only when the project has none (decision 72)", () => {
     const push: Node = Node.parse({ name: "git-push", description: "Push a branch", kind: "command", timeoutSec: 120, filesAccess: "none", script: "true", account: "project.account",
       outcomes: ["pushed", "failed"], outcomeRules: [{ exitCode: 0, outcome: "pushed" }] });
-    const r = recipe({ start: "push", nodes: { push: { use: "git-push" } },
+    const r = workflow({ start: "push", nodes: { push: { use: "git-push" } },
       ends: [{ from: "push", on: "pushed", result: "succeeded" }, { from: "push", on: "failed", result: "failed" }] });
     const pushNodes = new Map<string, Node>([["git-push", push]]);
-    expect(checkRecipe(r, pushNodes, false)).toEqual([{ path: "nodes.push.use", message: "Git Push needs a remote repository. Add one in Project Settings or remove this step." }]);
-    expect(checkRecipe(r, pushNodes, true)).toEqual([]);
+    expect(checkWorkflow(r, pushNodes, false)).toEqual([{ path: "nodes.push.use", message: "Git Push needs a remote repository. Add one in Project Settings or remove this step." }]);
+    expect(checkWorkflow(r, pushNodes, true)).toEqual([]);
   });
 });
 
@@ -186,11 +186,11 @@ describe("phase 1 gate: shipped templates", () => {
     const lib = await loadTemplates(shippedTemplates);
     expect(lib.errors).toEqual([]);
     expect(lib.nodes.size).toBeGreaterThan(0);
-    expect(lib.recipes.has("feature-to-pr")).toBe(true);
-    for (const recipe of lib.recipes.values()) {
-      expect(recipe.start).toBe("spec");
-      expect(recipe.nodes.spec).toMatchObject({ use: "review-spec", reads: [] });
-      expect(recipe).not.toHaveProperty("onBaseChanged");
+    expect(lib.workflows.has("feature-to-pr")).toBe(true);
+    for (const workflow of lib.workflows.values()) {
+      expect(workflow.start).toBe("spec");
+      expect(workflow.nodes.spec).toMatchObject({ use: "review-spec", reads: [] });
+      expect(workflow).not.toHaveProperty("onBaseChanged");
     }
     expect(lib.nodes.get("review-spec")).toMatchObject({
       name: "review-spec",
@@ -211,13 +211,13 @@ describe("phase 1 gate: shipped templates", () => {
   it("rejects a connection between incompatible artifact types", () => {
     const reader: Node = check("reader", ["success"], { inputs: ["pull_request"] });
     const writer: Node = check("writer", ["success"], { outputs: { success: "sha" }, outputRules: { success: { stdoutLastLine: "sha" } } });
-    const recipe: Recipe = Recipe.parse({
+    const workflow: Workflow = Workflow.parse({
       name: "request", description: "Read a pull request", start: "write",
       nodes: { write: { use: "writer" }, read: { use: "reader", reads: ["write"] } },
       edges: [{ from: "write", to: "read", on: "success" }],
       ends: [{ from: "read", on: "success", result: "succeeded" }],
     });
-    expect(checkRecipe(recipe, new Map([[reader.name, reader], [writer.name, writer]]), true)).toContainEqual({
+    expect(checkWorkflow(workflow, new Map([[reader.name, reader], [writer.name, writer]]), true)).toContainEqual({
       path: "nodes.read.reads", message: "Reader needs a pull_request input. Select a step that produces it in Reads from.",
     });
   });
@@ -240,10 +240,10 @@ describe("phase 1 gate: shipped templates", () => {
   });
 
   it("ships Delivery for pull requests and leaves no ticket-update agent behind", async () => {
-    const { nodes, recipes } = await loadTemplates(shippedTemplates);
+    const { nodes, workflows } = await loadTemplates(shippedTemplates);
     expect([...nodes.keys()].filter((name) => /^(?:github|gitlab|jira(?:-mcp)?)-(?:issue-comment|ticket-read|ticket-search)$/.test(name))).toEqual([]);
     expect(nodes.get("delivery")).toMatchObject({ kind: "agent", outcomes: ["success", "needs_rework"], outputs: { success: "pull_request", needs_rework: "feedback" } });
-    expect(recipes.get("bugfix-to-pr")?.nodes.comment).toBeUndefined();
+    expect(workflows.get("bugfix-to-pr")?.nodes.comment).toBeUndefined();
     expect(nodes.get("write-tests")?.outcomes).toEqual(["success"]);
   });
 
@@ -256,9 +256,9 @@ describe("phase 1 gate: shipped templates", () => {
     expect(nodes.get("vitest")).not.toHaveProperty("command");
   });
 
-  it("accepts a recipe that writes the spec before reviewing it", async () => {
+  it("accepts a workflow that writes the spec before reviewing it", async () => {
     const { nodes } = await loadTemplates(shippedTemplates);
-    const recipe: Recipe = Recipe.parse({
+    const workflow: Workflow = Workflow.parse({
       name: "ticket-to-code",
       description: "Write the spec from the ticket, review it, then write the tests and the code",
       start: "write-spec",
@@ -279,7 +279,7 @@ describe("phase 1 gate: shipped templates", () => {
         { from: "code", on: "success", result: "succeeded" },
       ],
     });
-    expect(checkRecipe(recipe, nodes, true)).toEqual([]);
+    expect(checkWorkflow(workflow, nodes, true)).toEqual([]);
   });
 
   it("ships Write Spec and the language command nodes", async () => {
@@ -311,7 +311,7 @@ describe("phase 1 gate: shipped templates", () => {
     const { nodes } = await loadTemplates(shippedTemplates);
     for (const [name, title] of [["vitest-fails", "Vitest Fails"], ["pytest-fails", "Pytest Fails"], ["cargo-tests-fail", "Cargo Tests Fail"]] as const) {
       expect(nodes.get(name)).toMatchObject({ outcomes: ["success", "failure"], failOutcomes: ["failure"] });
-      const recipe: Recipe = Recipe.parse({
+      const workflow: Workflow = Workflow.parse({
         name: "fail-first",
         description: "Check that the tests fail",
         start: "test",
@@ -321,7 +321,7 @@ describe("phase 1 gate: shipped templates", () => {
           { from: "test", on: "failure", result: "succeeded" },
         ],
       });
-      expect(checkRecipe(recipe, nodes, true)).toContainEqual({
+      expect(checkWorkflow(workflow, nodes, true)).toContainEqual({
         path: "ends.1.result",
         message: `${title} reports Failure as a failure. Choose another result for this connection to End.`,
       });
@@ -343,7 +343,7 @@ describe("instantiate", () => {
     const { engine, call, close } = await apiProject();
     try {
       const { ctx } = engine.project("demo");
-      ctx.db.definition.write({ ...ctx.project, recipes: undefined });
+      ctx.db.definition.write({ ...ctx.project, workflows: undefined });
       await engine.reloadProject("demo");
       const body: { kind: "node"; name: string; project: string } = { kind: "node", name: "git-commit", project: "demo" };
       expect(await call("instantiate", { body })).toMatchObject({
@@ -360,17 +360,17 @@ describe("instantiate", () => {
     }
   });
 
-  it("instantiates a valid local recipe and rejects a delivery recipe", async () => {
+  it("instantiates a valid local workflow and rejects a delivery workflow", async () => {
     const { engine, call, close } = await apiProject();
     try {
       const { ctx } = engine.project("demo");
-      ctx.db.definition.write({ ...ctx.project, recipes: undefined });
+      ctx.db.definition.write({ ...ctx.project, workflows: undefined });
       await engine.reloadProject("demo");
-      await expect(call("instantiate", { body: { kind: "recipe", name: "feature-to-pr", project: "demo" } }))
+      await expect(call("instantiate", { body: { kind: "workflow", name: "feature-to-pr", project: "demo" } }))
         .rejects.toThrow("Delivery needs a remote repository");
       expect(ctx.db.catalog.node("git-push")).toBeNull();
-      const response: RouteOutput<"instantiate"> = await call("instantiate", { body: { kind: "recipe", name: "feature-to-local-commit", project: "demo" } });
-      expect(response.created).toContain("projects/demo/recipes/feature-to-local-commit.json");
+      const response: RouteOutput<"instantiate"> = await call("instantiate", { body: { kind: "workflow", name: "feature-to-local-commit", project: "demo" } });
+      expect(response.created).toContain("projects/demo/workflows/feature-to-local-commit.json");
       expect(ctx.defs.errors).toEqual([]);
     } finally {
       await close();

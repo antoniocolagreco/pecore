@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Engine } from "../../src/main";
 import { gitApp } from "../../src/workdir/git-as";
-import { createProjectWithRecipes } from "../project";
+import { createProjectWithWorkflows } from "../project";
 import { shippedTemplates, tempDir } from "../tmp";
 
 const tsFiles = (body: string) => `set -e
@@ -85,7 +85,7 @@ const shape = (name: string, write: string, check: string, test: string) => ({
   ],
 });
 
-const recipes = [
+const workflows = [
   shape("ts", "write-ts", "typecheck", "vitest"),
   shape("ts-broken", "write-ts-broken", "typecheck", "vitest"),
   shape("rust", "write-rust", "cargo-check", "cargo-test"),
@@ -102,14 +102,14 @@ async function until<T>(fn: () => T | undefined | false, ms: number): Promise<T>
   }
 }
 
-async function run(recipe: string) {
+async function run(workflow: string) {
   const root = await tempDir();
   const templates = join(root, "templates");
   await cp(shippedTemplates, templates, { recursive: true });
   for (const n of nodes) await writeFile(join(templates, "nodes", `${n.name}.json`), JSON.stringify(n));
-  for (const r of recipes) await writeFile(join(templates, "recipes", `${r.name}.json`), JSON.stringify(r));
+  for (const r of workflows) await writeFile(join(templates, "workflows", `${r.name}.json`), JSON.stringify(r));
   const engine = await Engine.start({ home: join(root, "home"), templates });
-  await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, [recipe]);
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, [workflow]);
   const project = engine.project("demo");
   const id = await engine.createJob("demo", { title: "Add add", request: "add two numbers" });
   await until(() => ["succeeded", "failed"].includes(project.executor.job(id).state), 600_000);
@@ -117,7 +117,7 @@ async function run(recipe: string) {
   return { engine, project, id, runs };
 }
 
-describe("G2: the same recipe shape on a TypeScript and a Rust project, with different check nodes", () => {
+describe("G2: the same workflow shape on a TypeScript and a Rust project, with different check nodes", () => {
   for (const [lang, files] of [["ts", ["package-lock.json", "package.json", "src/add.test.ts", "src/add.ts", "tsconfig.json"]], ["rust", ["Cargo.lock", "Cargo.toml", "src/lib.rs"]]] as const) {
     it(`${lang}: write, check and test pass, and the commit holds the sources without build output`, async () => {
       const { engine, project, id, runs } = await run(lang);

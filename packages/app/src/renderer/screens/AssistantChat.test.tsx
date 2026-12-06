@@ -760,7 +760,7 @@ it("uses one tinted avatar style for Project Managers and the Assistant", () => 
 const projectView = (id: string, name: string): ProjectView => ({ id, project: { name }, creating: null, errors: [] }) as unknown as ProjectView;
 
 const job: JobView = {
-  id: "job-1", projectId: "demo", title: "Fix login timeout", recipe: "feature", state: "running", waitingReason: null,
+  id: "job-1", projectId: "demo", title: "Fix login timeout", workflow: "feature", state: "running", waitingReason: null,
   failureReason: null, parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/job-1",
   archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
 };
@@ -860,7 +860,7 @@ it("searches projects and jobs with @ without listing shared templates", async (
   projects = [shop];
   jobs = [job];
   definitions = {
-    "templates/recipes": [definition("templates/recipes/feature.json", "feature")],
+    "templates/workflows": [definition("templates/workflows/feature.json", "feature")],
     "templates/nodes": [definition("templates/nodes/write-code.json", "write-code")],
   };
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
@@ -871,7 +871,7 @@ it("searches projects and jobs with @ without listing shared templates", async (
   expect(await screen.findByText("Fix login timeout")).toBeTruthy();
   expect(screen.queryByText("feature")).toBeNull();
   expect(screen.queryByText("write-code")).toBeNull();
-  expect(screen.queryByText("Template recipe")).toBeNull();
+  expect(screen.queryByText("Template workflow")).toBeNull();
   expect(screen.queryByText("Template node")).toBeNull();
   expect(api.call).not.toHaveBeenCalledWith("listDefinitions", expect.anything());
 });
@@ -888,7 +888,7 @@ it("does not list the Code Review node template with @", async () => {
 });
 
 it("does not list a project's node template with @", async () => {
-  projects = [{ id: "demo", project: { name: "Shop", recipes: [] }, creating: null, errors: [] } as unknown as ProjectView];
+  projects = [{ id: "demo", project: { name: "Shop", workflows: [] }, creating: null, errors: [] } as unknown as ProjectView];
   definitions = { "projects/demo/nodes": [definition("projects/demo/nodes/code-review.json", "code-review")] };
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
   render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
@@ -916,11 +916,11 @@ it("selects a job and sends its reference", async () => {
   }));
 });
 
-it("lists a project's recipe once, exposes the active option and sends it with the project", async () => {
-  projects = [{ id: "demo", project: { name: "Shop", recipes: [] }, creating: null, errors: [] } as unknown as ProjectView];
+it("lists a project's workflow once, exposes the active option and sends it with the project", async () => {
+  projects = [{ id: "demo", project: { name: "Shop", workflows: [] }, creating: null, errors: [] } as unknown as ProjectView];
   definitions = {
-    "templates/recipes": [definition("templates/recipes/reviewed.json", "reviewed")],
-    "projects/demo/recipes": [definition("templates/recipes/reviewed.json", "reviewed")],
+    "templates/workflows": [definition("templates/workflows/reviewed.json", "reviewed")],
+    "projects/demo/workflows": [definition("templates/workflows/reviewed.json", "reviewed")],
   };
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
   render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
@@ -934,7 +934,7 @@ it("lists a project's recipe once, exposes the active option and sends it with t
   expect(editor.getAttribute("aria-controls")).toBe(menu.id);
   expect(editor.getAttribute("aria-activedescendant")).toBe(options[0]?.id);
   expect(options[0]?.getAttribute("aria-selected")).toBe("true");
-  expect(api.call).not.toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/recipes" } });
+  expect(api.call).not.toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/workflows" } });
   expect(api.call).not.toHaveBeenCalledWith("listDefinitions", { query: { dir: "templates/nodes" } });
   await user.click(options[0]!);
   expect(screen.getByTitle("Workflow: reviewed (project Shop)")).toBeTruthy();
@@ -943,13 +943,13 @@ it("lists a project's recipe once, exposes the active option and sends it with t
   await user.keyboard("{Enter}");
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("sendProjectChatMessage", {
     params: { id: "demo" },
-    body: { text: "Check it", context: [{ project: "demo", recipe: "reviewed" }], attachmentIds: [] },
+    body: { text: "Check it", context: [{ project: "demo", workflow: "reviewed" }], attachmentIds: [] },
   }));
 });
 
 it("uses the file name when a project definition has no name", async () => {
-  projects = [{ id: "demo", project: { name: "Shop", recipes: [] }, creating: null, errors: [] } as unknown as ProjectView];
-  definitions = { "projects/demo/recipes": [definition("templates/recipes/feature.json", null)] };
+  projects = [{ id: "demo", project: { name: "Shop", workflows: [] }, creating: null, errors: [] } as unknown as ProjectView];
+  definitions = { "projects/demo/workflows": [definition("templates/workflows/feature.json", null)] };
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
   render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
   const editor: HTMLTextAreaElement = await messageBox();
@@ -959,7 +959,7 @@ it("uses the file name when a project definition has no name", async () => {
 });
 
 it("searches only the project's jobs in a project chat", async () => {
-  projects = [{ id: "demo", project: { name: "Shop", recipes: [] }, creating: null, errors: [] } as unknown as ProjectView, projectView("other", "Other")];
+  projects = [{ id: "demo", project: { name: "Shop", workflows: [] }, creating: null, errors: [] } as unknown as ProjectView, projectView("other", "Other")];
   jobs = [job, { ...job, id: "job-2", projectId: "other", title: "Fix the other login" }];
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
   render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);

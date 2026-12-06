@@ -4,7 +4,7 @@ import type { Artifact } from "@pecore/schemas";
 import { describe, expect, it } from "vitest";
 import { gitApp, gitAppIn } from "../../src/workdir/git-as";
 import { Engine } from "../../src/main";
-import { createProjectWithRecipes } from "../project";
+import { createProjectWithWorkflows } from "../project";
 import { shippedTemplates, tempDir } from "../tmp";
 
 const nodes: Record<string, object> = {
@@ -144,7 +144,7 @@ const nodes: Record<string, object> = {
   },
 };
 
-const recipes: Record<string, object> = {
+const workflows: Record<string, object> = {
   "cmd-only": {
     name: "cmd-only",
     description: "write, check, review, commit",
@@ -441,7 +441,7 @@ async function templates(): Promise<string> {
   const dir = join(await tempDir(), "templates");
   await cp(shippedTemplates, dir, { recursive: true });
   for (const [name, n] of Object.entries(nodes)) await writeFile(join(dir, "nodes", `${name}.json`), JSON.stringify(n));
-  for (const [name, r] of Object.entries(recipes)) await writeFile(join(dir, "recipes", `${name}.json`), JSON.stringify(r));
+  for (const [name, r] of Object.entries(workflows)) await writeFile(join(dir, "workflows", `${name}.json`), JSON.stringify(r));
   return dir;
 }
 
@@ -455,15 +455,15 @@ async function until<T>(fn: () => T | undefined | false, ms = 20000): Promise<T>
   }
 }
 
-async function setup(recipe: string) {
+async function setup(workflow: string) {
   const home = join(await tempDir(), "home");
   const lib = await templates();
   const engine = await Engine.start({ home, templates: lib });
-  await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, [recipe]);
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, [workflow]);
   return { home, lib, engine, project: engine.project("demo") };
 }
 
-describe("phase 2 gate: command-only recipe on a local-only project", () => {
+describe("phase 2 gate: command-only workflow on a local-only project", () => {
   it("runs write, check, human review and commit to the end", async () => {
     const { engine, project } = await setup("cmd-only");
     const id = await engine.createJob("demo", { title: "Add hello", request: "Please add hello.txt" });
@@ -763,7 +763,7 @@ describe("project folder (decision 75)", () => {
     const home = join(await tempDir(), "home");
     const folder = join(await tempDir(), "demo");
     const engine = await Engine.start({ home, templates: await templates() });
-    await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null, folder }, ["write-commit"]);
+    await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null, folder }, ["write-commit"]);
     return { engine, folder, project: engine.project("demo") };
   }
 

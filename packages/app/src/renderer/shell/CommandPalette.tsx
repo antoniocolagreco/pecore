@@ -38,7 +38,7 @@ function PaletteContent({ close }: { close(): void }) {
   const catalog = useData(async () => {
     const projects = await call("listProjects");
     const scopes: string[] = ["templates", ...projects.map(({ id }) => "projects/" + id)];
-    const definitions = await Promise.allSettled(scopes.flatMap((scope) => (["node", "recipe"] as const).map(async (kind) => {
+    const definitions = await Promise.allSettled(scopes.flatMap((scope) => (["node", "workflow"] as const).map(async (kind) => {
       const items = await call("listDefinitions", { query: { dir: scope + "/" + kind + "s" } });
       return items.filter((item) => item.path.endsWith(".json")).map((item) => ({
         path: definitionUrl(kind, item.path), name: definitionTitle(string(object(item.value).name) || item.path.split("/").at(-1) || "", object(item.value).title),

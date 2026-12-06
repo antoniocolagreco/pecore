@@ -22,19 +22,19 @@ vi.mock("../api/client", () => ({ call: api.call }));
 vi.mock("../api/live", () => ({ useConnected: () => true, onLive: () => () => undefined }));
 
 const parent: JobView = {
-  id: "parent", title: "Review login", projectId: "demo", recipe: "feature", state: "waiting", waitingReason: "human",
+  id: "parent", title: "Review login", projectId: "demo", workflow: "feature", state: "waiting", waitingReason: "human",
   failureReason: null, parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/parent",
   archived: false, mergedAt: null, createdAt: 1, updatedAt: 3000,
 };
 
 const child: JobView = {
-  id: "child", title: "Update login docs", projectId: "demo", recipe: "feature", state: "queued", waitingReason: "parent_job",
+  id: "child", title: "Update login docs", projectId: "demo", workflow: "feature", state: "queued", waitingReason: "parent_job",
   failureReason: null, parentJobId: "parent", baseBranch: "main", base: null, target: "factory/parent", branch: "factory/child",
   archived: false, mergedAt: null, createdAt: 2, updatedAt: 4000,
 };
 
 const failed: JobView = {
-  id: "failed", title: "Build failed", projectId: "demo", recipe: "feature", state: "failed", waitingReason: null,
+  id: "failed", title: "Build failed", projectId: "demo", workflow: "feature", state: "failed", waitingReason: null,
   failureReason: "INVALID_OUTPUT", parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/failed",
   archived: false, mergedAt: null, createdAt: 3, updatedAt: 5000,
 };
@@ -58,7 +58,7 @@ afterEach(cleanup);
 
 it("shows a waiting node and its next check in the job list", async () => {
   const job: JobView = {
-    id: "preview", title: "Wait for preview", projectId: "demo", recipe: "preview", state: "waiting", waitingReason: "node_wait",
+    id: "preview", title: "Wait for preview", projectId: "demo", workflow: "preview", state: "waiting", waitingReason: "node_wait",
     failureReason: null, parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/preview",
     archived: false, mergedAt: null, createdAt: 1, updatedAt: 3000,
   };

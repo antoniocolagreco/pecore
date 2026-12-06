@@ -8,7 +8,7 @@ import { pageStyles as ui } from "../ds/page";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { TooltipProvider } from "../ds/overlay";
 import { NodeEditor } from "./NodeEditor";
-import { RecipeEditor } from "./RecipeEditor";
+import { WorkflowEditor } from "./WorkflowEditor";
 import { Nodes, Workflows } from "./Catalogs";
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
@@ -21,13 +21,13 @@ const nodes: DefinitionEntry[] = [
   { path: "templates/nodes/beta.json", sha256: "beta", value: { name: "beta", kind: "command", tags: ["second"] }, errors: [] },
 ];
 const workflows: DefinitionEntry[] = [
-  { path: "templates/recipes/feature.json", sha256: "feature", value: { name: "feature", title: "Feature", description: "Builds a feature" }, errors: [] },
-  { path: "templates/recipes/hotfix.json", sha256: "hotfix", value: { name: "hotfix", title: "Hotfix", description: "Patches production" }, errors: [] },
+  { path: "templates/workflows/feature.json", sha256: "feature", value: { name: "feature", title: "Feature", description: "Builds a feature" }, errors: [] },
+  { path: "templates/workflows/hotfix.json", sha256: "hotfix", value: { name: "hotfix", title: "Hotfix", description: "Patches production" }, errors: [] },
 ];
 
 function definitionValue(path: string | undefined): unknown {
-  if (path === "templates/recipes/feature.json") return workflows[0]!.value;
-  if (path === "templates/recipes/hotfix.json") return workflows[1]!.value;
+  if (path === "templates/workflows/feature.json") return workflows[0]!.value;
+  if (path === "templates/workflows/hotfix.json") return workflows[1]!.value;
   return nodes[0]!.value;
 }
 
@@ -39,7 +39,7 @@ beforeEach(() => {
   api.call.mockImplementation(async (route: string, input?: { query?: { dir: string }; params?: { path: string } }) => {
     if (route === "listDefinitions") {
       if (input?.query?.dir === "templates/nodes") return nodes;
-      if (input?.query?.dir === "templates/recipes") return workflows;
+      if (input?.query?.dir === "templates/workflows") return workflows;
       return [];
     }
     if (route === "getAgents") return { value: { agents: [] } };
@@ -119,7 +119,7 @@ it("restores the workflow filter and scroll after opening a workflow and going b
   const user = userEvent.setup();
   const router = createMemoryRouter([
     { path: "/workflows", element: <Workflows /> },
-    { path: "/edit/recipe/*", element: <RecipeEditor /> },
+    { path: "/edit/workflow/*", element: <WorkflowEditor /> },
   ], { initialEntries: ["/workflows"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
 
@@ -163,7 +163,7 @@ it("opens New Workflow from Workflows and returns to the catalog", async () => {
   const user = userEvent.setup();
   const router = createMemoryRouter([
     { path: "/workflows", element: <Workflows /> },
-    { path: "/workflows/new", element: <RecipeEditor newTemplate /> },
+    { path: "/workflows/new", element: <WorkflowEditor newTemplate /> },
   ], { initialEntries: ["/workflows"] });
   render(<RouterProvider router={router} />, { wrapper: Providers });
 

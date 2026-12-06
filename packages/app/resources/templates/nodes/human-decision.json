@@ -1,13 +1,13 @@
 {
   "name": "human-decision",
   "tags": ["decision"],
-  "description": "Pauses the job and asks you a question in Notifications. Each answer is a separate path in the recipe.",
+  "description": "Pauses the job and asks you a question in Notifications. Each answer is a separate path in the workflow.",
   "kind": "human",
   "interface": "decision",
   "params": {
     "type": "object",
     "properties": {
-      "question": { "type": "string", "minLength": 1, "default": "Should the recipe continue?" }
+      "question": { "type": "string", "minLength": 1, "default": "Should the workflow continue?" }
     },
     "required": ["question"]
   },

@@ -4,7 +4,7 @@ import type { ForgeAccount } from "@pecore/schemas";
 import { describe, expect, it } from "vitest";
 import { setTestConfiguration } from "../../test/configuration";
 import { fakeAgentConfig, forgeHome, forgeProject, modelAccount, until } from "../../test/forge-project";
-import { createProjectWithRecipes } from "../../test/project";
+import { createProjectWithWorkflows } from "../../test/project";
 import { Engine } from "../main";
 import { jobCommit } from "./stacked";
 
@@ -76,7 +76,7 @@ it.each([
   }] });
   const engine: Engine = await Engine.start({ home, templates, agents, checkLogins: false });
   try {
-    await createProjectWithRecipes(engine, { id: "shop", name: "Shop", repo: { url: `https://${host}/acme/shop.git`, account: account.id } }, ["deliver"]);
+    await createProjectWithWorkflows(engine, { id: "shop", name: "Shop", repo: { url: `https://${host}/acme/shop.git`, account: account.id } }, ["deliver"]);
     const { ctx, executor } = engine.project("shop");
     const id: string = await engine.createJob("shop", { title: "Deliver hello", request: "Add hello.txt" });
     await until(() => executor.job(id).state === "succeeded");

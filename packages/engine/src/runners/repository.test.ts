@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { hasCommandAccount, Node, Recipe } from "@pecore/schemas";
+import { hasCommandAccount, Node, Workflow } from "@pecore/schemas";
 import { afterEach, expect, it, vi } from "vitest";
 import { apiProject } from "../../test/api-project";
 import { forgeAccount } from "../../test/fake-forge";
@@ -40,19 +40,19 @@ it("passes credentials only to a Command with an account and runs it in an empty
     });
     ctx.defs.nodes.set(publish.name, publish);
     ctx.defs.nodes.set(check.name, check);
-    const recipe: Recipe = Recipe.parse({
+    const workflow: Workflow = Workflow.parse({
       name: "publish-fixture", description: "Publish and check", start: "publish",
       nodes: { publish: { use: "publish" }, check: { use: "check" } },
       edges: [{ from: "publish", on: "done", to: "check" }], ends: [{ from: "check", on: "passed", result: "succeeded" }],
     });
-    ctx.defs.recipes.set(recipe.name, recipe);
-    await expect(createJob(ctx, { title: "Publish", request: "Publish this", recipe: recipe.name }))
+    ctx.defs.workflows.set(workflow.name, workflow);
+    await expect(createJob(ctx, { title: "Publish", request: "Publish this", workflow: workflow.name }))
       .rejects.toThrow(/choose a Git hosting account/i);
     expect(executor.jobs()).toEqual([]);
 
     ctx.forgeAccount = (id) => id === forgeAccount.id ? forgeAccount : undefined;
     await engine.pauseAll();
-    const id: string = await engine.createJob("demo", { title: "Publish", request: "Publish this", recipe: recipe.name });
+    const id: string = await engine.createJob("demo", { title: "Publish", request: "Publish this", workflow: workflow.name });
     expect(jobDefinitions(ctx.db, id)?.nodes.publish?.definition).toHaveProperty("account", forgeAccount.id);
     ctx.forgeAccount = () => undefined;
     await engine.playAll();

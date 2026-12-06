@@ -12,7 +12,7 @@ it("uses an icon named after the node, or its default", () => {
   expect(definitionIconName(icons, "node", "write-code")).toBe("node-default");
 });
 
-it.each(["node", "recipe"] as const)("offers the menu icons and lock for a %s", async (type) => {
+it.each(["node", "workflow"] as const)("offers the menu icons and lock for a %s", async (type) => {
   const onChange = vi.fn<(value: string) => void>();
   const user = userEvent.setup();
   const { rerender } = render(<DefinitionIconField icons={undefined} type={type} name="example" value="" disabled={false} onChange={onChange} />);

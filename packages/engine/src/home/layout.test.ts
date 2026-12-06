@@ -1,7 +1,7 @@
 import { chmod, mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Node, Recipe } from "@pecore/schemas";
+import { Node, Workflow } from "@pecore/schemas";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { seedTemplates, templatesFormat } from "../definitions/seed";
 import { Catalog } from "../store/catalog";
@@ -25,22 +25,22 @@ describe("PECORE_HOME layout", () => {
       await seedTemplates(catalog, shippedTemplates);
       expect(catalog.node("git-commit")).toMatchObject({ kind: "command", script: expect.stringContaining("git commit") });
       expect(catalog.content("git-commit.sh")).toBeNull();
-      expect(catalog.recipe("feature-to-pr")).toMatchObject({ name: "feature-to-pr", start: "spec", nodes: { spec: { reads: [] } } });
+      expect(catalog.workflow("feature-to-pr")).toMatchObject({ name: "feature-to-pr", start: "spec", nodes: { spec: { reads: [] } } });
       const node: Node = Node.parse({ name: "write-code", kind: "human", interface: "decision", description: "Mine", outcomes: ["accept"] });
       catalog.saveNode(node);
       catalog.saveContent("custom.md", "My context");
-      catalog.saveRecipe(Recipe.parse({ name: "old-shipped", description: "Retired" }), true);
-      catalog.saveRecipe(Recipe.parse({ name: "my-recipe", description: "Kept" }));
+      catalog.saveWorkflow(Workflow.parse({ name: "old-shipped", description: "Retired" }), true);
+      catalog.saveWorkflow(Workflow.parse({ name: "my-workflow", description: "Kept" }));
       await seedTemplates(catalog, shippedTemplates);
-      expect(catalog.recipe("old-shipped")).not.toBeNull();
+      expect(catalog.workflow("old-shipped")).not.toBeNull();
 
       db.db.prepare("UPDATE catalog_version SET format = ?").run("old");
       await seedTemplates(catalog, shippedTemplates);
 
       expect(catalog.node("write-code")).toMatchObject(node);
       expect(catalog.content("custom.md")).toBe("My context");
-      expect(catalog.recipe("old-shipped")).toBeNull();
-      expect(catalog.recipe("my-recipe")).toMatchObject({ description: "Kept" });
+      expect(catalog.workflow("old-shipped")).toBeNull();
+      expect(catalog.workflow("my-workflow")).toMatchObject({ description: "Kept" });
       expect(catalog.content("review-spec.md")).toContain("Open relevant attachments");
       expect(catalog.content("write-spec.md")).toContain("ticket content arrives in the job request");
       expect(catalog.content("write-spec.md")).toContain("the spec has no other fields");

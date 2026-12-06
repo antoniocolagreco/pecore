@@ -1,4 +1,4 @@
-import { Node, Recipe } from "@pecore/schemas";
+import { Node, Workflow } from "@pecore/schemas";
 import type { JobView, RiskSnippet } from "@pecore/schemas";
 import { useState } from "react";
 import { useArtifactViewState } from "../components/useArtifactViewState";
@@ -79,7 +79,7 @@ const request = JSON.stringify({
   url: "https://github.com/ada/shop/pull/42",
 }, null, 2);
 
-const recipe = Recipe.parse({
+const workflow = Workflow.parse({
   name: "feature-to-pr",
   description: "Write, test and review a change",
   start: "review-spec",
@@ -117,7 +117,7 @@ const definitions = new Map([
 ]);
 
 const job: JobView = {
-  id: "job-1", projectId: "shop", title: "Fix login timeout", recipe: "feature-to-pr", state: "running",
+  id: "job-1", projectId: "shop", title: "Fix login timeout", workflow: "feature-to-pr", state: "running",
   waitingReason: null, failureReason: null, parentJobId: null, baseBranch: "main", base: null, target: "main",
   branch: "factory/job-1", archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
 };
@@ -170,7 +170,7 @@ export function JobGraphs() {
     <Section title="Job graph and controls" note="The workflow graph with node run states, and the controls that act on a job.">
       <div className={g.wide}>
         <Example caption="Job graph">
-          <JobGraph recipe={recipe} definitions={definitions} runs={[]} selected={null} onSelect={() => undefined} connected icons={undefined} agents={undefined} />
+          <JobGraph workflow={workflow} definitions={definitions} runs={[]} selected={null} onSelect={() => undefined} connected icons={undefined} agents={undefined} />
         </Example>
       </div>
       <Example caption="Job controls">

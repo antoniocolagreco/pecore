@@ -14,7 +14,7 @@ afterEach(() => vi.restoreAllMocks());
 
 async function waitingJob(t: Awaited<ReturnType<typeof apiProject>>): Promise<string> {
   const { ctx, executor } = t.engine.project("demo");
-  const job: string = await t.engine.createJob("demo", { title: "Chat files", request: "Use the job files", recipe: "reviewed" });
+  const job: string = await t.engine.createJob("demo", { title: "Chat files", request: "Use the job files", workflow: "reviewed" });
   await expect.poll(() => executor.job(job).state, { timeout: 10_000 }).toBe("waiting");
   expect(existsSync(workdirOf(ctx.dir, job))).toBe(true);
   return job;

@@ -1,6 +1,6 @@
 # PE/CORE
 
-PE/CORE (Product Engineering Core) is a desktop software factory. It runs recipes with agent, human, command and repository steps. It uses your existing Claude Code, Codex, OpenCode and Pi logins. Agent steps can also read or update tracker issues when granted access.
+PE/CORE (Product Engineering Core) is a desktop software factory. It runs workflows with agent, human, command and repository steps. It uses your existing Claude Code, Codex, OpenCode and Pi logins. Agent steps can also read or update tracker issues when granted access.
 
 Status: in development. The design is in [docs/design.md](docs/design.md) and the UI in [docs/ui-design.md](docs/ui-design.md). Install and first-run instructions come with the first release.
 

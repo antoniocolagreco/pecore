@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { Engine } from "../../src/main";
 import { setTestConfiguration } from "../configuration";
-import { createProjectWithRecipes } from "../project";
+import { createProjectWithWorkflows } from "../project";
 import { shippedTemplates, tempDir } from "../tmp";
 
 const fakeAgent = fileURLToPath(new URL("../../../agents/test/fake-agent/agent.mjs", import.meta.url));
@@ -43,7 +43,7 @@ async function setup() {
     outcomeRules: [{ exitCode: 0, outcome: "done" }],
     timeoutSec: 30,
   }));
-  await writeFile(join(templates, "recipes", "reviewed-agent.json"), JSON.stringify({
+  await writeFile(join(templates, "workflows", "reviewed-agent.json"), JSON.stringify({
     name: "reviewed-agent",
     description: "command write, agent review, human review",
     start: "write",
@@ -97,7 +97,7 @@ async function setup() {
   await setTestConfiguration(home, "profiles", { profiles: [{ id: "p1", account: "fake", model: "m1" }] });
   await setTestConfiguration(home, "tiers", { tiers: { strong: ["p1"], standard: ["p1"] } });
   const engine = await Engine.start({ home, templates, agents: { connectorsDir: connectors, adaptersDir: join(root, "adapters"), adapters: {} }, checkLogins: false });
-  await createProjectWithRecipes(engine, { id: "demo", name: "Demo", repo: null }, ["reviewed-agent"]);
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["reviewed-agent"]);
   return { engine, project: engine.project("demo") };
 }
 

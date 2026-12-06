@@ -18,8 +18,8 @@ import { CardGrid, Stack, Toolbar } from "../ds/layout";
 import { Text } from "../ds/text";
 import { definitionUrl, object, string } from "./NodeEditor";
 import { useNodeAgents } from "../components/useNodeAgents";
-import { NodeCard, nodeKindLabels, nodeWait, recipeNodeKind } from "../ds/node-card";
-import type { RecipeNodeKind } from "../ds/node-card";
+import { NodeCard, nodeKindLabels, nodeWait, workflowNodeKind } from "../ds/node-card";
+import type { WorkflowNodeKind } from "../ds/node-card";
 import { useViewState } from "../components/useViewState";
 
 type CatalogKind = "node" | "workflow";
@@ -52,8 +52,8 @@ const catalogs: Record<CatalogKind, {
   },
   workflow: {
     title: "Workflows",
-    type: "recipe",
-    dir: "templates/recipes",
+    type: "workflow",
+    dir: "templates/workflows",
     newPath: "/workflows/new",
     newLabel: "New Workflow",
     description: "Workflows connect nodes and use their outcomes to decide what a job runs next.",
@@ -80,7 +80,7 @@ function CatalogList({ kind, icons }: { kind: CatalogKind; icons: ReadonlyMap<st
     const definition = object(value);
     const name: string = string(definition.name) || path.slice(dir.length + 1, -5);
     const tags: string[] = Array.isArray(definition.tags) ? definition.tags.map(string) : [];
-    const nodeKind: RecipeNodeKind | undefined = kind === "node" ? recipeNodeKind(definition.kind) : undefined;
+    const nodeKind: WorkflowNodeKind | undefined = kind === "node" ? workflowNodeKind(definition.kind) : undefined;
     const terms: string = [name, definitionTitle(name, definition.title), string(definition.description), kind === "node" ? string(definition.kind) : "", nodeKind && nodeKindLabels[nodeKind], ...tags].join(" ").toLowerCase();
     return query.every((term) => terms.includes(term));
   });
@@ -101,7 +101,7 @@ function CatalogList({ kind, icons }: { kind: CatalogKind; icons: ReadonlyMap<st
           const name: string = string(definition.name) || path.slice(dir.length + 1, -5);
           const title: string = definitionTitle(name, definition.title);
           const description: string = string(definition.description);
-          const nodeKind: RecipeNodeKind | undefined = kind === "node" ? recipeNodeKind(definition.kind) : undefined;
+          const nodeKind: WorkflowNodeKind | undefined = kind === "node" ? workflowNodeKind(definition.kind) : undefined;
           const agentId: string = string(definition.agentId) || defaultAgentId;
           const agent = agents?.find(({ id }) => id === agentId);
           const icon = <DefinitionIcon icons={icons} type={config.type} name={name} selected={string(definition.icon)} size="lg" />;

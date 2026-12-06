@@ -17,7 +17,7 @@ export * from "./job-definitions";
 export * from "./node";
 export * from "./profiles";
 export * from "./project";
-export * from "./recipe";
+export * from "./workflow";
 export * from "./settings";
 export * from "./template-title";
 export * from "./tiers";

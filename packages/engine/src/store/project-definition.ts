@@ -19,7 +19,7 @@ type ProjectRow = {
   uses_templates: number;
   has_variables: number;
   has_credentials: number;
-  has_recipe_knowledge: number;
+  has_workflow_knowledge: number;
 };
 
 export class ProjectDefinition {
@@ -40,38 +40,38 @@ export class ProjectDefinition {
       folder: row.folder, baseBranch: row.base_branch, updateBranches: row.update_branches as Project["updateBranches"], createRepo: row.create_repo, services: row.services,
       pm: row.pm_name === null ? null : { name: row.pm_name, color: row.pm_color, ...(row.pm_agent_id === null ? {} : { agentId: row.pm_agent_id }) },
       tracker: row.tracker_provider === null ? null : { provider: row.tracker_provider, account: row.tracker_account ?? undefined },
-      ...(row.uses_templates ? { recipes: this.db.prepare<[], string>("SELECT name FROM project_recipes ORDER BY position").pluck().all() } : {}),
+      ...(row.uses_templates ? { workflows: this.db.prepare<[], string>("SELECT name FROM project_workflows ORDER BY position").pluck().all() } : {}),
       ...(row.has_variables ? { variables: readParams("project_variables") } : {}),
       ...(credentials ? { credentials } : {}),
-      ...(row.has_recipe_knowledge ? { recipeKnowledge: this.knowledge() } : {}),
+      ...(row.has_workflow_knowledge ? { workflowKnowledge: this.knowledge() } : {}),
     });
   }
 
-  private knowledge(): NonNullable<Project["recipeKnowledge"]> {
-    const recipes: string[] = this.db.prepare<[], string>("SELECT recipe FROM project_knowledge_recipes ORDER BY recipe").pluck().all();
-    const steps: Database.Statement<[string], string> = this.db.prepare<[string], string>("SELECT step FROM project_knowledge_steps WHERE recipe = ? ORDER BY step").pluck();
+  private knowledge(): NonNullable<Project["workflowKnowledge"]> {
+    const workflows: string[] = this.db.prepare<[], string>("SELECT workflow FROM project_knowledge_workflows ORDER BY workflow").pluck().all();
+    const steps: Database.Statement<[string], string> = this.db.prepare<[string], string>("SELECT step FROM project_knowledge_steps WHERE workflow = ? ORDER BY step").pluck();
     const reads: Database.Statement<[string, string], string> = this.db.prepare<[string, string], string>(
-      "SELECT name FROM project_knowledge_reads WHERE recipe = ? AND step = ? ORDER BY position",
+      "SELECT name FROM project_knowledge_reads WHERE workflow = ? AND step = ? ORDER BY position",
     ).pluck();
-    return Object.fromEntries(recipes.map((recipe) => [recipe, Object.fromEntries(steps.all(recipe).map((step) => [step, reads.all(recipe, step)]))]));
+    return Object.fromEntries(workflows.map((workflow) => [workflow, Object.fromEntries(steps.all(workflow).map((step) => [step, reads.all(workflow, step)]))]));
   }
 
   write(input: Project): void {
     const project: Project = Project.parse(input);
     this.db.transaction(() => {
-      this.db.exec(`DELETE FROM project_definition; DELETE FROM project_recipes; DELETE FROM project_variables;
-        DELETE FROM project_credentials; DELETE FROM project_knowledge_recipes`);
+      this.db.exec(`DELETE FROM project_definition; DELETE FROM project_workflows; DELETE FROM project_variables;
+        DELETE FROM project_credentials; DELETE FROM project_knowledge_workflows`);
       this.db.prepare(`INSERT INTO project_definition
         (id, name, repo_url, repo_account, folder, base_branch, update_branches, create_repo, services, pm_name, pm_color, pm_agent_id, tracker_provider, tracker_account,
-          uses_templates, has_variables, has_credentials, has_recipe_knowledge)
+          uses_templates, has_variables, has_credentials, has_workflow_knowledge)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         project.id, project.name, project.repo?.url ?? null, project.repo?.account ?? null, project.folder, project.baseBranch, project.updateBranches,
         project.createRepo, project.services, project.pm?.name ?? null, project.pm?.color ?? null, project.pm?.agentId ?? null,
-        project.tracker?.provider ?? null, project.tracker?.account ?? null, Number(project.recipes !== undefined), Number(project.variables !== undefined),
-        Number(project.credentials !== undefined), Number(project.recipeKnowledge !== undefined),
+        project.tracker?.provider ?? null, project.tracker?.account ?? null, Number(project.workflows !== undefined), Number(project.variables !== undefined),
+        Number(project.credentials !== undefined), Number(project.workflowKnowledge !== undefined),
       );
-      const recipe: Database.Statement<[number, string]> = this.db.prepare("INSERT INTO project_recipes (position, name) VALUES (?, ?)");
-      for (const [position, name] of (project.recipes ?? []).entries()) recipe.run(position, name);
+      const workflow: Database.Statement<[number, string]> = this.db.prepare("INSERT INTO project_workflows (position, name) VALUES (?, ?)");
+      for (const [position, name] of (project.workflows ?? []).entries()) workflow.run(position, name);
       const params = (table: "project_variables", data: Record<string, unknown>): void => {
         const insert: Database.Statement<[string, string]> = this.db.prepare(`INSERT INTO ${table} (name, value) VALUES (?, ?)`);
         for (const [name, value] of Object.entries(data)) if (value !== undefined) insert.run(name, JSON.stringify(value));
@@ -79,17 +79,17 @@ export class ProjectDefinition {
       params("project_variables", project.variables ?? {});
       const credential: Database.Statement<[string, string]> = this.db.prepare("INSERT INTO project_credentials (name, account) VALUES (?, ?)");
       for (const [name, account] of Object.entries(project.credentials ?? {})) credential.run(name, account);
-      this.writeKnowledge(project.recipeKnowledge ?? {});
+      this.writeKnowledge(project.workflowKnowledge ?? {});
     })();
   }
 
-  private writeKnowledge(knowledge: NonNullable<Project["recipeKnowledge"]>): void {
-    const recipe: Database.Statement<[string]> = this.db.prepare("INSERT INTO project_knowledge_recipes (recipe) VALUES (?)");
-    const step: Database.Statement<[string, string]> = this.db.prepare("INSERT INTO project_knowledge_steps (recipe, step) VALUES (?, ?)");
+  private writeKnowledge(knowledge: NonNullable<Project["workflowKnowledge"]>): void {
+    const workflow: Database.Statement<[string]> = this.db.prepare("INSERT INTO project_knowledge_workflows (workflow) VALUES (?)");
+    const step: Database.Statement<[string, string]> = this.db.prepare("INSERT INTO project_knowledge_steps (workflow, step) VALUES (?, ?)");
     const read: Database.Statement<[string, string, number, string]> =
-      this.db.prepare("INSERT INTO project_knowledge_reads (recipe, step, position, name) VALUES (?, ?, ?, ?)");
+      this.db.prepare("INSERT INTO project_knowledge_reads (workflow, step, position, name) VALUES (?, ?, ?, ?)");
     for (const [name, steps] of Object.entries(knowledge)) {
-      recipe.run(name);
+      workflow.run(name);
       for (const [id, reads] of Object.entries(steps)) {
         step.run(name, id);
         for (const [position, file] of reads.entries()) read.run(name, id, position, file);

@@ -9,7 +9,7 @@ import { artifactKey, ArtifactLoader, diffFiles, latestCodeReview, readArtifact,
 import { projectChatQuestionLink } from "../components/chatLinks";
 import { PullRequestLink } from "../ds/artifacts";
 import { isFinal, JobControls } from "../components/JobControls";
-import { useRecipe } from "../components/useRecipe";
+import { useWorkflow } from "../components/useWorkflow";
 import { useDefinitionIcons } from "../components/useDefinitionIcons";
 import { useNodeAgents } from "../components/useNodeAgents";
 import { JobGraph, latestRuns } from "../ds/job-graph";
@@ -32,10 +32,10 @@ type Tab = "graph" | "history" | "request";
 type HistoryEntry = { run: NodeRunView; attempt: AttemptView | null; index: number };
 const historyPageSize: number = 40;
 
-function deliveredBranch(runs: NodeRunView[], snapshot: ReturnType<typeof useRecipe>["data"]): boolean {
+function deliveredBranch(runs: NodeRunView[], snapshot: ReturnType<typeof useWorkflow>["data"]): boolean {
   return runs.some(({ node, outcome }) => {
     if (outcome !== "success") return false;
-    return snapshot?.recipe.nodes[node]?.use === "delivery";
+    return snapshot?.workflow.nodes[node]?.use === "delivery";
   });
 }
 
@@ -54,7 +54,7 @@ function reasonText(reason: WhyReason): string {
   return reason.until === null ? reason.text : `${reason.text}${reason.reason === "node_wait" ? "" : " until"} ${time(reason.until)}`;
 }
 
-function Result({ detail, definitions }: { detail: JobDetail; definitions: ReturnType<typeof useRecipe>["data"] }) {
+function Result({ detail, definitions }: { detail: JobDetail; definitions: ReturnType<typeof useWorkflow>["data"] }) {
   const connected: boolean = useConnected();
   const [patchOpen, setPatchOpen] = useViewState("job.result.diff", false);
   const [fileLimit, setFileLimit] = useViewState("job.result.fileLimit", 40);
@@ -69,7 +69,7 @@ function Result({ detail, definitions }: { detail: JobDetail; definitions: Retur
   const outcome: string | null = job.failureReason ? reasonLabel(job.failureReason)
     : job.state === "stopped" ? null : last?.outcome ?? (last?.failureReason ? reasonLabel(last.failureReason) : null);
   const checks: NodeRunView[] = [...latestRuns(nodeRuns).values()].filter((run) => {
-    const use: string | undefined = definitions?.recipe.nodes[run.node]?.use;
+    const use: string | undefined = definitions?.workflow.nodes[run.node]?.use;
     const node = use ? definitions?.definitions.get(use) : undefined;
     return node?.kind === "command" && node.outcomes.some((outcome) => outcome === "success");
   });
@@ -143,7 +143,7 @@ function History({ detail, selected, onSelect }: { detail: JobDetail; selected: 
 }
 
 function GraphContent({ snapshot, runs, selection, onSelect }: {
-  snapshot: NonNullable<ReturnType<typeof useRecipe>["data"]>;
+  snapshot: NonNullable<ReturnType<typeof useWorkflow>["data"]>;
   runs: NodeRunView[];
   selection: string | null;
   onSelect(id: string): void;
@@ -151,12 +151,12 @@ function GraphContent({ snapshot, runs, selection, onSelect }: {
   const connected: boolean = useConnected();
   const icons = useDefinitionIcons();
   const agents = useNodeAgents();
-  return <JobGraph recipe={snapshot.recipe} definitions={snapshot.definitions} runs={runs} selected={selection} onSelect={onSelect}
+  return <JobGraph workflow={snapshot.workflow} definitions={snapshot.definitions} runs={runs} selected={selection} onSelect={onSelect}
     connected={connected} icons={icons.data} agents={agents} />;
 }
 
 function Graph({ snapshot, error, runs, selection, onSelect }: {
-  snapshot: ReturnType<typeof useRecipe>["data"];
+  snapshot: ReturnType<typeof useWorkflow>["data"];
   error: Error | null;
   runs: NodeRunView[];
   selection: string | null;
@@ -187,9 +187,9 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
   }, [job.base]);
   const baseChanged: boolean = (firstBase.current !== null && job.base !== null && job.base !== firstBase.current) || job.target !== firstTarget.current ||
     (job.parentJobId === null && job.target !== job.baseBranch);
-  const recipe = useRecipe(job);
+  const workflow = useWorkflow(job);
   const delivery = useDelivery(artifacts);
-  const branchDelivered: boolean = deliveredBranch(nodeRuns, recipe.data) && !delivery.data;
+  const branchDelivered: boolean = deliveredBranch(nodeRuns, workflow.data) && !delivery.data;
   const canCheck: boolean = job.mergedAt === null && Boolean(delivery.data || branchDelivered);
   const merge = useAction(async (manual: boolean) => {
     setMergeStatus(null);
@@ -203,9 +203,9 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
     void merge.run(false);
   }, [connected, canCheck]);
   const selected: NodeRunView | undefined = selection ? nodeRuns.find((run) => run.id === selection) : undefined;
-  const selectedNodeName: string | undefined = selected ? recipe.data?.recipe.nodes[selected.node]?.use : undefined;
+  const selectedNodeName: string | undefined = selected ? workflow.data?.workflow.nodes[selected.node]?.use : undefined;
   const info = jobState(job);
-  const graph = <Graph snapshot={recipe.data} error={recipe.error} runs={nodeRuns} selection={selection} onSelect={setSelection} />;
+  const graph = <Graph snapshot={workflow.data} error={workflow.error} runs={nodeRuns} selection={selection} onSelect={setSelection} />;
   useToastMessage(mergeStatus ? { id: `job-merge:${job.id}`, title: "Merge check", description: mergeStatus, tone: "accent" } : null);
   useToastMessage(merge.error ? {
     id: `job-merge-error:${job.id}`, title: "Could not check the merge",
@@ -239,9 +239,9 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
       </Inline>
       <ErrorText error={error} />
       <ErrorText error={whyError} />
-      {isFinal(job) && <Result detail={detail} definitions={recipe.data} />}
+      {isFinal(job) && <Result detail={detail} definitions={workflow.data} />}
       <Split aside={selected && <NodeRunDetail key={selected.id} detail={detail} run={selected} nodeName={selectedNodeName ?? selected.node}
-          icon={selectedNodeName ? recipe.data?.definitions.get(selectedNodeName)?.icon : undefined} onSelect={setSelection} />}>
+          icon={selectedNodeName ? workflow.data?.definitions.get(selectedNodeName)?.icon : undefined} onSelect={setSelection} />}>
         <Card padded>
           <Tabs
             value={tab}

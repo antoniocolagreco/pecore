@@ -5,7 +5,7 @@ const form: ChatForm = ChatForm.parse({
   title: "New project",
   questions: [
     { id: "how", prompt: "How do you want to start?", kind: "single", options: [{ label: "From a repository", recommended: true }, { label: "Clone only" }] },
-    { id: "extras", prompt: "What should Mara set up?", kind: "multiple", options: [{ label: "Recipes" }, { label: "Knowledge" }] },
+    { id: "extras", prompt: "What should Mara set up?", kind: "multiple", options: [{ label: "Workflows" }, { label: "Knowledge" }] },
     { id: "url", prompt: "Repository URL", kind: "text", placeholder: "https://…" },
   ],
 });
@@ -22,7 +22,7 @@ describe("chat forms", () => {
   it("accept one answer per single question, at least one per multiple question, and text for text questions", () => {
     expect(chatFormProblem(form, {
       how: { choices: ["From a repository"], text: "" },
-      extras: { choices: ["Recipes"], text: "Tickets" },
+      extras: { choices: ["Workflows"], text: "Tickets" },
       url: { choices: [], text: "https://example.com/shop.git" },
     })).toBeNull();
     expect(chatFormProblem(form, {
