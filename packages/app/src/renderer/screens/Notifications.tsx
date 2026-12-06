@@ -43,14 +43,14 @@ function NotificationRow({ notification, to, current, connected, reload }: { not
 export function Notifications() {
   const { id } = useParams();
   const connected: boolean = useConnected();
-  const queue = useData(() => call("listQueue", { query: { state: "open" } }), [], (m) => m.type === "queue.updated");
+  const queue = useData(() => call("listQueue", { query: {} }), [], (m) => m.type === "queue.updated");
   const questions = useData(() => call("listQuestions"), [], (m) => m.type === "queue.updated" || m.type === "questions.changed");
   const notifications = useData(() => call("listNotifications"), [], (m) => m.type === "notify");
   const projects = useData(() => call("listProjects"), [], (m) => m.type === "project.updated" || m.type === "definition.changed");
   const jobs = useData(() => call("listJobs", { query: {} }), [], (m) => m.type === "job.updated" || m.type === "project.updated");
   const names: Map<string, string> = new Map(projects.data?.map((entry) => [entry.id, entry.project?.name ?? entry.id]));
   const titles: Map<string, string> = new Map(jobs.data?.map((job) => [job.id, job.title]));
-  const items: QueueItemView[] = (queue.data ?? []).filter((item) => item.kind !== "agent-question");
+  const items: QueueItemView[] = (queue.data ?? []).filter((item) => item.state === "open" && item.kind !== "agent-question");
   const decisions = [
     ...items.map((item) => ({ kind: "item" as const, createdAt: item.createdAt, id: item.id, item })),
     ...(questions.data ?? []).map((question) => ({ kind: "question" as const, createdAt: question.createdAt, id: question.id, question })),
@@ -77,7 +77,7 @@ export function Notifications() {
           </EmptyState>
         </Card>
       ) : (
-        <Split list aside={id && <Card padded><ConfirmItem itemId={id} onDone={queue.reload} /></Card>}>
+        <Split list aside={id && <Card padded><ConfirmItem itemId={id} queue={queue} onDone={queue.reload} /></Card>}>
           <Card padded={false}>
             <NavList label="Notifications">
               {loading && [0, 1, 2].map((i) => <NavItem key={i} link={null} title={<Skeleton width="50%" />} detail={<Skeleton width="80%" height={10} />} />)}

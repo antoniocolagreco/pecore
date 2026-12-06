@@ -6,7 +6,7 @@ import writeCode from "../../../resources/templates/nodes/write-code.json";
 import codeReview from "../../../resources/templates/nodes/code-review.json";
 import reviewSpec from "../../../resources/templates/nodes/review-spec.json";
 import vitest from "../../../resources/templates/nodes/vitest.json";
-import { ArtifactView } from "../ds/artifacts";
+import { ArtifactLoading, ArtifactView } from "../ds/artifacts";
 import { CommandEmpty, CommandInput, CommandResults, CommandRow, CommandSurface } from "../ds/command";
 import { CodeSnapshot } from "../ds/code-snapshot";
 import { TextTable } from "../ds/data";
@@ -160,6 +160,9 @@ export function Artifacts() {
       </Example>
       <Example caption="Pull request artifact">
         <ArtifactView artifact={{ type: "pull_request" }} content={request} state={state} />
+      </Example>
+      <Example caption="Artifact while it loads">
+        <ArtifactLoading />
       </Example>
     </Section>
   );

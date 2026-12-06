@@ -6,10 +6,10 @@ import remarkGfm from "remark-gfm";
 import { Button } from "./button";
 import { CodeBlock, TextTable } from "./data";
 import { DiffView } from "./diff";
-import { Badge, EmptyState, Notice } from "./feedback";
+import { Badge, EmptyState, Notice, Skeleton } from "./feedback";
 import { FieldGroup } from "./field";
 import { Inline, Stack } from "./layout";
-import { BulletList, Text } from "./text";
+import { BulletList, Text, VisuallyHidden } from "./text";
 
 export { diffFiles } from "./diff";
 
@@ -173,7 +173,19 @@ export function ArtifactView({
 }
 
 export function ArtifactLoading() {
-  return <EmptyState title="Loading artifact…" />;
+  return (
+    <Stack>
+      <VisuallyHidden role="status">Loading artifact…</VisuallyHidden>
+      <div aria-hidden="true">
+        <Stack gap="item">
+          <Skeleton width="64%" height={12} />
+          <Skeleton width="94%" height={12} />
+          <Skeleton width="88%" height={12} />
+          <Skeleton width="71%" height={12} />
+        </Stack>
+      </div>
+    </Stack>
+  );
 }
 
 export function PullRequestLink({ url, linked = true }: { url: string; linked?: boolean }) {

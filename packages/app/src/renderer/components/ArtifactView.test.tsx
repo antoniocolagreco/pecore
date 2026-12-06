@@ -1,7 +1,8 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import type { Artifact } from "@pecore/schemas";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ArtifactLoader } from "./ArtifactView";
 import { ViewHistoryProvider } from "./ViewHistoryProvider";
@@ -29,6 +30,27 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+function ArtifactWrapper({ children }: { children: ReactNode }) {
+  return <MemoryRouter><ViewHistoryProvider>{children}</ViewHistoryProvider></MemoryRouter>;
+}
+
+it("removes the previous artifact and shows a skeleton while the next one loads", async () => {
+  const next: Artifact = { ...artifact, name: "styles", sha256: "b".repeat(64) };
+  const nextContent: string = "diff --git a/styles.css b/styles.css\n--- a/styles.css\n+++ b/styles.css\n@@ -0,0 +1 @@\n+body { margin: 0; }\n";
+  let resolveNext: ((value: unknown) => void) | undefined;
+  api.call.mockImplementation((_route: string, input: { params: { name: string } }) => input.params.name === artifact.name
+    ? Promise.resolve({ artifact, content })
+    : new Promise((resolve) => { resolveNext = resolve; }));
+  const view = render(<ArtifactLoader artifact={artifact} />, { wrapper: ArtifactWrapper });
+  expect(await screen.findByRole("button", { name: /index.ts/ })).toBeTruthy();
+  view.rerender(<ArtifactLoader artifact={next} />);
+  expect(screen.queryByRole("button", { name: /index.ts/ })).toBeNull();
+  expect(await screen.findByText("Loading artifact…")).toBeTruthy();
+  await act(async () => resolveNext?.({ artifact: next, content: nextContent }));
+  expect(await screen.findByRole("button", { name: /styles.css/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /index.ts/ })).toBeNull();
+});
 
 it("restores collapsed files from the artifact container after navigating back", async () => {
   const router = createMemoryRouter([

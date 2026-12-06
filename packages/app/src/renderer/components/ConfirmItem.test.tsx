@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import type { Artifact, QueueItemView } from "@pecore/schemas";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Data } from "../api/hooks";
 import { ConfirmItem } from "./ConfirmItem";
 import { ViewHistoryProvider } from "./ViewHistoryProvider";
 
@@ -36,10 +37,17 @@ function item(id: string, title: string): QueueItemView {
   };
 }
 
+function queueOf(items: QueueItemView[]): Data<QueueItemView[]> {
+  return { data: items, error: null, loading: false, reload: async () => undefined };
+}
+
+function pendingQueue(): Data<QueueItemView[]> {
+  return { data: undefined, error: null, loading: true, reload: async () => undefined };
+}
+
 beforeEach(() => {
   api.call.mockReset();
   api.call.mockImplementation(async (route: string) => {
-    if (route === "listQueue") return [item("a", "Approve item A"), item("b", "Approve item B")];
     if (route === "answerQueue") return {};
     throw new Error(`Unexpected route ${route}`);
   });
@@ -78,13 +86,12 @@ it("sends the code-review summary and inline comments with the answer", async ()
   const { item: review, diff } = reviewItem();
   const patch: string = "diff --git a/app.ts b/app.ts\n--- a/app.ts\n+++ b/app.ts\n@@ -0,0 +1 @@\n+export const app = 1;\n";
   api.call.mockImplementation(async (route: string, request?: { params?: { job?: string; run?: string; name?: string } }) => {
-    if (route === "listQueue") return [review];
     if (route === "getArtifact") return { artifact: diff, content: patch };
     if (route === "answerQueue") return {};
     throw new Error(`Unexpected route ${route} ${JSON.stringify(request)}`);
   });
   const user = userEvent.setup();
-  render(<MemoryRouter><ConfirmItem itemId="review" /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  render(<MemoryRouter><ConfirmItem itemId="review" queue={queueOf([review])} /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   expect(await screen.findByText("Review the change")).toBeTruthy();
   expect(screen.getByText("Optional: the review summary")).toBeTruthy();
   await user.click(await screen.findByRole("button", { name: "Comment on line 1" }));
@@ -108,15 +115,45 @@ it("sends the code-review summary and inline comments with the answer", async ()
 
 it("starts item B open with empty comments and note after answering item A", async () => {
   const user = userEvent.setup();
-  const { rerender } = render(<MemoryRouter><ConfirmItem itemId="a" /></MemoryRouter>);
+  const queue = queueOf([item("a", "Approve item A"), item("b", "Approve item B")]);
+  const { rerender } = render(<MemoryRouter><ConfirmItem itemId="a" queue={queue} /></MemoryRouter>);
   expect(await screen.findByText("Approve item A", { selector: "div" })).toBeTruthy();
   await user.type(screen.getByRole("textbox", { name: "Note" }), "Keep the old header");
   await user.click(screen.getByRole("button", { name: "Approve" }));
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("answerQueue", expect.objectContaining({ params: { id: "a" } })));
-  rerender(<MemoryRouter><ConfirmItem itemId="b" /></MemoryRouter>);
+  rerender(<MemoryRouter><ConfirmItem itemId="b" queue={queue} /></MemoryRouter>);
   expect(await screen.findByText("Approve item B", { selector: "div" })).toBeTruthy();
   expect(screen.queryByText(/Item resolved/)).toBeNull();
+  expect(screen.queryByText("Approve item A", { selector: "div" })).toBeNull();
   expect((screen.getByRole("textbox", { name: "Note" }) as HTMLTextAreaElement).value).toBe("");
   expect(screen.queryByRole("list", { name: "Comments" })).toBeNull();
   expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
+});
+
+it("shows a detail skeleton while the selected item loads", async () => {
+  const { rerender } = render(<MemoryRouter><ConfirmItem itemId="a" queue={pendingQueue()} /></MemoryRouter>);
+  expect(await screen.findByText("Loading item…")).toBeTruthy();
+  rerender(<MemoryRouter><ConfirmItem itemId="a" queue={queueOf([item("a", "Approve item A")])} /></MemoryRouter>);
+  expect(await screen.findByText("Approve item A", { selector: "div" })).toBeTruthy();
+  expect(screen.queryByText("Loading item…")).toBeNull();
+});
+
+it("replaces the previous item with a skeleton while the next one loads", async () => {
+  const first = item("a", "Approve item A");
+  const { rerender } = render(<MemoryRouter><ConfirmItem itemId="a" queue={queueOf([first])} /></MemoryRouter>);
+  expect(screen.getByText("Approve item A", { selector: "div" })).toBeTruthy();
+  rerender(<MemoryRouter><ConfirmItem itemId="b" queue={{ data: [first], error: null, loading: true, reload: async () => undefined }} /></MemoryRouter>);
+  expect(screen.queryByText("Approve item A", { selector: "div" })).toBeNull();
+  expect(await screen.findByText("Loading item…")).toBeTruthy();
+});
+
+it("shows the empty and error states only after the request finishes", () => {
+  const { rerender } = render(<MemoryRouter><ConfirmItem itemId="missing" queue={queueOf([])} /></MemoryRouter>);
+  expect(screen.getByText("Item not found")).toBeTruthy();
+  expect(screen.queryByText("Loading item…")).toBeNull();
+
+  rerender(<MemoryRouter><ConfirmItem itemId="a" queue={{ data: undefined, error: new Error("Queue unavailable"), loading: false, reload: async () => undefined }} /></MemoryRouter>);
+  expect(screen.getByText("Queue unavailable")).toBeTruthy();
+  expect(screen.queryByText("Item not found")).toBeNull();
+  expect(screen.queryByText("Loading item…")).toBeNull();
 });

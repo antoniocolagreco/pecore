@@ -5,7 +5,7 @@ import type { ModelChoice } from "../ds/agent-fields";
 import { AccountLoginOutput } from "../ds/harness-login";
 import { PullRequestLink } from "../ds/artifacts";
 import { Button } from "../ds/button";
-import { ConfirmItemDetail } from "../ds/confirm-item";
+import { ConfirmItemDetail, ConfirmItemLoading } from "../ds/confirm-item";
 import { Item, ItemList } from "../ds/data";
 import { Editor, EditorCanvasPanel, EditorInspector, EditorSurface, EditorWorkspace } from "../ds/editor";
 import { Badge, Card, EmptyState } from "../ds/feedback";
@@ -243,6 +243,11 @@ export function Domain() {
             line={null} comments={[]} inline="" note="" noteDescription="Optional: the review summary" acceptsNote busy={false} error={null}
             onComment={noop} onCloseComment={noop} onInlineChange={noop} onAddComment={noop} onRemoveComment={noop} onNoteChange={noop} onAnswer={noop}
             renderArtifact={() => <Text tone="muted">Diff preview</Text>} />
+        </Example>
+      </div>
+      <div className={g.wide}>
+        <Example caption="Confirmation item while it loads">
+          <ConfirmItemLoading />
         </Example>
       </div>
       <div className={g.wide}>
