@@ -19,6 +19,7 @@ const review: QueueItemView = {
   id: "review-1", projectId: "demo", jobId: "job-1", kind: "human-node", subject: { interface: "decision" }, subjectHash: "review",
   choices: ["approved", "rejected"], state: "open", choice: null, note: null, createdAt: 1000, resolvedAt: null,
 };
+const resolved: QueueItemView = { ...review, id: "resolved-1", subjectHash: "resolved", state: "resolved", choice: "approved" };
 const asked: PendingQuestionView = { id: "action-1", projectId: "demo", jobId: null, kind: "pm-question", text: "Which database?", createdAt: 2000 };
 const escalated: PendingQuestionView = { id: "question-1", projectId: "demo", jobId: "job-1", kind: "agent-question", text: "Which cache?", createdAt: 3000 };
 
@@ -100,3 +101,29 @@ it("switches selections without showing the previous item in the panel", async (
   expect(screen.queryByText("Loading item…")).toBeNull();
 });
 
+it("keeps resolved items out of the notification list", async () => {
+  const fallback = api.call.getMockImplementation();
+  if (!fallback) throw new Error("The queue mock is missing.");
+  api.call.mockImplementation((route: string, input?: unknown) => route === "listQueue" ? Promise.resolve([review, resolved]) : fallback(route, input));
+  render(<MemoryRouter initialEntries={["/notifications"]}>
+    <Routes><Route path="/notifications/:id?" element={<Notifications />} /></Routes>
+  </MemoryRouter>, { wrapper: ViewHistoryProvider });
+
+  expect(await screen.findByText("Human step")).toBeTruthy();
+  expect(document.querySelector('a[href="/notifications/resolved-1"]')).toBeNull();
+});
+
+it("loads a resolved item by id when its link is opened", async () => {
+  const fallback = api.call.getMockImplementation();
+  if (!fallback) throw new Error("The queue mock is missing.");
+  api.call.mockImplementation((route: string, input?: { query?: { id?: string } }) => route === "listQueue"
+    ? Promise.resolve(input?.query?.id === resolved.id ? [resolved] : [review])
+    : fallback(route, input));
+  render(<MemoryRouter initialEntries={["/notifications/resolved-1"]}>
+    <Routes><Route path="/notifications/:id?" element={<Notifications />} /></Routes>
+  </MemoryRouter>, { wrapper: ViewHistoryProvider });
+
+  expect(await screen.findByText("Item resolved (approved).")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  expect(api.call).toHaveBeenCalledWith("listQueue", { query: { id: "resolved-1" } });
+});

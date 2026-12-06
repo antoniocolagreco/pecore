@@ -52,6 +52,19 @@ it("reloads once after a reconnect and keeps the current value meanwhile", async
   hook.unmount();
 });
 
+it("clears a previous error when a new load starts", async () => {
+  const load = vi.fn(async (key: string) => {
+    if (key === "a") throw new Error("Old error");
+    return new Promise<string>(() => undefined);
+  });
+  const hook = renderHook(({ key }: { key: string }) => useData(() => load(key), [key]), { initialProps: { key: "a" } });
+  await waitFor(() => expect(hook.result.current.error?.message).toBe("Old error"));
+  hook.rerender({ key: "b" });
+  await waitFor(() => expect(hook.result.current.loading).toBe(true));
+  expect(hook.result.current.error).toBeNull();
+  hook.unmount();
+});
+
 it("resolves reload after the value arrives", async () => {
   const load = vi.fn(async () => "value");
   const hook = renderHook(() => useData(load, []));

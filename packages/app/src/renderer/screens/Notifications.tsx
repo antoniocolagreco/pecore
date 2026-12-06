@@ -43,7 +43,7 @@ function NotificationRow({ notification, to, current, connected, reload }: { not
 export function Notifications() {
   const { id } = useParams();
   const connected: boolean = useConnected();
-  const queue = useData(() => call("listQueue", { query: {} }), [], (m) => m.type === "queue.updated");
+  const queue = useData(() => call("listQueue", { query: { state: "open" } }), [], (m) => m.type === "queue.updated");
   const questions = useData(() => call("listQuestions"), [], (m) => m.type === "queue.updated" || m.type === "questions.changed");
   const notifications = useData(() => call("listNotifications"), [], (m) => m.type === "notify");
   const projects = useData(() => call("listProjects"), [], (m) => m.type === "project.updated" || m.type === "definition.changed");

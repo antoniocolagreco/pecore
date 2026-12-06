@@ -1,5 +1,6 @@
 import { CodeReviewArtifact, PullRequestArtifact } from "@pecore/schemas";
 import type { Artifact, RiskSnippet } from "@pecore/schemas";
+import { useRef } from "react";
 import { call } from "../api/client";
 import { useData } from "../api/hooks";
 import { useConnected } from "../api/live";
@@ -62,16 +63,22 @@ export function ArtifactLoader({ artifact, review, onComment, scope = "" }: { ar
   }, [artifact.type, review && artifactKey(review), review?.sha256]);
   const current = file.data && artifactKey(file.data.artifact) === key ? file.data : undefined;
   const changed = current && current.sha256 !== artifact.sha256;
-  const showLoading = useDelayedLoading(file.loading && !file.error && !current);
+  const lastKey = useRef<string>(key);
+  const keyChanged = lastKey.current !== key;
+  lastKey.current = key;
+  const pending = keyChanged || file.loading;
+  const showLoading = useDelayedLoading(pending && !current);
+  const error = pending ? null : file.error;
+  const riskError = pending || risk.loading ? null : risk.error;
   return (
     <ArtifactStack>
-      <ErrorText error={file.error ?? risk.error} />
+      <ErrorText error={error ?? riskError} />
       {changed ? <ArtifactChanged /> : null}
       {current
         ? <ArtifactView key={artifact.sha256} view={view}
             artifact={artifact} content={current.content} risk={risk.data} linked={connected} onComment={onComment}
             state={state} />
-        : showLoading && file.loading && <ArtifactLoading />}
+        : showLoading && pending && <ArtifactLoading />}
     </ArtifactStack>
   );
 }

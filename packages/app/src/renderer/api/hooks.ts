@@ -26,7 +26,7 @@ export function useData<T>(load: () => Promise<T>, deps: unknown[], refreshOn?: 
   // one reloads only after a reconnect, so a mount does not issue the request twice.
   const started = useRef(false);
   useEffect(() => {
-    setState((s) => ({ ...s, loading: true }));
+    setState((s) => ({ ...s, loading: true, error: null }));
     reloadRef.current();
   }, [reload]);
   useEffect(() => {
@@ -35,7 +35,7 @@ export function useData<T>(load: () => Promise<T>, deps: unknown[], refreshOn?: 
       return;
     }
     if (!connected) return;
-    setState((s) => ({ ...s, loading: true }));
+    setState((s) => ({ ...s, loading: true, error: null }));
     reloadRef.current();
   }, [connected]);
   useEffect(() => {

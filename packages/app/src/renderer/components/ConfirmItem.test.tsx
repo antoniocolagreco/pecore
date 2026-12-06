@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import type { Artifact, QueueItemView } from "@pecore/schemas";
@@ -140,6 +140,9 @@ it("shows a detail skeleton while the selected item loads", async () => {
 
 it("replaces the previous item with a skeleton while the next one loads", async () => {
   const first = item("a", "Approve item A");
+  api.call.mockImplementation((route: string) => route === "listQueue"
+    ? new Promise(() => undefined)
+    : Promise.reject(new Error(`Unexpected route ${route}`)));
   const { rerender } = render(<MemoryRouter><ConfirmItem itemId="a" queue={queueOf([first])} /></MemoryRouter>);
   expect(screen.getByText("Approve item A", { selector: "div" })).toBeTruthy();
   rerender(<MemoryRouter><ConfirmItem itemId="b" queue={{ data: [first], error: null, loading: true, reload: async () => undefined }} /></MemoryRouter>);
@@ -147,11 +150,62 @@ it("replaces the previous item with a skeleton while the next one loads", async 
   expect(await screen.findByText("Loading item…")).toBeTruthy();
 });
 
-it("shows the empty and error states only after the request finishes", () => {
+it("loads a resolved item by id when the open list does not contain it", async () => {
+  const resolved: QueueItemView = { ...item("resolved", "Resolved item"), state: "resolved", choice: "approved" };
+  api.call.mockImplementation(async (route: string, input?: { query?: { id?: string } }) => {
+    if (route === "listQueue" && input?.query?.id === "resolved") return [resolved];
+    throw new Error(`Unexpected route ${route}`);
+  });
+  render(<MemoryRouter><ConfirmItem itemId="resolved" queue={queueOf([])} /></MemoryRouter>);
+  expect(await screen.findByText("Item resolved (approved).")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  expect(api.call).toHaveBeenCalledWith("listQueue", { query: { id: "resolved" } });
+});
+
+it("keeps the answered item visible while the open list drops it", async () => {
+  const user = userEvent.setup();
+  const first = item("a", "Approve item A");
+  const queue = queueOf([first]);
+  api.call.mockImplementation((route: string) => {
+    if (route === "answerQueue") return Promise.resolve({});
+    if (route === "listQueue") return new Promise(() => undefined);
+    return Promise.reject(new Error(`Unexpected route ${route}`));
+  });
+  const { rerender } = render(<MemoryRouter><ConfirmItem itemId="a" queue={queue} /></MemoryRouter>);
+  await user.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByText("Item resolved (approved).")).toBeTruthy();
+  rerender(<MemoryRouter><ConfirmItem itemId="a" queue={{ ...queue, data: [] }} /></MemoryRouter>);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+  expect(screen.getByText("Item resolved (approved).")).toBeTruthy();
+  expect(screen.queryByText("Loading item…")).toBeNull();
+});
+
+it("keeps the selected item visible during a background refresh", async () => {
+  const first = item("a", "Approve item A");
+  const queue = queueOf([first]);
+  const { rerender } = render(<MemoryRouter><ConfirmItem itemId="a" queue={queue} /></MemoryRouter>);
+  expect(screen.getByText("Approve item A", { selector: "div" })).toBeTruthy();
+  rerender(<MemoryRouter><ConfirmItem itemId="a" queue={{ ...queue, loading: true }} /></MemoryRouter>);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+  expect(screen.getByText("Approve item A", { selector: "div" })).toBeTruthy();
+  expect(screen.queryByText("Loading item…")).toBeNull();
+});
+
+it("shows the empty and error states only after the request finishes", async () => {
+  let resolveLookup: ((value: QueueItemView[]) => void) | undefined;
+  api.call.mockImplementation((route: string) => route === "listQueue"
+    ? new Promise((resolve) => { resolveLookup = resolve; })
+    : Promise.reject(new Error(`Unexpected route ${route}`)));
   const { rerender } = render(<MemoryRouter><ConfirmItem itemId="missing" queue={queueOf([])} /></MemoryRouter>);
-  expect(screen.getByText("Item not found")).toBeTruthy();
+  expect(screen.queryByText("Item not found")).toBeNull();
+  expect(await screen.findByText("Loading item…")).toBeTruthy();
+  await act(async () => resolveLookup?.([]));
+  expect(await screen.findByText("Item not found")).toBeTruthy();
   expect(screen.queryByText("Loading item…")).toBeNull();
 
+  rerender(<MemoryRouter><ConfirmItem itemId="a" queue={{ data: undefined, error: new Error("Queue unavailable"), loading: true, reload: async () => undefined }} /></MemoryRouter>);
+  expect(screen.queryByText("Queue unavailable")).toBeNull();
+  expect(await screen.findByText("Loading item…")).toBeTruthy();
   rerender(<MemoryRouter><ConfirmItem itemId="a" queue={{ data: undefined, error: new Error("Queue unavailable"), loading: false, reload: async () => undefined }} /></MemoryRouter>);
   expect(screen.getByText("Queue unavailable")).toBeTruthy();
   expect(screen.queryByText("Item not found")).toBeNull();

@@ -40,6 +40,11 @@ export function queueHandlers(engine: Engine) {
       const out: QueueItemView[] = [];
       for (const [projectId, { ctx }] of engine.projects) {
         if (query.project !== undefined && query.project !== projectId) continue;
+        if (query.id !== undefined) {
+          const row = ctx.db.db.prepare("SELECT * FROM human_queue WHERE id = ?").get(query.id) as QueueDbRow | undefined;
+          if (row) out.push(itemView(projectId, row));
+          continue;
+        }
         const rows = (query.state === undefined ? ctx.db.db.prepare("SELECT * FROM human_queue ORDER BY id").all() : ctx.db.db.prepare("SELECT * FROM human_queue WHERE state = ? ORDER BY id").all(query.state)) as QueueDbRow[];
         out.push(...rows.map((r) => itemView(projectId, r)));
       }
