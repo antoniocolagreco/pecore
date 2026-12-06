@@ -60,3 +60,19 @@ it("labels the forge account like the other account pickers", async () => {
   await user.click(screen.getByRole("combobox", { name: "Forge account" }));
   expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["GitHub · CLI · alice · github.com"]);
 });
+
+it("describes a CodeCommit repository as pull request delivery", async () => {
+  const accounts: Accounts = { accounts: [
+    { id: "aws-work", kind: "forge", forge: "codecommit", tool: "aws", host: "git-codecommit.eu-south-1.amazonaws.com", user: "ada", awsProfile: "work", author: { name: "Ada", email: "ada@example.test" } },
+  ] };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getSettings") return { value: { projectsFolder: "/home/alice/Projects" }, sha256: "settings-v1" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  render(<MemoryRouter><NewProjectWizard /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("radio", { name: /Existing repository/ }));
+  await user.type(screen.getByRole("textbox", { name: "Repository URL" }), "https://git-codecommit.eu-south-1.amazonaws.com/v1/repos/app.git");
+  expect(await screen.findByText("Jobs push branches and open pull requests there.")).toBeTruthy();
+});

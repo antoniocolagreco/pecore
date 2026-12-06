@@ -16,6 +16,17 @@ aws_cli() {
     AWS_PAGER="" AWS_CLI_AUTO_PROMPT=off aws --profile "$profile" "$@"
   fi
 }
+command_output() {
+  error_file=$(mktemp "${TMPDIR:-/tmp}/pecore-codecommit.XXXXXX")
+  if output=$(aws_cli codecommit "$@" 2>"$error_file"); then
+    rm -f "$error_file"
+    printf '%s\n' "$output"
+    return 0
+  fi
+  cat "$error_file" >&2
+  rm -f "$error_file"
+  return 1
+}
 
 git fetch --no-tags --no-recurse-submodules --no-write-fetch-head origin "+refs/heads/$target:refs/remotes/origin/$target" >/dev/null 2>&1
 if ! git merge-base --is-ancestor "refs/remotes/origin/$target" HEAD; then
@@ -28,10 +39,12 @@ if [ -z "$remote" ] || [ "$remote" != "$local_head" ]; then
   printf '%s\n' '{"state":"needed"}'
   exit 0
 fi
-ids=$(aws_cli codecommit list-pull-requests --repository-name "$repo" --pull-request-status OPEN --output json --query 'pullRequestIds' | jq -r '.[]?' | sort -u) || exit 1
+raw_ids=$(command_output list-pull-requests --repository-name "$repo" --pull-request-status OPEN --output json --query 'pullRequestIds') || exit 1
+ids=$(printf '%s\n' "$raw_ids" | jq -r '.[]?' | sort -u)
 pr=""
 for candidate_id in $ids; do
-  candidate=$(aws_cli codecommit get-pull-request --pull-request-id "$candidate_id" --output json | jq -c '.pullRequest')
+  candidate=$(command_output get-pull-request --pull-request-id "$candidate_id" --output json) || exit 1
+  candidate=$(printf '%s\n' "$candidate" | jq -c '.pullRequest')
   source=$(printf '%s\n' "$candidate" | jq -r '.pullRequestTargets[0].sourceReference // empty')
   if [ "$source" = "$branch" ] || [ "$source" = "refs/heads/$branch" ]; then
     pr=$(printf '%s\n' "$candidate" | jq -c --arg title "$title" --arg body "$body" '
@@ -40,12 +53,12 @@ for candidate_id in $ids; do
   fi
 done
 if [ -n "$pr" ]; then
-  printf '%s\n' "$pr" | jq -c --arg title "$title" --arg body "$body" '{title:$title,body:$body}' > .pecore/delivery-pull-request.json
+  [ -n "$region" ] || region="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
   domain="amazonaws.com"
-  case "$PECORE_PROJECT_REPO_URL" in *.amazonaws.com.cn*) domain="amazonaws.com.cn" ;; esac
+  case "$PECORE_PROJECT_REPO_URL" in *.amazonaws.com.cn*) domain="amazonaws.cn" ;; esac
   id=$(printf '%s\n' "$pr" | jq -r '.pullRequestId')
-  jq -c --arg url "https://${region}.console.${domain}/codesuite/codecommit/repositories/${repo}/pull-requests/${id}" '. + {url: $url}' .pecore/delivery-pull-request.json > .pecore/delivery-pull-request.next
-  mv .pecore/delivery-pull-request.next .pecore/delivery-pull-request.json
+  url="https://${region}.console.${domain}/codesuite/codecommit/repositories/${repo}/pull-requests/${id}"
+  printf '%s\n' "$pr" | jq -c --arg title "$title" --arg body "$body" --arg url "$url" '{title:$title,body:$body,url:$url}' > .pecore/delivery-pull-request.json
   printf '%s\n' '{"state":"delivered"}'
 else
   printf '%s\n' '{"state":"needed"}'

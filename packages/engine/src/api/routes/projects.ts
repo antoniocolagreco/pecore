@@ -16,10 +16,10 @@ function creationView(engine: Engine, id: string): CreationView | null {
   return { step: c.step, error: c.error, setupJob: job ? { state: job.state, waitingReason: job.waiting_reason } : null };
 }
 
-function projectView(engine: Engine, id: string): ProjectView {
+async function projectView(engine: Engine, id: string): Promise<ProjectView> {
   const p = engine.projects.get(id);
   const project: Project | null = p ? { ...p.ctx.project, pm: engine.projectManagerIdentity(id) } : null;
-  return { id, project, forge: engine.forgeView(project), creating: creationView(engine, id), errors: engine.projectErrors.get(id) ?? [] };
+  return { id, project, forge: await engine.forgeView(project), creating: creationView(engine, id), errors: engine.projectErrors.get(id) ?? [] };
 }
 
 function known(engine: Engine, id: string): void {
@@ -28,10 +28,10 @@ function known(engine: Engine, id: string): void {
 
 export function projectHandlers(engine: Engine) {
   return {
-    listProjects: async () => [...new Set([...engine.projects.keys(), ...engine.projectErrors.keys(), ...engine.creating.keys()])].sort().map((id) => projectView(engine, id)),
+    listProjects: async () => Promise.all([...new Set([...engine.projects.keys(), ...engine.projectErrors.keys(), ...engine.creating.keys()])].sort().map((id) => projectView(engine, id))),
     getProject: async ({ params }) => {
       known(engine, params.id);
-      return projectView(engine, params.id);
+      return await projectView(engine, params.id);
     },
     createProject: async ({ body }) => {
       try {

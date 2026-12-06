@@ -52,10 +52,8 @@ export async function checkPrerequisites(options: PrerequisiteOptions = {}): Pro
   for (const account of options.accounts ?? []) {
     if (account.kind === "model" || !accountEnabled(account)) continue;
     if (account.tool === "gh" || account.tool === "glab" || account.tool === "aws") tools.add(account.tool);
-    if (account.kind === "forge" && account.forge === "bitbucket") {
-      tools.add("curl");
-      tools.add("jq");
-    }
+    if (account.kind === "forge" && account.forge !== "git") tools.add("jq");
+    if (account.kind === "forge" && account.forge === "bitbucket") tools.add("curl");
   }
   const env = baseEnv();
   const checks = [...tools].map((tool) => checkTool(tool, env));

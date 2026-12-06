@@ -278,6 +278,7 @@ it("reads a project's remote host, offers its login, adds the account and binds 
     expect(engine.global().accounts.accounts.find(({ id }) => id === started.account)).toMatchObject({ forge: "github", host: "github.com", user: "ada" });
     expect((await project()).forge).toEqual({
       host: "github.com", forge: "github", tool: "gh", account: started.account, state: "logged_in", enabled: true, login: false,
+      capabilities: { draft: true, review: true, ci: true, retarget: true },
     });
   } finally {
     await engine.shutdown();
@@ -419,3 +420,18 @@ it("reads the Jira CLI at startup and on Check and serves the kept state without
     await engine.shutdown();
   }
 });
+
+it("rejects a Bitbucket login with or without an account", async () => {
+  const home: string = await cliFixture({}, false);
+  const engine: Engine = await Engine.start({ home, templates: shippedTemplates });
+  try {
+    await expect(engine.startForgeLogin("bitbucket.org")).rejects.toThrow(/Git credentials/);
+    await setTestConfiguration(home, "accounts", { accounts: [
+      { id: "git-bitbucket-org", kind: "forge", forge: "bitbucket", host: "bitbucket.org", tool: "git", user: "ada", author: { name: "", email: "" } },
+    ] });
+    await engine.reloadGlobal();
+    await expect(engine.startForgeLogin("bitbucket.org")).rejects.toThrow(/Git credentials/);
+  } finally {
+    await engine.shutdown();
+  }
+}, 60_000);

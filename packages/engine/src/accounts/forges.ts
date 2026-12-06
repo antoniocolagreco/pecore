@@ -4,7 +4,6 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { codeCommitProfile, CommitAuthor, forgeHost, forgeServices, nextForgeAccountId } from "@pecore/schemas";
 import type { Accounts, ForgeAccount, ForgeDiscovery } from "@pecore/schemas";
-import { gitCredential } from "../runners/forge-env";
 import { readGitAuthor } from "../workdir/git-as";
 
 const exec = promisify(execFile);
@@ -57,7 +56,6 @@ async function gitlabLogins(host?: string): Promise<Identity[]> {
 }
 
 export async function forgeLoginUser(account: ForgeAccount): Promise<string | undefined> {
-  if (account.forge === "bitbucket") return (await gitCredential(account.host))?.username;
   const found: Identity[] = account.tool === "gh" ? await githubLogins(account.host) : account.tool === "glab" ? await gitlabLogins(account.host) : [];
   return found.find(({ host }) => forgeHost(host) === forgeHost(account.host))?.user;
 }

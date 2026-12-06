@@ -217,7 +217,7 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
   } : null);
   useToastMessages(reasons.map((reason): ToastMessage => ({
     id: `job-wait:${job.id}:${reason.reason}:${reason.nodeRunId ?? ""}`,
-    title: job.state === "stopped" ? "Agent unavailable" : "Why it is waiting",
+    title: reason.reason === "retarget_unsupported" ? "Pull request" : job.state === "stopped" ? "Agent unavailable" : "Why it is waiting",
     description: reasonText(reason), tone: "warning", timeout: 0,
     action: reasonTarget(reason, job.projectId) && connected ? {
       label: "Open", onClick: () => void navigate(reasonTarget(reason, job.projectId)!),

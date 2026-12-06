@@ -110,6 +110,24 @@ it("shows a healthy dot, no status badge, the CodeCommit region and account deta
   expect(within(github).getByText("github.com").className).not.toContain(textCss.mono);
 });
 
+it("tells a logged-out Bitbucket account where to store its credentials", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "git-bitbucket-org", kind: "forge", forge: "bitbucket", tool: "git", host: "bitbucket.org", user: "ada", author: { name: "", email: "" } },
+  ] });
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getAccountStates") return { "git-bitbucket-org": "logged_out" };
+    if (route === "recheckAccount") return { state: "logged_out" };
+    return fallback(route);
+  });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
+  const forge: HTMLElement = (await screen.findByRole("heading", { name: "Git hosting" })).closest("section")!;
+  await userEvent.setup().click(within(forge).getByRole("button", { name: "Show unavailable" }));
+  const row: HTMLElement = (await within(forge).findByText(/Bitbucket/)).closest("li")!;
+  expect(within(row).getByText(/Add an app password or API token/)).toBeTruthy();
+});
+
 it("shows the connected providers in the OpenCode and Pi rows", async () => {
   const fallback = api.call.getMockImplementation()!;
   const accounts: Accounts = Accounts.parse({ accounts: [

@@ -80,7 +80,7 @@ export function NewProjectWizard() {
   const account: ForgeAccount | undefined = selectedAccount && (!enteredHost || selectedAccount.host === enteredHost)
     ? selectedAccount
     : available.find((entry) => enteredHost !== "" && entry.host === enteredHost) ?? selectedAccount;
-  const branchDelivery: boolean = account?.forge === "git" || account?.forge === "codecommit";
+  const branchDelivery: boolean = account?.forge === "git";
   const newRepoUnavailable: boolean = forgeAccounts.length > 0 && !forgeAccounts.some((entry) => entry.forge === "github" || entry.forge === "gitlab");
   const createRepo: string | null = inputs.mode === "new" && account ? "create-repo" : null;
   const suggestedUrl: string = createRepo && account && inputs.name.trim()

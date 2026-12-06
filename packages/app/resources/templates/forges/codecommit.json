@@ -5,5 +5,11 @@
   "delivery": "codecommit-pr",
   "pullRequestCheck": "codecommit-pr-state.sh",
   "retarget": null,
-  "createRepo": null
+  "createRepo": null,
+  "capabilities": {
+    "draft": false,
+    "review": false,
+    "ci": false,
+    "retarget": false
+  }
 }

@@ -348,7 +348,7 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 *   Each type has one purpose; a Command input connects only to a node producing that type.
 *   Attachments are stored apart; agents get a workdir copy of each with its path in the prompt.
 *   The latest `sha` is the job commit. At the end of the job Delivery records the commit it pushed as the latest `sha` and the target head it updated onto as the job base for the diff. PR delivery uses `pull_request.url`; branch delivery uses the job branch.
-*   `pull_request_state` is the latest state the engine read from the forge, with its comments. A step that reads the Delivery step receives it; its text and comments are untrusted. `draft`, `mergeable` and `review` say `unknown` when the forge does not expose them.
+*   `pull_request_state` is the latest state the engine read from the forge, with its comments. A step that reads the Delivery step receives it; its text and comments are untrusted. `draft`, `mergeable` and `review` say `unknown` when the forge does not expose them. A forge that has no drafts reports `ready`, because its pull requests are always ready; that is a known state, not an unknown one.
 *   Write Tests names at least one test per BDD scenario; Code Review checks each scenario has a test.
 *   `code_review` holds every agent and human review of the job. Pull request review bodies stay in `pull_request_state.comments` for now; mapping them into `code_review` is deferred.
     *   `baseSha` is the last commit a human review approved, or the job's start. `riskSnippets[]` cover the diff from `baseSha` to the current commit, each with `location`, `description` and `riskAnalysis`.
@@ -375,10 +375,10 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
     | GitHub | yes | yes | yes | yes | checks | yes | yes | yes |
     | GitLab | yes | yes | yes | yes | head pipeline | yes | yes | yes |
     | Bitbucket Cloud | yes | yes | yes | yes | commit statuses | yes | no | yes |
-    | AWS CodeCommit | always ready (no drafts) | yes | yes | unknown | unknown | yes | no | no |
-    | Private Git | unknown | the commit reaches the target branch | unknown | unknown | unknown | unknown | no | no |
+    | AWS CodeCommit | ready, no drafts | yes | yes | unknown | unknown | yes | no | no |
+    | Private Git | no pull request | the commit reaches the target branch | unknown | unknown | unknown | unknown | no | no |
 
-    GitLab reads change requests from unresolved blocking discussions. Bitbucket reads them from reviewer decisions and CI from commit statuses. CodeCommit has no drafts, so its pull requests are always ready; it exposes no review decision or CI, so those states stay unknown. The forge definitions live in `templates/forges/<forge>.json`; each names its delivery, state, retarget and repository-creation scripts.
+    GitLab reads change requests from unresolved blocking discussions. Bitbucket reads them from reviewer decisions and CI from commit statuses. CodeCommit has no drafts, so its pull requests are always ready; it exposes no review decision or CI, so those states stay unknown. The forge definitions live in `templates/forges/<forge>.json`; each names its delivery, state, retarget and repository-creation scripts and its capabilities for the GUI.
 *   **Harness logins.** A harness keeps its login in a config directory chosen by the variable its connector names (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`).
     *   The first account of each harness uses the harness's default directory, so the user's existing login works with no login in PE/CORE. A second account of the same harness gets `PECORE_HOME/harness/<app user>/<account-id>/` and one login there.
     *   A connector with no such variable supports one account per OS user.
@@ -487,7 +487,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 *   A child job stays `queued` with `parent_job` until the parent's step marked Unblock child jobs completes with a SHA. The engine uses that stored `node_run.completed` event, also for children queued later or after a restart.
 *   A queued child starts from the latest SHA of that step.
 *   `{job.target}` is the parent's branch while the parent is not merged, so the child's PR shows only its changes; otherwise the job's base branch.
-*   When the parent's pull request is merged, the child's pull request targets the parent's target. A conflict then restarts the child from Start (4.11).
+*   When the parent's pull request is merged, the child's pull request targets the parent's target. A conflict then restarts the child from Start (4.11). A forge that cannot retarget, such as AWS CodeCommit, keeps the child's original target; the engine records a retarget-unsupported event, notifies the user and shows it in the job.
 *   If the parent ends without an eligible SHA, children stay queued with `parent_failed` and the user is notified.
 *   A parent with live children cannot be deleted; archiving it is allowed and merge detection continues.
 *   The Assistant and Project Manager create stacked jobs with `create_jobs` and `dependsOn`.
@@ -806,10 +806,10 @@ Unit tests sit next to the file they test (`<name>.test.ts`).
 *   **Managed Claude Code login on macOS:** a login with its own config directory creates and unlocks a Keychain for the app user before login and start. Login: `claude auth login --claudeai` with the account's `CLAUDE_CONFIG_DIR`, printing a URL and reading the code on stdin.
 *   **Process groups:** the engine spawns connector and command processes detached, so every child gets its own process group and pgid. Variables and arguments are arguments, never script text. Stop waits for a harness refresh in progress (section 1), sends `TERM` to the group, then `KILL` after 5 seconds. The pgid is recorded before any ACP request.
 *   **Detached processes:** every job process gets `PECORE_JOB_ID`, inherited by its children. After stopping the group, the engine kills every process whose environment holds that id (`/proc/<pid>/environ` on Linux), so the user's own shells survive.
-*   **Forge choices as data:** `templates/forges/<forge>.json` names each forge's credential helper and its delivery, comment and repo creation nodes; the engine has no `if github`. A private Git server has no helper or repo creation, delivers the pushed branch and skips the ticket comment.
+*   **Forge choices as data:** `templates/forges/<forge>.json` names each forge's credential helper, its delivery, state, retarget and repo creation nodes, and its capabilities (draft, review, CI, retarget) for the GUI and the support matrix; the engine has no `if github`. A private Git server has no helper or repo creation, delivers the pushed branch and skips the ticket comment.
 *   **Delivery probes:** the `git-push` probe prints `{"state": "absent" | "same" | "other", "head"}` and fails when `ls-remote` fails; the push uses its `head` for `--force-with-lease`, so a branch moved by someone else is never overwritten. Repo creation is done only when the remote exists with `baseBranch`.
 *   **Auth or network:** a Command with an account waits on recognised login and network errors; an unclear error is settled by the tool's identity check. Missing tools and permanent errors fail the node.
-*   **Prerequisites by feature:** git always; `gh`, `glab`, `aws` when an account uses them; `curl` and `jq` when a Bitbucket account is used; Compose when services are used.
+*   **Prerequisites by feature:** git always; `gh`, `glab`, `aws` when an account uses them; `curl` when a Bitbucket account is used; `jq` when a GitHub, GitLab, Bitbucket or CodeCommit account is used; Compose when services are used.
 *   **Project creation across a restart:** `project_creation` records the last finished step; an unfinished creation shows Retry and Cancel.
 *   **Renderer origin:** the packaged renderer loads from `app://pecore/`, the development one from the dev server (`PECORE_DEV_ORIGIN`). Its Content-Security-Policy allows connections only to the local API.
 *   **API checks:** `Host` must be exactly `127.0.0.1:<port>` (against DNS rebinding); `Origin` must be absent or the renderer's, else 403. `/live` gets `{"auth": "<token>"}` as its first message within 5 seconds, else closes with 4401.

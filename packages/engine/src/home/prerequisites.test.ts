@@ -23,7 +23,7 @@ describe("prerequisites (decision 12)", () => {
     const found = await checkPrerequisites({
       accounts: [{ id: "work", kind: "forge", forge: "gitlab", tool: "glab", host: "gitlab.example.com", user: "ann", author: { name: "Ann", email: "ann@example.com" } }],
     });
-    expect(found.map((p) => p.tool).sort()).toEqual(["git", "glab"]);
+    expect(found.map((p) => p.tool).sort()).toEqual(["git", "glab", "jq"]);
   });
 
   it("adds curl and jq for a Bitbucket account", async () => {
@@ -31,6 +31,13 @@ describe("prerequisites (decision 12)", () => {
       accounts: [{ id: "bb", kind: "forge", forge: "bitbucket", tool: "git", host: "bitbucket.org", user: "ann", author: { name: "Ann", email: "ann@example.com" } }],
     });
     expect(found.map((p) => p.tool).sort()).toEqual(["curl", "git", "jq"]);
+  });
+
+  it("adds jq for CodeCommit accounts", async () => {
+    const found = await checkPrerequisites({
+      accounts: [{ id: "aws", kind: "forge", forge: "codecommit", tool: "aws", host: "git-codecommit.eu-west-1.amazonaws.com", user: "ann", awsProfile: "work", author: { name: "Ann", email: "ann@example.com" } }],
+    });
+    expect(found.map((p) => p.tool).sort()).toEqual(["aws", "git", "jq"]);
   });
 
   it("skips the tools of disabled accounts", async () => {

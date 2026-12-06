@@ -5,5 +5,11 @@
   "delivery": "bitbucket-pr",
   "pullRequestCheck": "bitbucket-pr-state.sh",
   "retarget": "bitbucket-pr-retarget.sh",
-  "createRepo": null
+  "createRepo": null,
+  "capabilities": {
+    "draft": true,
+    "review": true,
+    "ci": true,
+    "retarget": true
+  }
 }

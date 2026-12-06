@@ -4,6 +4,13 @@ import { z } from "zod";
 import { readJson, zodErrors } from "../definitions/load";
 import type { DefinitionError } from "../definitions/load";
 
+const forgeCapabilities = z.strictObject({
+  draft: z.boolean(),
+  review: z.boolean(),
+  ci: z.boolean(),
+  retarget: z.boolean(),
+});
+
 const forgeDefaults = z.strictObject({
   forge: Name,
   tool: Name,
@@ -12,6 +19,7 @@ const forgeDefaults = z.strictObject({
   pullRequestCheck: z.string().regex(/^[A-Za-z0-9._-]+\.sh$/).nullable(),
   retarget: z.string().regex(/^[A-Za-z0-9._-]+\.sh$/).nullable(),
   createRepo: Name.nullable(),
+  capabilities: forgeCapabilities,
 });
 
 export type ForgeDefaults = z.infer<typeof forgeDefaults>;

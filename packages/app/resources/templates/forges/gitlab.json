@@ -5,5 +5,11 @@
   "delivery": "gitlab-mr",
   "pullRequestCheck": "gitlab-mr-state.sh",
   "retarget": "gitlab-mr-retarget.sh",
-  "createRepo": "gitlab-create-repo"
+  "createRepo": "gitlab-create-repo",
+  "capabilities": {
+    "draft": true,
+    "review": true,
+    "ci": true,
+    "retarget": true
+  }
 }

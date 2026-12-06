@@ -5,5 +5,11 @@
   "delivery": "github-pr",
   "pullRequestCheck": "github-pr-state.sh",
   "retarget": "github-pr-retarget.sh",
-  "createRepo": "github-create-repo"
+  "createRepo": "github-create-repo",
+  "capabilities": {
+    "draft": true,
+    "review": true,
+    "ci": true,
+    "retarget": true
+  }
 }

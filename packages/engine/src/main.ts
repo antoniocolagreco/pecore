@@ -41,6 +41,7 @@ import { closeHome } from "./home/close";
 import { detectHarness, ensureBuiltInAgents, findHarness, registerHarnessAccount, saveHarnessProfiles } from "./home/autosetup";
 import { takeLock } from "./home/lock";
 import { beginProject, cancelCreation, finishProject, prepareRepo, readCreation, repoCreated, repoHost, setupJobId } from "./projects/create";
+import { loadForgeDefaults } from "./projects/defaults";
 import type { CreateOptions } from "./projects/create";
 import { checkProjectFolder, removeStagedProjectFolder, restoreProjectFolder, stageProjectFolder } from "./projects/delete";
 import type { StagedProjectFolder } from "./projects/delete";
@@ -746,7 +747,7 @@ export class Engine extends EventEmitter {
     return Object.fromEntries(this.checkStates);
   }
 
-  forgeView(project: Project | null): ProjectForgeView | null {
+  async forgeView(project: Project | null): Promise<ProjectForgeView | null> {
     const repo = project?.repo;
     if (!repo) return null;
     const host: string | null = repoHost(repo.url)?.toLowerCase() ?? null;
@@ -760,6 +761,7 @@ export class Engine extends EventEmitter {
     const enabled: boolean = account ? accountEnabled(account) : true;
     const discovery: AccountDiscovery | null = forge === "github" || forge === "gitlab" || forge === "codecommit" ? forge : null;
     const discovering: boolean = account === undefined && discovery !== null && this.discovering.has(discovery);
+    const defaults = await loadForgeDefaults(this.opts.templates, forge).catch(() => null);
     return {
       host,
       forge,
@@ -769,6 +771,7 @@ export class Engine extends EventEmitter {
       enabled,
       login: enabled && !discovering && (tool === "gh" || tool === "glab")
         && (account === undefined ? forge !== "git" : state === "logged_out" || state === "unknown"),
+      capabilities: defaults?.capabilities ?? { draft: false, review: false, ci: false, retarget: false },
     };
   }
 
@@ -938,6 +941,7 @@ export class Engine extends EventEmitter {
   async startForgeLogin(host: string): Promise<{ loginId: string; account: string }> {
     const normalized: string = (repoHost(host) ?? forgeHost(host)).toLowerCase();
     if (!normalized) throw new HttpError("bad_request", "Enter the host to log in to.");
+    if (forgeForHost(normalized) === "bitbucket") throw new HttpError("bad_request", `${normalized} uses your Git credentials. No login is needed.`);
     const accounts: ForgeAccount[] = this.accounts.accounts.filter((account): account is ForgeAccount =>
       account.kind === "forge" && account.host.toLowerCase() === normalized);
     let target: ForgeAccount | undefined = accounts.find(accountEnabled) ?? accounts[0];
@@ -945,7 +949,6 @@ export class Engine extends EventEmitter {
     if (!target) {
       const forge: ForgeKind = forgeForHost(normalized);
       if (forge === "git") throw new HttpError("bad_request", `${normalized} uses your Git credentials. No login is needed.`);
-      if (forge === "bitbucket") throw new HttpError("bad_request", `${normalized} uses your Git credentials. Add it from the project page.`);
       if (forge === "codecommit") throw new HttpError("bad_request", `Set up an AWS CLI profile for ${normalized}, then check Git hosting.`);
       target = await this.withConfiguration(() => this.createForgeAccount(normalized, forge));
     }

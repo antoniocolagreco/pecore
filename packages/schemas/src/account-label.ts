@@ -32,7 +32,8 @@ function knownName(name: string | undefined): string | undefined {
 export function accountLabel(account: ForgeAccount | ServiceAccount): string {
   if (account.kind === "forge") {
     const name: string = account.forge === "codecommit" ? account.user || account.awsProfile || "" : account.user;
-    return join([forgeServices[account.forge].label, "CLI", name, account.host]);
+    const technology: string = account.forge === "bitbucket" ? "Git credentials" : "CLI";
+    return join([forgeServices[account.forge].label, technology, name, account.host]);
   }
   const { name, site } = serviceParts(account);
   return join([serviceProvider(account), serviceTechnology(account), name, site]);

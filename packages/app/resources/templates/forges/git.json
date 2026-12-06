@@ -5,5 +5,11 @@
   "delivery": "git-delivery",
   "pullRequestCheck": null,
   "retarget": null,
-  "createRepo": null
+  "createRepo": null,
+  "capabilities": {
+    "draft": false,
+    "review": false,
+    "ci": false,
+    "retarget": false
+  }
 }

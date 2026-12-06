@@ -11,12 +11,25 @@ aws_cli() {
     AWS_PAGER="" AWS_CLI_AUTO_PROMPT=off aws --profile "$profile" "$@"
   fi
 }
+command_output() {
+  error_file=$(mktemp "${TMPDIR:-/tmp}/pecore-codecommit.XXXXXX")
+  if output=$(aws_cli codecommit "$@" 2>"$error_file"); then
+    rm -f "$error_file"
+    printf '%s\n' "$output"
+    return 0
+  fi
+  cat "$error_file" >&2
+  rm -f "$error_file"
+  return 1
+}
 
 pull_requests=""
 for status in OPEN CLOSED; do
-  ids=$(aws_cli codecommit list-pull-requests --repository-name "$repo" --pull-request-status "$status" --output json --query 'pullRequestIds' | jq -r '.[]?' | sort -u)
+  raw_ids=$(command_output list-pull-requests --repository-name "$repo" --pull-request-status "$status" --output json --query 'pullRequestIds') || exit 1
+  ids=$(printf '%s\n' "$raw_ids" | jq -r '.[]?' | sort -u)
   for id in $ids; do
-    candidate=$(aws_cli codecommit get-pull-request --pull-request-id "$id" --output json | jq -c '.pullRequest')
+    candidate=$(command_output get-pull-request --pull-request-id "$id" --output json) || exit 1
+    candidate=$(printf '%s\n' "$candidate" | jq -c '.pullRequest')
     source=$(printf '%s\n' "$candidate" | jq -r '.pullRequestTargets[0].sourceReference // empty')
     if [ "$source" = "$branch" ] || [ "$source" = "refs/heads/$branch" ]; then
       pull_requests="$pull_requests$candidate
@@ -34,7 +47,7 @@ if [ "$state" = "OPEN" ]; then
   destination=$(printf '%s\n' "$pr" | jq -r '.pullRequestTargets[0].destinationCommit // empty')
   source_commit=$(printf '%s\n' "$pr" | jq -r '.pullRequestTargets[0].sourceCommit // empty')
   if [ -n "$destination" ] && [ -n "$source_commit" ]; then
-    if conflicts=$(aws_cli codecommit get-merge-conflicts --repository-name "$repo" --source-commit-specifier "$source_commit" --destination-commit-specifier "$destination" --merge-option THREE_WAY_MERGE --output json 2>/dev/null); then
+    if conflicts=$(command_output get-merge-conflicts --repository-name "$repo" --source-commit-specifier "$source_commit" --destination-commit-specifier "$destination" --merge-option THREE_WAY_MERGE --output json); then
       if printf '%s\n' "$conflicts" | jq -e '.mergeable == true' >/dev/null 2>&1; then
         mergeable="clean"
       elif printf '%s\n' "$conflicts" | jq -e '.mergeable == false' >/dev/null 2>&1; then
@@ -43,10 +56,10 @@ if [ "$state" = "OPEN" ]; then
     fi
   fi
 fi
-comments=$(aws_cli codecommit get-comments-for-pull-request --pull-request-id "$id" --repository-name "$repo" --output json 2>/dev/null) || comments='{"commentsForPullRequestData":[]}'
+comments=$(command_output get-comments-for-pull-request --pull-request-id "$id" --repository-name "$repo" --output json 2>/dev/null) || comments='{"commentsForPullRequestData":[]}'
 [ -n "$region" ] || region="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
 domain="amazonaws.com"
-case "$PECORE_PROJECT_REPO_URL" in *.amazonaws.com.cn*) domain="amazonaws.com.cn" ;; esac
+case "$PECORE_PROJECT_REPO_URL" in *.amazonaws.com.cn*) domain="amazonaws.cn" ;; esac
 jq -cn --argjson pr "$pr" --argjson comments "$comments" --arg state "$state" --arg merged "$merged" --arg mergeable "$mergeable" --arg url "https://${region}.console.${domain}/codesuite/codecommit/repositories/${repo}/pull-requests/${id}" '{
   url: $url,
   state: (if $state == "OPEN" then "open" elif $merged == "true" then "merged" else "closed" end),

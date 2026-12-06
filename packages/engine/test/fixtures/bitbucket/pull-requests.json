@@ -11,18 +11,23 @@
       "state": "OPEN",
       "draft": true,
       "source": {
-        "branch": { "name": "factory/17" },
-        "commit": { "hash": "4a7b2c1d" }
+        "branch": {
+          "name": "factory/17"
+        },
+        "commit": {
+          "hash": "4a7b2c1d"
+        }
       },
       "destination": {
-        "branch": { "name": "main" }
+        "branch": {
+          "name": "main"
+        }
       },
       "links": {
-        "html": { "href": "https://bitbucket.org/acme/shop/pull-requests/17" }
+        "html": {
+          "href": "https://bitbucket.org/acme/shop/pull-requests/17"
+        }
       },
-      "participants": [
-        { "state": "changes_requested", "role": "REVIEWER" }
-      ],
       "created_on": "2026-12-06T10:00:00.000000+00:00"
     }
   ]

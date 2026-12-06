@@ -315,6 +315,14 @@ export const CreationView = z.object({
 });
 export type CreationView = z.infer<typeof CreationView>;
 
+export const ForgeCapabilities = z.object({
+  draft: z.boolean(),
+  review: z.boolean(),
+  ci: z.boolean(),
+  retarget: z.boolean(),
+});
+export type ForgeCapabilities = z.infer<typeof ForgeCapabilities>;
+
 export const ProjectForgeView = z.object({
   host: z.string().min(1),
   forge: ForgeKind,
@@ -323,6 +331,7 @@ export const ProjectForgeView = z.object({
   state: z.enum(["logged_in", "logged_out", "unknown", "not_checked"]),
   enabled: z.boolean(),
   login: z.boolean(),
+  capabilities: ForgeCapabilities,
 });
 export type ProjectForgeView = z.infer<typeof ProjectForgeView>;
 

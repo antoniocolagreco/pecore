@@ -13,7 +13,7 @@ describe("accountLabel", () => {
     const bitbucket: ForgeAccount = { id: "git-bitbucket-org", kind: "forge", forge: "bitbucket", tool: "git", host: "bitbucket.org", user: "alice", author };
     expect(accountLabel(github)).toBe("GitHub · CLI · alice · github.com");
     expect(accountLabel(gitlab)).toBe("GitLab · CLI · alice · gitlab.com");
-    expect(accountLabel(bitbucket)).toBe("Bitbucket · CLI · alice · bitbucket.org");
+    expect(accountLabel(bitbucket)).toBe("Bitbucket · Git credentials · alice · bitbucket.org");
     expect(accountLabel(codecommit)).toBe("AWS CodeCommit · CLI · alice · git-codecommit.eu-west-1.amazonaws.com");
     expect(accountLabel(git)).toBe("Private Git server · CLI · alice · git.example.com");
   });

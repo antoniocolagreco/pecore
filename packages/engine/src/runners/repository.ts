@@ -49,6 +49,8 @@ export async function repositoryEnv(ctx: ProjectContext, account: ForgeAccount):
   return {
     ...await forgeEnv(account),
     GIT_TERMINAL_PROMPT: "0",
+    GIT_ASKPASS: "/bin/false",
+    GCM_INTERACTIVE: "never",
     GIT_CONFIG_COUNT: String(settings.length),
     ...Object.fromEntries(settings.flatMap(([key, value], index) => [[`GIT_CONFIG_KEY_${index}`, key], [`GIT_CONFIG_VALUE_${index}`, value]])),
   };
