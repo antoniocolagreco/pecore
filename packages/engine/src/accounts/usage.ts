@@ -2,6 +2,8 @@ import { accountEnabled } from "@pecore/schemas";
 import type { Account, ModelAccount, UsageAccount, UsageHarness, UsageView, UsageWindow } from "@pecore/schemas";
 
 export const usageStaleAfterMs = 15 * 60_000;
+export const usageRefreshIntervalMs = 5 * 60_000;
+export const usageStopTimeoutMs = 5_000;
 
 export type UsageHarnessSource = {
   builtIn: readonly string[];
@@ -44,7 +46,9 @@ type CachedUsage = { windows: UsageWindow[]; readAt: number | null; errorKind: "
 
 export class UsageService {
   private readonly cache = new Map<string, CachedUsage>();
-  private refreshing: Promise<UsageView> | null = null;
+  private readonly reads = new Map<string, Promise<void>>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private stopped: boolean = true;
 
   constructor(
     private readonly read: (account: UsageAccount) => Promise<UsageWindow[]>,
@@ -74,20 +78,66 @@ export class UsageService {
     };
   }
 
-  refresh(harnesses: UsageHarness[]): Promise<UsageView> {
-    if (this.refreshing) return this.refreshing;
-    const run: Promise<UsageView> = this.runRefresh(harnesses);
-    this.refreshing = run;
-    const clear = (): void => {
-      if (this.refreshing === run) this.refreshing = null;
-    };
-    void run.then(clear, clear);
+  // Each harness has its own read and its own place in the cache, so a slow or
+  // failing harness never holds another one back.
+  refreshHarness(harness: UsageHarness, changed?: (connector: string) => void): Promise<void> | null {
+    const connector = harness.connector;
+    if (this.reads.has(connector)) return null;
+    const run: Promise<void> = this.readHarness(harness)
+      .catch((error: unknown) => console.error(`usage ${connector}:`, error))
+      .then(() => {
+        try {
+          changed?.(connector);
+        } catch (error) {
+          console.error(`usage ${connector}:`, error);
+        }
+      })
+      .finally(() => {
+        if (this.reads.get(connector) === run) this.reads.delete(connector);
+      });
+    this.reads.set(connector, run);
     return run;
   }
 
-  private async runRefresh(harnesses: UsageHarness[]): Promise<UsageView> {
-    const accounts: UsageAccount[] = harnesses.flatMap(({ accounts }) => accounts);
-    await Promise.all(accounts.map(async (account) => {
+  // The first read starts with the engine, then each interval starts one read
+  // per harness without waiting for the previous reads to finish.
+  start(load: () => Promise<UsageHarness[]>, changed: (connector: string) => void, intervalMs: number = usageRefreshIntervalMs): void {
+    this.stopped = false;
+    const tick = (): void => {
+      if (this.stopped) return;
+      void load()
+        .then((harnesses) => {
+          if (this.stopped) return;
+          for (const harness of harnesses) this.refreshHarness(harness, changed);
+        })
+        .catch((error: unknown) => console.error("usage harnesses:", error))
+        .finally(() => {
+          if (!this.stopped) this.timer = setTimeout(tick, intervalMs);
+        });
+    };
+    tick();
+  }
+
+  async stop(timeoutMs: number = usageStopTimeoutMs): Promise<void> {
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const reads = [...this.reads.values()];
+    if (reads.length === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A quota read owns the probe process until it closes it, so shutdown waits
+    // for the reads still running, but never past its own budget.
+    await Promise.race([
+      Promise.allSettled(reads),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+  }
+
+  private async readHarness(harness: UsageHarness): Promise<void> {
+    await Promise.all(harness.accounts.map(async (account) => {
       if (!account.supported || !account.enabled || !account.connected) return;
       const previous = this.cache.get(account.id);
       try {
@@ -110,6 +160,5 @@ export class UsageService {
         });
       }
     }));
-    return this.view(harnesses);
   }
 }

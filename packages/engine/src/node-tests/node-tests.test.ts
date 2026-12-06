@@ -86,7 +86,7 @@ async function setup(agent = false, opts: {
     await writeFile(script, (opts.steps ?? [
       ...init, ...session, prompt,
       { write: { path: "agent.txt", content: "written by the agent\n" } },
-      answer({ outcome: "approved", output: { body: "Looks good.", comments: [] } }),
+      answer({ outcome: "approved", output: { baseSha: "0".repeat(40), reviews: [], riskSnippets: [] } }),
       usageAnswer,
     ]).map((step) => JSON.stringify(step)).join("\n") + "\n");
     const connector: Record<string, unknown> = opts.connector ?? {};
@@ -224,7 +224,7 @@ const human = Node.parse({
 
 const review = Node.parse({
   name: "review", description: "Review the change", kind: "human", interface: "code-review",
-  outcomes: ["approved", "changes_requested", "rejected"], outputs: { changes_requested: "code_review" },
+  outcomes: ["approved", "changes_requested", "rejected"], outputs: { approved: "code_review", changes_requested: "code_review", rejected: "code_review" },
   params: { type: "object", properties: { question: { type: "string", default: "Not the review text" } } },
 });
 
@@ -583,13 +583,12 @@ describe("node tests", { timeout: 15_000 }, () => {
       });
       expect(waiting.question).toEqual({
         kind: "human", text: "Review the change", choices: ["approved", "changes_requested", "rejected"],
-        notes: ["changes_requested"], inputs: [{ type: "diff", content: diff }],
+        notes: ["approved", "changes_requested", "rejected"], inputs: [{ type: "diff", content: diff }],
       });
       await call("answerNodeTest", { params: { id: first.id }, body: { choice: "changes_requested", note: "Fix the typo." } });
-      expect(await finished(call, first.id)).toMatchObject({
-        state: "completed", outcome: "changes_requested",
-        outputs: [{ type: "code_review", content: JSON.stringify({ body: "Fix the typo.", comments: [] }) }],
-      });
+      const firstDone = await finished(call, first.id);
+      expect(firstDone).toMatchObject({ state: "completed", outcome: "changes_requested" });
+      expect(JSON.parse(firstDone.outputs[0]!.content)).toMatchObject({ reviews: [{ verdict: "changes_requested", summary: "Fix the typo." }] });
 
       const second = await call("runNodeTest", { body: { node: review, inputs: { diff }, sidecars: {} } });
       await until(async () => {
@@ -597,7 +596,9 @@ describe("node tests", { timeout: 15_000 }, () => {
         return view.state === "waiting" ? view : undefined;
       });
       await call("answerNodeTest", { params: { id: second.id }, body: { choice: "approved", note: "Looks good." } });
-      expect(await finished(call, second.id)).toMatchObject({ state: "completed", outcome: "approved", outputs: [] });
+      const secondDone = await finished(call, second.id);
+      expect(secondDone).toMatchObject({ state: "completed", outcome: "approved" });
+      expect(JSON.parse(secondDone.outputs[0]!.content)).toMatchObject({ reviews: [{ verdict: "approved", summary: "Looks good." }] });
     } finally {
       await close();
     }
@@ -634,7 +635,7 @@ describe("node tests", { timeout: 15_000 }, () => {
       });
       const { id } = await call("runNodeTest", { body: { node, inputs: { diff: "diff --git a/a b/a\n" }, sidecars: { "review.md": "Unsaved prompt marker. Review the change." } } });
       const view = await finished(call, id);
-      expect(view).toMatchObject({ state: "completed", outcome: "approved", outputs: [{ type: "code_review", content: expect.stringContaining("Looks good.") }] });
+      expect(view).toMatchObject({ state: "completed", outcome: "approved", outputs: [{ type: "code_review", content: expect.stringContaining("\"baseSha\"") }] });
       expect(view.files).toEqual([{ status: "A", path: "agent.txt" }]);
       const raw = await call("getLog", { params: { id }, query: { view: "raw" } });
       expect(JSON.stringify(raw)).toContain("Unsaved prompt marker");
@@ -656,7 +657,7 @@ describe("node tests", { timeout: 15_000 }, () => {
       connector,
       steps: [
         ...init, ...session, ...setConfig("mode", "build"), ...setConfig("model", model), ...setConfig("effort", "max"), prompt,
-        answer({ outcome: "approved", output: { body: "Looks good.", comments: [] } }),
+        answer({ outcome: "approved", output: { baseSha: "0".repeat(40), reviews: [], riskSnippets: [] } }),
         usageAnswer,
       ],
     });
@@ -693,7 +694,7 @@ describe("node tests", { timeout: 15_000 }, () => {
       connector,
       steps: [
         ...init, ...session, prompt,
-        answer({ outcome: "approved", output: { body: "Looks good.", comments: [] } }),
+        answer({ outcome: "approved", output: { baseSha: "0".repeat(40), reviews: [], riskSnippets: [] } }),
         usageAnswer,
       ],
     });

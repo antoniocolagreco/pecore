@@ -31,7 +31,7 @@ it("offers only Agent, Command and Human", async () => {
   const outputs = screen.getAllByRole("combobox", { name: "Output" });
   expect(outputs).toHaveLength(2);
   await user.click(outputs[0]!);
-  await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["None", "Spec", "Code review", "Code analysis", "Commit SHA", "Pull request", "Feedback", "Log"]));
+  await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["None", "Spec", "Code review", "Commit SHA", "Pull request", "Feedback", "Log"]));
 });
 
 it("sets Tracker access and account on an Agent", async () => {

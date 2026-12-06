@@ -122,20 +122,29 @@ async function setup() {
 }
 
 describe("stacked jobs (4.6, decision 10)", () => {
-  it("records all inline comments and the general note in one code review", async () => {
+  it("records all inline comments and the general note in one human review", async () => {
     const { engine, p, job, openItem } = await setup();
     try {
       const id: string = await engine.createJob("demo", { title: "Review", request: "Add Review.txt", recipe: "reviewed" });
       const item = await until(() => openItem(id));
-      const review = { body: "Revise the file", comments: [
-        { file: "Review.txt", line: 1, text: "Use the requested name." },
-        { file: "main.txt", line: 3, text: "Keep this behaviour." },
+      const review = { summary: "Revise the file", comments: [
+        { location: { path: "Review.txt", side: "head" as const, startLine: 1, endLine: 1 }, body: "Use the requested name." },
+        { location: { path: "main.txt", side: "head" as const, startLine: 3, endLine: 3 }, body: "Keep this behaviour." },
       ] };
-      await p.executor.answer(item.id, "changes_requested", review.body, item.subject_hash, review);
+      await p.executor.answer(item.id, "changes_requested", review.summary, item.subject_hash, review);
       await until(() => job(id).state === "not_delivered");
       const artifacts = p.executor.artifacts(id).filter(({ type }) => type === "code_review");
       expect(artifacts).toHaveLength(1);
-      expect(JSON.parse(p.ctx.db.requireArtifact(artifacts[0]!).toString("utf8"))).toEqual(review);
+      expect(JSON.parse(p.ctx.db.requireArtifact(artifacts[0]!).toString("utf8"))).toMatchObject({
+        reviews: [{
+          verdict: "changes_requested",
+          summary: "Revise the file",
+          comments: [
+            { location: { path: "Review.txt", side: "head", startLine: 1, endLine: 1 }, body: "Use the requested name." },
+            { location: { path: "main.txt", side: "head", startLine: 3, endLine: 3 }, body: "Keep this behaviour." },
+          ],
+        }],
+      });
     } finally {
       await engine.shutdown();
     }

@@ -876,26 +876,26 @@ it("searches projects and jobs with @ without listing shared templates", async (
   expect(api.call).not.toHaveBeenCalledWith("listDefinitions", expect.anything());
 });
 
-it("does not list the Brief Review node template with @", async () => {
-  definitions = { "templates/nodes": [definition("templates/nodes/brief-review.json", "brief-review")] };
+it("does not list the Code Review node template with @", async () => {
+  definitions = { "templates/nodes": [definition("templates/nodes/code-review.json", "code-review")] };
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
   render(<MemoryRouter><ChatPanel /></MemoryRouter>);
   const editor: HTMLTextAreaElement = await messageBox();
-  await user.type(editor, "@brie");
+  await user.type(editor, "@code");
   expect(await screen.findByText("No matches")).toBeTruthy();
-  expect(screen.queryByText("brief-review")).toBeNull();
+  expect(screen.queryByText("code-review")).toBeNull();
   expect(screen.queryByText("Template node")).toBeNull();
 });
 
 it("does not list a project's node template with @", async () => {
   projects = [{ id: "demo", project: { name: "Shop", recipes: [] }, creating: null, errors: [] } as unknown as ProjectView];
-  definitions = { "projects/demo/nodes": [definition("projects/demo/nodes/brief-review.json", "brief-review")] };
+  definitions = { "projects/demo/nodes": [definition("projects/demo/nodes/code-review.json", "code-review")] };
   const user: ReturnType<typeof userEvent.setup> = userEvent.setup({ pointerEventsCheck: 0 });
   render(<MemoryRouter initialEntries={["/projects/demo"]}><ChatPanel /></MemoryRouter>);
   const editor: HTMLTextAreaElement = await messageBox();
-  await user.type(editor, "@brie");
+  await user.type(editor, "@code");
   expect(await screen.findByText("No matches")).toBeTruthy();
-  expect(screen.queryByText("brief-review")).toBeNull();
+  expect(screen.queryByText("code-review")).toBeNull();
   expect(screen.queryByText("Node")).toBeNull();
   expect(api.call).not.toHaveBeenCalledWith("listDefinitions", { query: { dir: "projects/demo/nodes" } });
 });

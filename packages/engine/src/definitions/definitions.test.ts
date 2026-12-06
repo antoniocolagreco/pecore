@@ -229,11 +229,11 @@ describe("phase 1 gate: shipped templates", () => {
       return named.length ? [[name, named]] : [];
     });
     expect(extras).toEqual([
+      ["code-review", ["approved", "changes_requested"]],
       ["delivery", ["needs_rework"]],
       ["human-code-review", ["approved", "changes_requested", "rejected"]],
       ["human-decision", ["yes", "no"]],
       ["human-report-review", ["approved", "changes_requested", "rejected"]],
-      ["review-code", ["approved", "changes_requested"]],
       ["review-spec", ["rejected"]],
       ["write-code", ["tests_disputed"]],
     ]);
@@ -244,7 +244,7 @@ describe("phase 1 gate: shipped templates", () => {
     expect([...nodes.keys()].filter((name) => /^(?:github|gitlab|jira(?:-mcp)?)-(?:issue-comment|ticket-read|ticket-search)$/.test(name))).toEqual([]);
     expect(nodes.get("delivery")).toMatchObject({ kind: "agent", outcomes: ["success", "needs_rework"], outputs: { success: "pull_request", needs_rework: "feedback" } });
     expect(recipes.get("bugfix-to-pr")?.nodes.comment).toBeUndefined();
-    for (const name of ["brief-review", "write-tests"]) expect(nodes.get(name)?.outcomes).toEqual(["success"]);
+    expect(nodes.get("write-tests")?.outcomes).toEqual(["success"]);
   });
 
   it("ships Command scripts with their node definitions and reads parameters from the environment", async () => {
@@ -333,7 +333,7 @@ describe("phase 1 gate: shipped templates", () => {
     const sessions: [string, string][] = [...nodes.values()].flatMap((node): [string, string][] =>
       node.kind === "agent" ? [[node.name, node.agentSession]] : []);
     expect(sessions.sort(([a], [b]) => a.localeCompare(b))).toEqual([
-      ["brief-review", "new"], ["delivery", "new"], ["review-code", "new"],
+      ["code-review", "new"], ["delivery", "new"],
       ["review-spec", "job"], ["write-code", "job"], ["write-spec", "job"], ["write-tests", "job"],
     ]);
   });

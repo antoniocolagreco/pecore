@@ -18,8 +18,8 @@ export function SidebarSection({ title, action, label, children }: { title: stri
   );
 }
 
-export function SidebarItem({ to, onClick, active, leading, trailing, children }: { to?: string; onClick?(): void; active?: boolean; leading?: ReactNode; trailing?: ReactNode; children: ReactNode }) {
-  if (to === undefined) return <ListItem active={active} trailing={trailing} onClick={onClick}>{children}</ListItem>;
+export function SidebarItem({ to, onClick, active, leading, trailing, controls, children }: { to?: string; onClick?(): void; active?: boolean; leading?: ReactNode; trailing?: ReactNode; controls?: string; children: ReactNode }) {
+  if (to === undefined) return <ListItem active={active} trailing={trailing} controls={controls} onClick={onClick}>{children}</ListItem>;
   return <li>
     <Link className={listItemClass(active)} to={to} draggable={false} aria-current={active ? "page" : undefined}><ListLabel leading={leading}>{children}</ListLabel>{trailing}</Link>
   </li>;

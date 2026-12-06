@@ -19,7 +19,7 @@ const feature = {
     lint: { use: "eslint" },
     types: { use: "typecheck" },
     test: { use: "vitest", params: { suite: "unit" } },
-    review: { use: "review-code", reads: ["spec", "lint", "types", "test"], agent: { providerNot: ["code"] } },
+    review: { use: "code-review", reads: ["spec", "lint", "types", "test"], agent: { providerNot: ["code"] } },
     human: { use: "human-code-review", reads: ["review"] },
     commit: { use: "git-commit" },
     delivery: { use: "delivery", reads: ["spec", "lint", "types", "test"] },
@@ -103,6 +103,6 @@ describe("recipe schema", () => {
   });
 
   it("rejects providerNot targets that are not recipe nodes", () => {
-    expect(issues({ ...feature, nodes: { ...feature.nodes, review: { use: "review-code", agent: { providerNot: ["coder"] } } } })).toContain("nodes.review.agent.providerNot.0: The provider restriction on Review Code refers to Coder, which is missing. Choose an existing Agent step.");
+    expect(issues({ ...feature, nodes: { ...feature.nodes, review: { use: "code-review", agent: { providerNot: ["coder"] } } } })).toContain("nodes.review.agent.providerNot.0: The provider restriction on Code Review refers to Coder, which is missing. Choose an existing Agent step.");
   });
 });

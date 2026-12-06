@@ -21,7 +21,7 @@ import { ColorPicker, NumberField, Segmented, Slider } from "../ds/values";
 import { QuotaWindows } from "../ds/quota";
 import { Editor } from "../ds/editor";
 import { Text } from "../ds/text";
-import { Colors, Example, Icons, Rules, Section, Sizes, Spacing, Surfaces, Typography, slug } from "./foundations";
+import { Colors, Example, Icons, Rules, Section, ShowcaseSections, Sizes, Spacing, Surfaces, Typography, useShowcaseSections } from "./foundations";
 import { Layouts, Lists } from "./patterns";
 import { Chat } from "./chat";
 import { Artifacts, JobGraphs, Shell } from "./components";
@@ -71,15 +71,10 @@ function ThemePreview() {
   );
 }
 
-const sections: string[] = [
-  "Rules", "Colours", "Typography", "Sizes", "Spacing", "Icons", "Cards and panels", "Layout", "Lists and text", "Chat",
-  "Text fields", "Text areas, password, search", "Select and combobox", "Checkbox, radio, switch", "Numbers and ranges",
-  "Buttons", "Status and feedback", "Login panel", "Overlays", "Data", "Artifacts and code", "Job graph and controls", "Knowledge, logs and editors", "Search, setup and login",
-];
-
 function SectionLinks() {
-  return <>{sections.map((title) => (
-    <SidebarItem key={title} onClick={() => scrollToSection(slug(title), "smooth")}>{title}</SidebarItem>
+  const sections = useShowcaseSections();
+  return <>{sections.map((section) => (
+    <SidebarItem key={section.id} controls={section.id} onClick={() => scrollToSection(section.id, "smooth")}>{section.title}</SidebarItem>
   ))}</>;
 }
 
@@ -356,25 +351,27 @@ export function Showcase({ standalone = false }: { standalone?: boolean }) {
       <Shell />
     </Page>
   );
-  if (!standalone) return page;
+  if (!standalone) return <ShowcaseSections>{page}</ShowcaseSections>;
   return (
-    <div className={g.standaloneFrame}>
-      <aside className={g.standaloneSidebar}>
-        <Sidebar label="Showcase navigation">
-          <SidebarBrand>Showcase</SidebarBrand>
-          <div className={g.standaloneControls}><ThemePreview /></div>
-          <div className={g.standaloneSections}>
-            <SidebarSections title="Sections" label="Showcase sections">
-              <List><SectionLinks /></List>
-            </SidebarSections>
-          </div>
-        </Sidebar>
-      </aside>
-      <div className={g.standaloneContent}>
-        {page}
-        <ToastViewport />
+    <ShowcaseSections>
+      <div className={g.standaloneFrame}>
+        <aside className={g.standaloneSidebar}>
+          <Sidebar label="Showcase navigation">
+            <SidebarBrand>Showcase</SidebarBrand>
+            <div className={g.standaloneControls}><ThemePreview /></div>
+            <div className={g.standaloneSections}>
+              <SidebarSections title="Sections" label="Showcase sections">
+                <List><SectionLinks /></List>
+              </SidebarSections>
+            </div>
+          </Sidebar>
+        </aside>
+        <div className={g.standaloneContent}>
+          {page}
+          <ToastViewport />
+        </div>
       </div>
-    </div>
+    </ShowcaseSections>
   );
 }
 

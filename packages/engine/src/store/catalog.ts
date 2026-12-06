@@ -16,6 +16,7 @@ type NodeRow = {
   agent_tracker_access: string | null;
   agent_tracker_account: string | null;
   human_interface: string | null;
+  skip_when_no_risk_snippets: number;
   account: string | null;
 };
 
@@ -83,7 +84,7 @@ export class Catalog {
       outcomes: list("outcomes"), outputs: Object.fromEntries(outputs.map(({ outcome, type }) => [outcome, type])),
       failOutcomes: list("failOutcomes"), scratchPaths: list("scratchPaths"), retry: row.retry,
     };
-    if (row.kind === "human") return Node.parse({ ...base, ...runnable, interface: row.human_interface });
+    if (row.kind === "human") return Node.parse({ ...base, ...runnable, interface: row.human_interface, skipWhenNoRiskSnippets: row.skip_when_no_risk_snippets === 1 });
     const common = { ...base, ...runnable, ...timeout };
     const wait: NodeWait | undefined = this.db.prepare<[string], NodeWait>("SELECT interval_sec AS intervalSec, timeout_sec AS timeoutSec FROM catalog_node_waits WHERE node = ?").get(name);
     if (row.kind === "agent") {
@@ -144,13 +145,14 @@ export class Catalog {
       const account: string | undefined = hasCommandAccount(node) ? node.account : undefined;
       this.db.prepare(`INSERT INTO catalog_nodes
         (name, description, icon, kind, shipped, timeout_sec, retry, prompt, tier, agent_session, human_interface,
-          account, agent_tracker_access, agent_tracker_account)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+          skip_when_no_risk_snippets, account, agent_tracker_access, agent_tracker_account)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         name, node.description, node.icon ?? null, node.kind, Number(shipped),
         "timeoutSec" in node ? node.timeoutSec : null,
         "retry" in node ? node.retry : null, node.kind === "agent" ? node.prompt : null,
         node.kind === "agent" ? node.agent.tier ?? null : null, node.kind === "agent" ? node.agentSession : null,
         node.kind === "human" ? node.interface : null,
+        node.kind === "human" && node.skipWhenNoRiskSnippets ? 1 : 0,
         account ?? null,
         node.kind === "agent" ? node.tracker?.access ?? null : null, node.kind === "agent" ? node.tracker?.account ?? null : null,
       );

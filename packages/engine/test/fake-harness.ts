@@ -17,6 +17,8 @@ export type FakeHarness = {
   authListExit?: number;
   authListLog?: string;
   acpLog?: string;
+  quotaText?: string;
+  quotaDelayMs?: number;
 };
 
 const harness = String.raw`#!/usr/bin/env node
@@ -88,6 +90,11 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     send({ id: m.id, result: { sessionId: "s1", configOptions: configOptions(c.defaultModel) } });
   } else if (m.method === "session/set_config_option" && m.params.configId === "model" && c.models[m.params.value]) {
     send({ id: m.id, result: { configOptions: configOptions(m.params.value) } });
+  } else if (m.method === "session/prompt" && c.quotaText) {
+    setTimeout(() => {
+      send({ method: "session/update", params: { sessionId: m.params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: c.quotaText } } } });
+      send({ id: m.id, result: { stopReason: "end_turn" } });
+    }, c.quotaDelayMs ?? 0);
   } else {
     send({ id: m.id, error: { code: -32601, message: m.method + " not supported" } });
   }

@@ -1,9 +1,9 @@
 import { Node, Recipe } from "@pecore/schemas";
-import type { JobView } from "@pecore/schemas";
+import type { JobView, RiskSnippet } from "@pecore/schemas";
 import { useState } from "react";
 import { useArtifactViewState } from "../components/useArtifactViewState";
 import writeCode from "../../../resources/templates/nodes/write-code.json";
-import reviewCode from "../../../resources/templates/nodes/review-code.json";
+import codeReview from "../../../resources/templates/nodes/code-review.json";
 import reviewSpec from "../../../resources/templates/nodes/review-spec.json";
 import vitest from "../../../resources/templates/nodes/vitest.json";
 import { ArtifactView } from "../ds/artifacts";
@@ -46,9 +46,31 @@ const spec = JSON.stringify({
   }],
 }, null, 2);
 
+const risk: RiskSnippet[] = [{
+  location: { path: "src/login.ts", side: "head", startLine: 15, endLine: 16 },
+  description: "Redirect fallback",
+  riskAnalysis: "Changes where a signed-in visitor lands when next is absent.",
+}];
+
 const review = JSON.stringify({
-  body: "The change looks correct. One comment on the fallback.",
-  comments: [{ file: "src/login.ts", line: 15, text: "Use the parsed URL instead of the raw query string." }],
+  baseSha: "c".repeat(40),
+  reviews: [{
+    id: "review-1",
+    author: { id: "code-review", name: "Code Review", type: "agent" },
+    headSha: "c".repeat(40),
+    verdict: "changes_requested",
+    summary: "The change looks correct. One change request on the fallback.",
+    comments: [{ id: "comment-1", location: null, body: "Use the parsed URL instead of the raw query string." }],
+    changeRequests: [{
+      id: "change-1",
+      location: { path: "src/login.ts", side: "head", startLine: 15, endLine: 15 },
+      description: "Keep the fallback path",
+      reason: "A logged-in visitor without next must still reach the home page.",
+      status: "open",
+    }],
+    createdAt: "2026-12-05T10:00:00.000Z",
+  }],
+  riskSnippets: risk,
 }, null, 2);
 
 const request = JSON.stringify({
@@ -66,24 +88,24 @@ const recipe = Recipe.parse({
     "review-spec": { x: 0, y: 0 },
     "write-code": { x: 260, y: 0 },
     vitest: { x: 0, y: 200 },
-    "review-code": { x: 260, y: 200 },
+    "code-review": { x: 260, y: 200 },
     "@end": { x: 260, y: 400 },
   },
   nodes: {
     "review-spec": { use: "review-spec" },
     "write-code": { use: "write-code", reads: ["review-spec"] },
     vitest: { use: "vitest" },
-    "review-code": { use: "review-code", reads: ["review-spec", "vitest"] },
+    "code-review": { use: "code-review", reads: ["review-spec", "vitest"] },
   },
   edges: [
     { from: "review-spec", on: "success", to: "write-code" },
     { from: "write-code", on: "success", to: "vitest" },
-    { from: "vitest", on: "success", to: "review-code" },
+    { from: "vitest", on: "success", to: "code-review" },
     { from: "vitest", on: "failure", to: "write-code", maxRounds: 2 },
   ],
   ends: [
-    { from: "review-code", on: "approved", result: "succeeded" },
-    { from: "review-code", on: "changes_requested", result: "failed" },
+    { from: "code-review", on: "approved", result: "succeeded" },
+    { from: "code-review", on: "changes_requested", result: "failed" },
   ],
 });
 
@@ -91,7 +113,7 @@ const definitions = new Map([
   ["review-spec", Node.parse(reviewSpec)],
   ["write-code", Node.parse(writeCode)],
   ["vitest", Node.parse(vitest)],
-  ["review-code", Node.parse(reviewCode)],
+  ["code-review", Node.parse(codeReview)],
 ]);
 
 const job: JobView = {
@@ -119,10 +141,10 @@ const flow: HarnessLoginFlow = {
 export function Artifacts() {
   const state = useArtifactViewState("showcase:artifacts");
   return (
-    <Section title="Artifacts and code" note="A diff with risky hunks first, a read-only code snapshot and the artifact viewer for specs, reviews and pull requests.">
+    <Section title="Artifacts and code" note="A diff with risky snippets first, a read-only code snapshot and the artifact viewer for specs, reviews and pull requests.">
       <div className={g.wide}>
         <Example caption="Diff">
-          <DiffView content={diff} state={state} />
+          <DiffView content={diff} risk={risk} state={state} />
         </Example>
       </div>
       <div className={g.wide}>
