@@ -537,10 +537,10 @@ beforeEach(() => {
     if (route === "getAccountStates") return {};
     if (route === "discoverAccounts") return { ok: true };
     if (route === "getSetup") return { workingAccounts: [], harnesses: [
-      { connector: "claude-code", installed: false, version: null, loggedIn: false, loginCheck: "identity" },
-      { connector: "codex", installed: false, version: null, loggedIn: false, loginCheck: "identity" },
-      { connector: "opencode", installed: false, version: null, loggedIn: false, loginCheck: "models" },
-      { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+      { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: false, loginCheck: "identity" },
+      { connector: "codex", installed: true, version: "0.170.0", loggedIn: false, loginCheck: "identity" },
+      { connector: "opencode", installed: true, version: "2.4.0", loggedIn: false, loginCheck: "models" },
+      { connector: "pi", installed: true, version: "1.5.2", loggedIn: false, loginCheck: "models" },
     ] };
     if (route === "listLogins") return [];
     if (route === "getStatus") return { homeFindings: [], globalPause: false, notifications: 0, interrupted: 0, version: "test" };
@@ -999,7 +999,7 @@ it("shows a tracker sign-in error on the unavailable row", async () => {
   expect(screen.queryByRole("dialog", { name: "Add a tracker account" })).toBeNull();
 });
 
-it("shows every supported AI tool without an account and logs in from its row", async () => {
+it("shows only installed AI tools without an account and logs in from its row", async () => {
   const fallback = api.call.getMockImplementation()!;
   let accounts: Accounts = Accounts.parse({ accounts: [] });
   let logins: LoginView[] = [];
@@ -1023,9 +1023,7 @@ it("shows every supported AI tool without an account and logs in from its row", 
   expect(within(aiTools).queryByText("Pi")).toBeNull();
 
   await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
-  const claude: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
-  expect(within(claude).getByText("Not installed")).toBeTruthy();
-  expect(within(claude).queryByRole("button", { name: "Log in" })).toBeNull();
+  expect(within(aiTools).queryByText("Claude Code")).toBeNull();
   const codex: HTMLElement = within(aiTools).getByText("Codex").closest("li")!;
   expect(within(codex).getByText("Not ready")).toBeTruthy();
   expect(within(codex).getByRole("button", { name: "Log in" })).toBeTruthy();
@@ -1078,6 +1076,35 @@ it("shows every supported AI tool without an account and logs in from its row", 
   api.call.mockClear();
   await user.click(check);
   await waitFor(() => expect(api.call).toHaveBeenCalledWith("recheckLogin", { params: { id: "pi:local" } }));
+});
+
+it("hides a saved account whose harness is not installed", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "codex", kind: "model", provider: "openai", connector: "codex", login: "subscription" },
+  ] });
+  const logins: LoginView[] = [
+    { id: "codex:local", account: "codex", connector: "codex", loginCheck: "identity", defaultDir: true, state: "logged_in", status: { state: "ready" }, email: "ada@example.test", plan: "Pro", running: false },
+  ];
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getSetup") return { workingAccounts: [], harnesses: [
+      { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: false, loginCheck: "identity" },
+      { connector: "codex", installed: false, version: null, loggedIn: false, loginCheck: "identity" },
+      { connector: "opencode", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+      { connector: "pi", installed: false, version: null, loggedIn: false, loginCheck: "models" },
+    ] };
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return logins;
+    return fallback(route);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
+  await waitFor(() => expect(within(aiTools).queryByText("Codex")).toBeNull());
+  await user.click(within(aiTools).getByRole("button", { name: "Show unavailable" }));
+  expect(within(aiTools).queryByText("Codex")).toBeNull();
+  expect(within(aiTools).queryByText("ada@example.test")).toBeNull();
+  expect(within(aiTools).getByText("Claude Code")).toBeTruthy();
 });
 
 it("sends the login code from the shared Settings row", async () => {
@@ -1415,6 +1442,47 @@ it.each([
   });
   await waitFor(() => dot ? expect(within(pi).getByRole("img", { name: "Ready" })).toBeTruthy() : expect(within(pi).getByText(badge)).toBeTruthy());
   expect(api.call).not.toHaveBeenCalledWith("recheckLogin", expect.anything());
+});
+
+it("updates a harness row when its own check ends and leaves the other row waiting", async () => {
+  const fallback = api.call.getMockImplementation()!;
+  const accounts: Accounts = Accounts.parse({ accounts: [
+    { id: "claude", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" },
+    { id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" },
+  ] });
+  const view = (id: string, connector: string, state: LoginView["state"], status: LoginView["status"]): LoginView => ({
+    id: `${id}:local`, account: id, connector, loginCheck: connector === "pi" ? "models" : "identity",
+    defaultDir: true, state, status, email: null, plan: null, running: false,
+  });
+  let claude: LoginView["status"] = { state: "not_ready", reason: "unchecked" };
+  let pi: LoginView["status"] = { state: "not_ready", reason: "unchecked" };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "listLogins") return [
+      view("claude", "claude-code", claude.state === "ready" ? "logged_in" : "unchecked", claude),
+      view("pi", "pi", pi.state === "no_models" ? "logged_in" : "unchecked", pi),
+    ];
+    return fallback(route);
+  });
+  render(<MemoryRouter><Settings /></MemoryRouter>, { wrapper: SettingsTestProviders });
+  const aiTools: HTMLElement = (await screen.findByRole("heading", { name: "AI tools" })).closest("section")!;
+  const claudeRow: HTMLElement = (await within(aiTools).findByText("Claude Code")).closest("li")!;
+  const piRow: HTMLElement = within(aiTools).getByText("Pi").closest("li")!;
+  expect(within(claudeRow).getByText("Not ready")).toBeTruthy();
+  expect(within(piRow).getByText("Not ready")).toBeTruthy();
+
+  claude = { state: "ready" };
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "configuration.changed", kind: "accounts" });
+  });
+  await waitFor(() => expect(within(claudeRow).getByRole("img", { name: "Ready" })).toBeTruthy());
+  expect(within(piRow).getByText("Not ready")).toBeTruthy();
+
+  pi = { state: "no_models" };
+  act(() => {
+    for (const listener of [...api.listeners]) listener({ type: "configuration.changed", kind: "accounts" });
+  });
+  await waitFor(() => expect(within(piRow).getByText("No models")).toBeTruthy());
 });
 
 it("checks only the accounts in the selected panel and keeps Check out of account rows", async () => {

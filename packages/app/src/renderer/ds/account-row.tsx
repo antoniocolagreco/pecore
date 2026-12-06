@@ -11,7 +11,6 @@ function initials(name: string): string {
 
 const stateText: Record<string, string> = {
   logged_out: "Logged out",
-  not_installed: "Not installed",
   error: "Error",
   unknown: "Unknown",
   coming_soon: "Coming soon",

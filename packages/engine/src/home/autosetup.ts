@@ -73,19 +73,22 @@ export async function detectHarness(agents: AgentServices, name: BuiltInHarness)
   return harness;
 }
 
-export async function findHarness(agents: AgentServices, name: BuiltInHarness, settings: { providers?: boolean } = {}): Promise<Finding> {
+export async function findHarness(agents: AgentServices, name: BuiltInHarness, settings: { providers?: boolean } = {}, onUpdate?: (harness: Harness) => void): Promise<Finding> {
   const harness: Harness = { connector: name, installed: false, version: null, loggedIn: false, loginCheck: "identity" };
   const finding: Finding = { harness, title: name, provider: name === "claude-code" ? "anthropic" : name === "codex" ? "openai" : name, offer: null };
+  const publish = (): void => onUpdate?.({ ...harness });
   const connector: ResolvedConnector | null = await agents.resolve(name).catch(() => null);
   if (!connector) return finding;
   finding.title = connector.title;
   harness.loginCheck = connector.loginCheck.kind;
   harness.installed = await access(connector.harnessPath, constants.X_OK).then(() => true, () => false);
+  publish();
   if (!harness.installed) return finding;
   const login: LoginInfo | null = await agents.setupLogin(name).catch(() => null);
   if (!login) return finding;
   const spawn: Spawn = spawnFor();
   harness.version = await harnessVersion(connector, spawn);
+  publish();
   if (harness.version === null || !satisfies(harness.version, connector.harness.versionRange)) return finding;
   const state: LoginInfo["state"] | null = await agents.check(login).catch(() => null);
   const modelsOnly: boolean = connector.loginCheck.kind === "models";
@@ -96,6 +99,7 @@ export async function findHarness(agents: AgentServices, name: BuiltInHarness, s
   const available: Options | null = options && settings.providers ? await availableOptions({ connector, login, spawn, options }).catch(() => null) : options;
   harness.loggedIn = modelsOnly ? (available?.models.length ?? 0) > 0 : state?.state === "logged_in";
   if (available && available.models.length) finding.offer = await profileOffer(available, available, { connector, login, spawn: agents.acpSpawn(login), ...(modelsOnly ? { allowUnknownIdentity: true } : {}) });
+  publish();
   return finding;
 }
 

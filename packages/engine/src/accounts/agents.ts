@@ -247,13 +247,6 @@ export class AgentServices {
     return final;
   }
 
-  async checkAll(): Promise<void> {
-    for (const l of await this.logins()) {
-      const account = this.account(l.account);
-      if (!account || accountEnabled(account)) await this.check(l, { providers: true });
-    }
-  }
-
   async markState(account: string, state: "unchecked" | "unknown"): Promise<boolean> {
     let changed: boolean = false;
     for (const login of await this.logins()) {

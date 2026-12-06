@@ -161,6 +161,95 @@ describe("auto-setup", () => {
     }
   });
 
+  it("checks each harness on its own and shows the row that ends first", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", claude);
+    await s.harnesses.set("codex", codex);
+    const originalCheck = AgentServices.prototype.check;
+    let releaseCodex: (() => void) | undefined;
+    const check = vi.spyOn(AgentServices.prototype, "check").mockImplementation(async function (this: AgentServices, login, options) {
+      if (login.connector === "codex" && options?.providers) {
+        await new Promise<void>((resolve) => { releaseCodex = resolve; });
+        return { state: "logged_in" } as LoginState;
+      }
+      return originalCheck.call(this, login, options);
+    });
+    const app = await s.start();
+    try {
+      await until(async () => (await app.call("listLogins")).find((login) => login.connector === "claude-code")?.status.state === "ready", 10_000);
+      const logins: LoginView[] = await app.call("listLogins");
+      expect(logins.find((login) => login.connector === "claude-code")?.status).toEqual({ state: "ready" });
+      expect(logins.find((login) => login.connector === "codex")).toMatchObject({
+        state: "logged_in",
+        status: { state: "not_ready", reason: "unchecked" },
+      });
+      expect(releaseCodex).toBeDefined();
+      releaseCodex!();
+      await until(async () => (await app.call("listLogins")).find((login) => login.connector === "codex")?.status.state === "ready", 10_000);
+    } finally {
+      releaseCodex?.();
+      check.mockRestore();
+      await app.close();
+    }
+  }, 20_000);
+
+  it("checks a harness while another harness is still being discovered", async () => {
+    const s = await setup();
+    await s.harnesses.set("claude-code", claude);
+    const gate: string = join(await tempDir(), "release");
+    await writeFile(join(s.harnesses.connectorsDir, "..", "bin", "opencode"),
+      `#!/bin/sh\nwhile [ ! -f "${gate}" ]; do /bin/sleep 0.05; done\nexit 1\n`, { mode: 0o700 });
+    const originalCheck = AgentServices.prototype.check;
+    let loginChecked: boolean = false;
+    let released: boolean = false;
+    const events: { loginChecked: boolean; released: boolean }[] = [];
+    const check = vi.spyOn(AgentServices.prototype, "check").mockImplementation(async function (this: AgentServices, login, options) {
+      const state = await originalCheck.call(this, login, options);
+      if (login.connector === "claude-code" && options?.providers) loginChecked = true;
+      return state;
+    });
+    const changed = vi.spyOn(Engine.prototype, "configurationChanged").mockImplementation(function (this: Engine, kind) {
+      if (kind === "accounts") events.push({ loginChecked, released });
+    });
+    const app = await s.start(false);
+    try {
+      await until(() => events.some((event) => event.loginChecked && !event.released), 10_000);
+      expect(app.engine.accountDiscovery()).toContain("opencode");
+      expect((await app.call("listLogins")).find((login) => login.connector === "claude-code")?.status).toEqual({ state: "ready" });
+    } finally {
+      released = true;
+      await writeFile(gate, "");
+      changed.mockRestore();
+      check.mockRestore();
+      await app.close();
+    }
+  }, 20_000);
+
+  it("lists an installed Pi 1.8.0 before its session check ends", async () => {
+    const s = await setup();
+    await s.harnesses.set("pi", { ...pi, version: "1.8.0" });
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "pi", kind: "model", provider: "pi", connector: "pi", login: "subscription" }] });
+    const originalCheck = AgentServices.prototype.check;
+    let release: (() => void) | undefined;
+    const check = vi.spyOn(AgentServices.prototype, "check").mockImplementation(async function (this: AgentServices, login, options) {
+      if (login.connector === "pi" && !options?.providers) await new Promise<void>((resolve) => { release = resolve; });
+      return originalCheck.call(this, login, options);
+    });
+    const app = await s.start(false);
+    try {
+      await until(async () => {
+        const harness = (await app.call("getSetup")).harnesses.find((item) => item.connector === "pi");
+        return harness?.installed === true && harness.version === "1.8.0";
+      }, 5000);
+      expect((await app.call("getSetup")).harnesses.find((item) => item.connector === "pi")).toMatchObject({ installed: true, version: "1.8.0" });
+      expect(release).toBeDefined();
+    } finally {
+      release?.();
+      check.mockRestore();
+      await app.close();
+    }
+  });
+
   it("holds a job created during setup until the agent cards have a model", async () => {
     const s = await setup();
     await s.harnesses.set("claude-code", claude);
@@ -231,6 +320,7 @@ describe("auto-setup", () => {
     expect(app.engine.global().profiles.profiles).toHaveLength(12);
     expect(s.notices).toEqual([{ kind: "auto-setup", title: "PE/CORE setup", body: "Set up Claude Code, Codex, and OpenCode: 12 profiles added" }]);
     expect(await app.call("listNotifications")).toContainEqual(expect.objectContaining({ kind: "auto-setup", body: "Set up Claude Code, Codex, and OpenCode: 12 profiles added" }));
+    await until(async () => (await app.call("getSetup")).workingAccounts.length === 3, 10_000);
     expect(await app.call("getSetup")).toEqual({
       harnesses: [
         { connector: "claude-code", installed: true, version: "2.1.400", loggedIn: true, loginCheck: "identity" },
@@ -768,7 +858,8 @@ describe("auto-setup", () => {
   it("reads an account's models once and again only when asked to refresh", async () => {
     const s = await setup();
     await s.harnesses.set("opencode", opencode);
-    const app = await s.start();
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start(true, false);
     const first = { models: ["openrouter/qwen/qwen3-max", "opencode/big-pickle", "openrouter/deepseek/deepseek-v4-flash"], efforts: ["low", "high"] };
     expect(await app.call("accountOptions", { params: { id: "opencode" }, query: {} })).toEqual(first);
     await s.harnesses.set("opencode", { ...opencode, cliModels: ["opencode/big-pickle"] });
@@ -884,12 +975,36 @@ describe("auto-setup", () => {
     await app.close();
   });
 
+  it("emits an accounts update when a model read recovers from a failure", async () => {
+    const s = await setup();
+    await s.harnesses.set("opencode", { ...opencode, authListExit: 1 });
+    await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
+    const app = await s.start(false, false);
+    try {
+      const agents = (app.engine as unknown as { agents: AgentServices }).agents;
+      const login = (await agents.logins())[0]!;
+      agents.loginStates.set(login.id, { state: "logged_in", email: "dev@example.test" });
+      const messages: LiveMessage[] = [];
+      app.engine.on("live", (m: LiveMessage) => messages.push(m));
+      expect(await app.engine.accountOptions("opencode")).toBeNull();
+      expect((await app.engine.loginViews())[0]!.status).toEqual({ state: "not_ready", reason: "error" });
+
+      await s.harnesses.set("opencode", opencode);
+      messages.length = 0;
+      expect(await app.engine.accountOptions("opencode")).not.toBeNull();
+      expect(messages).toContainEqual({ type: "configuration.changed", kind: "accounts" });
+      expect((await app.engine.loginViews())[0]!.status).toEqual({ state: "ready" });
+    } finally {
+      await app.close();
+    }
+  });
+
   it("reports Ready only after a verified model read and keeps the identity", async () => {
     const s = await setup();
     await s.harnesses.set("claude-code", claude);
     const app = await s.start();
     try {
-      await app.call("getSetup");
+      await until(async () => (await app.call("listLogins")).find((item) => item.connector === "claude-code")?.status.state === "ready", 10_000);
       expect((await app.call("listLogins")).find((item) => item.connector === "claude-code")).toMatchObject({
         state: "logged_in",
         status: { state: "ready" },
@@ -907,7 +1022,7 @@ describe("auto-setup", () => {
     await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
     const app = await s.start();
     try {
-      await app.call("getSetup");
+      await until(async () => (await app.call("listLogins")).find((item) => item.connector === "opencode")?.status.state === "no_models", 10_000);
       expect((await app.call("listLogins")).find((item) => item.connector === "opencode")).toMatchObject({
         state: "logged_in",
         status: { state: "no_models" },
@@ -924,8 +1039,8 @@ describe("auto-setup", () => {
     await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
     const app = await s.start();
     try {
-      await app.call("getSetup");
       const login = async () => (await app.call("listLogins")).find((item) => item.connector === "opencode")!;
+      await until(async () => (await login()).status.state === "no_models", 10_000);
       expect(await login()).toMatchObject({ status: { state: "no_models" } });
       await s.harnesses.set("opencode", { ...opencode, cliModels: ["opencode/big-pickle"], models: { "opencode/big-pickle": [] } });
       expect(await app.call("recheckLogin", { params: { id: (await login())!.id } })).toMatchObject({
@@ -944,7 +1059,10 @@ describe("auto-setup", () => {
     await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "opencode", kind: "model", provider: "opencode", connector: "opencode", login: "subscription" }] });
     const app = await s.start();
     try {
-      await app.call("getSetup");
+      await until(async () => {
+        const status = (await app.call("listLogins")).find((item) => item.connector === "opencode")?.status;
+        return status?.state === "not_ready" && status.reason === "error";
+      }, 10_000);
       expect((await app.call("listLogins")).find((item) => item.connector === "opencode")).toMatchObject({
         state: "logged_in",
         status: { state: "not_ready", reason: "error" },
@@ -961,7 +1079,7 @@ describe("auto-setup", () => {
     await setTestConfiguration(s.home, "accounts", { accounts: [{ id: "claude-code", kind: "model", provider: "anthropic", connector: "claude-code", login: "subscription" }] });
     const app = await s.start();
     try {
-      await app.call("getSetup");
+      await until(async () => (await app.call("listLogins")).find((item) => item.connector === "claude-code")?.state === "logged_out", 10_000);
       expect((await app.call("listLogins")).find((item) => item.connector === "claude-code")).toMatchObject({
         state: "logged_out",
         status: { state: "not_ready", reason: "logged_out" },
