@@ -292,7 +292,10 @@ export class JobExecutor {
     const recipe = this.recipe(this.job(jobId));
     if (!Object.hasOwn(recipe.nodes, run.node)) return false;
     const node = this.nodeFor(recipe, run.node, jobNodes(jobDefinitions(this.ctx.db, jobId), this.ctx.defs.nodes));
-    return (isHumanNode(node) && node.interface === "code-review") || ("outputs" in node && Object.values(node.outputs).includes("code_review"));
+    if (isHumanNode(node) && node.interface === "code-review") return true;
+    if (!("outputs" in node)) return false;
+    const outputs: string[] = Object.values(node.outputs);
+    return outputs.includes("code_review") || outputs.includes("sha");
   }
 
   private latestReviewForTree(jobId: string, filesHash: string): (JobArtifact & { value: CodeReviewArtifact }) | undefined {
@@ -783,7 +786,7 @@ export class JobExecutor {
         diff = reviewed.artifact ?? undefined;
       }
       const read: Artifact[] = this.readArtifacts(job.id, recipeNode.reads).map(({ artifact }) => artifact);
-      const show: Artifact[] = humanArtifacts(node, diff, current ? [...read, current.artifact] : read);
+      const show: Artifact[] = humanArtifacts(node, diff, read, current?.artifact);
       const item = humanItem(run.id, run.node, node, show, before, question, { title: request.title, request: request.request }, latest !== undefined && current === undefined);
       this.waitForHuman(job, run, item, `${run.node} waits for your ${node.interface === "decision" ? "decision" : "review"}`);
       return false;
@@ -1346,8 +1349,9 @@ export class JobExecutor {
       const r = humanResult(node, choice, note);
       const artifacts: Artifact[] = [];
       if (node.interface === "code-review") {
+        const current = this.latestReviewForTree(jobId, subject.filesHash ?? "");
         const latest = this.latestCodeReview(jobId);
-        const base: CodeReviewArtifact = latest?.value ?? emptyCodeReview(job.base);
+        const base: CodeReviewArtifact = current?.value ?? (latest ? { ...latest.value, riskSnippets: [] } : emptyCodeReview(job.base));
         const draft: ReviewDraft = review ?? { summary: note ?? "", comments: [] };
         const added = humanReview({
           id: ulid(),

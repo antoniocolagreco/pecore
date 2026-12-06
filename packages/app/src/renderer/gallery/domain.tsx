@@ -84,6 +84,30 @@ const queueItem: QueueItemView = {
   resolvedAt: null,
 };
 
+const staleReviewItem: QueueItemView = {
+  id: "item-2",
+  projectId: "shop",
+  jobId: "job-1",
+  kind: "human-node",
+  subject: {
+    interface: "code-review",
+    node: "human",
+    description: "Review the change",
+    notes: ["approved", "changes_requested", "rejected"],
+    show: [{ type: "diff", jobId: "job-1", run: "build-0", name: "diff.patch", sha256: "b".repeat(64), filesHash: "tree" }],
+    filesHash: "tree",
+    staleReview: true,
+    job: { title: "Fix login timeout", request: "Keep the page after sign-in." },
+  },
+  subjectHash: "def",
+  choices: ["approved", "changes_requested", "rejected"],
+  state: "open",
+  choice: null,
+  note: null,
+  createdAt: 2,
+  resolvedAt: null,
+};
+
 const noop = (): void => undefined;
 
 export function Domain() {
@@ -211,6 +235,14 @@ export function Domain() {
             }}
             onRemoveComment={(index) => setComments(comments.filter((_, i) => i !== index))}
             onNoteChange={setNote} onAnswer={noop} renderArtifact={() => null} />
+        </Example>
+      </div>
+      <div className={g.wide}>
+        <Example caption="Confirmation item with a stale code review">
+          <ConfirmItemDetail item={staleReviewItem} replacement={undefined} connected locked={false} submitted={null} title="Code review"
+            line={null} comments={[]} inline="" note="" noteDescription="Optional: the review summary" acceptsNote busy={false} error={null}
+            onComment={noop} onCloseComment={noop} onInlineChange={noop} onAddComment={noop} onRemoveComment={noop} onNoteChange={noop} onAnswer={noop}
+            renderArtifact={() => <Text tone="muted">Diff preview</Text>} />
         </Example>
       </div>
       <div className={g.wide}>

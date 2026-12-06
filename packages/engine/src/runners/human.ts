@@ -17,11 +17,10 @@ export function subjectHash(subject: unknown): string {
   return createHash("sha256").update(JSON.stringify(subject)).digest("hex");
 }
 
-export function humanArtifacts(node: HumanNode, diff: Artifact | undefined, read: Artifact[]): Artifact[] {
+export function humanArtifacts(node: HumanNode, diff: Artifact | undefined, read: Artifact[], review: Artifact | undefined): Artifact[] {
   if (node.interface !== "code-review") return read.filter(({ type }) => type !== "diff");
   if (!diff) return [];
-  const review: Artifact | undefined = read.findLast(({ type, filesHash }) => type === "code_review" && filesHash !== null && filesHash === diff.filesHash);
-  return review ? [diff, review] : [diff];
+  return review && review.filesHash === diff.filesHash ? [diff, review] : [diff];
 }
 
 export function humanItem(nodeRunId: string, recipeNodeId: string, node: HumanNode, show: Artifact[], filesHash: string | null, question?: unknown, job?: HumanSubject["job"], staleReview = false) {

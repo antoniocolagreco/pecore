@@ -19,17 +19,17 @@ function human(fields: Record<string, unknown>): HumanNode {
 
 describe("human interfaces", () => {
   it("shows the job diff and the latest code review for a code review", () => {
-    expect(humanArtifacts(human({}), diff, [log, outdatedReview, review, spec])).toEqual([diff, review]);
-    expect(humanArtifacts(human({}), undefined, [review])).toEqual([]);
+    expect(humanArtifacts(human({}), diff, [log, outdatedReview, review, spec], review)).toEqual([diff, review]);
+    expect(humanArtifacts(human({}), undefined, [review], review)).toEqual([]);
   });
 
   it("shows only the diff when the latest code review is for another tree", () => {
-    expect(humanArtifacts(human({}), diff, [outdatedReview])).toEqual([diff]);
+    expect(humanArtifacts(human({}), diff, [outdatedReview], undefined)).toEqual([diff]);
   });
 
   it("shows what the read nodes produced for a report review and a decision", () => {
-    expect(humanArtifacts(human({ interface: "report-review", outputs: { changes_requested: "feedback" } }), diff, [spec, log, diff])).toEqual([spec, log]);
-    expect(humanArtifacts(human({ interface: "decision", outcomes: ["yes", "no"], outputs: {} }), diff, [spec])).toEqual([spec]);
+    expect(humanArtifacts(human({ interface: "report-review", outputs: { changes_requested: "feedback" } }), diff, [spec, log, diff], undefined)).toEqual([spec, log]);
+    expect(humanArtifacts(human({ interface: "decision", outcomes: ["yes", "no"], outputs: {} }), diff, [spec], undefined)).toEqual([spec]);
   });
 
   it("puts the interface, the shown files and the outcomes that take a note in the item", () => {

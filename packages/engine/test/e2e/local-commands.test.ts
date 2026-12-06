@@ -130,6 +130,18 @@ const nodes: Record<string, object> = {
     outputs: { approved: "code_review", changes_requested: "code_review", rejected: "code_review" },
     skipWhenNoRiskSnippets: true,
   },
+  "emit-risk-review": {
+    name: "emit-risk-review",
+    description: "writes a code review with one risky snippet",
+    kind: "command",
+    script: `printf '%s' '{"baseSha":"0000000000000000000000000000000000000000","reviews":[],"riskSnippets":[{"location":{"path":"hello.txt","side":"head","startLine":1,"endLine":1},"description":"New output","riskAnalysis":"Read the new output."}]}'`,
+    outcomes: ["success"],
+    outputs: { success: "code_review" },
+    outputRules: { success: { stdoutJson: "" } },
+    filesAccess: "read",
+    outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    timeoutSec: 30,
+  },
 };
 
 const recipes: Record<string, object> = {
@@ -295,6 +307,63 @@ const recipes: Record<string, object> = {
       { from: "write", on: "done", to: "review" },
       { from: "review", on: "success", to: "pause" },
       { from: "pause", on: "done", to: "human" },
+    ],
+    ends: [
+      { from: "human", on: "approved", result: "succeeded" },
+      { from: "human", on: "changes_requested", result: "failed" },
+      { from: "human", on: "rejected", result: "not_delivered" },
+    ],
+  },
+  "approved-commit-review": {
+    name: "approved-commit-review",
+    description: "an approved commit clears risk for a later review of the same tree",
+    start: "write",
+    nodes: { write: { use: "touch-file" }, review: { use: "emit-risk-review" }, human: { use: "human-skip-review" }, commit: { use: "git-commit" }, "human-after": { use: "human-skip-review" } },
+    edges: [
+      { from: "write", on: "done", to: "review" },
+      { from: "review", on: "success", to: "human" },
+      { from: "human", on: "approved", to: "commit" },
+      { from: "commit", on: "success", to: "human-after" },
+    ],
+    ends: [
+      { from: "human", on: "changes_requested", result: "failed" },
+      { from: "human", on: "rejected", result: "not_delivered" },
+      { from: "commit", on: "failure", result: "failed" },
+      { from: "human-after", on: "approved", result: "succeeded" },
+      { from: "human-after", on: "changes_requested", result: "failed" },
+      { from: "human-after", on: "rejected", result: "not_delivered" },
+    ],
+  },
+  "stale-risk-answer": {
+    name: "stale-risk-answer",
+    description: "a stale review answer never saves risk from an older tree",
+    start: "write",
+    nodes: { write: { use: "touch-file" }, review: { use: "emit-risk-review" }, build: { use: "touch-other" }, human: { use: "human-code-review" }, commit: { use: "git-commit" }, "human-after": { use: "human-skip-review" } },
+    edges: [
+      { from: "write", on: "done", to: "review" },
+      { from: "review", on: "success", to: "build" },
+      { from: "build", on: "done", to: "human" },
+      { from: "human", on: "approved", to: "commit" },
+      { from: "commit", on: "success", to: "human-after" },
+    ],
+    ends: [
+      { from: "human", on: "changes_requested", result: "failed" },
+      { from: "human", on: "rejected", result: "not_delivered" },
+      { from: "commit", on: "failure", result: "failed" },
+      { from: "human-after", on: "approved", result: "succeeded" },
+      { from: "human-after", on: "changes_requested", result: "failed" },
+      { from: "human-after", on: "rejected", result: "not_delivered" },
+    ],
+  },
+  "builder-read-review": {
+    name: "builder-read-review",
+    description: "a human review ignores a builder-addressed review artifact",
+    start: "write",
+    nodes: { write: { use: "touch-file" }, review: { use: "emit-open-review" }, build: { use: "touch-other" }, human: { use: "human-code-review", reads: ["build"] } },
+    edges: [
+      { from: "write", on: "done", to: "review" },
+      { from: "review", on: "success", to: "build" },
+      { from: "build", on: "done", to: "human" },
     ],
     ends: [
       { from: "human", on: "approved", result: "succeeded" },
@@ -501,6 +570,45 @@ describe("phase 2 gate: command-only recipe on a local-only project", () => {
     expect(subject.show.map(({ type }) => type)).toEqual(["diff"]);
     await project.executor.answer(item.id, "approved", null, item.subject_hash);
     await until(() => project.executor.job(id).state === "succeeded", 20000);
+    await engine.shutdown();
+  }, 30000);
+
+  it("uses the approved commit artifact for skip and display on the same tree", async () => {
+    const { engine, project } = await setup("approved-commit-review");
+    const id = await engine.createJob("demo", { title: "Approve then review", request: "x" });
+    const item = await until(() => project.ctx.db.db.prepare(
+      "SELECT id, subject_hash FROM human_queue WHERE job_id = ? AND kind = 'human-node' AND state = 'open'",
+    ).get(id) as { id: string; subject_hash: string } | undefined, 20000);
+    await project.executor.answer(item.id, "approved", null, item.subject_hash);
+    await until(() => project.executor.job(id).state === "succeeded", 20000);
+    const final = project.executor.artifacts(id).findLast(({ type }) => type === "code_review")!;
+    expect(JSON.parse(project.ctx.db.requireArtifact(final).toString("utf8"))).toMatchObject({ riskSnippets: [] });
+    await engine.shutdown();
+  }, 30000);
+
+  it("clears stale risk when a human approves from a stale review", async () => {
+    const { engine, project } = await setup("stale-risk-answer");
+    const id = await engine.createJob("demo", { title: "Stale risk answer", request: "x" });
+    const item = await until(() => project.ctx.db.db.prepare(
+      "SELECT id, subject, subject_hash FROM human_queue WHERE job_id = ? AND kind = 'human-node' AND state = 'open'",
+    ).get(id) as { id: string; subject: string; subject_hash: string } | undefined, 20000);
+    expect(JSON.parse(item.subject)).toMatchObject({ staleReview: true, show: [{ type: "diff" }] });
+    await project.executor.answer(item.id, "approved", null, item.subject_hash);
+    await until(() => project.executor.job(id).state === "succeeded", 20000);
+    const humanReview = project.executor.artifacts(id).findLast(({ type, run }) => type === "code_review" && run === "human-0")!;
+    expect(JSON.parse(project.ctx.db.requireArtifact(humanReview).toString("utf8"))).toMatchObject({ riskSnippets: [] });
+    await engine.shutdown();
+  }, 30000);
+
+  it("shows only the canonical review to a human code review", async () => {
+    const { engine, project } = await setup("builder-read-review");
+    const id = await engine.createJob("demo", { title: "Builder reads review", request: "x" });
+    const item = await until(() => project.ctx.db.db.prepare(
+      "SELECT id, subject FROM human_queue WHERE job_id = ? AND kind = 'human-node' AND state = 'open'",
+    ).get(id) as { id: string; subject: string } | undefined, 20000);
+    const subject = JSON.parse(item.subject) as { staleReview?: boolean; show: Artifact[] };
+    expect(subject.staleReview).toBe(true);
+    expect(subject.show.map(({ type }) => type)).toEqual(["diff"]);
     await engine.shutdown();
   }, 30000);
 
