@@ -9,7 +9,7 @@ export type HumanSubject = {
   filesHash: string | null;
   show: Artifact[];
   notes: string[];
-  inlineReview?: true;
+  staleReview?: true;
   job?: { title: string; request: string };
 };
 
@@ -17,13 +17,13 @@ export function subjectHash(subject: unknown): string {
   return createHash("sha256").update(JSON.stringify(subject)).digest("hex");
 }
 
-export function humanArtifacts(node: HumanNode, diff: Artifact | undefined, read: Artifact[]): Artifact[] {
+export function humanArtifacts(node: HumanNode, diff: Artifact | undefined, read: Artifact[], review: Artifact | undefined): Artifact[] {
   if (node.interface !== "code-review") return read.filter(({ type }) => type !== "diff");
   if (!diff) return [];
-  return [diff, ...read.filter(({ type, filesHash }) => (type === "code_analysis" || type === "code_review") && filesHash !== null && filesHash === diff.filesHash)];
+  return review && review.filesHash === diff.filesHash ? [diff, review] : [diff];
 }
 
-export function humanItem(nodeRunId: string, recipeNodeId: string, node: HumanNode, show: Artifact[], filesHash: string | null, question?: unknown, job?: HumanSubject["job"]) {
+export function humanItem(nodeRunId: string, recipeNodeId: string, node: HumanNode, show: Artifact[], filesHash: string | null, question?: unknown, job?: HumanSubject["job"], staleReview = false) {
   const subject: HumanSubject = {
     nodeRunId,
     node: recipeNodeId,
@@ -32,7 +32,7 @@ export function humanItem(nodeRunId: string, recipeNodeId: string, node: HumanNo
     filesHash,
     show,
     job,
-    ...(node.interface === "code-review" && node.outputs.changes_requested === "code_review" ? { inlineReview: true as const } : {}),
+    ...(staleReview ? { staleReview: true as const } : {}),
     notes: node.outcomes.filter((outcome) => ["feedback", "code_review"].includes(node.outputs[outcome] ?? "")),
   };
   return { kind: "human-node" as const, subject, subjectHash: subjectHash(subject), choices: [...node.outcomes] };

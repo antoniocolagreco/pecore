@@ -173,6 +173,7 @@ describe("commands with an account", () => {
       engine.catalog.saveNode(Node.parse({
         name: "review", description: "Review the change", kind: "human", interface: "code-review",
         outcomes: ["approved", "changes_requested", "rejected"],
+        outputs: { approved: "code_review", changes_requested: "code_review", rejected: "code_review" },
       }));
       engine.catalog.saveRecipe(Recipe.parse({
         name: "review", description: "Review a change", start: "review",

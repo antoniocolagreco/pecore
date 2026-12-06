@@ -1,5 +1,5 @@
-import { CodeAnalysisArtifact, PullRequestArtifact } from "@pecore/schemas";
-import type { Artifact } from "@pecore/schemas";
+import { CodeReviewArtifact, PullRequestArtifact } from "@pecore/schemas";
+import type { Artifact, RiskSnippet } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useData } from "../api/hooks";
 import { useConnected } from "../api/live";
@@ -38,11 +38,11 @@ export function useDelivery(artifacts: Artifact[]) {
   }, [requests.map((artifact) => artifact.sha256).join()]);
 }
 
-export function latestAnalysis(artifacts: Artifact[], filesHash: string | null): Artifact | undefined {
-  return artifacts.findLast((artifact) => artifact.type === "code_analysis" && filesHash !== null && artifact.filesHash === filesHash);
+export function latestCodeReview(artifacts: Artifact[], filesHash: string | null = null): Artifact | undefined {
+  return artifacts.findLast((artifact) => artifact.type === "code_review" && (filesHash === null || artifact.filesHash === filesHash));
 }
 
-export function ArtifactLoader({ artifact, analysis, onComment, scope = "" }: { artifact: Artifact; analysis?: Artifact | undefined; onComment?: ((line: ReviewLine) => void) | undefined; scope?: string }) {
+export function ArtifactLoader({ artifact, review, onComment, scope = "" }: { artifact: Artifact; review?: Artifact | undefined; onComment?: ((line: ReviewLine) => void) | undefined; scope?: string }) {
   const connected: boolean = useConnected();
   const key: string = artifactKey(artifact);
   const view: string = `${scope}:${key}`;
@@ -53,19 +53,20 @@ export function ArtifactLoader({ artifact, analysis, onComment, scope = "" }: { 
     const digest: Uint8Array = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
     return { ...r, sha256: [...digest].map((b) => b.toString(16).padStart(2, "0")).join("") };
   }, [key, artifact.sha256]);
-  const analysisFile = useData(async () => {
-    if (artifact.type !== "diff" || !analysis) return undefined;
-    const result = await readArtifact(analysis);
-    return CodeAnalysisArtifact.parse(json(result.content));
-  }, [artifact.type, analysis && artifactKey(analysis), analysis?.sha256]);
+  const risk = useData<readonly RiskSnippet[] | undefined>(async () => {
+    if (artifact.type !== "diff" || !review) return undefined;
+    const result = await readArtifact(review);
+    const parsed = CodeReviewArtifact.safeParse(json(result.content));
+    return parsed.success ? parsed.data.riskSnippets : undefined;
+  }, [artifact.type, review && artifactKey(review), review?.sha256]);
   const changed = file.data && file.data.sha256 !== artifact.sha256;
   return (
     <ArtifactStack>
-      <ErrorText error={file.error ?? analysisFile.error} />
+      <ErrorText error={file.error ?? risk.error} />
       {changed ? <ArtifactChanged /> : null}
       {file.data && artifactKey(file.data.artifact) === key
         ? <ArtifactView key={artifact.sha256} view={view}
-            artifact={artifact} content={file.data.content} analysis={analysisFile.data} linked={connected} onComment={onComment}
+            artifact={artifact} content={file.data.content} risk={risk.data} linked={connected} onComment={onComment}
             state={state} />
         : file.loading && <ArtifactLoading />}
     </ArtifactStack>

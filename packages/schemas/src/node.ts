@@ -143,11 +143,17 @@ export type HumanInterface = z.infer<typeof HumanInterface>;
 
 export const humanInterfaces: Readonly<Record<HumanInterface, { readonly label: string; readonly description: string; readonly outcomes: readonly string[] | null }>> = {
   decision: { label: "Decision", description: "Asks a question in Notifications and follows the answer you choose.", outcomes: null },
-  "code-review": { label: "Code review", description: "Shows the job's code changes, with the analysis and reviews of the nodes it reads, and asks you to approve, request changes or reject.", outcomes: ["approved", "changes_requested", "rejected"] },
+  "code-review": { label: "Code review", description: "Shows the job's code changes since the last human approval, with risky snippets first and the code review's comments and change requests, and asks you to approve, request changes or reject.", outcomes: ["approved", "changes_requested", "rejected"] },
   "report-review": { label: "Report review", description: "Pauses the job and shows you a document from an earlier step, such as a spec or a test report. You approve it, ask for changes with a note, or reject it.", outcomes: ["approved", "changes_requested", "rejected"] },
 };
 
-export const HumanNode = z.strictObject({ ...Base, ...Runnable, kind: z.literal("human"), interface: HumanInterface });
+export const HumanNode = z.strictObject({
+  ...Base,
+  ...Runnable,
+  kind: z.literal("human"),
+  interface: HumanInterface,
+  skipWhenNoRiskSnippets: z.boolean().default(false),
+});
 export type HumanNode = z.infer<typeof HumanNode>;
 
 export const TrackerProvider = z.enum(["github", "gitlab", "jira", "linear"]);
@@ -213,6 +219,14 @@ function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
     issues.push({ path: ["agent"], message: "exactly one of tier and profiles" });
   }
   if (node.kind === "human") {
+    if (node.skipWhenNoRiskSnippets && node.interface !== "code-review") {
+      issues.push({ path: ["skipWhenNoRiskSnippets"], message: "Only a code review can skip itself." });
+    }
+    if (node.interface === "code-review") {
+      for (const outcome of node.outcomes) {
+        if (node.outputs[outcome] !== "code_review") issues.push({ path: ["outputs", outcome], message: "A code review hands on the code review for every result." });
+      }
+    }
     for (const [outcome, type] of Object.entries(node.outputs)) {
       if (type !== "feedback" && !(node.interface === "code-review" && type === "code_review")) issues.push({ path: ["outputs", outcome], message: "Choose feedback or a code review for human input." });
     }

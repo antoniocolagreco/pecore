@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 function ControlledDiff({ content, onComment }: {
   content: string;
-  onComment?: ((line: { file: string; line: number }) => void) | undefined;
+  onComment?: ((line: { path: string; side: "base" | "head"; startLine: number; endLine: number }) => void) | undefined;
 }) {
   const [collapsedFiles, setCollapsedFiles] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [limit, setLimit] = useState(30);
@@ -40,12 +40,12 @@ function expanded(name: string): string | null {
 
 it("passes the file and line for every line chosen for review", async () => {
   const content: string = "diff --git a/app.ts b/app.ts\n--- a/app.ts\n+++ b/app.ts\n@@ -0,0 +1,2 @@\n+const first = 1;\n+const second = 2;\n";
-  const onComment = vi.fn<(line: { file: string; line: number }) => void>();
+  const onComment = vi.fn<(line: { path: string; side: "base" | "head"; startLine: number; endLine: number }) => void>();
   render(<ControlledDiff content={content} onComment={onComment} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Comment on line 1" }));
   await user.click(screen.getByRole("button", { name: "Comment on line 2" }));
-  expect(onComment.mock.calls).toEqual([[{ file: "app.ts", line: 1 }], [{ file: "app.ts", line: 2 }]]);
+  expect(onComment.mock.calls).toEqual([[{ path: "app.ts", side: "head", startLine: 1, endLine: 1 }], [{ path: "app.ts", side: "head", startLine: 2, endLine: 2 }]]);
 });
 
 it("collapses each file independently", async () => {
@@ -90,4 +90,21 @@ it("shows the next group of files when the limit is raised", async () => {
   await user.click(screen.getByRole("button", { name: "Show 1 more files" }));
   expect(screen.getAllByRole("button", { name: /file-\d+\.ts/ })).toHaveLength(31);
   expect(screen.getByRole("button", { name: /file-30\.ts/ })).toBeTruthy();
+});
+
+it("puts hunks with risky snippets first and names the risk", () => {
+  const content: string = [file("safe.ts", "const safe = 1;"), file("risky.ts", "const risky = 2;")].join("");
+  render(<DiffView content={content} risk={[{
+    location: { path: "risky.ts", side: "head", startLine: 1, endLine: 1 },
+    description: "Data change",
+    riskAnalysis: "Changes stored data.",
+  }]} state={{
+    collapsedFiles: new Set<string>(),
+    onCollapseChange: () => undefined,
+    limit: 30,
+    onLimitChange: () => undefined,
+  }} />);
+  const names = screen.getAllByRole("button", { name: /\.ts/ }).map((button) => button.textContent);
+  expect(names[0]).toContain("risky.ts");
+  expect(screen.getByText(/Risky · Data change/)).toBeTruthy();
 });

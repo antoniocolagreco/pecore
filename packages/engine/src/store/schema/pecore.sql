@@ -206,6 +206,7 @@ CREATE TABLE catalog_nodes (
   prompt TEXT,
   tier TEXT,
   human_interface TEXT,
+  skip_when_no_risk_snippets INTEGER NOT NULL DEFAULT 0 CHECK (skip_when_no_risk_snippets IN (0, 1)),
   agent_session TEXT CHECK (agent_session IN ('job', 'node', 'new')),
   account TEXT,
   agent_tracker_access TEXT CHECK (agent_tracker_access IN ('read', 'read-write')),

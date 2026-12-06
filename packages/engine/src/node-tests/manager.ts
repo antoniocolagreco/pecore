@@ -16,6 +16,7 @@ import { runAgentNode } from "../runners/agent";
 import { outcomeOutputs, runCommandNode } from "../runners/command";
 import type { CommandInput } from "../runners/command";
 import { humanItem, humanResult } from "../runners/human";
+import { addReview, emptyCodeReview, humanReview, parseCodeReview } from "../runners/review";
 import { paramsWithDefaults } from "../runners/placeholders";
 import { baseEnv, killJobProcesses, run, stopGroup } from "../runners/process";
 import { deleteScratch, restoreWorkdirOrDetail, workdirState, workdirStateChanged } from "../workdir/files-hash";
@@ -238,9 +239,23 @@ export class NodeTestManager {
       const note = body.note.trim();
       const result = humanResult(node, choice, note || null);
       test.outcome = result.outcome;
-      const type = node.outputs[result.outcome];
-      const content = type === "code_review" ? JSON.stringify({ body: note, comments: [] }) : result.userNote;
-      if (type && content) test.outputs.push({ type, content });
+      if (node.interface === "code-review") {
+        const input = test.inputs.find(({ type }) => type === "code_review");
+        const base = input ? parseCodeReview(input.content) : null;
+        const review = addReview(base ?? emptyCodeReview(test.head), humanReview({
+          id: ulid(),
+          author: { id: "user", name: "You", type: "human" },
+          headSha: test.head,
+          choice,
+          draft: { summary: note, comments: [] },
+          commentId: () => ulid(),
+          createdAt: new Date().toISOString(),
+        }));
+        test.outputs.push({ type: "code_review", content: JSON.stringify(review) });
+      } else {
+        const type = node.outputs[result.outcome];
+        if (type && result.userNote) test.outputs.push({ type, content: result.userNote });
+      }
       await this.finish(test, "completed");
       return;
     }

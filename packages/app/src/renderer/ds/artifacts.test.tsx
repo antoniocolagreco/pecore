@@ -61,3 +61,36 @@ it("pages long artifact lists and returns to the first page", async () => {
   await user.click(screen.getByRole("button", { name: "Previous" }));
   expect(screen.getByText("Scenario 0")).toBeTruthy();
 });
+
+it("shows every review, its change requests and the risky snippets", () => {
+  const content: string = JSON.stringify({
+    baseSha: "a".repeat(40),
+    reviews: [{
+      id: "review-1",
+      author: { id: "code-review", name: "Code Review", type: "agent" },
+      headSha: "b".repeat(40),
+      verdict: "changes_requested",
+      summary: "One defect before approval.",
+      comments: [{ id: "comment-1", location: { path: "src/app.ts", side: "head", startLine: 4, endLine: 4 }, body: "Use the schema." }],
+      changeRequests: [{
+        id: "change-1",
+        location: { path: "src/app.ts", side: "head", startLine: 4, endLine: 5 },
+        description: "Validate the input",
+        reason: "Any value is accepted.",
+        status: "open",
+      }],
+      createdAt: "2026-12-05T10:00:00.000Z",
+    }],
+    riskSnippets: [{
+      location: { path: "src/app.ts", side: "head", startLine: 4, endLine: 5 },
+      description: "Validation change",
+      riskAnalysis: "Changes API validation.",
+    }],
+  });
+  render(<ControlledArtifact artifact={{ type: "code_review" }} content={content} />);
+  expect(screen.getByText("Code Review · changes_requested")).toBeTruthy();
+  expect(screen.getByText("One defect before approval.")).toBeTruthy();
+  expect(screen.getByText("Validate the input")).toBeTruthy();
+  expect(screen.getByText("open")).toBeTruthy();
+  expect(screen.getByText("Changes API validation.")).toBeTruthy();
+});

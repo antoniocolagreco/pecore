@@ -648,16 +648,19 @@ const humanFields: Record<HumanInterface, Record<string, unknown>> = {
 		interface: "decision",
 		outcomes: ["yes", "no"],
 		outputs: undefined,
+		skipWhenNoRiskSnippets: undefined,
 	},
 	"code-review": {
 		interface: "code-review",
 		outcomes: ["approved", "changes_requested", "rejected"],
-		outputs: { changes_requested: "code_review" },
+		outputs: { approved: "code_review", changes_requested: "code_review", rejected: "code_review" },
+		skipWhenNoRiskSnippets: false,
 	},
 	"report-review": {
 		interface: "report-review",
 		outcomes: ["approved", "changes_requested", "rejected"],
 		outputs: { changes_requested: "feedback" },
+		skipWhenNoRiskSnippets: undefined,
 	},
 };
 const inputTypes: ArtifactType[] = [...NodeOutputType.options, "diff"];
@@ -1620,7 +1623,7 @@ function NodeFile({
 		setType(
 			outcome,
 			checked
-				? iface === "code-review" && outcome === "changes_requested"
+				? iface === "code-review"
 					? "code_review"
 					: "feedback"
 				: undefined,
@@ -1671,12 +1674,19 @@ function NodeFile({
 				to End. Turn on Allow a note where the person may write a note with the
 				answer.
 			</>
+		) : iface === "code-review" ? (
+			<>
+				Reviews use approved, changes_requested and rejected. Connect each result
+				to the next node or End. A code review always accepts a note and comments
+				on individual lines, and hands on the code review for every result. Turn
+				on Skip without risky snippets to skip the review when the code review has
+				no risky snippets.
+			</>
 		) : (
 			<>
 				Reviews use approved, changes_requested and rejected. Connect each
 				result to the next node or End. Turn on Allow a note where the person
-				may write a note; a code review can also send comments on individual
-				lines.
+				may write a note.
 			</>
 		)
 	) : (
@@ -1689,7 +1699,7 @@ function NodeFile({
 	const outputHelp: ReactNode = (
 		<>
 			What the next nodes receive when this node ends with this result, such as
-			a spec or a code analysis. Choose None if they need nothing. A node
+			a spec or a code review. Choose None if they need nothing. A node
 			receives it only if it reads this node in the workflow.{typesHelp}
 		</>
 	);
@@ -1882,6 +1892,25 @@ function NodeFile({
 																	updateFields(humanFields[next.data]);
 															}}
 														/>
+													)}
+													{human && iface === "code-review" && (
+														<FieldGroup
+															label="Skip"
+															action={help(
+																"Skip",
+																"Skips this review when the latest code review has no risky snippets, so the job goes on without waiting for a person.",
+															)}
+														>
+															<Switch
+																label="Skip without risky snippets"
+																detail="The review does not appear when the Code Review artifact has no risky snippets."
+																checked={draft?.skipWhenNoRiskSnippets === true}
+																disabled={!editable}
+																onCheckedChange={(checked) =>
+																	update("skipWhenNoRiskSnippets", checked)
+																}
+															/>
+														</FieldGroup>
 													)}
 													<TextArea
 														label="Description"
@@ -2257,7 +2286,7 @@ function NodeFile({
 																					label={`${nameLabel} ${outcome}`}
 																					action={
 																						<Inline>
-																							{human && (
+																							{human && iface !== "code-review" && (
 																								<Switch
 																									label="Allow a note"
 																									checked={!!type}
