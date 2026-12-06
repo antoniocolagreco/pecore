@@ -203,6 +203,7 @@ describe("phase 1 gate: shipped templates", () => {
     for (const name of ["check-ci", "git-push"]) {
       expect(lib.nodes.get(name)).toMatchObject({ kind: "command", account: "project.account", filesAccess: "none" });
     }
+    expect(lib.nodes.get("git-merge")).toMatchObject({ kind: "command", account: "project.account", filesAccess: "write", outcomes: ["success", "failure"], outputs: { failure: "feedback" } });
     expect(lib.nodes.get("delivery")).toMatchObject({ kind: "agent", filesAccess: "write", outcomes: ["success", "needs_rework"] });
     expect(lib.nodes.get("git-commit")).toMatchObject({ kind: "command", filesAccess: "write" });
     expect(lib.nodes.get("typecheck")).toMatchObject({ kind: "command", filesAccess: "read" });

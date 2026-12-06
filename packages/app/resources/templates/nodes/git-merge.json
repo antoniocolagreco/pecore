@@ -1,0 +1,37 @@
+{
+  "name": "git-merge",
+  "tags": [
+    "source control"
+  ],
+  "description": "Update the job branch from the target by the project's rebase or merge setting, merge it into the target and push the target branch.",
+  "kind": "command",
+  "account": "project.account",
+  "outcomes": [
+    "success",
+    "failure"
+  ],
+  "outputs": {
+    "failure": "feedback"
+  },
+  "failOutcomes": [
+    "failure"
+  ],
+  "filesAccess": "write",
+  "script": "set -eu\nmkdir -p .pecore\nrm -f .pecore/merge-conflict .pecore/merge-feedback.txt\nfeedback() {\n  printf '%s\\n' \"$1\" > .pecore/merge-feedback.txt\n}\nconflict() {\n  feedback \"$1\"\n  : > .pecore/merge-conflict\n  exit 1\n}\nfail() {\n  feedback \"$1\"\n  exit 1\n}\ntarget=\"$PECORE_JOB_TARGET\"\ngit fetch --no-tags --no-recurse-submodules --no-write-fetch-head origin \"+refs/heads/$target:refs/remotes/origin/$target\" >&2 || fail \"Cannot read $target from the repository.\"\nif ! git merge-base --is-ancestor \"refs/remotes/origin/$target\" HEAD; then\n  if [ \"$PECORE_PROJECT_UPDATE_BRANCHES\" = \"merge\" ]; then\n    if ! git merge --no-edit \"refs/remotes/origin/$target\" >&2; then\n      paths=$(git diff --name-only --diff-filter=U)\n      git merge --abort >/dev/null 2>&1 || :\n      if [ -n \"$paths\" ]; then\n        conflict \"The job conflicts with $target in:\n$paths\nUpdate the job branch from $target, resolve the conflict, commit the result and run the job again.\"\n      fi\n      fail \"The job could not be updated from $target.\"\n    fi\n  else\n    if ! git rebase \"refs/remotes/origin/$target\" >&2; then\n      paths=$(git diff --name-only --diff-filter=U)\n      git rebase --abort >/dev/null 2>&1 || :\n      if [ -n \"$paths\" ]; then\n        conflict \"The job conflicts with $target in:\n$paths\nUpdate the job branch from $target, resolve the conflict, commit the result and run the job again.\"\n      fi\n      fail \"The job could not be updated from $target.\"\n    fi\n  fi\nfi\nhead=$(git rev-parse HEAD)\nexpected=$(git ls-remote --refs origin \"refs/heads/$target\" | sed -n '1s/[[:space:]].*//p')\n[ -n \"$expected\" ] || fail \"Cannot read $target from the repository.\"\nprintf '%s\\n' \"$expected\" > .pecore/merge-base.txt\ngit push --force-with-lease=\"refs/heads/$target:$expected\" origin \"$head:refs/heads/$target\" >&2 || fail \"Could not push $target.\"\n",
+  "outcomeRules": [
+    {
+      "exitCode": 0,
+      "outcome": "success"
+    },
+    {
+      "exitCode": "other",
+      "outcome": "failure"
+    }
+  ],
+  "outputRules": {
+    "failure": {
+      "file": ".pecore/merge-feedback.txt"
+    }
+  },
+  "timeoutSec": 300
+}

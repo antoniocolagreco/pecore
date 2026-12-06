@@ -218,7 +218,7 @@ A node template holds its defaults and its prompt or script. Workflow steps supp
 *   `filesAccess` sets worktree access: `none` runs in an empty temporary folder created and removed as the executing user; `read` runs in the job's files and fails with `READ_ONLY_VIOLATION` if they change; `write` runs in the job's files and later nodes receive the edits. Git Commit is `write`.
 *   Commands run as the app user. With an account, they also receive that account's credentials.
 *   A chat run with Read snapshots and restores the tracked and untracked files, HEAD, branch, refs, index flags, local Git config, hooks and info, never following a symlink; any difference fails with `READ_ONLY_VIOLATION`. Before restoring, it checks that the Git directory is still the one it captured: a replacement or a deleted Git directory is left as the run left it, with the run's file changes left unrestored, while an unchanged Git directory or worktree `.git` file is restored as before. It does not cover ignored files, `.pecore/`, reflogs, new objects, file modes, `.git` directory contents, or a merge already in progress. A Write run returns a redacted diff capped at 200,000 characters. Node tests use the same rules.
-*   Git Push, Delivery and Check CI use the project account, resolved and recorded in the job snapshot; a missing account blocks the job.
+*   Git Push, Git Merge, Delivery and Check CI use the project account, resolved and recorded in the job snapshot; a missing account blocks the job.
 *   Project-user commands get `GIT_AUTHOR_*` and `GIT_COMMITTER_*` from the app user's global Git config, or "PE/CORE <pecore@localhost>".
 *   `outcomeRules` computes the outcome from the exit code or a JSON field on stdout. `outputRules` reads each output from a file, a JSON field, or the last stdout line; a result that does not match its type fails with `INVALID_OUTPUT`.
 *   A shipped node whose script the user edited becomes a user node, so updates never overwrite the edit.
@@ -251,7 +251,7 @@ A node template holds its defaults and its prompt or script. Workflow steps supp
 
 **Delivery** is an agent node that handles the pull request as a person would: it writes the title and description, opens the pull request as a draft, updates the branch by the project's rebase or merge setting, pushes, reads CI and moves the pull request to ready when CI has no errors caused by the code. Its results are `success` and `needs_rework`; `needs_rework` connects to another agent node and carries the CI problem as `feedback`. Its forge access comes from `templates/forges/<forge>.json`, chosen by the project account. It replaces Write PR, Open PR, Git Rebase, Resolve Conflicts and Link PR on Ticket. When the user gives tracker access and asks it in the prompt, Delivery can update the ticket: post the pull request link and move the ticket to In review; shipped workflows do not do this by default.
 
-**Git Merge** is a deterministic Command node for workflows that merge into the target branch without a pull request.
+**Git Merge** is a deterministic Command node for workflows that merge into the target branch without a pull request. It fetches the target, updates the job branch by the project's rebase or merge setting, pushes the target branch and completes. On a conflict it aborts the update and restarts the job from Start with the conflict as `feedback`, as for a pull request conflict (4.11); the workflow resolves it with the same nodes. It needs a remote and the project's account. The engine's job handling records the base and the delivered commit; a chat run or a renamed copy updates and pushes like any Command with an account.
 
 #### 3.2 Workflow templates
 
@@ -347,7 +347,7 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 
 *   Each type has one purpose; a Command input connects only to a node producing that type.
 *   Attachments are stored apart; agents get a workdir copy of each with its path in the prompt.
-*   The latest `sha` is the job commit. At the end of the job Delivery records the commit it pushed as the latest `sha` and the target head it updated onto as the job base for the diff. PR delivery uses `pull_request.url`; branch delivery uses the job branch.
+*   The latest `sha` is the job commit. At the end of the job Delivery and Git Merge record the commit they pushed as the latest `sha` and the target head they updated onto as the job base for the diff. PR delivery uses `pull_request.url`; branch delivery uses the job branch.
 *   `pull_request_state` is the latest state the engine read from the forge, with its comments. A step that reads the Delivery step receives it; its text and comments are untrusted.
 *   Write Tests names at least one test per BDD scenario; Code Review checks each scenario has a test.
 *   `code_review` holds every agent and human review of the job. Pull request review bodies stay in `pull_request_state.comments` for now; mapping them into `code_review` is deferred.
@@ -457,7 +457,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 *   After every node run that can write files (a Command or Agent with Files Access Write), the engine computes the **files hash**: the Git tree hash of tracked and untracked files, built with a temporary index. Ignored files and `.pecore/` are excluded.
 *   Every run records the files hash before and after. A check result is bound to the hash it saw; a check whose before and after differ counts for neither. A human review is bound to the hash of the diff it showed.
 *   The engine recomputes the hash before a commit, because another job runs as the same app user. Before a commit-like Command (Write access and a `sha` output) starts, the current hash must equal the hash the previous completed run left. Otherwise the Command does not run: it ends with its first failure outcome and a log that says the files changed after that step and the checks must run again.
-*   A commit node must produce a tree equal to the hash at the start of its run, else `READ_ONLY_VIOLATION`. At the end of the job Delivery records the commit it pushed as the latest `sha` (`{job.commit}`) and the target head it updated onto as the job base for the diff.
+*   A commit node must produce a tree equal to the hash at the start of its run, else `READ_ONLY_VIOLATION`. At the end of the job Delivery and Git Merge record the commit they pushed as the latest `sha` (`{job.commit}`) and the target head they updated onto as the job base for the diff.
 *   Ignored files (`node_modules/`, caches, `.env`) are outside the hash, so local checks can pass because of them; Check CI checks the commit itself.
 *   New files matching `scratchPaths` are deleted before the hash. A Read Command or Agent must leave the hash unchanged, else the engine restores it and fails with `READ_ONLY_VIOLATION`; test output must be ignored or in `scratchPaths`.
 *   Before each run the engine records the branch SHA and HEAD; an interrupted run aborts any Git operation, resets them and restores the files hash, so a new attempt starts clean. `refs/stash` is shared by all worktrees, so nothing uses it.
