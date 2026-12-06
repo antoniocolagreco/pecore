@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { Recipe } from "@pecore/schemas";
-import type { PullRequestState } from "@pecore/schemas";
+import type { CodeReviewArtifact, PullRequestState } from "@pecore/schemas";
 import { setTestConfiguration } from "../../test/configuration";
 import { forgeProject, until } from "../../test/forge-project";
 import { Engine } from "../main";
@@ -630,6 +630,62 @@ it("gives needs_rework with the CI failure as feedback", async () => {
     await f.engine.shutdown();
   }
 }, 60_000);
+
+it("leaves code review change requests open when Delivery runs", async () => {
+  const sha = "0".repeat(40);
+  const f = await forgeProject({
+    nodes: {
+      "open-review": {
+        name: "open-review",
+        description: "writes a code review with one open change request",
+        kind: "command",
+        script: `printf '%s' '{"baseSha":"${sha}","reviews":[{"id":"agent-1","author":{"id":"code-review","name":"Code Review","type":"agent"},"headSha":"${sha}","verdict":"changes_requested","summary":"One fix.","comments":[],"changeRequests":[{"id":"change-1","location":{"path":"hello.txt","side":"head","startLine":1,"endLine":1},"description":"Rename hello","reason":"Use the requested name.","status":"open"}],"createdAt":"2026-01-01T00:00:00.000Z"}],"riskSnippets":[]}'`,
+        outcomes: ["success"],
+        outputs: { success: "code_review" },
+        outputRules: { success: { stdoutJson: "" } },
+        filesAccess: "read",
+        outcomeRules: [{ exitCode: 0, outcome: "success" }],
+        timeoutSec: 30,
+      },
+    },
+  });
+  try {
+    const p = await useRecipe(f, {
+      name: "deliver-reviewed", description: "Review, then deliver", start: "write",
+      nodes: {
+        write: { use: "write-spec" }, commit: { use: "git-commit" },
+        review: { use: "open-review" }, delivery: { use: "delivery", reads: ["write"] },
+      },
+      edges: [
+        { from: "write", on: "done", to: "commit" },
+        { from: "commit", on: "success", to: "review" },
+        { from: "review", on: "success", to: "delivery" },
+      ],
+      ends: [
+        { from: "commit", on: "failure", result: "failed" },
+        { from: "delivery", on: "success", result: "succeeded" },
+        { from: "delivery", on: "needs_rework", result: "not_delivered" },
+      ],
+    });
+    const statuses = (id: string): string[] => {
+      const artifact = p.executor.artifacts(id).findLast(({ type }) => type === "code_review");
+      expect(artifact).toBeDefined();
+      const value = JSON.parse(p.ctx.db.requireArtifact(artifact!).toString("utf8")) as CodeReviewArtifact;
+      return value.reviews.flatMap(({ changeRequests }) => changeRequests.map(({ status }) => status));
+    };
+    const success: string = await f.engine.createJob("shop", { title: "Review then deliver", request: "x" });
+    await until(() => p.executor.job(success).state === "succeeded", 60_000);
+    expect(statuses(success)).toEqual(["open"]);
+
+    await f.forge.set({ checks: { "*": [{ name: "tests", bucket: "fail", link: "https://github.com/acme/shop/actions/runs/1" }] } });
+    const rework: string = await f.engine.createJob("shop", { title: "Review then fail delivery", request: "x" });
+    await until(() => p.executor.job(rework).state === "not_delivered", 60_000);
+    expect(p.ctx.db.db.prepare<[string], string>("SELECT outcome FROM node_runs WHERE job_id = ? AND node = 'delivery'").pluck().get(rework)).toBe("needs_rework");
+    expect(statuses(rework)).toEqual(["open"]);
+  } finally {
+    await f.engine.shutdown();
+  }
+}, 120_000);
 
 it("records the pull request state for nodes to read", async () => {
   const f = await delivered();

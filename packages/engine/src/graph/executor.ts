@@ -339,6 +339,7 @@ export class JobExecutor {
   }
 
   private builderReviewInput(jobId: string, node: AgentNode, read: JobArtifact[]): JobArtifact[] {
+    if (isDeliveryNode(node)) return read;
     const latest = this.latestCodeReview(jobId);
     if (!latest) return read;
     const writesReview: boolean = Object.values(node.outputs).includes("code_review");
@@ -1592,7 +1593,7 @@ export class JobExecutor {
           artifacts.push(this.saveArtifact(job.id, runDir, o.type, content, after));
         }
         const outputs: ArtifactType[] = Object.values(node.outputs);
-        if (nodeChangesFiles(node) && !outputs.includes("code_review") && !outputs.includes("sha") && !node.failOutcomes.includes(result.outcome)) {
+        if (nodeChangesFiles(node) && !isDeliveryNode(node) && !outputs.includes("code_review") && !outputs.includes("sha") && !node.failOutcomes.includes(result.outcome)) {
           const addressed: CodeReviewArtifact | null = this.addressedReview(job.id);
           if (addressed) artifacts.push(this.saveArtifact(job.id, runDir, "code_review", JSON.stringify(addressed), after));
         }
