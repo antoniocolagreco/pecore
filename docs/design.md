@@ -286,7 +286,7 @@ A workflow is a graph of steps that use node templates. It has the same `name` a
     "test":    { "use": "vitest", "params": { "suite": "unit" } },
     "review":  { "use": "code-review", "reads": ["spec", "lint", "types", "test"], "agent": { "providerNot": ["code"] } },
     "human":   { "use": "human-code-review", "reads": ["review"] },
-    "commit":  { "use": "git-commit" },
+    "commit":  { "use": "git-commit", "unblockChildJobs": true },
     "delivery": { "use": "delivery", "reads": ["spec", "lint", "types", "test"] }
   },
   "edges": [

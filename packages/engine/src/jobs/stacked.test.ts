@@ -147,16 +147,6 @@ const workflows: Record<string, object> = {
       { from: "commit2", on: "failure", result: "failed" },
     ],
   },
-  "failing-commit": {
-    name: "failing-commit",
-    description: "a flagged commit that fails",
-    start: "commit",
-    nodes: { commit: { use: "commit-fails", unblockChildJobs: true } },
-    ends: [
-      { from: "commit", on: "success", result: "succeeded" },
-      { from: "commit", on: "failure", result: "failed" },
-    ],
-  },
   "failing-review": {
     name: "failing-review",
     description: "wait for a person, then run a flagged commit that fails",
@@ -317,6 +307,54 @@ describe("stacked jobs (4.6, decision 10)", () => {
       await until(() => nextJob(child).state === "succeeded");
       expect(nextJob(child).base).toBe(commit);
       expect(nextJob(parent).state).toBe("paused");
+    } finally {
+      await again.shutdown();
+    }
+  });
+
+  it("recovers a queued child from the stored flagged commit after a restart", async () => {
+    const { home, lib, engine, p, job, sha, openItem } = await setup();
+    const parent = await engine.createJob("demo", { title: "parent", request: "x", workflow: "commit-review" });
+    await until(() => openItem(parent));
+    const commit = await sha(parent);
+    const base = job(parent).base;
+    engine.globalPause = true;
+    const child = await engine.createJob("demo", { title: "child", request: "y", workflow: "plain", parentJobId: parent });
+    p.ctx.db.append([
+      { jobId: child, type: "job.base_changed", payload: { cause: "parent_commit", base, oldBase: commit, target: job(child).target } },
+      { jobId: child, type: "job.state_changed", payload: { state: "queued", reason: "parent_job" } },
+    ]);
+    expect(job(child)).toMatchObject({ state: "queued", waiting_reason: "parent_job", base });
+    await engine.shutdown();
+
+    const again = await Engine.start({ home, templates: lib });
+    try {
+      const next = again.project("demo");
+      const nextJob = (id: string) => next.executor.job(id);
+      await until(() => nextJob(child).state === "succeeded");
+      expect(nextJob(child).base).toBe(commit);
+      expect(nextJob(child).waiting_reason).toBeNull();
+    } finally {
+      await again.shutdown();
+    }
+  });
+
+  it("recovers a queued child as parent_failed when the parent ended without a flagged SHA", async () => {
+    const { home, lib, engine, p, job, openItem } = await setup();
+    const parent = await engine.createJob("demo", { title: "parent", request: "x", workflow: "reviewed" });
+    await until(() => openItem(parent));
+    const child = await engine.createJob("demo", { title: "child", request: "y", workflow: "plain", parentJobId: parent });
+    await p.executor.stop(parent);
+    p.ctx.db.append([{ jobId: child, type: "job.state_changed", payload: { state: "queued", reason: "parent_job" } }]);
+    expect(job(child)).toMatchObject({ state: "queued", waiting_reason: "parent_job" });
+    await engine.shutdown();
+
+    const again = await Engine.start({ home, templates: lib });
+    try {
+      const next = again.project("demo");
+      const nextJob = (id: string) => next.executor.job(id);
+      await until(() => nextJob(child).waiting_reason === "parent_failed");
+      expect(nextJob(child).state).toBe("queued");
     } finally {
       await again.shutdown();
     }
