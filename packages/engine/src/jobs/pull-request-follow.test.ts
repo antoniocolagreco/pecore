@@ -219,6 +219,71 @@ it("moves a child's pull request to the parent's target after the parent merges,
   }
 }, 90_000);
 
+it("starts a child before its parent's delivery and opens its PR after the parent pushes the branch", async () => {
+  const f = await forgeProject();
+  try {
+    const parentWorkflow: Workflow = Workflow.parse({
+      name: "early-parent", description: "Write, commit, wait for a person, then deliver", start: "write",
+      nodes: {
+        write: { use: "write-spec" }, commit: { use: "git-commit", unblockChildJobs: true },
+        decide: { use: "human-decision" }, delivery: { use: "delivery", reads: ["write"] },
+      },
+      edges: [
+        { from: "write", on: "done", to: "commit" },
+        { from: "commit", on: "success", to: "decide" },
+        { from: "decide", on: "yes", to: "delivery" },
+        { from: "delivery", on: "needs_rework", to: "write" },
+      ],
+      ends: [
+        { from: "commit", on: "failure", result: "failed" },
+        { from: "decide", on: "no", result: "not_delivered" },
+        { from: "delivery", on: "success", result: "succeeded" },
+      ],
+    });
+    const childWorkflow: Workflow = Workflow.parse({
+      name: "early-child", description: "Write, commit and deliver", start: "write",
+      nodes: { write: { use: "write-spec" }, commit: { use: "git-commit", unblockChildJobs: true }, delivery: { use: "delivery", reads: ["write"] } },
+      edges: [
+        { from: "write", on: "done", to: "commit" },
+        { from: "commit", on: "success", to: "delivery" },
+        { from: "delivery", on: "needs_rework", to: "write" },
+      ],
+      ends: [
+        { from: "commit", on: "failure", result: "failed" },
+        { from: "delivery", on: "success", result: "succeeded" },
+      ],
+    });
+    f.engine.catalog.saveWorkflow(parentWorkflow);
+    f.engine.catalog.saveWorkflow(childWorkflow);
+    const first = f.engine.project("shop");
+    first.ctx.db.definition.write({ ...first.ctx.project, workflows: ["early-parent", "early-child"] });
+    await f.engine.reloadProject("shop");
+    const p = f.engine.project("shop");
+
+    const parent: string = await f.engine.createJob("shop", { title: "Parent", request: "x", workflow: "early-parent" });
+    const item = await until(() => p.ctx.db.db.prepare("SELECT id, subject_hash FROM human_queue WHERE job_id = ? AND state = 'open'").get(parent) as { id: string; subject_hash: string } | undefined);
+    const commit = jobCommit(p.ctx.db, p.ctx.db.events(parent))!;
+    expect(commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(f.forge.remoteHead("acme/shop", `factory/${parent}`)).toBeNull();
+
+    const child: string = await f.engine.createJob("shop", { title: "Child", request: "y", workflow: "early-child", parentJobId: parent });
+    await until(() => p.executor.job(child).waiting_reason === "network");
+    expect(p.executor.job(child)).toMatchObject({ state: "waiting", base: commit });
+    expect(f.forge.remoteHead("acme/shop", `factory/${parent}`)).toBeNull();
+
+    await p.executor.answer(item.id, "yes", null, item.subject_hash);
+    await until(() => p.executor.job(parent).state === "succeeded", 60_000);
+    expect(f.forge.remoteHead("acme/shop", `factory/${parent}`)).not.toBeNull();
+    await p.executor.release(child, ["network"]);
+    await until(() => p.executor.job(child).state === "succeeded", 60_000);
+
+    const prs = (await f.forge.state()).prs;
+    expect(prs.find((pr) => pr.head === `factory/${child}`)?.base).toBe(`factory/${parent}`);
+  } finally {
+    await f.engine.shutdown();
+  }
+}, 120_000);
+
 it("a branch behind the target or a new comment alone starts nothing, and two changes produce one restart", async () => {
   const f = await delivered();
   try {

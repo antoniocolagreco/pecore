@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { HumanInterface, humanInterfaces } from "@pecore/schemas";
 import type { QueueItemView, ReviewDraft } from "@pecore/schemas";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
+import type { Data } from "../api/hooks";
 import { useConnected } from "../api/live";
 import { ArtifactLoader } from "./ArtifactView";
-import { ConfirmItemDetail } from "../ds/confirm-item";
+import { ConfirmItemDetail, ConfirmItemLoading } from "../ds/confirm-item";
 import type { ReviewLine } from "../ds/confirm-item";
 import { EmptyState, ErrorText } from "../ds/feedback";
+import { useDelayedLoading } from "./useDelayedLoading";
 
 export const queueKindLabel: Record<QueueItemView["kind"], string> = {
   "human-node": "Human step",
@@ -95,16 +97,42 @@ function ItemDetail({ item, replacement, reload, onDone }: {
   />;
 }
 
-export function ConfirmItem({ itemId, onDone }: { itemId: string; onDone?(): void }) {
-  const queue = useData(() => call("listQueue", { query: {} }), [], (m) => m.type === "queue.updated");
-  const item: QueueItemView | undefined = queue.data?.find((entry) => entry.id === itemId);
+type QueueLookup = { itemId: string; item: QueueItemView | null; error: unknown };
+
+export function ConfirmItem({ itemId, queue, onDone }: { itemId: string; queue: Data<QueueItemView[]>; onDone?(): void }) {
+  const queued: QueueItemView | undefined = queue.data?.find((entry) => entry.id === itemId);
+  const needsLookup: boolean = !queued && queue.data !== undefined;
+  const lookup = useData<QueueLookup | null>(async () => {
+    if (!needsLookup) return null;
+    try {
+      const [found] = await call("listQueue", { query: { id: itemId } });
+      return { itemId, item: found ?? null, error: null };
+    } catch (error) {
+      return { itemId, item: null, error };
+    }
+  }, [itemId, needsLookup]);
+  const lookupCurrent: QueueLookup | undefined = lookup.data && lookup.data.itemId === itemId ? lookup.data : undefined;
+  const [remembered, setRemembered] = useState<QueueItemView | null>(null);
+  useEffect(() => {
+    const next: QueueItemView | null | undefined = queued ?? lookupCurrent?.item;
+    if (next) setRemembered(next);
+  }, [queued, lookupCurrent]);
+  const rememberedItem: QueueItemView | undefined = remembered?.id === itemId ? remembered : undefined;
+  const item: QueueItemView | undefined = queued ?? lookupCurrent?.item
+    ?? (lookupCurrent && !lookupCurrent.error ? undefined : rememberedItem);
   const replacement: QueueItemView | undefined = item?.jobId ? queue.data?.findLast(
     (entry) => entry.id !== item.id && entry.projectId === item.projectId && entry.jobId === item.jobId && entry.state === "open",
   ) : undefined;
+  const lookupPending: boolean = needsLookup && !lookupCurrent;
+  const loading: boolean = lookupPending || (queue.loading && !item);
+  const error: unknown = (queue.loading ? null : queue.error) ?? lookupCurrent?.error;
+  const showLoading = useDelayedLoading(!item && loading && !error);
   return (
     <>
-      <ErrorText error={queue.error} />
-      {item ? <ItemDetail key={item.id} item={item} replacement={replacement} reload={queue.reload} onDone={onDone} /> : !queue.error && <EmptyState title={queue.loading ? "Loading item…" : "Item not found"} />}
+      <ErrorText error={error} />
+      {item ? <ItemDetail key={item.id} item={item} replacement={replacement} reload={queue.reload} onDone={onDone} />
+        : showLoading && loading ? <ConfirmItemLoading />
+          : !loading && !error ? <EmptyState title="Item not found" /> : null}
     </>
   );
 }

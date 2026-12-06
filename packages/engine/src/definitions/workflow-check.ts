@@ -142,6 +142,9 @@ export function checkWorkflow(workflow: Workflow, nodes: Map<string, Node>, remo
     if (r.agent && node.kind !== "agent") issues.push({ path: `nodes.${id}.agent`, message: agentOnly });
     if (r.agentId !== undefined && node.kind !== "agent") issues.push({ path: `nodes.${id}.agentId`, message: agentOnly });
     if (r.agentSession !== undefined && node.kind !== "agent") issues.push({ path: `nodes.${id}.agentSession`, message: agentOnly });
+    if (r.unblockChildJobs && !producedOn(node, "success").includes("sha")) {
+      issues.push({ path: `nodes.${id}.unblockChildJobs`, message: `${stepTitle(workflow, id)} does not produce a SHA on success. Choose a step that does.` });
+    }
     for (const p of r.agent?.providerNot ?? []) {
       const target = workflow.nodes[p];
       const tn = target && nodes.get(target.use);
@@ -188,9 +191,10 @@ export function checkWorkflow(workflow: Workflow, nodes: Map<string, Node>, remo
   return issues;
 }
 
-export function hasCommitNode(workflow: Workflow, nodes: Map<string, Node>): boolean {
+export function hasUnblockStep(workflow: Workflow, nodes: Map<string, Node>): boolean {
   return Object.values(workflow.nodes).some((r) => {
+    if (!r.unblockChildJobs) return false;
     const n = nodes.get(r.use);
-    return n !== undefined && Object.values(n.outputs).includes("sha");
+    return n !== undefined && producedOn(n, "success").includes("sha");
   });
 }

@@ -631,7 +631,7 @@ export const SetupView = z.object({
 export type SetupView = z.infer<typeof SetupView>;
 
 const ListJobsQuery = z.object({ project: ProjectId.optional(), archived: z.enum(["true", "false"]).optional() });
-const ListQueueQuery = z.object({ project: ProjectId.optional(), state: z.enum(["open", "resolved", "cancelled"]).optional() });
+const ListQueueQuery = z.object({ project: ProjectId.optional(), state: z.enum(["open", "resolved", "cancelled"]).optional(), id: z.string().min(1).optional() });
 const LogQuery = z.object({ view: z.enum(["events", "raw"]).default("raw") });
 const ProjectMessageParams = z.object({ id: ProjectId, messageId: z.string().min(1) });
 

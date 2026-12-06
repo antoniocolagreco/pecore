@@ -130,7 +130,7 @@ export async function listNodeTools(engine: Engine, project: string): Promise<No
   const catalog = catalogFor(engine, project);
   const { ctx } = engine.project(project);
   const tools = await Promise.all(catalog.names("nodes").map(async (name): Promise<NodeTool[]> => {
-    if (name === "create-repo") return [];
+    if (name === "create-repo" || name === "git-merge") return [];
     const entry = catalog.chatNode(name);
     if (!entry) return [];
     let { node } = entry;
@@ -170,6 +170,7 @@ export async function listNodeTools(engine: Engine, project: string): Promise<No
 
 async function prepare(engine: Engine, invocation: Invocation) {
   if (invocation.name === "create-repo") throw new Error("Create the repository from project setup.");
+  if (invocation.name === "git-merge") throw new Error("Run Git Merge in a workflow job.");
   const { ctx, executor } = engine.project(invocation.project);
   const { input } = invocation;
   const catalog = invocation.template ? engine.catalog : catalogFor(engine, invocation.project);

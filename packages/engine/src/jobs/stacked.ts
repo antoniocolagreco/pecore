@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { PullRequestArtifact } from "@pecore/schemas";
-import type { Artifact, ForgeAccount, Project, PullRequestState, StoredEvent } from "@pecore/schemas";
+import { producedOn, PullRequestArtifact, ShaArtifact } from "@pecore/schemas";
+import type { Artifact, ForgeAccount, Node, Project, PullRequestState, StoredEvent, Workflow } from "@pecore/schemas";
 import { loadForgeDefaults } from "../projects/defaults";
 import { forgeEnv } from "../runners/forge-env";
 import type { ProjectDb } from "../store/project-db";
@@ -47,6 +47,22 @@ export function restartFeedback(events: StoredEvent[]): { reason: "changes_reque
 export function jobCommit(db: ProjectDb, events: StoredEvent[]): string | null {
   const commit = jobArtifacts(events).findLast(({ artifact }) => artifact.type === "sha");
   return commit ? db.requireArtifact(commit.artifact).toString("utf8") : null;
+}
+
+export function unblockCommit(db: ProjectDb, events: StoredEvent[], workflow: Workflow, nodes: Map<string, Node>): string | null {
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]!;
+    if (event.type !== "node_run.completed" || event.payload.outcome !== "success") continue;
+    const step = workflow.nodes[nodeOfRun(event.payload.nodeRunId)];
+    if (!step?.unblockChildJobs) continue;
+    const node = nodes.get(step.use);
+    if (!node || !producedOn(node, "success").includes("sha")) continue;
+    const artifact = event.payload.artifacts.find(({ type }) => type === "sha");
+    if (!artifact) continue;
+    const sha: string = db.requireArtifact(artifact).toString("utf8").trim();
+    if (ShaArtifact.safeParse(sha).success) return sha;
+  }
+  return null;
 }
 
 export async function fetchBase(

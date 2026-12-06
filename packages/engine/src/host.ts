@@ -52,6 +52,7 @@ export async function host(port: HostPort, env: HostEnv): Promise<{ engine: Engi
       agents: { connectorsDir: join(env.resources, "connectors"), adaptersDir: homePaths(env.home).adapters, adapters: pinned.adapters },
       discoverForges: true,
       discoverTrackers: true,
+      waitForApi: true,
       detectRuntime: detectServicesRuntime,
       ...(env.downloads ? { downloads: env.downloads } : {}),
       development: env.development ?? false,

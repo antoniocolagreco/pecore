@@ -59,7 +59,7 @@ import { InvalidArchive } from "./share/archive";
 import { beginImport, previewImport } from "./share/import";
 import { reviewProjectContents } from "./share/review";
 
-export type EngineOptions = { home: string; templates: string; sampleProject?: string; downloads?: string; development?: boolean; agents?: AgentPaths; checkLogins?: boolean; discoverForges?: boolean; discoverTrackers?: boolean; detectRuntime?: () => Promise<Settings["servicesRuntime"]>; notify?: (notification: Pick<Notification, "kind" | "title" | "body">) => void };
+export type EngineOptions = { home: string; templates: string; sampleProject?: string; downloads?: string; development?: boolean; agents?: AgentPaths; checkLogins?: boolean; discoverForges?: boolean; discoverTrackers?: boolean; waitForApi?: boolean; detectRuntime?: () => Promise<Settings["servicesRuntime"]>; notify?: (notification: Pick<Notification, "kind" | "title" | "body">) => void };
 
 export class EngineStartError extends Error {
   constructor(readonly errors: DefinitionError[]) {
@@ -94,7 +94,8 @@ export class Engine extends EventEmitter {
   private wakeNodeWaitWatch: () => void = () => undefined;
   private globalFilesPending: Promise<unknown> = Promise.resolve();
   private shuttingDown: boolean = false;
-  private ready: boolean = false;
+  private setupReady: boolean = false;
+  private apiReady: boolean = false;
   private readonly options = new Map<string, Promise<AccountOptions | null>>();
   private readonly optionStates = new Map<string, { options: AccountOptions; sequence: number }>();
   private readonly failedModelReads = new Set<string>();
@@ -198,7 +199,7 @@ export class Engine extends EventEmitter {
       await new ServicesRuntimeController(this.settings.servicesRuntime).sweep((jobId) => !live(jobId)).catch((e: unknown) => console.error("services sweep:", e));
     }
     void this.setupDone.then(() => {
-      this.ready = true;
+      this.setupReady = true;
       this.kick();
     });
     this.stopMergeWatch = startWatch(
@@ -208,7 +209,7 @@ export class Engine extends EventEmitter {
       },
     ).stop;
     const nodeWaitWatch = startWatch(() => {
-      if (this.globalPause) return null;
+      if (this.globalPause || !this.apiAllowsJobs) return null;
       const next: number[] = [...this.projects.values()].flatMap(({ executor }) => executor.nextNodeCheck() ?? []);
       return next.length ? Math.min(2 ** 31 - 1, Math.min(...next) - Date.now()) : null;
     }, async () => {
@@ -515,6 +516,9 @@ export class Engine extends EventEmitter {
 
   async startAgentChats(url: string, token: string): Promise<void> {
     await this.agentChats.start(url, token);
+    this.apiReady = true;
+    this.wakeNodeWaitWatch();
+    this.kick();
   }
 
   stopAgentChats(): Promise<void> {
@@ -1190,7 +1194,7 @@ export class Engine extends EventEmitter {
       serviceAccounts: () => this.accounts.accounts.filter((a): a is Extract<Account, { kind: "service" }> => a.kind === "service" && accountEnabled(a)),
       agentCard: (agentId) => this.catalogAgent(agentId),
       agentContext: (agentId) => this.agentContext(agentId),
-      openTrackerRun: (...args) => this.agentChats.openTrackerRun(...args),
+      openAgentRun: (...args) => this.agentChats.openAgentRun(...args),
       live: (attemptId, line) => {
         this.emit("log", { projectId: id, attemptId, line });
         for (const event of logEvents(line)) this.live({ type: "log.line", attemptId, event });
@@ -1351,6 +1355,14 @@ export class Engine extends EventEmitter {
 
   deleteNotification(id: string): void {
     if (this.chats.deleteNotification(id)) this.live({ type: "notify", kind: "deleted", title: "", body: "" });
+  }
+
+  private get apiAllowsJobs(): boolean {
+    return !this.opts.waitForApi || this.apiReady;
+  }
+
+  private get ready(): boolean {
+    return this.setupReady && this.apiAllowsJobs;
   }
 
   private kick(): void {

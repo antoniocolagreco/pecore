@@ -8,7 +8,7 @@ import { apiProject } from "../../test/api-project";
 import * as repository from "../runners/repository";
 import { workdirOf } from "../workdir/worktrees";
 import { gitWork, gitWorkResult } from "../workdir/git-as";
-import { callNodeTool, NodeProposal, runApprovedNode } from "./node-tools";
+import { callNodeTool, listNodeTools, NodeProposal, runApprovedNode } from "./node-tools";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -595,6 +595,19 @@ it("reports a truncated diff when a failed Write chat run is large", async () =>
     const error: unknown = await approve(t, "chat-write-large-failed", job).catch((value: unknown) => value);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error & { diffTruncated?: boolean }).diffTruncated).toBe(true);
+  } finally {
+    await t.close();
+  }
+}, 30_000);
+
+it("keeps Git Merge out of chat", async () => {
+  const t = await apiProject();
+  try {
+    const job: string = await waitingJob(t);
+    const names = (await listNodeTools(t.engine, "demo")).map(({ name }) => name);
+    expect(names).toContain("node_git-push");
+    expect(names).not.toContain("node_git-merge");
+    await expect(callNodeTool(t.engine, "demo", "git-merge", { jobId: job })).rejects.toThrow("Run Git Merge in a workflow job.");
   } finally {
     await t.close();
   }

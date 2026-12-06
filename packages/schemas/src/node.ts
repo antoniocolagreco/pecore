@@ -263,6 +263,10 @@ export function isDeliveryNode(node: Node | null | undefined): boolean {
   return node?.kind === "agent" && node.name === "delivery";
 }
 
+export function isMergeNode(node: Node | null | undefined): boolean {
+  return node?.kind === "command" && node.name === "git-merge";
+}
+
 export function nodeChangesFiles(node: Node): boolean {
   return node.kind === "command" || node.kind === "agent" ? node.filesAccess === "write" : false;
 }

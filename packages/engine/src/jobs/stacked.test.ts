@@ -20,6 +20,29 @@ const nodes = (marker: string): Record<string, object> => ({
     outcomeRules: [{ exitCode: 0, outcome: "done" }],
     timeoutSec: 30,
   },
+  "write-extra": {
+    name: "write-extra",
+    description: "writes another file",
+    kind: "command",
+    script: "echo extra > extra.txt",
+    outcomes: ["done"],
+    filesAccess: "write",
+    outcomeRules: [{ exitCode: 0, outcome: "done" }],
+    timeoutSec: 30,
+  },
+  "commit-fails": {
+    name: "commit-fails",
+    description: "a commit that fails",
+    kind: "command",
+    script: "exit 1",
+    outcomes: ["success", "failure"],
+    outputs: { success: "sha" },
+    failOutcomes: ["failure"],
+    filesAccess: "write",
+    outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
+    outputRules: { success: { stdoutLastLine: "sha" } },
+    timeoutSec: 30,
+  },
   deliver: {
     name: "deliver",
     description: "pretends to open a pull request",
@@ -42,7 +65,7 @@ const workflows: Record<string, object> = {
     name: "plain",
     description: "write and commit",
     start: "write",
-    nodes: { write: { use: "write-own" }, commit: { use: "git-commit" } },
+    nodes: { write: { use: "write-own" }, commit: { use: "git-commit", unblockChildJobs: true } },
     edges: [
       { from: "write", on: "done", to: "commit" },
     ],
@@ -55,7 +78,7 @@ const workflows: Record<string, object> = {
     name: "reviewed",
     description: "write, human review, commit",
     start: "write",
-    nodes: { write: { use: "write-own" }, human: { use: "human-code-review" }, commit: { use: "git-commit" } },
+    nodes: { write: { use: "write-own" }, human: { use: "human-code-review" }, commit: { use: "git-commit", unblockChildJobs: true } },
     edges: [
       { from: "write", on: "done", to: "human" },
       { from: "human", on: "approved", to: "commit" },
@@ -67,11 +90,82 @@ const workflows: Record<string, object> = {
       { from: "commit", on: "failure", result: "failed" },
     ],
   },
+  "commit-review": {
+    name: "commit-review",
+    description: "write, commit, then wait for a person",
+    start: "write",
+    nodes: { write: { use: "write-own" }, commit: { use: "git-commit", unblockChildJobs: true }, decide: { use: "human-decision" } },
+    edges: [
+      { from: "write", on: "done", to: "commit" },
+      { from: "commit", on: "success", to: "decide" },
+    ],
+    ends: [
+      { from: "commit", on: "failure", result: "failed" },
+      { from: "decide", on: "yes", result: "succeeded" },
+      { from: "decide", on: "no", result: "not_delivered" },
+    ],
+  },
+  "double-commit": {
+    name: "double-commit",
+    description: "write, commit, wait, write more and commit again",
+    start: "write",
+    nodes: {
+      write: { use: "write-own" }, commit: { use: "git-commit", unblockChildJobs: true }, decide: { use: "human-decision" },
+      extra: { use: "write-extra" }, commit2: { use: "git-commit", unblockChildJobs: true },
+    },
+    edges: [
+      { from: "write", on: "done", to: "commit" },
+      { from: "commit", on: "success", to: "decide" },
+      { from: "decide", on: "yes", to: "extra" },
+      { from: "extra", on: "done", to: "commit2" },
+    ],
+    ends: [
+      { from: "commit", on: "failure", result: "failed" },
+      { from: "decide", on: "no", result: "not_delivered" },
+      { from: "commit2", on: "success", result: "succeeded" },
+      { from: "commit2", on: "failure", result: "failed" },
+    ],
+  },
+  "late-unblock": {
+    name: "late-unblock",
+    description: "write, commit without unblocking, wait, then commit with unblocking",
+    start: "write",
+    nodes: {
+      write: { use: "write-own" }, commit: { use: "git-commit" }, decide: { use: "human-decision" },
+      extra: { use: "write-extra" }, commit2: { use: "git-commit", unblockChildJobs: true },
+    },
+    edges: [
+      { from: "write", on: "done", to: "commit" },
+      { from: "commit", on: "success", to: "decide" },
+      { from: "decide", on: "yes", to: "extra" },
+      { from: "extra", on: "done", to: "commit2" },
+    ],
+    ends: [
+      { from: "commit", on: "failure", result: "failed" },
+      { from: "decide", on: "no", result: "not_delivered" },
+      { from: "commit2", on: "success", result: "succeeded" },
+      { from: "commit2", on: "failure", result: "failed" },
+    ],
+  },
+  "failing-review": {
+    name: "failing-review",
+    description: "wait for a person, then run a flagged commit that fails",
+    start: "decide",
+    nodes: { decide: { use: "human-decision" }, commit: { use: "commit-fails", unblockChildJobs: true } },
+    edges: [
+      { from: "decide", on: "yes", to: "commit" },
+    ],
+    ends: [
+      { from: "decide", on: "no", result: "not_delivered" },
+      { from: "commit", on: "success", result: "succeeded" },
+      { from: "commit", on: "failure", result: "failed" },
+    ],
+  },
   delivered: {
     name: "delivered",
     description: "write, commit, deliver",
     start: "write",
-    nodes: { write: { use: "write-own" }, commit: { use: "git-commit" }, deliver: { use: "deliver" } },
+    nodes: { write: { use: "write-own" }, commit: { use: "git-commit", unblockChildJobs: true }, deliver: { use: "deliver" } },
     edges: [
       { from: "write", on: "done", to: "commit" },
       { from: "commit", on: "success", to: "deliver" },
@@ -118,7 +212,7 @@ async function setup() {
   const sha = (id: string): string => jobCommit(p.ctx.db, p.ctx.db.events(id))!;
   const openItem = (jobId: string | null, kind = "human-node") =>
     p.ctx.db.db.prepare("SELECT id, subject_hash FROM human_queue WHERE (? IS NULL OR job_id = ?) AND kind = ? AND state = 'open'").get(jobId, jobId, kind) as { id: string; subject_hash: string } | undefined;
-  return { root, marker, engine, p, repo, job, files, sha, openItem };
+  return { root, home, lib, marker, engine, p, repo, job, files, sha, openItem };
 }
 
 describe("stacked jobs (4.6, decision 10)", () => {
@@ -178,10 +272,143 @@ describe("stacked jobs (4.6, decision 10)", () => {
     await engine.shutdown();
   });
 
-  it("refuses a parent whose workflow has no commit node", async () => {
+  it("refuses a parent whose workflow has no step that unblocks child jobs", async () => {
     const { engine } = await setup();
     const parent = await engine.createJob("demo", { title: "parent", request: "x", workflow: "no-commit" });
-    await expect(engine.createJob("demo", { title: "child", request: "y", workflow: "plain", parentJobId: parent })).rejects.toThrow("no commit node");
+    await expect(engine.createJob("demo", { title: "child", request: "y", workflow: "plain", parentJobId: parent })).rejects.toThrow("no step marked Unblock child jobs");
+    await engine.shutdown();
+  });
+
+  it("starts a queued child from the flagged commit while its parent is still active", async () => {
+    const { engine, job, sha, openItem } = await setup();
+    const parent = await engine.createJob("demo", { title: "parent", request: "x", workflow: "commit-review" });
+    await until(() => openItem(parent));
+    const commit = await sha(parent);
+    const child = await engine.createJob("demo", { title: "child", request: "y", workflow: "plain", parentJobId: parent });
+    expect(job(child)).toMatchObject({ state: "queued", base: commit, target: `factory/${parent}` });
+    await until(() => job(child).state === "succeeded");
+    expect(job(parent)).toMatchObject({ state: "waiting", waiting_reason: "human" });
+    expect(job(child).base).toBe(commit);
+    await engine.shutdown();
+  });
+
+  it("starts a child queued after a restart from the stored completion event", async () => {
+    const { home, lib, engine, sha, openItem } = await setup();
+    const parent = await engine.createJob("demo", { title: "parent", request: "x", workflow: "commit-review" });
+    await until(() => openItem(parent));
+    const commit = await sha(parent);
+    await engine.shutdown();
+
+    const again = await Engine.start({ home, templates: lib });
+    try {
+      const next = again.project("demo");
+      const nextJob = (id: string) => next.executor.job(id);
+      const child = await again.createJob("demo", { title: "child", request: "y", workflow: "plain", parentJobId: parent });
+      await until(() => nextJob(child).state === "succeeded");
+      expect(nextJob(child).base).toBe(commit);
+      expect(nextJob(parent).state).toBe("paused");
+    } finally {
+      await again.shutdown();
+    }
+  });
+
+  it("recovers a queued child from the stored flagged commit after a restart", async () => {
+    const { home, lib, engine, p, job, sha, openItem } = await setup();
+    const parent = await engine.createJob("demo", { title: "parent", request: "x", workflow: "commit-review" });
+    await until(() => openItem(parent));
+    const commit = await sha(parent);
+    const base = job(parent).base;
+    engine.globalPause = true;
+    const child = await engine.createJob("demo", { title: "child", request: "y", workflow: "plain", parentJobId: parent });
+    p.ctx.db.append([
+      { jobId: child, type: "job.base_changed", payload: { cause: "parent_commit", base, oldBase: commit, target: job(child).target } },
+      { jobId: child, type: "job.state_changed", payload: { state: "queued", reason: "parent_job" } },
+    ]);
+    expect(job(child)).toMatchObject({ state: "queued", waiting_reason: "parent_job", base });
+    await engine.shutdown();
+
+    const again = await Engine.start({ home, templates: lib });
+    try {
+      const next = again.project("demo");
+      const nextJob = (id: string) => next.executor.job(id);
+      await until(() => nextJob(child).state === "succeeded");
+      expect(nextJob(child).base).toBe(commit);
+      expect(nextJob(child).waiting_reason).toBeNull();
+    } finally {
+      await again.shutdown();
+    }
+  });
+
+  it("recovers a queued child as parent_failed when the parent ended without a flagged SHA", async () => {
+    const { home, lib, engine, p, job, openItem } = await setup();
+    const parent = await engine.createJob("demo", { title: "parent", request: "x", workflow: "reviewed" });
+    await until(() => openItem(parent));
+    const child = await engine.createJob("demo", { title: "child", request: "y", workflow: "plain", parentJobId: parent });
+    await p.executor.stop(parent);
+    p.ctx.db.append([{ jobId: child, type: "job.state_changed", payload: { state: "queued", reason: "parent_job" } }]);
+    expect(job(child)).toMatchObject({ state: "queued", waiting_reason: "parent_job" });
+    await engine.shutdown();
+
+    const again = await Engine.start({ home, templates: lib });
+    try {
+      const next = again.project("demo");
+      const nextJob = (id: string) => next.executor.job(id);
+      await until(() => nextJob(child).waiting_reason === "parent_failed");
+      expect(nextJob(child).state).toBe("queued");
+    } finally {
+      await again.shutdown();
+    }
+  });
+
+  it("leaves a child queued after an unflagged commit and starts it from the later flagged commit", async () => {
+    const { engine, p, job, sha, openItem } = await setup();
+    const parent = await engine.createJob("demo", { title: "parent", request: "x", workflow: "late-unblock" });
+    const item = await until(() => openItem(parent));
+    const child = await engine.createJob("demo", { title: "child", request: "y", workflow: "plain", parentJobId: parent });
+    expect(job(child)).toMatchObject({ state: "queued", waiting_reason: "parent_job", base: job(parent).base });
+    await p.executor.answer(item.id, "yes", null, item.subject_hash);
+    await until(() => job(parent).state === "succeeded");
+    const second = await sha(parent);
+    await until(() => job(child).state === "succeeded");
+    expect(job(child).base).toBe(second);
+    await engine.shutdown();
+  });
+
+  it("uses a later flagged SHA for a queued child and keeps a started child's base", async () => {
+    const { engine, p, job, sha, openItem } = await setup();
+    const parent = await engine.createJob("demo", { title: "parent", request: "x", workflow: "double-commit" });
+    const item = await until(() => openItem(parent));
+    const first = await sha(parent);
+    const started = await engine.createJob("demo", { title: "started", request: "y", workflow: "plain", parentJobId: parent });
+    await until(() => job(started).state === "succeeded");
+    engine.globalPause = true;
+    try {
+      const queued = await engine.createJob("demo", { title: "queued", request: "z", workflow: "plain", parentJobId: parent });
+      expect(job(queued)).toMatchObject({ state: "queued", base: first });
+      await p.executor.answer(item.id, "yes", null, item.subject_hash);
+      await until(() => job(parent).state === "succeeded");
+      const second = await sha(parent);
+      await until(() => job(queued).base === second);
+      expect(job(started).base).toBe(first);
+      engine.globalPause = false;
+      await p.executor.tick(queued);
+      await until(() => job(queued).state === "succeeded");
+      expect(job(queued).base).toBe(second);
+    } finally {
+      engine.globalPause = false;
+      await engine.shutdown();
+    }
+  });
+
+  it("leaves a child queued parent_failed when the flagged run does not produce a SHA", async () => {
+    const { engine, p, job, openItem } = await setup();
+    const parent = await engine.createJob("demo", { title: "parent", request: "x", workflow: "failing-review" });
+    const item = await until(() => openItem(parent));
+    const child = await engine.createJob("demo", { title: "child", request: "y", workflow: "plain", parentJobId: parent });
+    await p.executor.answer(item.id, "yes", null, item.subject_hash);
+    await until(() => job(parent).state === "failed");
+    await until(() => job(child).waiting_reason === "parent_failed");
+    expect(job(child).state).toBe("queued");
     await engine.shutdown();
   });
 

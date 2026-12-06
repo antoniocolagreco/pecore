@@ -47,7 +47,7 @@ None offers together: several providers in one pipeline through their own harnes
 
 ## Goals
 
-*   **G1. Order to result.** An order (chat text, link, image or ticket) becomes one or more jobs. A job ends with its last node's outcome (a PR, a pushed branch, a commit), a failure reason from a fixed list, or a stop by the user.
+*   **G1. Order to result.** An order (chat text, link, image or ticket) becomes one or more jobs. A job ends with its last node's outcome (a PR, a pushed branch, a commit), a failure with a reason, or a stop by the user.
 *   **G2. No built-in language.** A new toolchain needs only new node templates. Verified by one workflow shape on a TypeScript and a Rust project.
 *   **G3. Portable delivery.** The Delivery node and project setup pick their forge access from forge definitions, so one workflow delivers to GitHub, GitLab, Bitbucket, private Git and CodeCommit. A local-only workflow ends with a commit.
 *   **G4. Every operation is a node.** The engine itself handles only workdirs, job branches, clone and fetch: it creates them when a job needs them, removes workdirs when a job ends `succeeded` or `not_delivered` (or a failed or stopped job is archived or deleted), and removes branches when the job is deleted.
@@ -103,6 +103,7 @@ Keep friction low: defaults everywhere, and only what the user needs to understa
 *   Every account picker labels options `Provider · Technology · Account · Site`, leaving out unknown parts.
 *   There is no Models section: provider, model and effort are chosen on the Agents page. Model lists are read at startup and cached, with a refresh button.
 *   Appearance offers a mode (System, Light, Dark) and a bundled theme, each with light and dark versions. Text has at least 4.5:1 contrast and is never below 14 px.
+*   A side panel keeps its layout while content loads: sections that are missing or belong to another selection show skeletons, never the previous selection's content, and the current content stays visible during a background refresh of the same selection. A skeleton appears after a short delay, so a fast or cached response shows no flash.
 *   Projects open on their Jobs tab. Project settings edit name, base branch, repository, forge account, folder and Compose file, with no raw editor, default workflow, project limits or budgets. Job usage stays on the job; the Usage page shows only provider-reported quota for installed harnesses and connected accounts, read by the engine in the background every 5 minutes.
 
 ## Critical user journeys
@@ -218,7 +219,7 @@ A node template holds its defaults and its prompt or script. Workflow steps supp
 *   `filesAccess` sets worktree access: `none` runs in an empty temporary folder created and removed as the executing user; `read` runs in the job's files and fails with `READ_ONLY_VIOLATION` if they change; `write` runs in the job's files and later nodes receive the edits. Git Commit is `write`.
 *   Commands run as the app user. With an account, they also receive that account's credentials.
 *   A chat run with Read snapshots and restores the tracked and untracked files, HEAD, branch, refs, index flags, local Git config, hooks and info, never following a symlink; any difference fails with `READ_ONLY_VIOLATION`. Before restoring, it checks that the Git directory is still the one it captured: a replacement or a deleted Git directory is left as the run left it, with the run's file changes left unrestored, while an unchanged Git directory or worktree `.git` file is restored as before. It does not cover ignored files, `.pecore/`, reflogs, new objects, file modes, `.git` directory contents, or a merge already in progress. A Write run returns a redacted diff capped at 200,000 characters. Node tests use the same rules.
-*   Git Push, Delivery and Check CI use the project account, resolved and recorded in the job snapshot; a missing account blocks the job.
+*   Git Push, Git Merge, Delivery and Check CI use the project account, resolved and recorded in the job snapshot; a missing account blocks the job.
 *   Project-user commands get `GIT_AUTHOR_*` and `GIT_COMMITTER_*` from the app user's global Git config, or "PE/CORE <pecore@localhost>".
 *   `outcomeRules` computes the outcome from the exit code or a JSON field on stdout. `outputRules` reads each output from a file, a JSON field, or the last stdout line; a result that does not match its type fails with `INVALID_OUTPUT`.
 *   A shipped node whose script the user edited becomes a user node, so updates never overwrite the edit.
@@ -251,7 +252,7 @@ A node template holds its defaults and its prompt or script. Workflow steps supp
 
 **Delivery** is an agent node that handles the pull request as a person would: it writes the title and description, opens the pull request as a draft, updates the branch by the project's rebase or merge setting, pushes, reads CI and moves the pull request to ready when CI has no errors caused by the code. Its results are `success` and `needs_rework`; `needs_rework` connects to another agent node and carries the CI problem as `feedback`. Its forge access comes from `templates/forges/<forge>.json`, chosen by the project account. It replaces Write PR, Open PR, Git Rebase, Resolve Conflicts and Link PR on Ticket. When the user gives tracker access and asks it in the prompt, Delivery can update the ticket: post the pull request link and move the ticket to In review; shipped workflows do not do this by default.
 
-**Git Merge** is a deterministic Command node for workflows that merge into the target branch without a pull request.
+**Git Merge** is a deterministic Command node for workflows that merge into the target branch without a pull request. It fetches the target, updates the job branch by the project's rebase or merge setting, pushes the target branch and completes. On a conflict it aborts the update and restarts the job from Start with the conflict as `feedback`, as for a pull request conflict (4.11); the workflow resolves it with the same nodes. It needs a remote and the project's account. The engine's job handling records the base and the delivered commit and restarts the job on a conflict. Chat does not offer Git Merge, because a chat run cannot record the base or restart the job; a renamed copy runs like any Command with an account, without those rules.
 
 #### 3.2 Workflow templates
 
@@ -286,7 +287,7 @@ A workflow is a graph of steps that use node templates. It has the same `name` a
     "test":    { "use": "vitest", "params": { "suite": "unit" } },
     "review":  { "use": "code-review", "reads": ["spec", "lint", "types", "test"], "agent": { "providerNot": ["code"] } },
     "human":   { "use": "human-code-review", "reads": ["review"] },
-    "commit":  { "use": "git-commit" },
+    "commit":  { "use": "git-commit", "unblockChildJobs": true },
     "delivery": { "use": "delivery", "reads": ["spec", "lint", "types", "test"] }
   },
   "edges": [
@@ -347,7 +348,7 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 
 *   Each type has one purpose; a Command input connects only to a node producing that type.
 *   Attachments are stored apart; agents get a workdir copy of each with its path in the prompt.
-*   The latest `sha` is the job commit. At the end of the job Delivery records the commit it pushed as the latest `sha` and the target head it updated onto as the job base for the diff. PR delivery uses `pull_request.url`; branch delivery uses the job branch.
+*   The latest `sha` is the job commit. At the end of the job Delivery and Git Merge record the commit they pushed as the latest `sha` and the target head they updated onto as the job base for the diff. PR delivery uses `pull_request.url`; branch delivery uses the job branch.
 *   `pull_request_state` is the latest state the engine read from the forge, with its comments. A step that reads the Delivery step receives it; its text and comments are untrusted. `draft`, `mergeable` and `review` say `unknown` when the forge does not expose them. A forge that has no drafts reports `ready`, because its pull requests are always ready; that is a known state, not an unknown one.
 *   Write Tests names at least one test per BDD scenario; Code Review checks each scenario has a test.
 *   `code_review` holds every agent and human review of the job. Pull request review bodies stay in `pull_request_state.comments` for now; mapping them into `code_review` is deferred.
@@ -458,7 +459,8 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 
 *   Node waiting reasons: `concurrency`, `quota`, `rate_limit`, `human`, `services`, `round_limit`, `network` (a forge could not be reached), `auth` (a login expired or does not match; the run continues after a new login), `disk` (free space below the threshold), `node_wait` (a periodic check returned `pending`). An `auth` wait records the account and whether it is a harness or tool login.
 *   A queued job's own reasons: `parent_job`, `parent_failed`, `concurrency`, `disk`, or `network` and `auth` when fetching its base branch failed (retried with the 4.7 backoff).
-*   Failure reasons: `HARNESS_ERROR`, `TIMEOUT`, `INVALID_OUTPUT`, `READ_ONLY_VIOLATION`, `PROCESS_KILLED`, `COMMAND_NOT_FOUND`, `AGENT_UNAVAILABLE`, `STALE_REVIEW`.
+*   Failure reasons: `HARNESS_ERROR`, `TIMEOUT`, `INVALID_OUTPUT`, `READ_ONLY_VIOLATION`, `PROCESS_KILLED`, `COMMAND_NOT_FOUND`, `AGENT_UNAVAILABLE`, `AGENT_FAILED_JOB`, `STALE_REVIEW`.
+*   Every job agent can call `fail_job` with a reason when the job cannot continue, for example when it also needs a change in another repository. The tool ends the attempt without waiting for a final reply, fails the job without a retry and records the reason for the job view and notification. It works with any node or workflow definition.
 *   Write Tests and Write Spec have the single outcome `success`.
 *   A run waiting for a human, quota, login or check releases its pool units and takes them again to run.
 
@@ -467,7 +469,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 *   After every node run that can write files (a Command or Agent with Files Access Write), the engine computes the **files hash**: the Git tree hash of tracked and untracked files, built with a temporary index. Ignored files and `.pecore/` are excluded.
 *   Every run records the files hash before and after. A check result is bound to the hash it saw; a check whose before and after differ counts for neither. A human review is bound to the hash of the diff it showed.
 *   The engine recomputes the hash before a commit, because another job runs as the same app user. Before a commit-like Command (Write access and a `sha` output) starts, the current hash must equal the hash the previous completed run left. Otherwise the Command does not run: it ends with its first failure outcome and a log that says the files changed after that step and the checks must run again.
-*   A commit node must produce a tree equal to the hash at the start of its run, else `READ_ONLY_VIOLATION`. At the end of the job Delivery records the commit it pushed as the latest `sha` (`{job.commit}`) and the target head it updated onto as the job base for the diff.
+*   A commit node must produce a tree equal to the hash at the start of its run, else `READ_ONLY_VIOLATION`. At the end of the job Delivery and Git Merge record the commit they pushed as the latest `sha` (`{job.commit}`) and the target head they updated onto as the job base for the diff.
 *   Ignored files (`node_modules/`, caches, `.env`) are outside the hash, so local checks can pass because of them; Check CI checks the commit itself.
 *   New files matching `scratchPaths` are deleted before the hash. A Read Command or Agent must leave the hash unchanged, else the engine restores it and fails with `READ_ONLY_VIOLATION`; test output must be ignored or in `scratchPaths`.
 *   Before each run the engine records the branch SHA and HEAD; an interrupted run aborts any Git operation, resets them and restores the files hash, so a new attempt starts clean. `refs/stash` is shared by all worktrees, so nothing uses it.
@@ -484,7 +486,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 
 #### 4.6 Stacked jobs
 
-*   A child job stays `queued` with `parent_job` until the parent's step marked Unblock child jobs completes with a SHA. The engine uses that stored `node_run.completed` event, also for children queued later or after a restart.
+*   A child job stays `queued` with `parent_job` until the parent's step marked Unblock child jobs completes with a SHA. The engine uses that stored `node_run.completed` event, also for children queued later or after a restart. Shipped workflows mark Git Commit.
 *   A queued child starts from the latest SHA of that step.
 *   `{job.target}` is the parent's branch while the parent is not merged, so the child's PR shows only its changes; otherwise the job's base branch.
 *   When the parent's pull request is merged, the child's pull request targets the parent's target. A conflict then restarts the child from Start (4.11). A forge that cannot retarget, such as AWS CodeCommit, keeps the child's original target; the engine records a retarget-unsupported event, notifies the user and shows it in the job.

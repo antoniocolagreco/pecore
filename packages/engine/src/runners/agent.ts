@@ -32,6 +32,7 @@ export type AgentRun = {
   model: string;
   effort: string | null;
   mcpServers?: McpServer[];
+  jobFailure?: Promise<string>;
   resumeId: string | null;
   continuation?: AgentContinuation;
   timeoutMs: number;
@@ -188,7 +189,8 @@ export async function runAgentNode(r: AgentRun): Promise<AgentOutcome> {
   const prompt: string = substitute(template, values);
   const context: string = r.agentContext?.trim() ?? "";
   const tracker: string = r.node.tracker ? `\n\nUse the ${appName} tracker tools for tracker actions. Job ticket: ${JSON.stringify(r.context.ticketId)}. Node parameters: ${JSON.stringify(r.params)}.` : "";
-  let text = buildPrompt((context ? `${prompt}\n\n## Initial context from the user\n\n${context}` : prompt) + tracker, r.node, r.inputs, knowledge, r.attachments, r.development, r.context.job);
+  const failureInstructions: string = r.jobFailure ? "\n\nIf the job cannot continue, call the fail_job tool with a specific reason. Use it when the task cannot be completed within this job, for example when it needs a change in another repository." : "";
+  let text = buildPrompt((context ? `${prompt}\n\n## Initial context from the user\n\n${context}` : prompt) + tracker + failureInstructions, r.node, r.inputs, knowledge, r.attachments, r.development, r.context.job);
 
   let pgid: number | null = null;
   const spawn: Spawn = async (p) => {
@@ -247,7 +249,12 @@ export async function runAgentNode(r: AgentRun): Promise<AgentOutcome> {
     if (timeoutMs <= 0) return done({ ...common, kind: "failed", reason: "TIMEOUT", detail: "the attempt ran out of time" });
     let corrections: number = r.continuation?.corrections ?? 0;
     for (;;) {
-      const t: TurnResult = await session.prompt(text);
+      const turn: Promise<TurnResult> = session.prompt(text);
+      const t: TurnResult | string = r.jobFailure ? await Promise.race([turn, r.jobFailure]) : await turn;
+      if (typeof t === "string") {
+        await session.cancel();
+        return done({ ...common, kind: "failed", reason: "AGENT_FAILED_JOB", detail: t });
+      }
       common.usage = addUsage(common.usage, t.usage);
       common.text = t.text;
       if (t.model) common.model = t.model;

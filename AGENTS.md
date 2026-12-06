@@ -35,7 +35,10 @@ When creating or changing UI components, styles, layouts, or interactions, follo
 
 ## Working Rules
 
-- **Development worktrees:** create them under `~/Projects/workdirs`.
+- **One issue, one worktree, one PR:** whoever takes an issue, any agent or model, works in its own new worktree under `~/Projects/workdirs`, opens a PR to `dev` and passes the reviews. Never commit or push directly to `dev`, even when asked to skip the PR.
+- **Issue status:** whoever starts an issue sets its GitHub status to In progress first:
+  `id=$(gh issue view <N> --json id --jq .id); gh api graphql -f query="mutation{setIssueStatus(input:{issueId:\"$id\",statusId:\"IS_kgAE\"}){clientMutationId}}"`
+  Other status ids: Todo `IS_kgAD`, In review `IS_kgAI`, Done `IS_kgAF`.
 - **Fix the cause:** find why the problem happens before changing code. If the same pattern exists elsewhere, fix the shared code, not one copy.
 - **No regressions:** before finishing, list every page, component, caller and test the change touches and check each still works. Never weaken or delete a test to make it pass.
 - **Stay in scope:** change only what the issue asks; report other problems instead of fixing them.
@@ -94,11 +97,19 @@ A review is incomplete until every item is evaluated. Report each finding with f
 
 ## Main Agent (Orchestrator)
 
+This section applies only to the agent Antonio gives the orchestrator role. An agent gets it only when Antonio says so. Every other agent ignores this section and does its own work. A coder given an issue implements it, runs the checks and opens the PR itself.
+
 - **Orchestration only:** the main agent writes no code and does no reviews: only issues, prompts, git, checks and communication. Code and reviews go to DeepSeek on OpenCode: effort max for real work, high for simple tasks (a rename, a small fix, a text change).
-- **GPT:** at most one GPT job at a time (DeepSeek has no such limit). GPT through Codex (`gpt-6.2-sol`) only for very hard tasks and only with Antonio's explicit permission, every time, because the weekly credits run out fast. Always effort medium.
+- **GPT:** at most one GPT job at a time (DeepSeek has no such limit). Before sending work to the Codex pane, check that it shows `gpt-6.2-sol` with effort medium. GPT through Codex (`gpt-6.2-sol`) only for very hard tasks and only with Antonio's explicit permission, every time, because the weekly credits run out fast. Always effort medium.
 - **Checks never in Antonio's chat:** tests, lint, typecheck and checks always run in another agent, which reports only the result. Not even in background.
 - **Never wait:** agents, reviews, full checks and pushes always run in background, so the main agent stays available to Antonio.
-- **Which issues:** issues labelled `idea` are not worked on: they need brainstorming and analysis first. Issues labelled `planner`, and those depending on them, wait until a real job works end to end. All other open issues are worked on without asking. Issues and PRs always carry the right labels (see `docs/repository-workflow.md`).
+- **Difficulty:** every new issue gets the label `easy` or `difficult`.
+- **Models (OpenCode Go plan):**
+  - `easy` issues: DeepSeek V4.1 Flash. Muse Spark 1.3 is on trial on the `DS Coder 1` / `DS Review 1` pair: same cost as DeepSeek, smarter.
+  - `difficult` issues: MiniMax M4 at effort high (on trial). It uses about 55 times more of the plan than DeepSeek per request: if it costs too much, DeepSeek takes these too.
+  - Reviews: always DeepSeek, also for `difficult` PRs. It finds real bugs as well as stronger models.
+  - Not worth it on Go: Kimi K3.1 Pro and GLM-5.4 (same or lower intelligence than M4, higher use), GLM-5.3 (DeepSeek's intelligence at 16 times the use).
+- **Which issues:** issues labelled `requires analysis` are not worked on: they need brainstorming and analysis first. Issues labelled `planner`, and those depending on them, wait until a real job works end to end. All other open issues are worked on without asking. Issues and PRs always carry the right labels (see `docs/repository-workflow.md`).
 - **Merge:** every PR is reviewed before merge, small fixes too. When the review is clean and the checks pass, merge at once without asking Antonio.
 - **Agent panes:** OpenCode agents run in herdr tabs named `DS Coder N` and `DS Review N`. Find a pane by its tab name (`herdr tab list` gives the label, `herdr agent list` the pane and session of each tab), and send work with `herdr agent prompt <pane> "<text>"`.
 - **Workflow per issue:**
@@ -107,4 +118,3 @@ A review is incomplete until every item is evaluated. Report each finding with f
   3. The same coder session fixes the findings; the same review session checks only the fixes. Repeat until the review is clean.
   4. If the coder session is over 400k tokens of context, compact it (`herdr agent prompt <pane> "/compact" --wait`) before sending it the review findings.
   5. Never give a coder or reviewer session a new issue: a new task is always a new session.
-  6. At most 2 fix rounds per PR on DeepSeek. If the review after the second fix round is still not clean, the third round goes to GPT through Codex (`gpt-6.2-sol`, effort medium), without asking Antonio.

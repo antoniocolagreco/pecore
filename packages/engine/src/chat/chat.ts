@@ -31,6 +31,12 @@ import { createApprovedProject, ProjectCreation, projectCreationRows } from "./p
 import { ProjectDeletion, projectDeletion, ProjectUpdate, updateProject } from "./project-management";
 
 const ulid = monotonicFactory();
+const JobFailure = z.strictObject({ reason: z.string().trim().min(1) });
+const failJobTool = {
+  name: "fail_job",
+  description: "Fail your current job when its work cannot continue. Give the user a specific reason.",
+  inputSchema: z.toJSONSchema(JobFailure),
+};
 const confirmationRunning = {
   create_project: "creating_project",
   update_project: "updating_project",
@@ -120,8 +126,8 @@ export class AgentChats {
   private endpoint: { url: string; token: string } | null = null;
   private readonly locations: Map<string, { pending: Promise<ChatLocation> }> = new Map();
   private readonly routeKeys: Map<string, string> = new Map();
-  private readonly trackerRuns: Map<string, {
-    list: () => ReturnType<typeof listTrackerTools>;
+  private readonly agentRuns: Map<string, {
+    list: () => (typeof failJobTool | ReturnType<typeof listTrackerTools>[number])[];
     call: (name: string, args: unknown) => Promise<unknown>;
   }> = new Map();
   private readonly active: Map<string, ActiveTurn> = new Map();
@@ -256,31 +262,46 @@ export class AgentChats {
     return this.routeKeys.get(routeKey);
   }
 
-  trackerRun(key: string) {
-    return this.trackerRuns.get(key);
+  agentRun(key: string) {
+    return this.agentRuns.get(key);
   }
 
-  async openTrackerRun(ctx: ProjectContext, permission: AgentTracker, connector: ResolvedConnector, log: (line: LogLine) => void): Promise<{
+  async openAgentRun(ctx: ProjectContext, permission: AgentTracker | undefined, connector: ResolvedConnector, log: (line: LogLine) => void): Promise<{
     servers: McpServer[];
+    failure: Promise<string>;
     loginError(): ToolAuthError | undefined;
     close(): Promise<void>;
-  }> {
+  } | undefined> {
     const endpoint = this.endpoint;
-    if (!endpoint || this.closed) throw new Error("Tracker tools are unavailable.");
+    if (!endpoint || this.closed) {
+      if (permission) throw new Error("Tracker tools are unavailable.");
+      return;
+    }
     const key: string = randomBytes(24).toString("hex");
     const chats: string = homePaths(this.engine.opts.home).chats;
-    const path: string = join("tracker-" + key, "mcp-token");
+    const directory: string = "attempt-" + key;
+    const path: string = join(directory, "mcp-token");
     const url = new URL(endpoint.url);
-    url.searchParams.set("tracker", key);
+    url.searchParams.set("attempt", key);
     await mkdir(chats, { recursive: true, mode: 0o700 });
     await writeFileAs(chats, path, JSON.stringify({ url: url.href, token: endpoint.token }) + "\n", 0o600);
     const pending: Set<Promise<unknown>> = new Set();
     let loginError: ToolAuthError | undefined;
     let open: boolean = true;
-    this.trackerRuns.set(key, {
-      list: () => listTrackerTools(permission.access),
+    let failJob!: (reason: string) => void;
+    const failure: Promise<string> = new Promise((resolve) => { failJob = resolve; });
+    this.agentRuns.set(key, {
+      list: () => [failJobTool, ...(permission ? listTrackerTools(permission.access) : [])],
       call: async (name, args) => {
         if (!open) throw new Error("This attempt has ended.");
+        if (name === failJobTool.name) {
+          const parsed = JobFailure.safeParse(args);
+          if (!parsed.success) throw new Error("Enter a reason for failing the job.");
+          open = false;
+          failJob(parsed.data.reason);
+          return { ok: true };
+        }
+        if (!permission) throw new Error("This tool is unavailable to this agent.");
         const label: string = name.replace(/[^a-z_]/g, "").slice(0, 64);
         log({ dir: "cmd", text: "Tracker tool requested: " + label, at: Date.now() });
         const requested: Promise<unknown> = (async () => {
@@ -304,12 +325,13 @@ export class AgentChats {
     });
     return {
       servers: [{ name: "pecore", command: connector.nodePath, args: [join(connector.adaptersDir, "chat-mcp.mjs"), join(chats, path)], env: [] }],
+      failure,
       loginError: () => loginError,
       close: async () => {
         open = false;
-        this.trackerRuns.delete(key);
+        this.agentRuns.delete(key);
         await Promise.allSettled(pending);
-        await removeAs(chats, "tracker-" + key);
+        await removeAs(chats, directory);
       },
     };
   }

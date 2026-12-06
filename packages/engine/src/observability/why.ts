@@ -95,6 +95,10 @@ export function whyJob(ctx: ProjectContext, job: JobRow, globalPause: boolean): 
     const stopped = ctx.db.events(job.id).findLast((event) => event.type === "job.state_changed");
     reasons.push(reason({ reason: "AGENT_UNAVAILABLE", text: stopped?.payload.detail ?? "Agent unavailable." }));
   }
+  if (job.state === "failed" && job.failure_reason === "AGENT_FAILED_JOB") {
+    const failed = ctx.db.events(job.id).findLast((event) => event.type === "job.state_changed");
+    if (failed?.payload.detail) reasons.push(reason({ reason: job.failure_reason, text: failed.payload.detail }));
+  }
   if (job.state === "waiting") {
     const runs = ctx.db.db
       .prepare("SELECT id, node, waiting_reason, reset_at, queue_item_id, auth_account FROM node_runs WHERE job_id = ? AND state = 'waiting' ORDER BY rowid")

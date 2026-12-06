@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { monotonicFactory } from "ulid";
 import type { Usage } from "@pecore/agents";
 import type { AgentSession, AgentNode, Artifact, ArtifactType, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, Review, ReviewDraft, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
-import { artifactContentProblem, artifactTypes, CodeReviewArtifact, accountEnabled, defaultAgentId, hasCommandAccount, isDeliveryNode, isHumanNode, nodeChangesFiles, PullRequestArtifact, PullRequestState, Workflow, ShaArtifact } from "@pecore/schemas";
+import { artifactContentProblem, artifactTypes, CodeReviewArtifact, accountEnabled, defaultAgentId, hasCommandAccount, isDeliveryNode, isHumanNode, isMergeNode, nodeChangesFiles, PullRequestArtifact, PullRequestState, Workflow, ShaArtifact } from "@pecore/schemas";
 import type { AgentServices } from "../accounts/agents";
 import { knowledgeClosure } from "../definitions/knowledge";
 import type { Definitions } from "../definitions/load";
@@ -18,7 +18,7 @@ import { runAgentNode } from "../runners/agent";
 import type { AgentChats } from "../chat/chat";
 import type { LogLine } from "../observability/logs";
 import type { AgentContinuation, AgentInput, AgentQuestion } from "../runners/agent";
-import { fetchBase, jobArtifacts, jobCommit, latestPullRequest, latestPullRequestState, nodeOfRun, restartFeedback } from "../jobs/stacked";
+import { fetchBase, jobArtifacts, jobCommit, latestPullRequest, latestPullRequestState, nodeOfRun, restartFeedback, unblockCommit } from "../jobs/stacked";
 import type { JobArtifact } from "../jobs/stacked";
 import { pullRequestChange, samePullRequestState } from "../jobs/pull-request";
 import { deliveryInputs, deliveryPullRequest, deliveryStepId, runDeliveryStep } from "../runners/delivery";
@@ -39,8 +39,8 @@ import type { NewEvent, ProjectDb } from "../store/project-db";
 import { repositoryAccount, repositoryDefinition, repositoryEnv, repositorySetupDefinition } from "../runners/repository";
 import { filesHash, deleteScratch, recordGit, restoreState, undoInterrupted } from "../workdir/files-hash";
 import type { GitRecord } from "../workdir/files-hash";
-import { gitAppResult, gitWork } from "../workdir/git-as";
-import { writeFileAs } from "../workdir/fs-as";
+import { gitAppResult, gitWork, gitWorkResult } from "../workdir/git-as";
+import { writeFileAs, readFileAs } from "../workdir/fs-as";
 import { setupJobId } from "../projects/create";
 import { ProjectLocationConflict, withProjectLocation } from "../projects/location";
 import { JobServices } from "../services/job-services";
@@ -119,7 +119,7 @@ export type ProjectContext = {
   held?: () => boolean;
   agentCard(id: string): NodeAgent | undefined;
   agentContext(id: string): string;
-  openTrackerRun?: AgentChats["openTrackerRun"];
+  openAgentRun?: AgentChats["openAgentRun"];
   live?: (attemptId: string, line: LogLine) => void;
   orderAttachments?: (orderId: string, attachmentIds: string[]) => Promise<JobAttachment[]>;
   agentQuestion?: (itemId: string) => void;
@@ -132,7 +132,7 @@ type AttemptExtra = { usage?: Usage; model?: string; cost?: number | null; log: 
 type Attempt =
   | (AttemptExtra & { kind: "completed"; outcome: string; outputs: { type: ArtifactType; content: string }[]; quotaRejected?: { resetAt?: number } | null })
   | (AttemptExtra & { kind: "question"; pending: AgentQuestion; quotaRejected: { resetAt?: number } | null })
-  | (AttemptExtra & { kind: "failed"; reason: FailureReason; retry?: false })
+  | (AttemptExtra & { kind: "failed"; reason: FailureReason; retry?: false; detail?: string })
   | (AttemptExtra & { kind: "waiting"; reason: "network" | "quota" | "rate_limit" | "auth"; resetAt?: number; authAccount?: string });
 
 type AgentProfile = NonNullable<NodeAgent["model"]> & { profile: string };
@@ -396,6 +396,7 @@ export class JobExecutor {
     while (!this.closing) {
       const job = this.job(jobId);
       if (job.state === "queued") {
+        if (this.applyParentBase(job)) continue;
         if (!(await this.startJob(job))) return;
         continue;
       }
@@ -610,10 +611,7 @@ export class JobExecutor {
     } catch {
       // Keep the recorded base when the target ref is unavailable.
     }
-    if (base !== job.base) {
-      this.ctx.db.append([{ jobId: job.id, type: "job.base_changed", payload: { cause: "delivered", base, oldBase: job.base, target: job.target } }]);
-      this.ctx.changed(job.id);
-    }
+    this.recordBase(job, base);
     return { head, base };
   }
 
@@ -647,6 +645,51 @@ export class JobExecutor {
   private deliveryDraft(jobId: string, runId: string): PullRequestArtifact | null {
     const content = this.ctx.db.artifactContent({ jobId, run: runId, name: "delivery-draft.json", type: "pull_request", sha256: "", filesHash: null });
     return content ? PullRequestArtifact.parse(JSON.parse(content.toString("utf8"))) : null;
+  }
+
+  private async hasMergeConflict(workdir: string): Promise<boolean> {
+    try {
+      await readFileAs(workdir, ".pecore/merge-conflict");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async recordMergedBranch(job: JobRow, workdir: string): Promise<{ head: string; base: string } | { problem: string }> {
+    const recorded = async (file: string): Promise<string | null> => {
+      try {
+        const content: string = (await readFileAs(workdir, file)).trim();
+        return ShaArtifact.safeParse(content).success ? content : null;
+      } catch {
+        return null;
+      }
+    };
+    const base: string | null = await recorded(".pecore/merge-target-head.txt");
+    if (base === null) return { problem: "Git Merge did not record the target head. Check the node script." };
+    const head: string | null = await recorded(".pecore/merge-delivered-head.txt");
+    if (head === null) return { problem: "Git Merge did not record the delivered commit. Check the node script." };
+    const isCommit = async (sha: string): Promise<boolean> =>
+      (await gitWorkResult(workdir, ["cat-file", "-e", `${sha}^{commit}`])).code === 0;
+    if (!(await isCommit(base)) || !(await isCommit(head))) {
+      return { problem: "Git Merge recorded a value that is not a commit. Check the node script." };
+    }
+    if ((await gitWorkResult(workdir, ["merge-base", "--is-ancestor", base, head])).code !== 0) {
+      return { problem: "Git Merge recorded a target head that is not an ancestor of the delivered commit. Check the node script." };
+    }
+    const target = await gitWorkResult(workdir, ["rev-parse", "-q", "--verify", `refs/remotes/origin/${job.target}^{commit}`]);
+    const targetHead: string = target.code === 0 ? target.stdout.trim() : "";
+    if (targetHead === "" || (await gitWorkResult(workdir, ["merge-base", "--is-ancestor", head, targetHead])).code !== 0) {
+      return { problem: `Git Merge recorded a delivered commit that is not on ${job.target}. Check the node script.` };
+    }
+    this.recordBase(job, base);
+    return { head, base };
+  }
+
+  private recordBase(job: JobRow, base: string): void {
+    if (base === job.base) return;
+    this.ctx.db.append([{ jobId: job.id, type: "job.base_changed", payload: { cause: "delivered", base, oldBase: job.base, target: job.target } }]);
+    this.ctx.changed(job.id);
   }
 
   private async copyToFolder(job: JobRow): Promise<void> {
@@ -693,36 +736,61 @@ export class JobExecutor {
     const parent = this.job(parentId);
     if (parentId === setupJobId) this.ctx.setupEnded?.(parent.state);
     void this.applyBaseChange(parentId).catch((e: unknown) => console.error(`base change of job ${parentId}:`, e));
+    this.settleChildren(parentId);
+  }
+
+  private unblockSha(parent: JobRow): string | null {
+    return unblockCommit(this.ctx.db, this.ctx.db.events(parent.id), this.workflow(parent), jobNodes(jobDefinitions(this.ctx.db, parent.id), this.ctx.defs.nodes));
+  }
+
+  private settleChildren(parentId: string): void {
+    const parent = this.job(parentId);
+    const sha: string | null = this.unblockSha(parent);
     for (const child of this.children(parentId)) {
       if (child.state !== "queued") continue;
-      if (parent.state === "succeeded") void this.startChild(parentId, child.id);
-      else if (child.waiting_reason !== "parent_failed") {
-        this.ctx.db.append([{ jobId: child.id, type: "job.state_changed", payload: { state: "queued", reason: "parent_failed" } }]);
-        this.ctx.changed(child.id);
-        this.ctx.notify({ kind: "needs-user", title: child.title, body: `its parent job ended ${parent.state}`, jobId: child.id });
+      if (sha === null) {
+        if (isFinal(parent.state) && child.waiting_reason !== "parent_failed") {
+          this.ctx.db.append([{ jobId: child.id, type: "job.state_changed", payload: { state: "queued", reason: "parent_failed" } }]);
+          this.ctx.changed(child.id);
+          this.ctx.notify({ kind: "needs-user", title: child.title, body: `its parent job ended ${parent.state}`, jobId: child.id });
+        }
+        continue;
       }
+      const events: NewEvent[] = [];
+      if (parent.merged_at === null && child.base !== sha) {
+        events.push({ jobId: child.id, type: "job.base_changed", payload: { cause: "parent_commit", base: sha, oldBase: child.base, target: child.target } });
+      }
+      if (child.waiting_reason === "parent_job" || child.waiting_reason === "parent_failed") {
+        events.push({ jobId: child.id, type: "job.state_changed", payload: { state: "queued", reason: null } });
+      }
+      if (!events.length) continue;
+      this.ctx.db.append(events);
+      this.ctx.changed(child.id);
+      void this.tick(child.id);
     }
   }
 
-  private async startChild(parentId: string, childId: string): Promise<void> {
-    const sha = jobCommit(this.ctx.db, this.ctx.db.events(parentId));
-    if (!sha) return;
-    await this.exclusive(childId, async () => {
-      const child = this.job(childId);
-      if (child.state !== "queued") return;
-      this.ctx.db.append([
-        { jobId: childId, type: "job.base_changed", payload: { cause: "parent_commit", base: sha, oldBase: sha, target: child.target } },
-        { jobId: childId, type: "job.state_changed", payload: { state: "queued", reason: null } },
-      ]);
-      this.ctx.changed(childId);
-    });
-    void this.tick(childId);
-  }
-
-  private parentCommitted(parentId: string, sha: string): void {
-    for (const child of this.children(parentId)) {
-      if (child.state !== "queued") void this.requestBaseChange(child.id, "parent_commit", child.target, sha).catch((e: unknown) => this.crash(child.id, e));
+  private applyParentBase(job: JobRow): boolean {
+    if ((job.waiting_reason !== "parent_job" && job.waiting_reason !== "parent_failed") || job.parent_job_id === null) return false;
+    const parent = this.job(job.parent_job_id);
+    const sha: string | null = this.unblockSha(parent);
+    if (sha === null) {
+      if (isFinal(parent.state) && job.waiting_reason !== "parent_failed") {
+        this.ctx.db.append([{ jobId: job.id, type: "job.state_changed", payload: { state: "queued", reason: "parent_failed" } }]);
+        this.ctx.changed(job.id);
+        this.ctx.notify({ kind: "needs-user", title: job.title, body: `its parent job ended ${parent.state}`, jobId: job.id });
+        return true;
+      }
+      return false;
     }
+    const events: NewEvent[] = [];
+    if (parent.merged_at === null && job.base !== sha) {
+      events.push({ jobId: job.id, type: "job.base_changed", payload: { cause: "parent_commit", base: sha, oldBase: job.base, target: job.target } });
+    }
+    events.push({ jobId: job.id, type: "job.state_changed", payload: { state: "queued", reason: null } });
+    this.ctx.db.append(events);
+    this.ctx.changed(job.id);
+    return true;
   }
 
   private idle(job: JobRow): boolean {
@@ -1326,7 +1394,7 @@ export class JobExecutor {
           ...(diff ? [{ artifact: diff, node: null }] : []),
           ...agentRead,
         ].map(({ artifact, node: from }) => "feedback" in artifact
-          ? { type: "feedback" as ArtifactType, content: `Pull request feedback (${artifact.reason}):\n\n${artifact.feedback}`, from: "the pull request" }
+          ? { type: "feedback" as ArtifactType, content: `${artifact.reason === "conflict" ? "Conflict" : "Pull request"} feedback:\n\n${artifact.feedback}`, from: artifact.reason === "conflict" ? "the conflict" : "the pull request" }
           : { type: artifact.type as ArtifactType, content: this.ctx.db.requireArtifact(artifact).toString("utf8"), from });
         if (node.kind === "agent" && Object.values(node.outputs).includes("code_review")) {
           const latest = this.latestCodeReview(job.id);
@@ -1460,12 +1528,33 @@ export class JobExecutor {
           }
           this.ctx.releaseMergeSlot?.(job.id);
         }
+        if (isMergeNode(node) && result.kind === "completed") {
+          if (result.outcome === "failure" && (await this.hasMergeConflict(wd))) {
+            const feedback: string = result.outputs.find(({ type }) => type === "feedback")?.content.trim() || "The job conflicts with its target branch.";
+            end("conflict");
+            const after: string = await filesHash(wd);
+            const artifact: Artifact = this.saveArtifact(job.id, runDir, "feedback", feedback, after);
+            this.complete(job.id, run.id, "failure", before, after, [artifact]);
+            await this.restartFromStartLocked(job, { reason: "conflict", feedback });
+            return true;
+          }
+          if (result.outcome === "success") {
+            const delivered = await this.recordMergedBranch(job, wd);
+            if ("problem" in delivered) {
+              end("failed");
+              this.fail(job, run.id, "INVALID_OUTPUT", delivered.problem);
+              return false;
+            }
+            deliveredHead = delivered.head;
+            diffBase = delivered.base;
+          }
+        }
         if (this.stopRequested.has(job.id)) {
           end("interrupted");
           await this.interrupt(job.id, run.id, git, before);
           return false;
         }
-        if (deadline !== undefined && Date.now() >= deadline) {
+        if (deadline !== undefined && Date.now() >= deadline && !(result.kind === "failed" && result.reason === "AGENT_FAILED_JOB")) {
           end("timeout");
           if (isDeliveryNode(node)) {
             const artifacts: Artifact[] = [this.saveArtifact(job.id, runDir, "feedback", "Delivery did not finish before its timeout.\n", before)];
@@ -1543,7 +1632,7 @@ export class JobExecutor {
           await undoInterrupted(wd, job.id, git, before);
           if (attempt + 1 < attempts && result.reason !== "INVALID_OUTPUT" && !("retry" in result && result.retry === false)) continue;
           this.saveArtifact(job.id, runDir, "log", result.log, before, "log");
-          this.fail(job, run.id, result.reason, result.reason === "AGENT_UNAVAILABLE" ? result.log : undefined);
+          this.fail(job, run.id, result.reason, result.reason === "AGENT_UNAVAILABLE" ? result.log : result.detail);
           return false;
         }
         const pending: boolean = wait !== undefined && result.outcome === "pending";
@@ -1613,7 +1702,7 @@ export class JobExecutor {
           artifacts.push(this.saveArtifact(job.id, runDir, o.type, content, after));
         }
         const outputs: ArtifactType[] = Object.values(node.outputs);
-        if (nodeChangesFiles(node) && !isDeliveryNode(node) && !outputs.includes("code_review") && !outputs.includes("sha") && !node.failOutcomes.includes(result.outcome)) {
+        if (nodeChangesFiles(node) && !isDeliveryNode(node) && !isMergeNode(node) && !outputs.includes("code_review") && !outputs.includes("sha") && !node.failOutcomes.includes(result.outcome)) {
           const addressed: CodeReviewArtifact | null = this.addressedReview(job.id);
           if (addressed) artifacts.push(this.saveArtifact(job.id, runDir, "code_review", JSON.stringify(addressed), after));
         }
@@ -1629,7 +1718,7 @@ export class JobExecutor {
           if (approved) artifacts.push(this.saveArtifact(job.id, runDir, "code_review", JSON.stringify(approved), after));
         }
         this.complete(job.id, run.id, result.outcome, before, after, artifacts);
-        if (committed) this.parentCommitted(job.id, committed);
+        if (committed && workflow.nodes[run.node]?.unblockChildJobs) this.settleChildren(job.id);
         return true;
       }
       return false;
@@ -1759,7 +1848,8 @@ export class JobExecutor {
       this.ctx.db.logs.write(attemptId, line);
       this.ctx.live?.(attemptId, line);
     };
-    const tracker = node.tracker ? await this.ctx.openTrackerRun?.(this.ctx, node.tracker, connector, log) : undefined;
+    const knowledge = await this.knowledgeFiles(x.knowledge && Object.hasOwn(x.knowledge, run.node) ? x.knowledge[run.node]! : node.knowledge);
+    const agentRun = await this.ctx.openAgentRun?.(this.ctx, node.tracker, connector, log);
     const r = await runAgentNode({
       node,
       nodeDir: this.ctx.defs.nodeDir,
@@ -1769,7 +1859,7 @@ export class JobExecutor {
       context: x.context,
       inputs: x.inputs,
       attachments,
-      knowledge: await this.knowledgeFiles(x.knowledge && Object.hasOwn(x.knowledge, run.node) ? x.knowledge[run.node]! : node.knowledge),
+      knowledge,
       development: this.ctx.development ?? false,
       agentContext: this.ctx.agentContext(agent.id),
       connector,
@@ -1777,7 +1867,7 @@ export class JobExecutor {
       spawn,
       model: profile.model,
       effort: profile.effort,
-      ...(tracker ? { mcpServers: tracker.servers } : {}),
+      ...(agentRun ? { mcpServers: agentRun.servers, jobFailure: agentRun.failure } : {}),
       resumeId,
       continuation: x.continuation ?? undefined,
       timeoutMs: node.timeoutSec * 1000,
@@ -1785,10 +1875,11 @@ export class JobExecutor {
       onStart: (pgid) => x.onStart(pgid),
       onSession: (sessionId, resumed) => this.ctx.db.append([{ jobId: job.id, type: "attempt.session_started", payload: { attemptId, sessionId, resumed } }]),
       onRaw: log,
-    }).finally(async () => { await tracker?.close(); });
+    }).finally(async () => { await agentRun?.close(); });
     const usage = r.usage;
     const common = { usage, ...(r.model ? { model: r.model } : {}), cost: r.costUsd ?? null, log: `${r.kind === "completed" ? "" : `${"detail" in r ? r.detail : ""}\n`}${r.text}` };
-    const trackerLoginError: ToolAuthError | undefined = tracker?.loginError();
+    if (r.kind === "failed" && r.reason === "AGENT_FAILED_JOB") return { ...common, kind: "failed", reason: r.reason, detail: r.detail, retry: false };
+    const trackerLoginError: ToolAuthError | undefined = agentRun?.loginError();
     if (trackerLoginError && (r.kind === "failed" || (r.kind === "completed" && node.failOutcomes.includes(r.outcome)))) {
       return { ...common, kind: "waiting", reason: "auth", authAccount: trackerLoginError.account, log: trackerLoginError.message };
     }

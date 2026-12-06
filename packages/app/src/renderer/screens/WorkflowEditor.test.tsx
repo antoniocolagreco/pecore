@@ -409,6 +409,53 @@ it("shows the wait clock and tooltip on the workflow canvas only for nodes that 
   expect(await screen.findByText("Checks every 30 s, up to 30 min", {}, { timeout: 2000 })).toBeTruthy();
 });
 
+it("offers Unblock child jobs only for a step that produces a SHA on success", async () => {
+  const entry = (value: Node, name: string): DefinitionEntry => ({
+    path: `templates/nodes/${name}.json`, sha256: `${name}-v1`, errors: [], value,
+  });
+  const commit = entry(Node.parse({
+    name: "commit", description: "Commit", kind: "command", script: "true", filesAccess: "read",
+    outcomes: ["success"], outputs: { success: "sha" }, outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    outputRules: { success: { stdoutLastLine: "sha" } }, timeoutSec: 30,
+  }), "commit");
+  const plain = entry(Node.parse({
+    name: "plain", description: "Plain", kind: "command", script: "true", filesAccess: "read",
+    outcomes: ["success"], outcomeRules: [{ exitCode: 0, outcome: "success" }], timeoutSec: 30,
+  }), "plain");
+  const workflow: WorkflowInput = {
+    name: "unblock", description: "Unblock children", start: "read",
+    nodes: { read: { use: "commit" }, choose: { use: "plain" } },
+    ends: [
+      { from: "read", on: "success", result: "succeeded" },
+      { from: "choose", on: "success", result: "succeeded" },
+    ],
+  };
+  api.call.mockClear();
+  api.call.mockImplementation(async (route: string, input?: RouteInput<"listDefinitions">) => {
+    if (route === "listDefinitions") return input?.query.dir === "templates/nodes" ? [commit, plain] : [];
+    if (route === "getDefinition") return { content: JSON.stringify(workflow), sha256: "workflow-v1" };
+    if (route === "getAgents") return { value: { agents: [] } };
+    if (route === "validateDefinition") return { errors: [], warnings: [] };
+    if (route === "saveDefinition") return { sha256: "workflow-v2" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([{ path: "/edit/workflow/*", element: <WorkflowEditor /> }], { initialEntries: ["/edit/workflow/templates/workflows/unblock.json"] });
+  render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Inspect read" }));
+  expect(await screen.findByText("Advanced")).toBeTruthy();
+  await user.click(screen.getByRole("switch", { name: "Unblock child jobs" }));
+  const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  await user.click(save);
+  const request: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
+  expect(JSON.parse(request.body.content).nodes.read).toMatchObject({ unblockChildJobs: true });
+
+  await user.click(screen.getByRole("button", { name: "Inspect choose" }));
+  expect(screen.queryByRole("switch", { name: "Unblock child jobs" })).toBeNull();
+  expect(screen.queryByText("Advanced")).toBeNull();
+});
+
 function stubWorkflows(existing: DefinitionEntry[], workflow?: WorkflowInput): void {
   api.call.mockClear();
   api.call.mockImplementation(async (route: string, input?: { query?: { dir: string }; body?: { content: string } }) => {

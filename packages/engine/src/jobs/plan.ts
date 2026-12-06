@@ -1,6 +1,6 @@
 import { JobRequest } from "@pecore/schemas";
 import type { Workflow, StoredEvent } from "@pecore/schemas";
-import { hasCommitNode } from "../definitions/workflow-check";
+import { hasUnblockStep } from "../definitions/workflow-check";
 import type { ProjectContext } from "../graph/executor";
 import { createJob, JobCreateError, jobWorkflowName, prepareJob } from "./create";
 
@@ -23,7 +23,7 @@ async function validatePlan(ctx: ProjectContext, plan: JobRequest[]): Promise<Pl
     if (parentKey !== undefined) {
       const parent: Workflow | undefined = workflows.get(parentKey);
       if (!parent) throw new JobCreateError(`${entry.key} must depend on an earlier key`);
-      if (!hasCommitNode(parent, ctx.defs.nodes)) throw new JobCreateError(`the workflow for parent key ${parentKey} has no commit node`);
+      if (!hasUnblockStep(parent, ctx.defs.nodes)) throw new JobCreateError(`the workflow for parent key ${parentKey} has no step marked Unblock child jobs`);
     }
     const workflow: string = jobWorkflowName(ctx, entry.workflow);
     workflows.set(entry.key, (await prepareJob(ctx, workflow)).workflow);
