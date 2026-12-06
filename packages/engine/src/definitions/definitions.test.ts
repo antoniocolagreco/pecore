@@ -5,7 +5,7 @@ import { apiProject } from "../../test/api-project";
 import type { RouteOutput } from "@pecore/schemas";
 import { setTestConfiguration, testConfiguration } from "../../test/configuration";
 import { loadTemplates, validateGlobal } from "./load";
-import { checkWorkflow, producedOn, hasCommitNode } from "./workflow-check";
+import { checkWorkflow, producedOn, hasUnblockStep } from "./workflow-check";
 
 const check = (name: string, outcomes: string[], extra: object = {}) =>
   Node.parse({
@@ -48,7 +48,7 @@ const nodes = new Map<string, Node>([
   ["review-spec", writer],
   ["write-code", writeCode],
   ["lint", check("lint", ["passed", "failed"])],
-  ["git-commit", check("git-commit", ["done", "failed"], { outputs: { done: "sha" }, outputRules: { done: { stdoutLastLine: "sha" } } })],
+  ["git-commit", check("git-commit", ["success", "failed"], { outputs: { success: "sha" }, outputRules: { success: { stdoutLastLine: "sha" } } })],
   ["publish", check("publish", ["done"], { inputs: ["spec"], optionalInputs: ["feedback", "log"] })],
 ]);
 
@@ -65,15 +65,23 @@ const local = {
   ],
   ends: [
     { from: "spec", on: "rejected", result: "not_delivered" },
-    { from: "commit", on: "done", result: "succeeded" },
+    { from: "commit", on: "success", result: "succeeded" },
     { from: "commit", on: "failed", result: "failed" },
   ],
 };
 
 describe("workflow check", () => {
-  it("accepts a valid workflow and knows it has a commit node", () => {
+  it("accepts a valid workflow and knows which step unblocks child jobs", () => {
     expect(checkWorkflow(workflow(local), nodes, false)).toEqual([]);
-    expect(hasCommitNode(workflow(local), nodes)).toBe(true);
+    expect(hasUnblockStep(workflow(local), nodes)).toBe(false);
+    expect(hasUnblockStep(workflow({ ...local, nodes: { ...local.nodes, commit: { use: "git-commit", unblockChildJobs: true } } }), nodes)).toBe(true);
+  });
+
+  it("only unblocks child jobs from a step that produces a SHA on success", () => {
+    const flagged = workflow({ ...local, nodes: { ...local.nodes, commit: { use: "git-commit", unblockChildJobs: true } } });
+    expect(checkWorkflow(flagged, nodes, false)).toEqual([]);
+    const lint = workflow({ ...local, nodes: { ...local.nodes, lint: { use: "lint", unblockChildJobs: true } } });
+    expect(checkWorkflow(lint, nodes, false)).toContainEqual({ path: "nodes.lint.unblockChildJobs", message: "Lint does not produce a SHA on success. Choose a step that does." });
   });
 
   it("produces no artifacts for the wait timeout outcome", () => {
@@ -207,6 +215,9 @@ describe("phase 1 gate: shipped templates", () => {
     expect(lib.nodes.get("delivery")).toMatchObject({ kind: "agent", filesAccess: "write", outcomes: ["success", "needs_rework"] });
     expect(lib.nodes.get("git-commit")).toMatchObject({ kind: "command", filesAccess: "write" });
     expect(lib.nodes.get("typecheck")).toMatchObject({ kind: "command", filesAccess: "read" });
+    for (const name of ["bugfix-to-pr", "feature-to-local-commit", "feature-to-pr"]) {
+      expect(lib.workflows.get(name)?.nodes.commit).toMatchObject({ use: "git-commit", unblockChildJobs: true });
+    }
   });
 
   it("rejects a connection between incompatible artifact types", () => {

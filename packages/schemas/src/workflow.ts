@@ -22,6 +22,7 @@ const WorkflowStep = z
     reads: z.array(NodeId).default([]),
     agentId: Name.refine((id) => id !== assistantAgentId, "Choose an agent other than Assistant").optional(),
     agentSession: AgentSession.optional(),
+    unblockChildJobs: z.boolean().optional(),
   })
   .strict();
 export const WorkflowNode = WorkflowStep;

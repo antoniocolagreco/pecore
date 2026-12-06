@@ -23,7 +23,7 @@ const reviewed = {
   name: "reviewed",
   description: "write, human review, commit",
   start: "write",
-  nodes: { write: { use: "write-hello" }, human: { use: "human-code-review" }, commit: { use: "git-commit" } },
+  nodes: { write: { use: "write-hello" }, human: { use: "human-code-review" }, commit: { use: "git-commit", unblockChildJobs: true } },
   edges: [
     { from: "write", on: "done", to: "human" },
     { from: "human", on: "approved", to: "commit" },

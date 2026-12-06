@@ -287,6 +287,7 @@ CREATE TABLE catalog_workflow_steps (
   has_provider_not INTEGER NOT NULL,
   agent_id TEXT,
   agent_session TEXT CHECK (agent_session IN ('job', 'node', 'new')),
+  unblock_child_jobs INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (workflow, step)
 ) STRICT;
 
