@@ -116,5 +116,5 @@ This section applies only to the agent Antonio gives the orchestrator role. An a
   1. A new issue always starts a new session on a free `DS Coder` pane (send `/clear` first to reset the harness if the pane has an old session).
   2. When the PR is ready, a new session on the coder's paired reviewer reviews it: `DS Coder N` pairs with `DS Review N`.
   3. The same coder session fixes the findings; the same review session checks only the fixes. Repeat until the review is clean.
-  4. If the coder session is over 400k tokens of context, compact it (`herdr agent prompt <pane> "/compact" --wait`) before sending it the review findings.
+  4. Before every message to a coder or reviewer session, check its context. Over 400k tokens, compact it first (`herdr agent prompt <pane> "/compact" --wait`).
   5. Never give a coder or reviewer session a new issue: a new task is always a new session.
