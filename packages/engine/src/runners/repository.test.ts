@@ -9,7 +9,7 @@ import { jobDefinitions } from "../definitions/snapshot";
 import { createJob } from "../jobs/create";
 import { outcomeOutputs, runCommandNode } from "./command";
 import { credentialHelper } from "./forge-env";
-import { repositoryDefinition } from "./repository";
+import { repositoryDefinition, repositoryEnv } from "./repository";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -27,6 +27,7 @@ it("passes credentials only to a Command with an account and runs it in an empty
   const { engine, close } = await apiProject();
   try {
     const { ctx, executor } = engine.project("demo");
+    expect(await repositoryEnv(ctx, forgeAccount)).toMatchObject({ PECORE_PROJECT_UPDATE_BRANCHES: "rebase" });
     const publish: Node = Node.parse({
       name: "publish", kind: "command", timeoutSec: 120, filesAccess: "none", description: "Publish a branch", account: forgeAccount.id,
       script: 'test "$GH_TOKEN" = fixture-token && test "$GH_HOST" = github.com && test -z "$(ls -A)" && test "$PECORE_WORKDIR" = "$PWD" && echo "$GH_TOKEN"',

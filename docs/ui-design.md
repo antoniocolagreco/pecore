@@ -202,7 +202,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 *   Clicking empty canvas, Start or End shows Workflow settings: Name (free text). A step that produces a SHA on success can set **Unblock child jobs** ("Child jobs can start from this commit").
 *   Validation marks the faulty node or edge with the card names; a missing input names its source.
 *   The page does not scroll: canvas and inspector fill the height, and the inspector (29% of the width, at most 420 px) scrolls inside under a fixed title. On narrow pages it sits below the canvas.
-*   Delivery ends a workflow that opens a pull request; its `needs_rework` result connects to an agent step. Git Merge ends a workflow that merges without a pull request.
+*   Delivery ends a workflow that opens a pull request; its `needs_rework` result connects to an agent step. Git Merge ends a workflow that merges without a pull request; a conflict restarts the job from Start with the conflict as feedback, like a pull request conflict.
 
 ## Node editor
 
@@ -210,7 +210,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 *   New Node offers Agent, Command and Human; a saved node shows its kind as text, "Chosen when the node was created." A Human node offers Decision, Code review or Report review.
 *   Fields: Name (free text, such as "Jack !!! (v2)"; its only error is "Enter a name."; renaming keeps workflows working), Kind, Interface, Description, Tags, Icon, Timeout ("Stops the node if it runs longer than this."), then the groups below. Switch rows have label and description on the left, switch on the right. Groups sit in bordered boxes inside the card, with no nested panels.
 *   **Files Access:** Agent and Command use the same control and wording: Read runs on the job's files and cannot change them; Write may change them and passes a diff on. Only a Command offers None, which runs in an empty folder.
-*   **Account Access (Command):** a separate section with None, Project account or an enabled Git hosting account. Every chat run of a Command with an account asks for confirmation. Commands run as the app user; with an account they also get that account's credentials. Git Push and Check CI use Project account with Files Access None.
+*   **Account Access (Command):** a separate section with None, Project account or an enabled Git hosting account. Every chat run of a Command with an account asks for confirmation; Git Merge is not offered in chat. Commands run as the app user; with an account they also get that account's credentials. Git Push and Check CI use Project account with Files Access None; Git Merge uses Project account with Files Access Write.
 *   **Agent:** Files Access Read or Write, Session (Job default, Node, New, explained in its info popover), the Agent (Default Agent or another), and **Tracker** access None, Read or Write with a Tracker account. Tracker writes need the user's approval in chat. Node Context, at the bottom, is a Markdown editor.
 *   **Repeat:** "Repeat while pending" runs the node again while it ends pending (CI, a deploy, a service). On: Every (sec; at least 30, or 600 for agents because each run costs tokens) and Stop after (min, counted from the first repeat). A Command also sets its Pending exit code (1-255).
 *   **Inputs (Command):** Required and Optional chip groups of the seven artifact types; a type is in one group only. The script reads a JSON object on stdin (`jq '.spec'`). Agents get labelled inputs inline; Human review loads them.

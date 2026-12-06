@@ -48,6 +48,7 @@ export async function repositoryEnv(ctx: ProjectContext, account: ForgeAccount):
   if (credentialHelper) settings.push(...credentialSettings(credentialHelper));
   return {
     ...await forgeEnv(account),
+    PECORE_PROJECT_UPDATE_BRANCHES: ctx.project.updateBranches,
     GIT_TERMINAL_PROMPT: "0",
     GIT_CONFIG_COUNT: String(settings.length),
     ...Object.fromEntries(settings.flatMap(([key, value], index) => [[`GIT_CONFIG_KEY_${index}`, key], [`GIT_CONFIG_VALUE_${index}`, value]])),

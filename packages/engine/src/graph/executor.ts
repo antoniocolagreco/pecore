@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { monotonicFactory } from "ulid";
 import type { Usage } from "@pecore/agents";
 import type { AgentSession, AgentNode, Artifact, ArtifactType, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, Review, ReviewDraft, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
-import { artifactContentProblem, artifactTypes, CodeReviewArtifact, accountEnabled, defaultAgentId, hasCommandAccount, isDeliveryNode, isHumanNode, nodeChangesFiles, PullRequestArtifact, PullRequestState, Workflow, ShaArtifact } from "@pecore/schemas";
+import { artifactContentProblem, artifactTypes, CodeReviewArtifact, accountEnabled, defaultAgentId, hasCommandAccount, isDeliveryNode, isHumanNode, isMergeNode, nodeChangesFiles, PullRequestArtifact, PullRequestState, Workflow, ShaArtifact } from "@pecore/schemas";
 import type { AgentServices } from "../accounts/agents";
 import { knowledgeClosure } from "../definitions/knowledge";
 import type { Definitions } from "../definitions/load";
@@ -39,8 +39,8 @@ import type { NewEvent, ProjectDb } from "../store/project-db";
 import { repositoryAccount, repositoryDefinition, repositoryEnv, repositorySetupDefinition } from "../runners/repository";
 import { filesHash, deleteScratch, recordGit, restoreState, undoInterrupted } from "../workdir/files-hash";
 import type { GitRecord } from "../workdir/files-hash";
-import { gitAppResult, gitWork } from "../workdir/git-as";
-import { writeFileAs } from "../workdir/fs-as";
+import { gitAppResult, gitWork, gitWorkResult } from "../workdir/git-as";
+import { writeFileAs, readFileAs } from "../workdir/fs-as";
 import { setupJobId } from "../projects/create";
 import { ProjectLocationConflict, withProjectLocation } from "../projects/location";
 import { JobServices } from "../services/job-services";
@@ -610,10 +610,7 @@ export class JobExecutor {
     } catch {
       // Keep the recorded base when the target ref is unavailable.
     }
-    if (base !== job.base) {
-      this.ctx.db.append([{ jobId: job.id, type: "job.base_changed", payload: { cause: "delivered", base, oldBase: job.base, target: job.target } }]);
-      this.ctx.changed(job.id);
-    }
+    this.recordBase(job, base);
     return { head, base };
   }
 
@@ -647,6 +644,51 @@ export class JobExecutor {
   private deliveryDraft(jobId: string, runId: string): PullRequestArtifact | null {
     const content = this.ctx.db.artifactContent({ jobId, run: runId, name: "delivery-draft.json", type: "pull_request", sha256: "", filesHash: null });
     return content ? PullRequestArtifact.parse(JSON.parse(content.toString("utf8"))) : null;
+  }
+
+  private async hasMergeConflict(workdir: string): Promise<boolean> {
+    try {
+      await readFileAs(workdir, ".pecore/merge-conflict");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async recordMergedBranch(job: JobRow, workdir: string): Promise<{ head: string; base: string } | { problem: string }> {
+    const recorded = async (file: string): Promise<string | null> => {
+      try {
+        const content: string = (await readFileAs(workdir, file)).trim();
+        return ShaArtifact.safeParse(content).success ? content : null;
+      } catch {
+        return null;
+      }
+    };
+    const base: string | null = await recorded(".pecore/merge-target-head.txt");
+    if (base === null) return { problem: "Git Merge did not record the target head. Check the node script." };
+    const head: string | null = await recorded(".pecore/merge-delivered-head.txt");
+    if (head === null) return { problem: "Git Merge did not record the delivered commit. Check the node script." };
+    const isCommit = async (sha: string): Promise<boolean> =>
+      (await gitWorkResult(workdir, ["cat-file", "-e", `${sha}^{commit}`])).code === 0;
+    if (!(await isCommit(base)) || !(await isCommit(head))) {
+      return { problem: "Git Merge recorded a value that is not a commit. Check the node script." };
+    }
+    if ((await gitWorkResult(workdir, ["merge-base", "--is-ancestor", base, head])).code !== 0) {
+      return { problem: "Git Merge recorded a target head that is not an ancestor of the delivered commit. Check the node script." };
+    }
+    const target = await gitWorkResult(workdir, ["rev-parse", "-q", "--verify", `refs/remotes/origin/${job.target}^{commit}`]);
+    const targetHead: string = target.code === 0 ? target.stdout.trim() : "";
+    if (targetHead === "" || (await gitWorkResult(workdir, ["merge-base", "--is-ancestor", head, targetHead])).code !== 0) {
+      return { problem: `Git Merge recorded a delivered commit that is not on ${job.target}. Check the node script.` };
+    }
+    this.recordBase(job, base);
+    return { head, base };
+  }
+
+  private recordBase(job: JobRow, base: string): void {
+    if (base === job.base) return;
+    this.ctx.db.append([{ jobId: job.id, type: "job.base_changed", payload: { cause: "delivered", base, oldBase: job.base, target: job.target } }]);
+    this.ctx.changed(job.id);
   }
 
   private async copyToFolder(job: JobRow): Promise<void> {
@@ -1306,7 +1348,7 @@ export class JobExecutor {
           ...(diff ? [{ artifact: diff, node: null }] : []),
           ...agentRead,
         ].map(({ artifact, node: from }) => "feedback" in artifact
-          ? { type: "feedback" as ArtifactType, content: `Pull request feedback (${artifact.reason}):\n\n${artifact.feedback}`, from: "the pull request" }
+          ? { type: "feedback" as ArtifactType, content: `${artifact.reason === "conflict" ? "Conflict" : "Pull request"} feedback:\n\n${artifact.feedback}`, from: artifact.reason === "conflict" ? "the conflict" : "the pull request" }
           : { type: artifact.type as ArtifactType, content: this.ctx.db.requireArtifact(artifact).toString("utf8"), from });
         if (node.kind === "agent" && Object.values(node.outputs).includes("code_review")) {
           const latest = this.latestCodeReview(job.id);
@@ -1439,6 +1481,27 @@ export class JobExecutor {
             }
           }
           this.ctx.releaseMergeSlot?.(job.id);
+        }
+        if (isMergeNode(node) && result.kind === "completed") {
+          if (result.outcome === "failure" && (await this.hasMergeConflict(wd))) {
+            const feedback: string = result.outputs.find(({ type }) => type === "feedback")?.content.trim() || "The job conflicts with its target branch.";
+            end("conflict");
+            const after: string = await filesHash(wd);
+            const artifact: Artifact = this.saveArtifact(job.id, runDir, "feedback", feedback, after);
+            this.complete(job.id, run.id, "failure", before, after, [artifact]);
+            await this.restartFromStartLocked(job, { reason: "conflict", feedback });
+            return true;
+          }
+          if (result.outcome === "success") {
+            const delivered = await this.recordMergedBranch(job, wd);
+            if ("problem" in delivered) {
+              end("failed");
+              this.fail(job, run.id, "INVALID_OUTPUT", delivered.problem);
+              return false;
+            }
+            deliveredHead = delivered.head;
+            diffBase = delivered.base;
+          }
         }
         if (this.stopRequested.has(job.id)) {
           end("interrupted");
@@ -1593,7 +1656,7 @@ export class JobExecutor {
           artifacts.push(this.saveArtifact(job.id, runDir, o.type, content, after));
         }
         const outputs: ArtifactType[] = Object.values(node.outputs);
-        if (nodeChangesFiles(node) && !isDeliveryNode(node) && !outputs.includes("code_review") && !outputs.includes("sha") && !node.failOutcomes.includes(result.outcome)) {
+        if (nodeChangesFiles(node) && !isDeliveryNode(node) && !isMergeNode(node) && !outputs.includes("code_review") && !outputs.includes("sha") && !node.failOutcomes.includes(result.outcome)) {
           const addressed: CodeReviewArtifact | null = this.addressedReview(job.id);
           if (addressed) artifacts.push(this.saveArtifact(job.id, runDir, "code_review", JSON.stringify(addressed), after));
         }
