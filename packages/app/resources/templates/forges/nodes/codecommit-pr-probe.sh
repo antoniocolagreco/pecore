@@ -7,9 +7,14 @@ repo="$PECORE_PROJECT_REPO_NAME"
 branch="$PECORE_JOB_BRANCH"
 target="$PECORE_JOB_TARGET"
 profile="${AWS_PROFILE:?Delivery needs the project's AWS profile.}"
+region=$(printf '%s' "${PECORE_PROJECT_REPO_URL:-}" | sed -n 's#.*git-codecommit[^.]*\.\([a-z0-9-]*\)\.amazonaws\.com.*#\1#p')
 
 aws_cli() {
-  AWS_PAGER="" AWS_CLI_AUTO_PROMPT=off aws --profile "$profile" "$@"
+  if [ -n "$region" ]; then
+    AWS_PAGER="" AWS_CLI_AUTO_PROMPT=off aws --profile "$profile" --region "$region" "$@"
+  else
+    AWS_PAGER="" AWS_CLI_AUTO_PROMPT=off aws --profile "$profile" "$@"
+  fi
 }
 
 git fetch --no-tags --no-recurse-submodules --no-write-fetch-head origin "+refs/heads/$target:refs/remotes/origin/$target" >/dev/null 2>&1
@@ -36,8 +41,6 @@ for candidate_id in $ids; do
 done
 if [ -n "$pr" ]; then
   printf '%s\n' "$pr" | jq -c --arg title "$title" --arg body "$body" '{title:$title,body:$body}' > .pecore/delivery-pull-request.json
-  region=$(printf '%s' "$PECORE_PROJECT_REPO_URL" | sed -n 's#.*git-codecommit[^.]*\.\([a-z0-9-]*\)\.amazonaws\.com.*#\1#p')
-  [ -n "$region" ] || region="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
   domain="amazonaws.com"
   case "$PECORE_PROJECT_REPO_URL" in *.amazonaws.com.cn*) domain="amazonaws.com.cn" ;; esac
   id=$(printf '%s\n' "$pr" | jq -r '.pullRequestId')

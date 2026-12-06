@@ -2,9 +2,14 @@ set -eu
 repo="$PECORE_PROJECT_REPO_NAME"
 branch="$PECORE_JOB_BRANCH"
 profile="${AWS_PROFILE:?Pull request state needs the project's AWS profile.}"
+region=$(printf '%s' "${PECORE_PROJECT_REPO_URL:-}" | sed -n 's#.*git-codecommit[^.]*\.\([a-z0-9-]*\)\.amazonaws\.com.*#\1#p')
 
 aws_cli() {
-  AWS_PAGER="" AWS_CLI_AUTO_PROMPT=off aws --profile "$profile" "$@"
+  if [ -n "$region" ]; then
+    AWS_PAGER="" AWS_CLI_AUTO_PROMPT=off aws --profile "$profile" --region "$region" "$@"
+  else
+    AWS_PAGER="" AWS_CLI_AUTO_PROMPT=off aws --profile "$profile" "$@"
+  fi
 }
 
 pull_requests=""
@@ -39,7 +44,6 @@ if [ "$state" = "OPEN" ]; then
   fi
 fi
 comments=$(aws_cli codecommit get-comments-for-pull-request --pull-request-id "$id" --repository-name "$repo" --output json 2>/dev/null) || comments='{"commentsForPullRequestData":[]}'
-region=$(printf '%s' "$PECORE_PROJECT_REPO_URL" | sed -n 's#.*git-codecommit[^.]*\.\([a-z0-9-]*\)\.amazonaws\.com.*#\1#p')
 [ -n "$region" ] || region="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
 domain="amazonaws.com"
 case "$PECORE_PROJECT_REPO_URL" in *.amazonaws.com.cn*) domain="amazonaws.com.cn" ;; esac
