@@ -36,6 +36,9 @@ When creating or changing UI components, styles, layouts, or interactions, follo
 ## Working Rules
 
 - **One issue, one worktree, one PR:** whoever takes an issue, any agent or model, works in its own new worktree under `~/Projects/workdirs`, opens a PR to `dev` and passes the reviews. Never commit or push directly to `dev`, even when asked to skip the PR.
+- **Issue status:** whoever starts an issue sets its GitHub status to In progress first:
+  `id=$(gh issue view <N> --json id --jq .id); gh api graphql -f query="mutation{setIssueStatus(input:{issueId:\"$id\",statusId:\"IS_kgAE\"}){clientMutationId}}"`
+  Other status ids: Todo `IS_kgAD`, In review `IS_kgAI`, Done `IS_kgAF`.
 - **Fix the cause:** find why the problem happens before changing code. If the same pattern exists elsewhere, fix the shared code, not one copy.
 - **No regressions:** before finishing, list every page, component, caller and test the change touches and check each still works. Never weaken or delete a test to make it pass.
 - **Stay in scope:** change only what the issue asks; report other problems instead of fixing them.
