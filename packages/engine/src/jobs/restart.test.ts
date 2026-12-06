@@ -147,6 +147,8 @@ describe("restart from scratch", () => {
 
       const db = project.ctx.db.db;
       project.ctx.db.saveArtifact(id, "old-artifacts", "feedback.txt", "feedback", "old feedback", null);
+      project.ctx.db.saveArtifact(id, "old-artifacts", "log.txt", "log", "old log", null);
+      project.ctx.db.saveArtifact(id, "old-artifacts", "spec.json", "spec", JSON.stringify({ feature: "Old", scenarios: [] }), null);
       project.ctx.db.saveArtifact(id, "old-artifacts", "code-review.json", "code_review", JSON.stringify({ baseSha: base, reviews: [], riskSnippets: [] }), null);
       project.ctx.db.saveArtifact(id, "old-artifacts", "pull-request.json", "pull_request", JSON.stringify({ title: "Old", body: "" }), null);
       project.ctx.db.saveArtifact(id, "old-artifacts", "pull-request-state.json", "pull_request_state", JSON.stringify({ url: "https://forge.example.com/pr/0", state: "open", draft: true, mergeable: "unknown", review: "none", base: "main", comments: [], checkedAt: 1 }), null);
