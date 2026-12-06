@@ -119,7 +119,7 @@ export type ProjectContext = {
   held?: () => boolean;
   agentCard(id: string): NodeAgent | undefined;
   agentContext(id: string): string;
-  openTrackerRun?: AgentChats["openTrackerRun"];
+  openAgentRun?: AgentChats["openAgentRun"];
   live?: (attemptId: string, line: LogLine) => void;
   orderAttachments?: (orderId: string, attachmentIds: string[]) => Promise<JobAttachment[]>;
   agentQuestion?: (itemId: string) => void;
@@ -132,7 +132,7 @@ type AttemptExtra = { usage?: Usage; model?: string; cost?: number | null; log: 
 type Attempt =
   | (AttemptExtra & { kind: "completed"; outcome: string; outputs: { type: ArtifactType; content: string }[]; quotaRejected?: { resetAt?: number } | null })
   | (AttemptExtra & { kind: "question"; pending: AgentQuestion; quotaRejected: { resetAt?: number } | null })
-  | (AttemptExtra & { kind: "failed"; reason: FailureReason; retry?: false })
+  | (AttemptExtra & { kind: "failed"; reason: FailureReason; retry?: false; detail?: string })
   | (AttemptExtra & { kind: "waiting"; reason: "network" | "quota" | "rate_limit" | "auth"; resetAt?: number; authAccount?: string });
 
 type AgentProfile = NonNullable<NodeAgent["model"]> & { profile: string };
@@ -1445,7 +1445,7 @@ export class JobExecutor {
           await this.interrupt(job.id, run.id, git, before);
           return false;
         }
-        if (deadline !== undefined && Date.now() >= deadline) {
+        if (deadline !== undefined && Date.now() >= deadline && !(result.kind === "failed" && result.reason === "AGENT_FAILED_JOB")) {
           end("timeout");
           if (isDeliveryNode(node)) {
             const artifacts: Artifact[] = [this.saveArtifact(job.id, runDir, "feedback", "Delivery did not finish before its timeout.\n", before)];
@@ -1523,7 +1523,7 @@ export class JobExecutor {
           await undoInterrupted(wd, job.id, git, before);
           if (attempt + 1 < attempts && result.reason !== "INVALID_OUTPUT" && !("retry" in result && result.retry === false)) continue;
           this.saveArtifact(job.id, runDir, "log", result.log, before, "log");
-          this.fail(job, run.id, result.reason, result.reason === "AGENT_UNAVAILABLE" ? result.log : undefined);
+          this.fail(job, run.id, result.reason, result.reason === "AGENT_UNAVAILABLE" ? result.log : result.detail);
           return false;
         }
         const pending: boolean = wait !== undefined && result.outcome === "pending";
@@ -1739,7 +1739,8 @@ export class JobExecutor {
       this.ctx.db.logs.write(attemptId, line);
       this.ctx.live?.(attemptId, line);
     };
-    const tracker = node.tracker ? await this.ctx.openTrackerRun?.(this.ctx, node.tracker, connector, log) : undefined;
+    const knowledge = await this.knowledgeFiles(x.knowledge && Object.hasOwn(x.knowledge, run.node) ? x.knowledge[run.node]! : node.knowledge);
+    const agentRun = await this.ctx.openAgentRun?.(this.ctx, node.tracker, connector, log);
     const r = await runAgentNode({
       node,
       nodeDir: this.ctx.defs.nodeDir,
@@ -1749,7 +1750,7 @@ export class JobExecutor {
       context: x.context,
       inputs: x.inputs,
       attachments,
-      knowledge: await this.knowledgeFiles(x.knowledge && Object.hasOwn(x.knowledge, run.node) ? x.knowledge[run.node]! : node.knowledge),
+      knowledge,
       development: this.ctx.development ?? false,
       agentContext: this.ctx.agentContext(agent.id),
       connector,
@@ -1757,7 +1758,7 @@ export class JobExecutor {
       spawn,
       model: profile.model,
       effort: profile.effort,
-      ...(tracker ? { mcpServers: tracker.servers } : {}),
+      ...(agentRun ? { mcpServers: agentRun.servers, jobFailure: agentRun.failure } : {}),
       resumeId,
       continuation: x.continuation ?? undefined,
       timeoutMs: node.timeoutSec * 1000,
@@ -1765,10 +1766,11 @@ export class JobExecutor {
       onStart: (pgid) => x.onStart(pgid),
       onSession: (sessionId, resumed) => this.ctx.db.append([{ jobId: job.id, type: "attempt.session_started", payload: { attemptId, sessionId, resumed } }]),
       onRaw: log,
-    }).finally(async () => { await tracker?.close(); });
+    }).finally(async () => { await agentRun?.close(); });
     const usage = r.usage;
     const common = { usage, ...(r.model ? { model: r.model } : {}), cost: r.costUsd ?? null, log: `${r.kind === "completed" ? "" : `${"detail" in r ? r.detail : ""}\n`}${r.text}` };
-    const trackerLoginError: ToolAuthError | undefined = tracker?.loginError();
+    if (r.kind === "failed" && r.reason === "AGENT_FAILED_JOB") return { ...common, kind: "failed", reason: r.reason, detail: r.detail, retry: false };
+    const trackerLoginError: ToolAuthError | undefined = agentRun?.loginError();
     if (trackerLoginError && (r.kind === "failed" || (r.kind === "completed" && node.failOutcomes.includes(r.outcome)))) {
       return { ...common, kind: "waiting", reason: "auth", authAccount: trackerLoginError.account, log: trackerLoginError.message };
     }

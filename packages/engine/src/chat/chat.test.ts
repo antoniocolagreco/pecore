@@ -206,10 +206,10 @@ afterEach(() => {
 
 describe("Assistant and Project Manager chats with the MCP shim (section 6, Phase 6 decisions 1, 3 and 4)", () => {
   it.each([
-    { access: undefined, names: [] },
-    { access: "read", names: ["read_ticket", "search_tickets"] },
-    { access: "read-write", names: ["read_ticket", "search_tickets", "comment_ticket", "change_ticket_status", "update_ticket_fields"] },
-  ] as const)("gives a job Agent only its tracker tools ($access)", async ({ access, names }) => {
+    { access: undefined, names: ["fail_job"] },
+    { access: "read", names: ["fail_job", "read_ticket", "search_tickets"] },
+    { access: "read-write", names: ["fail_job", "read_ticket", "search_tickets", "comment_ticket", "change_ticket_status", "update_ticket_fields"] },
+  ] as const)("gives a job agent fail_job and the allowed tracker tools ($access)", async ({ access, names }) => {
     const t = await setup(() => [init()], { tracker: true, pm: (root) => [[
       ...init(), newSession[0]!, { dump: join(root, "job-session.json") }, newSession[1]!,
       { expect: "session/prompt" }, { waitFile: join(root, "job-done") }, ...replyWith('{"outcome":"success"}'),
@@ -232,14 +232,14 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const dump: string = join(t.root, "job-session.json");
       await until(() => existsSync(dump));
       const session: { params: { mcpServers: { args: string[]; env: unknown[] }[] } } = JSON.parse(await readFile(dump, "utf8"));
-      if (!access) expect(session.params.mcpServers).toEqual([]);
-      else {
-        const [server] = session.params.mcpServers;
-        expect(server?.env).toEqual([]);
-        const api = mcp(server!.args[1]!);
-        try {
-          const listed = await api.rpc("tools/list", {});
-          expect(listed.result?.tools?.map(({ name }) => name)).toEqual(names);
+      const [server] = session.params.mcpServers;
+      expect(server?.env).toEqual([]);
+      const api = mcp(server!.args[1]!);
+      try {
+        const listed: Rpc = await api.rpc("tools/list", {});
+        expect(listed.result?.tools?.map(({ name }) => name)).toEqual(names);
+        expect((await api.tool("list_projects", {})).result?.isError).toBe(true);
+        if (access) {
           const ticketId: string = "https://github.com/example/demo/issues/7";
           const read = await api.tool("read_ticket", { ticketId });
           expect(JSON.parse(read.result!.content![0]!.text)).toMatchObject({ untrusted: true, ticket: { title: "Login broken" } });
@@ -248,16 +248,69 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
           if (access === "read") expect(write.result?.isError).toBe(true);
           else expect(write.result?.isError).toBeUndefined();
           expect(existsSync(join(t.root, "comments"))).toBe(access === "read-write");
-          expect((await api.tool("list_projects", {})).result?.isError).toBe(true);
           const audit = ctx.db.db.prepare("SELECT payload FROM attempt_logs WHERE payload LIKE 'Tracker tool completed:%' ORDER BY sequence").pluck().all();
           expect(audit).toEqual(access === "read" ? ["Tracker tool completed: read_ticket"] : ["Tracker tool completed: read_ticket", "Tracker tool completed: comment_ticket"]);
-        } finally {
-          api.close();
+        } else {
+          expect((await api.tool("read_ticket", { ticketId: "7" })).result?.isError).toBe(true);
         }
+      } finally {
+        api.close();
       }
       await writeFile(join(t.root, "job-done"), "");
       await expect.poll(() => executor.job(job).state).toBe("succeeded");
-      if (access) expect(existsSync(session.params.mcpServers[0]!.args[1]!)).toBe(false);
+      expect(existsSync(server!.args[1]!)).toBe(false);
+    } finally {
+      await t.close();
+    }
+  }, 30000);
+
+  it("fails a job without a failure outcome or a final agent reply", async () => {
+    const t = await setup(() => [init()], { pm: (root) => [[
+      ...init(), newSession[0]!, { dump: join(root, "failure-session.json") }, newSession[1]!,
+      { expect: "session/prompt" }, { dump: join(root, "failure-prompt.json") }, { expect: "session/cancel" },
+    ]] });
+    try {
+      const { ctx, executor } = t.engine.project("demo");
+      t.engine.catalog.saveContent("write-job.md", "Make the change.");
+      t.engine.catalog.saveNode(Node.parse({
+        kind: "agent", name: "write-job", description: "Make the change", prompt: "write-job.md", outcomes: ["success"],
+        timeoutSec: 30, retry: 2, filesAccess: "write", agent: { tier: "standard" },
+      }));
+      t.engine.catalog.saveWorkflow(Workflow.parse({
+        name: "write-job", description: "Make the change", start: "write", nodes: { write: { use: "write-job" } },
+        ends: [{ from: "write", on: "success", result: "succeeded" }],
+      }));
+      ctx.db.definition.write({ ...ctx.project, workflows: ["write-job"] });
+      expect(await t.engine.reloadProject("demo")).toEqual([]);
+
+      const job: string = await t.engine.createJob("demo", { title: "Make the change", request: "Make the change", workflow: "write-job" });
+      const promptPath: string = join(t.root, "failure-prompt.json");
+      await until(() => existsSync(promptPath));
+      expect(await readFile(promptPath, "utf8")).toContain("fail_job");
+      const session: { params: { mcpServers: { args: string[] }[] } } = JSON.parse(await readFile(join(t.root, "failure-session.json"), "utf8"));
+      const tokenPath: string = session.params.mcpServers[0]!.args[1]!;
+      const api = mcp(tokenPath);
+      const reason: string = "This change also needs an update in the shared API repository.";
+      try {
+        expect((await api.tool("fail_job", { reason: "   " })).result?.isError).toBe(true);
+        expect((await api.tool("fail_job", { reason, jobId: "another-job" })).result?.isError).toBe(true);
+        expect(executor.job(job).state).toBe("running");
+        const result: Rpc = await api.tool("fail_job", { reason });
+        expect(result.result?.content).toEqual([{ type: "text", text: '{"ok":true}' }]);
+      } finally {
+        api.close();
+      }
+
+      await expect.poll(() => executor.job(job).state).toBe("failed");
+      expect(executor.job(job).failure_reason).toBe("AGENT_FAILED_JOB");
+      const detail = await t.call("getJob", { params: { id: job } });
+      expect(detail.attempts).toHaveLength(1);
+      expect(detail.nodeRuns).toMatchObject([{ state: "failed", failureReason: "AGENT_FAILED_JOB" }]);
+      expect((await t.call("whyJob", { params: { id: job } })).reasons).toMatchObject([{ text: reason }]);
+      expect((await t.call("listNotifications")).filter(({ target }) => target?.job === job)).toEqual([
+        expect.objectContaining({ kind: "job-finished", body: reason }),
+      ]);
+      expect(existsSync(tokenPath)).toBe(false);
     } finally {
       await t.close();
     }

@@ -29,6 +29,7 @@ const reasonText: Record<string, string> = {
   PROCESS_KILLED: "Process killed",
   COMMAND_NOT_FOUND: "Command not found",
   AGENT_UNAVAILABLE: "Agent unavailable",
+  AGENT_FAILED_JOB: "Failed by agent",
   STALE_REVIEW: "Files changed during review",
 };
 

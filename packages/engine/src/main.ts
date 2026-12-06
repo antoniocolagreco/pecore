@@ -1184,7 +1184,7 @@ export class Engine extends EventEmitter {
       serviceAccounts: () => this.accounts.accounts.filter((a): a is Extract<Account, { kind: "service" }> => a.kind === "service" && accountEnabled(a)),
       agentCard: (agentId) => this.catalogAgent(agentId),
       agentContext: (agentId) => this.agentContext(agentId),
-      openTrackerRun: (...args) => this.agentChats.openTrackerRun(...args),
+      openAgentRun: (...args) => this.agentChats.openAgentRun(...args),
       live: (attemptId, line) => {
         this.emit("log", { projectId: id, attemptId, line });
         for (const event of logEvents(line)) this.live({ type: "log.line", attemptId, event });

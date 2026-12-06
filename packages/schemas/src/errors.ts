@@ -32,6 +32,7 @@ export type WaitingReason = z.infer<typeof WaitingReason>;
 export const FailureReason = z.enum([
   "HARNESS_ERROR",
   "AGENT_UNAVAILABLE",
+  "AGENT_FAILED_JOB",
   "TIMEOUT",
   "INVALID_OUTPUT",
   "READ_ONLY_VIOLATION",

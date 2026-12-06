@@ -87,6 +87,7 @@ PE/CORE runs many jobs at once, each through a workflow graph of agents, checks,
 ## Job view
 
 *   Header: title, project, branch, state and controls. Waiting reasons are persistent toasts with an Open action when they lead somewhere; a restart from Start is a persistent toast too, with its reason.
+*   An agent calls `fail_job` when the work cannot continue within the job. The job shows Failed and a persistent toast with the agent's reason. The job notification shows the same reason.
 *   **Graph** tab: the workflow graph at its saved `layout`, each node as the node card used in Nodes with its state, step name and round under it. Back edges are curved arrows with the round count. The running node pulses. Nodes with no run are Pending. A node between periodic checks shows "Waiting · next check 14:32", and the job lists show the same time.
 *   **History** tab: node runs in order, for example "test · round 1 · failure · 0m 42s".
 *   **Request** tab: the full request and its attachments. Every node receives the request.

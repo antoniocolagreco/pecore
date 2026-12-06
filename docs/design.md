@@ -47,7 +47,7 @@ None offers together: several providers in one pipeline through their own harnes
 
 ## Goals
 
-*   **G1. Order to result.** An order (chat text, link, image or ticket) becomes one or more jobs. A job ends with its last node's outcome (a PR, a pushed branch, a commit), a failure reason from a fixed list, or a stop by the user.
+*   **G1. Order to result.** An order (chat text, link, image or ticket) becomes one or more jobs. A job ends with its last node's outcome (a PR, a pushed branch, a commit), a failure with a reason, or a stop by the user.
 *   **G2. No built-in language.** A new toolchain needs only new node templates. Verified by one workflow shape on a TypeScript and a Rust project.
 *   **G3. Portable delivery.** The Delivery node and project setup pick their forge access from forge definitions, so one workflow delivers to GitHub, GitLab, Bitbucket, private Git and CodeCommit. A local-only workflow ends with a commit.
 *   **G4. Every operation is a node.** The engine itself handles only workdirs, job branches, clone and fetch: it creates them when a job needs them, removes workdirs when a job ends `succeeded` or `not_delivered` (or a failed or stopped job is archived or deleted), and removes branches when the job is deleted.
@@ -447,7 +447,8 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 
 *   Node waiting reasons: `concurrency`, `quota`, `rate_limit`, `human`, `services`, `round_limit`, `network` (a forge could not be reached), `auth` (a login expired or does not match; the run continues after a new login), `disk` (free space below the threshold), `node_wait` (a periodic check returned `pending`). An `auth` wait records the account and whether it is a harness or tool login.
 *   A queued job's own reasons: `parent_job`, `parent_failed`, `concurrency`, `disk`, or `network` and `auth` when fetching its base branch failed (retried with the 4.7 backoff).
-*   Failure reasons: `HARNESS_ERROR`, `TIMEOUT`, `INVALID_OUTPUT`, `READ_ONLY_VIOLATION`, `PROCESS_KILLED`, `COMMAND_NOT_FOUND`, `AGENT_UNAVAILABLE`, `STALE_REVIEW`.
+*   Failure reasons: `HARNESS_ERROR`, `TIMEOUT`, `INVALID_OUTPUT`, `READ_ONLY_VIOLATION`, `PROCESS_KILLED`, `COMMAND_NOT_FOUND`, `AGENT_UNAVAILABLE`, `AGENT_FAILED_JOB`, `STALE_REVIEW`.
+*   Every job agent can call `fail_job` with a reason when the job cannot continue, for example when it also needs a change in another repository. The tool ends the attempt without waiting for a final reply, fails the job without a retry and records the reason for the job view and notification. It works with any node or workflow definition.
 *   Write Tests and Write Spec have the single outcome `success`.
 *   A run waiting for a human, quota, login or check releases its pool units and takes them again to run.
 
