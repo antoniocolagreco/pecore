@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Artifact } from "./artifacts";
+import { Artifact, PullRequestState } from "./artifacts";
 import { AuthKind, FailureReason, JobState, JobWaitingReason, NodeRunState, PauseReason, WaitingReason } from "./errors";
 import { JobDefinitions } from "./job-definitions";
 import { AgentSession } from "./node";
@@ -76,13 +76,21 @@ export const EventBody = z.discriminatedUnion("type", [
   ev("job.state_changed", z.object({ state: JobState, reason: z.union([JobWaitingReason, PauseReason, z.string()]).nullable(), detail: z.string().optional() })),
   ev(
     "job.base_changed",
-    z.object({ cause: z.enum(["parent_commit", "parent_merged", "realign", "fetched"]), base: z.string(), oldBase: z.string(), target: z.string() }),
+    z.object({ cause: z.enum(["parent_commit", "parent_merged", "realign", "fetched", "delivered"]), base: z.string(), oldBase: z.string(), target: z.string() }),
   ),
+  ev("job.target_changed", z.object({ target: z.string() })),
+  ev("job.completion_requested", z.object({ reason: z.enum(["merged", "closed"]) })),
+  ev("job.completion_done", z.object({})),
   ev(
     "job.base_change_requested",
     z.object({ cause: z.enum(["parent_commit", "parent_merged", "realign"]), base: z.string().nullable(), target: z.string() }),
   ),
   ev("job.delivery_merged", z.object({ url: z.string() })),
+  ev("job.retarget_requested", z.object({ target: z.string() })),
+  ev("job.retarget_done", z.object({ target: z.string() })),
+  ev("job.pull_request_state", PullRequestState.extend({ artifact: Artifact.optional() })),
+  ev("job.restart_requested", z.object({ reason: z.enum(["changes_requested", "conflict"]), feedback: z.string().min(1) })),
+  ev("job.restarted", z.object({ reason: z.enum(["changes_requested", "conflict"]), feedback: z.string().min(1) })),
   ev("job.archived", z.object({})),
   ev("job.unarchived", z.object({})),
   ev("node_run.created", z.object({ nodeRunId: z.string(), node: z.string(), round: z.number().int().nonnegative(), viaEdge: z.number().int().nonnegative().nullable().default(null) })),

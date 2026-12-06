@@ -40,37 +40,31 @@ const nodes = (marker: string): Record<string, object> => ({
 const recipes: Record<string, object> = {
   plain: {
     name: "plain",
-    description: "write and commit; rebase on a base change",
+    description: "write and commit",
     start: "write",
-    onBaseChanged: "rebase",
-    nodes: { write: { use: "write-own" }, commit: { use: "git-commit" }, rebase: { use: "git-rebase" } },
+    nodes: { write: { use: "write-own" }, commit: { use: "git-commit" } },
     edges: [
       { from: "write", on: "done", to: "commit" },
-      { from: "rebase", on: "success", to: "commit" },
     ],
     ends: [
       { from: "commit", on: "success", result: "succeeded" },
       { from: "commit", on: "failure", result: "failed" },
-      { from: "rebase", on: "rebase_conflict", result: "failed" },
     ],
   },
   reviewed: {
     name: "reviewed",
-    description: "write, human review, commit; rebase on a base change",
+    description: "write, human review, commit",
     start: "write",
-    onBaseChanged: "rebase",
-    nodes: { write: { use: "write-own" }, human: { use: "human-code-review" }, commit: { use: "git-commit" }, rebase: { use: "git-rebase" } },
+    nodes: { write: { use: "write-own" }, human: { use: "human-code-review" }, commit: { use: "git-commit" } },
     edges: [
       { from: "write", on: "done", to: "human" },
       { from: "human", on: "approved", to: "commit" },
-      { from: "rebase", on: "success", to: "commit" },
     ],
     ends: [
       { from: "human", on: "changes_requested", result: "not_delivered" },
       { from: "human", on: "rejected", result: "not_delivered" },
       { from: "commit", on: "success", result: "succeeded" },
       { from: "commit", on: "failure", result: "failed" },
-      { from: "rebase", on: "rebase_conflict", result: "failed" },
     ],
   },
   delivered: {
@@ -200,36 +194,32 @@ describe("stacked jobs (4.6, decision 10)", () => {
     return moved;
   }
 
-  it("a new parent commit waits while the child works, then rebases the child when it ends (decision 15)", async () => {
-    const { engine, p, repo, job, files, sha, openItem } = await setup();
+  it("a running or finished job keeps its base when the target moves; realign is only for queued jobs", async () => {
+    const { engine, p, repo, job, sha, openItem } = await setup();
     const parent = await engine.createJob("demo", { title: "parent", request: "x", recipe: "plain" });
     const child = await engine.createJob("demo", { title: "child", request: "y", recipe: "reviewed", parentJobId: parent });
     const review = await until(() => openItem(child));
     const first = await sha(parent);
     await moveMain(repo);
-    await p.executor.requestBaseChange(parent, "realign", "main");
-    await until(async () => job(parent).state === "succeeded" && (await sha(parent)) !== first);
-    const second = await sha(parent);
+    await expect(p.executor.requestBaseChange(parent, "realign", "main")).rejects.toThrow("queued");
     expect(job(child)).toMatchObject({ state: "waiting", waiting_reason: "human", base: first });
     expect(openItem(child)).toEqual(review);
     await p.executor.answer(review.id, "approved", null, review.subject_hash);
-    await until(() => job(child).state === "succeeded" && job(child).base === second);
-    expect(job(child).old_base).toBe(first);
-    expect(await files(child)).toEqual(["child.txt", "main.txt", "parent.txt"]);
+    await until(() => job(child).state === "succeeded");
+    expect(job(child).base).toBe(first);
     await engine.shutdown();
   });
 
-  it("the user can realign only a job that is not working; a stopped job re-enters at onBaseChanged", async () => {
-    const { engine, p, repo, job, files, openItem } = await setup();
-    const id = await engine.createJob("demo", { title: "solo", request: "x", recipe: "reviewed" });
-    await until(() => openItem(id));
-    await moveMain(repo);
-    await expect(p.executor.requestBaseChange(id, "realign", "main")).rejects.toThrow("only when it is stopped or finished");
-    await p.executor.stop(id);
-    await p.executor.requestBaseChange(id, "realign", "main");
-    await until(() => job(id).state === "succeeded");
-    expect(job(id).base).toBe(await branchHead(repo, "main"));
-    expect(await files(id)).toEqual(["main.txt", "solo.txt"]);
+  it("realign moves a queued job to the current target head and still refuses a stopped job", async () => {
+    const { engine, p, repo, job } = await setup();
+    const parent = await engine.createJob("demo", { title: "parent", request: "x", recipe: "reviewed" });
+    const child = await engine.createJob("demo", { title: "child", request: "y", recipe: "plain", parentJobId: parent });
+    const main = await moveMain(repo);
+    await p.executor.requestBaseChange(child, "realign", "main");
+    expect(job(child)).toMatchObject({ state: "queued", target: "main", base: main });
+    await p.executor.stop(parent);
+    await expect(p.executor.requestBaseChange(parent, "realign", "main")).rejects.toThrow("queued");
+    await p.executor.stop(child);
     await engine.shutdown();
   });
 
@@ -240,15 +230,17 @@ describe("stacked jobs (4.6, decision 10)", () => {
     const child = await engine.createJob("demo", { title: "child", request: "y", recipe: "reviewed", parentJobId: parent });
     await until(() => openItem(child));
     expect(await p.executor.checkMerge(parent)).toBe(false);
-    expect(job(parent).merged_at).toBeNull();
+    expect(job(parent)).toMatchObject({ state: "succeeded", merged_at: null });
+    expect(p.ctx.db.events(parent).filter((e) => e.type === "effect.requested" && e.payload.node === "delivery-retarget")).toHaveLength(0);
     await writeFile(marker, "");
-    await p.executor.checkMerges();
+    await p.executor.checkPullRequests();
     expect(job(parent).merged_at).not.toBeNull();
-    expect(job(child)).toMatchObject({ state: "waiting", target: `factory/${parent}` });
+    expect(job(child)).toMatchObject({ state: "waiting", target: "main" });
     const review = openItem(child)!;
     await p.executor.answer(review.id, "approved", null, review.subject_hash);
-    await until(() => job(child).state === "succeeded" && job(child).target === "main");
-    expect(job(child).base).toBe(await branchHead(repo, "main"));
+    await until(() => job(child).state === "succeeded");
+    const main = await branchHead(repo, "main");
+    await until(() => job(child).base === main);
     await engine.shutdown();
   });
 });

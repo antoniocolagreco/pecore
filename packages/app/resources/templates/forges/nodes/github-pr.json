@@ -4,7 +4,7 @@
     "github",
     "source control"
   ],
-  "description": "Open a GitHub pull request for the job branch or move it to the job's target branch.",
+  "description": "Open or update a GitHub draft pull request, update its branch, push it and read CI.",
   "kind": "command",
   "account": "project.account",
   "inputs": [
@@ -12,45 +12,49 @@
   ],
   "outcomes": [
     "success",
-    "failure"
+    "needs_rework",
+    "pending"
   ],
   "outputs": {
-    "success": "pull_request"
+    "success": "pull_request",
+    "needs_rework": "feedback"
   },
-  "failOutcomes": [
-    "failure"
-  ],
-  "filesAccess": "none",
-  "script": "set -eu\nrepo=\"$PECORE_PROJECT_REPO_OWNER/$PECORE_PROJECT_REPO_NAME\"\ndraft=$(jq -ce '.pull_request')\ntitle=$(printf '%s\\n' \"$draft\" | jq -er '.title')\nurl=$(gh pr list --repo \"$repo\" --head \"$PECORE_JOB_BRANCH\" --json url --jq '.[0].url // empty')\nif [ -n \"$url\" ]; then\n  printf '%s\\n' \"$draft\" | jq -j '.body' | gh pr edit \"$url\" --base \"$PECORE_JOB_TARGET\" --title \"$title\" --body-file - >/dev/null\nelse\n  url=$(printf '%s\\n' \"$draft\" | jq -j '.body' | gh pr create --repo \"$repo\" --base \"$PECORE_JOB_TARGET\" --head \"$PECORE_JOB_BRANCH\" --title \"$title\" --body-file -)\nfi\nprintf '%s\\n' \"$draft\" | jq -c --arg url \"$url\" '. + {url: $url}'",
+  "failOutcomes": [],
+  "filesAccess": "write",
+  "script": "set -eu\nmkdir -p .pecore\nfeedback() {\n  printf '%s\\n' \"$1\" > .pecore/delivery-feedback.txt\n}\ndraft=$(jq -ce '.pull_request') || { feedback 'Delivery needs a pull request title and body.'; exit 1; }\ntitle=$(printf '%s\\n' \"$draft\" | jq -er '.title')\nbody=$(printf '%s\\n' \"$draft\" | jq -er '.body')\nrepo=\"$PECORE_PROJECT_REPO_OWNER/$PECORE_PROJECT_REPO_NAME\"\ntarget=\"$PECORE_JOB_TARGET\"\nbranch=\"$PECORE_JOB_BRANCH\"\n\ngit fetch --no-tags --no-recurse-submodules --no-write-fetch-head origin \"+refs/heads/$target:refs/remotes/origin/$target\" >&2 || {\n  feedback \"Cannot read $target from the repository.\"\n  exit 1\n}\nif ! git merge-base --is-ancestor \"refs/remotes/origin/$target\" HEAD; then\n  if [ \"$PECORE_PROJECT_UPDATE_BRANCHES\" = \"merge\" ]; then\n    if ! git merge --no-edit \"refs/remotes/origin/$target\" >&2; then\n      git merge --abort || :\n      feedback \"The pull request conflicts with $target. Resolve the conflict and deliver the job again.\"\n      exit 1\n    fi\n  else\n    if ! git rebase \"refs/remotes/origin/$target\" >&2; then\n      git rebase --abort || :\n      feedback \"The pull request conflicts with $target. Resolve the conflict and deliver the job again.\"\n      exit 1\n    fi\n  fi\nfi\n\nhead=$(git rev-parse HEAD)\nexpected=$(git ls-remote --refs origin \"refs/heads/$branch\" | sed -n '1s/[[:space:]].*//p')\ngit push --force-with-lease=\"refs/heads/$branch:$expected\" origin \"$head:refs/heads/$branch\" >&2\n\nurl=$(gh pr list --repo \"$repo\" --head \"$branch\" --state all --json url,state --jq '[.[] | select(.state == \"OPEN\")][0].url // empty')\nif [ -n \"$url\" ]; then\n  printf '%s' \"$body\" | gh pr edit \"$url\" --base \"$target\" --title \"$title\" --body-file - >&2\nelse\n  url=$(printf '%s' \"$body\" | gh pr create --repo \"$repo\" --base \"$target\" --head \"$branch\" --title \"$title\" --body-file - --draft)\nfi\nprintf '%s\\n' \"$draft\" | jq -c --arg url \"$url\" '. + {url: $url}' > .pecore/delivery-pull-request.json\nnumber=${url##*/}\nchecks=$(gh pr checks \"$number\" --repo \"$repo\" --json name,bucket,link,description 2>/dev/null) || :\nif printf '%s\\n' \"$checks\" | jq -e 'type == \"array\" and length > 0 and any(.[]; .bucket == \"pending\")' >/dev/null 2>&1; then\n  exit 75\nfi\nif printf '%s\\n' \"$checks\" | jq -e 'type == \"array\" and any(.[]; .bucket == \"fail\" or .bucket == \"cancel\")' >/dev/null 2>&1; then\n  {\n    printf 'CI failed for the pull request.\\n'\n    printf '%s\\n' \"$checks\" | jq -r '.[] | select(.bucket == \"fail\" or .bucket == \"cancel\") | \"\\(.name): \\(if .description == null or .description == \"\" then .bucket else .description end)\\n\\(.link // \"\")\"'\n  } > .pecore/delivery-feedback.txt\n  exit 1\nfi\nif ! gh pr ready \"$url\" >&2; then\n  feedback \"Could not move the pull request to ready.\"\n  exit 1\nfi\nprintf '%s\\n' \"$draft\" | jq -c --arg url \"$url\" '. + {url: $url}' > .pecore/delivery-pull-request.json",
   "outcomeRules": [
     {
       "exitCode": 0,
       "outcome": "success"
     },
     {
+      "exitCode": 75,
+      "outcome": "pending"
+    },
+    {
       "exitCode": "other",
-      "outcome": "failure"
+      "outcome": "needs_rework"
     }
   ],
   "outputRules": {
     "success": {
-      "stdoutJson": ""
+      "file": ".pecore/delivery-pull-request.json"
+    },
+    "needs_rework": {
+      "file": ".pecore/delivery-feedback.txt"
     }
   },
+  "timeoutSec": 1800,
   "probe": {
     "script": "github-pr-probe.sh"
   },
-  "mergedCheck": [
-    "gh",
-    "pr",
-    "view",
-    "--repo",
-    "{project.repo.owner}/{project.repo.name}",
-    "{job.branch}",
-    "--json",
-    "state",
-    "--jq",
-    "select(.state==\"MERGED\") | .state"
-  ],
-  "timeoutSec": 120
+  "probeRules": {
+    "stdoutJson": "state",
+    "done": [
+      "delivered"
+    ],
+    "notDone": [
+      "needed"
+    ]
+  }
 }

@@ -115,6 +115,7 @@ export class Engine extends EventEmitter {
   globalPause = false;
   private readonly loginRunner = new LoginRunner((p) => this.live({ type: "login.progress", ...p }));
   private readonly pausedByGlobal = new Set<string>();
+  private readonly mergeReservations = new Set<string>();
 
   private constructor(readonly opts: EngineOptions) {
     super();
@@ -200,9 +201,9 @@ export class Engine extends EventEmitter {
       this.kick();
     });
     this.stopMergeWatch = startWatch(
-      () => this.settings.mergeCheckSec * 1000,
+      () => this.settings.pullRequestCheckSec * 1000,
       async () => {
-        for (const { executor } of this.projects.values()) await executor.checkMerges();
+        for (const { executor } of this.projects.values()) await executor.checkPullRequests();
       },
     ).stop;
     const nodeWaitWatch = startWatch(() => {
@@ -1175,6 +1176,9 @@ export class Engine extends EventEmitter {
         }
       },
       setupEnded: (state) => this.setupEnded(id, state),
+      waitingForMerge: (exceptJobId) => this.waitingForMerge(exceptJobId),
+      reserveMergeSlot: (jobId) => this.reserveMergeSlot(jobId),
+      releaseMergeSlot: (jobId) => this.releaseMergeSlot(jobId),
       forgeAccount: (accountId) => this.accounts.accounts.find((a): a is ForgeAccount => a.kind === "forge" && a.id === accountId && accountEnabled(a)),
       serviceAccount: (accountId) => this.accounts.accounts.find((a): a is Extract<Account, { kind: "service" }> => a.kind === "service" && a.id === accountId && accountEnabled(a)),
       serviceAccounts: () => this.accounts.accounts.filter((a): a is Extract<Account, { kind: "service" }> => a.kind === "service" && accountEnabled(a)),
@@ -1352,6 +1356,27 @@ export class Engine extends EventEmitter {
     const p = this.projects.get(id);
     if (!p) throw new Error(`project ${id} not found`);
     return p;
+  }
+
+  reserveMergeSlot(jobId: string): boolean {
+    if (this.mergeReservations.has(jobId)) return true;
+    if (this.waitingForMerge(jobId) + this.mergeReservations.size >= this.settings.jobsWaitingForMerge) return false;
+    this.mergeReservations.add(jobId);
+    return true;
+  }
+
+  releaseMergeSlot(jobId: string): void {
+    this.mergeReservations.delete(jobId);
+  }
+
+  waitingForMerge(exceptJobId: string): number {
+    let count = 0;
+    for (const { ctx } of this.projects.values()) {
+      count += ctx.db.db.prepare<[string], number>(
+        "SELECT count(*) FROM jobs WHERE id <> ? AND merged_at IS NULL AND pull_request_url IS NOT NULL AND pull_request_state = 'open'",
+      ).pluck().get(exceptJobId) ?? 0;
+    }
+    return count;
   }
 
   private createOptions(): CreateOptions {

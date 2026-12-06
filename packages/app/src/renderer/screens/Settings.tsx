@@ -510,9 +510,10 @@ export function Settings() {
               <NumberField label="Concurrent jobs" fullWidth value={Math.min(value.limits.jobs, maxJobLimit(navigator.hardwareConcurrency))} min={1} max={maxJobLimit(navigator.hardwareConcurrency)} onValueChange={(jobs) => update({ ...value, limits: { ...value.limits, jobs: jobs ?? 0 } })} />
               <NumberField label="Concurrent agents" fullWidth value={value.limits.agents} min={1} onValueChange={(agents) => update({ ...value, limits: { ...value.limits, agents: agents ?? 0 } })} />
               <NumberField label="Minimum free disk" fullWidth unit="GB" value={value.minFreeDiskGb} min={0} step={0.5} onValueChange={(gb) => update({ ...value, minFreeDiskGb: gb ?? 0 })} />
-              <div id="mergeCheckSec">
-                <NumberField label="Merge check" fullWidth unit="min" value={value.mergeCheckSec / 60} min={1} onValueChange={(minutes) => update({ ...value, mergeCheckSec: (minutes ?? 0) * 60 })} description={`How often ${appName} checks whether a pull request was merged.`} />
+              <div id="pullRequestCheckSec">
+                <NumberField label="Pull request check interval" fullWidth unit="min" value={value.pullRequestCheckSec / 60} min={1} onValueChange={(minutes) => update({ ...value, pullRequestCheckSec: (minutes ?? 0) * 60 })} description={`How often ${appName} checks the state of pull requests opened by jobs.`} />
               </div>
+              <NumberField label="Jobs waiting for merge" fullWidth value={value.jobsWaitingForMerge} min={1} onValueChange={(count) => update({ ...value, jobsWaitingForMerge: count ?? 1 })} description="Jobs with an open pull request. The next job waits before opening another." />
               <div id="servicesRuntime">
                 <Select label="Services runtime" value={value.servicesRuntime ?? "none"}
                   onValueChange={(runtime) => update({ ...value, servicesRuntime: (runtime && runtime !== "none" ? runtime : null) as SettingsValue["servicesRuntime"] })}

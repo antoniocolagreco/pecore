@@ -54,7 +54,6 @@ const RecipeDefinition = z
     description: z.string().min(1),
     icon: Name.optional(),
     start: NodeId.optional(),
-    onBaseChanged: NodeId.optional(),
     ends: z.array(RecipeEnd).optional(),
     layout: z.record(z.union([NodeId, z.literal(recipeStart), z.literal("@end")]), z.object({ x: z.number(), y: z.number() }).strict()).optional(),
     nodes: z.record(NodeId, RecipeNode).default({}),
@@ -74,7 +73,6 @@ const RecipeDefinition = z
     }
     if (r.start === undefined) issue(["start"], "Connect Start to the first step.");
     else if (!ids.has(r.start)) issue(["start"], `Start points to ${title(r.start)}, which is missing. Connect Start to an existing step.`);
-    if (r.onBaseChanged !== undefined && !ids.has(r.onBaseChanged)) issue(["onBaseChanged"], `The base-change step ${title(r.onBaseChanged)} is missing. Choose an existing step in Recipe settings.`);
     if (r.ends === undefined || r.ends.length === 0) issue(["ends"], "Connect at least one outcome to End.");
     const seen = new Set<string>();
     for (const [i, e] of r.edges.entries()) {

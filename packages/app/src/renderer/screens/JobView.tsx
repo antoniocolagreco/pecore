@@ -35,9 +35,7 @@ const historyPageSize: number = 40;
 function deliveredBranch(runs: NodeRunView[], snapshot: ReturnType<typeof useRecipe>["data"]): boolean {
   return runs.some(({ node, outcome }) => {
     if (outcome !== "success") return false;
-    const use: string | undefined = snapshot?.recipe.nodes[node]?.use;
-    const definition = use ? snapshot?.definitions.get(use) : undefined;
-    return use === "open-pr" && definition?.kind === "command" && !!definition.account && definition.outputs.success === undefined;
+    return snapshot?.recipe.nodes[node]?.use === "delivery";
   });
 }
 
@@ -191,7 +189,7 @@ function Loaded({ detail, error, reasons, whyError, reload }: { detail: JobDetai
     (job.parentJobId === null && job.target !== job.baseBranch);
   const recipe = useRecipe(job);
   const delivery = useDelivery(artifacts);
-  const branchDelivered: boolean = deliveredBranch(nodeRuns, recipe.data);
+  const branchDelivered: boolean = deliveredBranch(nodeRuns, recipe.data) && !delivery.data;
   const canCheck: boolean = job.mergedAt === null && Boolean(delivery.data || branchDelivered);
   const merge = useAction(async (manual: boolean) => {
     setMergeStatus(null);

@@ -164,7 +164,7 @@ export function Domain() {
                 <EditorInspector title="Workflow settings">
                   <Stack>
                     <Text tone="muted">Fields for the selected node sit in the inspector.</Text>
-                    <Button icon={<BranchIcon />}>Base-change step</Button>
+                    <Button icon={<BranchIcon />}>Edit definition</Button>
                   </Stack>
                 </EditorInspector>
               </EditorWorkspace>

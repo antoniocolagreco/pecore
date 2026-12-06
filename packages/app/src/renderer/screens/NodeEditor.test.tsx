@@ -5,7 +5,6 @@ import type { RouteInput } from "@pecore/schemas";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import checkCi from "../../../resources/templates/nodes/check-ci.json";
-import { pageWidth, pageStyles as ui } from "../ds/page";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
 import { NodeEditor } from "./NodeEditor";
 
@@ -15,41 +14,6 @@ vi.mock("../api/client", () => ({ call: api.call }));
 vi.mock("../api/live", () => ({ useConnected: () => true, onLive: () => () => undefined, useLive: () => undefined, subscribeLog: () => () => undefined }));
 
 afterEach(cleanup);
-
-it("shows where to configure Open PR instead of a disabled editor", async () => {
-  const node: Node = Node.parse({
-    name: "open-pr", kind: "command", filesAccess: "none", timeoutSec: 120, description: "Uses the configured provider", account: "project.account",
-    outcomes: ["success", "failure"], outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
-  });
-  api.call.mockImplementation(async (route: string) => {
-    if (route === "getDefinition") return { content: JSON.stringify(node), sha256: "node-v1" };
-    if (route === "listDefinitions") return [];
-    if (route === "validateDefinition") return { errors: [], warnings: [] };
-    if (route === "getActiveNodeTest") return null;
-    throw new Error("Unexpected route " + route);
-  });
-  const router = createMemoryRouter([
-    { path: "/edit/node/*", element: <NodeEditor /> },
-    { path: "/projects", element: <h1>Projects</h1> },
-  ], { initialEntries: ["/edit/node/templates/nodes/open-pr.json"] });
-  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
-  expect(await screen.findByText(/Connect a repository and select a Git hosting account/)).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "Open PR" }).closest<HTMLElement>(`.${ui.pageInner}`)!.style.maxWidth).toBe(`${pageWidth}px`);
-  expect(screen.getByRole("tab", { name: "Edit" }).getAttribute("aria-selected")).toBe("true");
-  expect(screen.getByRole<HTMLAnchorElement>("link", { name: "Git hosting settings" }).getAttribute("href")).toBe("/settings?section=accounts");
-  expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull();
-  expect(screen.queryByRole("group", { name: "Repository script" })).toBeNull();
-  expect(screen.queryByRole("combobox", { name: "Account Access" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("tab", { name: "Test" }));
-  const testPanel: HTMLElement = await screen.findByRole("tabpanel", { name: "Test" });
-  expect(within(testPanel).getByText(/Commands with an account can act on real remotes/)).toBeTruthy();
-  expect(within(testPanel).queryByRole("button", { name: "Run" })).toBeNull();
-  await user.click(screen.getByRole("tab", { name: "Edit" }));
-  await user.click(screen.getByRole("link", { name: "Projects" }));
-  expect(await screen.findByRole("heading", { name: "Projects" })).toBeTruthy();
-});
 
 it("offers only Agent, Command and Human", async () => {
   api.call.mockImplementation(async (route: string) => {

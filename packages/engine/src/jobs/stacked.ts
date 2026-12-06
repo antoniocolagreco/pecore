@@ -1,24 +1,10 @@
 import { join } from "node:path";
 import { PullRequestArtifact } from "@pecore/schemas";
-import type { Artifact, ForgeAccount, Project, StoredEvent } from "@pecore/schemas";
+import type { Artifact, ForgeAccount, Project, PullRequestState, StoredEvent } from "@pecore/schemas";
 import { loadForgeDefaults } from "../projects/defaults";
 import { forgeEnv } from "../runners/forge-env";
 import type { ProjectDb } from "../store/project-db";
 import { branchHead, fetchBranch } from "../workdir/repo";
-
-export function reentryPending(events: StoredEvent[], onBaseChanged: string | undefined): boolean {
-  if (onBaseChanged === undefined) return false;
-  let started = false;
-  let pending = false;
-  for (const e of events) {
-    if (e.type === "node_run.created") {
-      if (started && e.payload.node === onBaseChanged && e.payload.viaEdge === null) pending = false;
-      started = true;
-    }
-    if (e.type === "job.base_changed" && started) pending = true;
-  }
-  return pending;
-}
 
 export type JobArtifact = { artifact: Artifact; node: string | null };
 
@@ -33,6 +19,7 @@ export function jobArtifacts(events: StoredEvent[]): JobArtifact[] {
       for (const artifact of e.payload.attachments ?? []) out.push({ artifact, node: null });
     }
     if (e.type === "node_run.completed") for (const artifact of e.payload.artifacts) out.push({ artifact, node: nodeOfRun(e.payload.nodeRunId) });
+    if (e.type === "job.pull_request_state" && e.payload.artifact) out.push({ artifact: e.payload.artifact, node: nodeOfRun(e.payload.artifact.run) });
   }
   return out;
 }
@@ -40,6 +27,21 @@ export function jobArtifacts(events: StoredEvent[]): JobArtifact[] {
 export function latestPullRequest(db: ProjectDb, artifacts: JobArtifact[], node: string): PullRequestArtifact | null {
   const found = artifacts.findLast(({ artifact, node: step }) => step === node && artifact.type === "pull_request");
   return found ? PullRequestArtifact.parse(JSON.parse(db.requireArtifact(found.artifact).toString("utf8"))) : null;
+}
+
+export function latestPullRequestState(events: StoredEvent[]): PullRequestState | null {
+  const found = events.findLast((event) => event.type === "job.pull_request_state");
+  if (found?.type !== "job.pull_request_state") return null;
+  return {
+    url: found.payload.url, state: found.payload.state, draft: found.payload.draft,
+    mergeable: found.payload.mergeable, review: found.payload.review, base: found.payload.base,
+    comments: found.payload.comments, checkedAt: found.payload.checkedAt,
+  };
+}
+
+export function restartFeedback(events: StoredEvent[]): { reason: "changes_requested" | "conflict"; feedback: string } | null {
+  const found = events.findLast((event) => event.type === "job.restarted");
+  return found?.type === "job.restarted" ? found.payload : null;
 }
 
 export function jobCommit(db: ProjectDb, events: StoredEvent[]): string | null {

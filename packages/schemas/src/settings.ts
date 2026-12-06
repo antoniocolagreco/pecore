@@ -26,7 +26,8 @@ export const Settings = z
       .default({ jobs: 4, agents: 4 }),
     servicesRuntime: z.enum(["docker", "podman", "colima", "orbstack"]).nullable().default(null),
     minFreeDiskGb: z.number().nonnegative().default(10),
-    mergeCheckSec: z.number().int().positive().default(300),
+    pullRequestCheckSec: z.number().int().positive().default(3600),
+    jobsWaitingForMerge: z.number().int().positive().default(10),
     projectsFolder: z.string().min(1).default("~"),
     ui: z.record(z.string(), z.unknown()).default({}),
   })

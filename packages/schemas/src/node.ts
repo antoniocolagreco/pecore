@@ -159,10 +159,10 @@ export type HumanNode = z.infer<typeof HumanNode>;
 export const TrackerProvider = z.enum(["github", "gitlab", "jira", "linear"]);
 export type TrackerProvider = z.infer<typeof TrackerProvider>;
 
-export type ForgeOperation = "open-pr" | "create-repo";
+export type ForgeOperation = "create-repo";
 
 export function isForgeOperation(name: string): name is ForgeOperation {
-  return name === "open-pr" || name === "create-repo";
+  return name === "create-repo";
 }
 
 export type AccountCommand = CommandNode & { account: string };
@@ -257,6 +257,10 @@ export function recipeNodeOutcomes(outcomes: readonly string[], wait: boolean): 
 
 export function isHumanNode(node: Node): node is HumanNode {
   return node.kind === "human";
+}
+
+export function isDeliveryNode(node: Node | null | undefined): boolean {
+  return node?.kind === "agent" && node.name === "delivery";
 }
 
 export function nodeChangesFiles(node: Node): boolean {

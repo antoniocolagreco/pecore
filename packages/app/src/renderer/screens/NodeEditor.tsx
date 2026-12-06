@@ -24,7 +24,7 @@ import {
 } from "@pecore/schemas";
 import type { ReactNode, Ref } from "react";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Link, useBlocker, useNavigate, useParams } from "react-router";
+import { useBlocker, useNavigate, useParams } from "react-router";
 import { call } from "../api/client";
 import { errorText, useAction, useData } from "../api/hooks";
 import { useConnected, useLive } from "../api/live";
@@ -1196,9 +1196,6 @@ function NodeFile({
 	const human: boolean = kind === "human";
 	const agent: boolean = kind === "agent";
 	const command: boolean = kind === "command";
-	const accountCommand: boolean = command && !!draft?.account;
-	const builtin: boolean =
-		!creation && accountCommand && draft?.name === "open-pr" && !draft.script;
 	const parsedFilesAccess: FilesAccess | undefined = FilesAccess.safeParse(draft?.filesAccess).data;
 	const invalidFilesAccess: boolean = agent && parsedFilesAccess === "none";
 	const filesAccess: FilesAccess = parsedFilesAccess ?? "read";
@@ -1206,10 +1203,10 @@ function NodeFile({
 	const trackerAccess: string = string(tracker.access) || "none";
 	const accounts = useData(
 		() =>
-			(command && !builtin) || (agent && trackerAccess !== "none")
+			(command) || (agent && trackerAccess !== "none")
 				? call("getAccounts")
 				: Promise.resolve(null),
-		[command, builtin, agent, trackerAccess],
+		[command, agent, trackerAccess],
 		(event) =>
 			event.type === "configuration.changed" && event.kind === "accounts",
 	);
@@ -1304,7 +1301,7 @@ function NodeFile({
 		if (saveSidecar && !(await sidecar.current?.commit())) return;
 		if (saveDefinition) await file.commit();
 	});
-	const editable: boolean = file.editable && !save.busy && !builtin;
+	const editable: boolean = file.editable && !save.busy;
 	const canSave: boolean =
 		editable &&
 		(saveDefinition || sidecarDirty) &&
@@ -1740,7 +1737,7 @@ function NodeFile({
 			}
 			actions={
 				<>
-					{!creation && !builtin && path.startsWith("templates/nodes/") && (
+					{!creation && path.startsWith("templates/nodes/") && (
 						<DeleteTemplateButton
 							path={path}
 							sha256={file.sha256}
@@ -1748,16 +1745,14 @@ function NodeFile({
 							disabled={!editable || file.dirty || sidecarDirty}
 						/>
 					)}
-					{!builtin && (
-						<Button
-							variant={tab === "test" ? "secondary" : "primary"}
-							loading={save.busy}
-							disabled={!canSave}
-							onClick={() => void save.run()}
-						>
-							Save
-						</Button>
-					)}
+					<Button
+						variant={tab === "test" ? "secondary" : "primary"}
+						loading={save.busy}
+						disabled={!canSave}
+						onClick={() => void save.run()}
+					>
+						Save
+					</Button>
 				</>
 			}
 		>
@@ -1773,27 +1768,7 @@ function NodeFile({
 							label: "Edit",
 							content: (
 								<>
-									{builtin && (
-										<Card padded>
-											<Text>
-												Opens or updates a pull request on GitHub or a merge
-												request on GitLab. On private Git and CodeCommit, it
-												verifies the pushed branch.
-											</Text>
-											<Text>
-												Connect a repository and select a Git hosting account in
-												Project Settings, then add a delivery workflow in Workflows.
-											</Text>
-											<Inline>
-												<Link to="/settings?section=accounts">
-													Git hosting settings
-												</Link>
-												<Link to="/projects">Projects</Link>
-											</Inline>
-										</Card>
-									)}
-									{!builtin && (
-										<Card padded>
+									<Card padded>
 											{draft ? (
 												<Stack disabled={!editable}>
 													<TextField
@@ -2434,7 +2409,6 @@ function NodeFile({
 												/>
 											)}
 										</Card>
-									)}
 								</>
 							),
 						},

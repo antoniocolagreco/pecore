@@ -3,6 +3,7 @@
   "tool": "gh",
   "credentialHelper": "!gh auth git-credential",
   "delivery": "github-pr",
-  "comment": "link-pr-on-ticket",
+  "pullRequestCheck": "github-pr-state.sh",
+  "retarget": "github-pr-retarget.sh",
   "createRepo": "github-create-repo"
 }

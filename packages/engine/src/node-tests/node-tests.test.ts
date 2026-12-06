@@ -1048,26 +1048,6 @@ describe("node tests", { timeout: 15_000 }, () => {
     }
   });
 
-  it("gives Git Rebase a newer base that it reaches or conflicts with", async () => {
-    const { call, close, home } = await setup(false, { upstream: true });
-    try {
-      const rebase: Node = await shippedNode("git-rebase");
-      const clean = await call("runNodeTest", { body: { node: rebase, inputs: {}, sidecars: {} } });
-      expect(await finished(call, clean.id)).toMatchObject({ state: "completed", outcome: "success", files: [{ status: "M", path: "greeting.txt" }] });
-      expect(await readFile(join(home, "test", "repo", "greeting.txt"), "utf8")).toBe("Hi\n");
-
-      await call("resetNodeTests");
-      expect(await readFile(join(home, "test", "repo", "greeting.txt"), "utf8")).toBe("Hello\n");
-      const edit = await call("runNodeTest", { body: { node: command({ name: "edit", script: "printf 'Howdy\\n' > greeting.txt" }), inputs: {}, sidecars: {} } });
-      expect((await finished(call, edit.id)).state).toBe("completed");
-      const conflict = await call("runNodeTest", { body: { node: rebase, inputs: {}, sidecars: {} } });
-      expect(await finished(call, conflict.id)).toMatchObject({ state: "completed", outcome: "rebase_conflict", files: [] });
-      expect(await readFile(join(home, "test", "repo", "greeting.txt"), "utf8")).toBe("Howdy\n");
-    } finally {
-      await close();
-    }
-  });
-
   it("commits with Git Commit and returns the new SHA", async () => {
     const { call, close } = await setup();
     try {

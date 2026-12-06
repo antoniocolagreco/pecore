@@ -104,9 +104,9 @@ Each control has a tooltip saying what it does.
 | Pause | running, waiting | Finishes the running node, then holds. Global pause also keeps queued jobs from starting. |
 | Play | paused | Continues from the next node. |
 | Stop | queued, running, waiting, paused | Kills the running node; the job ends Stopped. No confirmation. |
-| Resume | failed, stopped | Restarts the failed or stopped node in the same workdir. |
+| Resume | failed, stopped | Restarts the failed or stopped node in the same workdir; when a pull request change request is pending, restarts from Start. |
 | Realign | queued | Moves the job onto the current head of its target branch, or onto another target branch. A running job keeps its base. |
-| Check merge | a delivery not yet merged | Asks the forge whether the PR is merged. Opening the job view does it once. |
+| Check merge | a delivery not yet merged | Asks the forge whether the PR is merged; the interval check applies completion and restarts. Opening the job view does it once. |
 | Archive | final states | Hides the job from default lists. |
 | Delete | final states, no unfinished children | Confirms and lists what is removed: workdir, local branch, artifacts, logs, history. Nothing on the forge is touched. |
 
@@ -216,7 +216,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 *   **Results:** one row per way the node ends: name (normalised while typing to lowercase and underscores), what it hands on, and a remove button. Add result sits in the box footer. Use Success and Failure for ordinary results and a named result for a distinct path. A Command row with an output says where to read it: last line, JSON field, or a file. A decision or report review row has an Allow a note switch; a Code review always accepts a note and hands on the code review for each result, and offers Skip without risky snippets, which skips the review when the latest code review has no risky snippets. The info icon explains nodes, results and Reads from to a new user, with Review Spec as example.
 *   A Command has one Script editor and accepts a one-line script such as `npx --no-install eslint .`. Prompts and scripts save in the shared catalog; the engine generates Diff.
 *   Errors appear under their field in plain words; result problems appear once under the results box. Save is disabled while the draft is invalid. Save writes only changed content in the file's existing format. Saved changes affect new jobs only.
-*   Check CI starts with Repeat on. It checks every reported check of the delivered commit and waits for missing or pending checks. Delivery uses the project's Git hosting account and links to Git hosting settings.
+*   Check CI starts with Repeat on. It checks every reported check of the delivered commit and waits for missing or pending checks. Delivery uses the project's Git hosting account, updates the branch by the project's Rebase or Merge setting and reads CI.
 *   **Test tab:** runs the current content, saved or not, in a shared test folder that keeps changes until Reset. Inputs by artifact type, validated; a Command's required inputs block Run. Run and Stop together; Reset test folder stops the test and restores the sample project without confirmation. A test that cannot restore safely, such as one that replaced or deleted the Git directory, shows the restore reason and says to use Reset. A running test shows a dot on the tab and stays visible when switching nodes. The result shows outcome, failure reason, outputs, file changes with diff and the log. A waiting Human node shows its question and outcome buttons; a waiting Agent shows its question and an answer field. A periodic check returns Pending after one run. Commands with an account hide Run and explain they could act on real remotes. An agent whose model the account does not offer fails naming the account. Agents with tracker access fail instead of running without tracker tools.
 
 ## Nodes and Workflows

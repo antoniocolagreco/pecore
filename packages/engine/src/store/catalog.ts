@@ -25,7 +25,6 @@ type RecipeRow = {
   description: string;
   icon: string | null;
   start: string | null;
-  on_base_changed: string | null;
   has_ends: number;
   has_layout: number;
 };
@@ -227,7 +226,7 @@ export class Catalog {
     const edges: EdgeRow[] = this.db.prepare<[string], EdgeRow>("SELECT * FROM catalog_recipe_edges WHERE recipe = ? ORDER BY position").all(name);
     const connection = (edge: EdgeRow) => ({ from: edge.source, on: edge.outcome });
     return Recipe.parse({
-      name, description: row.description, icon: row.icon ?? undefined, start: row.start ?? undefined, onBaseChanged: row.on_base_changed ?? undefined,
+      name, description: row.description, icon: row.icon ?? undefined, start: row.start ?? undefined,
       ...(row.has_layout ? { layout: Object.fromEntries(layout.map(({ step, x, y }) => [step, { x, y }])) } : {}),
       nodes: this.recipeSteps(name),
       edges: edges.filter(({ result }) => result === null).map((edge) => ({ ...connection(edge), to: edge.target, maxRounds: edge.max_rounds ?? undefined })),
@@ -260,10 +259,10 @@ export class Catalog {
     this.db.transaction(() => {
       this.delete("recipes", name);
       this.db.prepare(`INSERT INTO catalog_recipes
-        (name, description, icon, shipped, start, on_base_changed,
+        (name, description, icon, shipped, start,
           has_ends, has_layout)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
-        name, recipe.description, recipe.icon ?? null, Number(shipped), recipe.start ?? null, recipe.onBaseChanged ?? null,
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+        name, recipe.description, recipe.icon ?? null, Number(shipped), recipe.start ?? null,
         Number(recipe.ends !== undefined), Number(recipe.layout !== undefined),
       );
       this.saveRecipeSteps(recipe);

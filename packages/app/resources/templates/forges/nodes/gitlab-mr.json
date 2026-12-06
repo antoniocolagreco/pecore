@@ -4,7 +4,7 @@
     "gitlab",
     "source control"
   ],
-  "description": "Open a GitLab merge request for the job branch or move it to the job's target branch.",
+  "description": "Open or update a GitLab draft merge request, update its branch, push it and read CI.",
   "kind": "command",
   "account": "project.account",
   "inputs": [
@@ -12,43 +12,49 @@
   ],
   "outcomes": [
     "success",
-    "failure"
+    "needs_rework",
+    "pending"
   ],
   "outputs": {
-    "success": "pull_request"
+    "success": "pull_request",
+    "needs_rework": "feedback"
   },
-  "failOutcomes": [
-    "failure"
-  ],
-  "filesAccess": "none",
-  "script": "set -eu\nrepo=\"$PECORE_PROJECT_REPO_URL\"\ndraft=$(jq -ce '.pull_request')\ntitle=$(printf '%s\\n' \"$draft\" | jq -er '.title')\ndescription=$(printf '%s\\n' \"$draft\" | jq -r '.body')\nrequests=$(glab mr list -R \"$repo\" --source-branch \"$PECORE_JOB_BRANCH\" --output json)\nid=$(printf '%s\\n' \"$requests\" | jq -r '.[0].iid // empty')\nif [ -n \"$id\" ]; then\n  glab mr update \"$id\" --target-branch \"$PECORE_JOB_TARGET\" --title \"$title\" --description \"$description\" -R \"$repo\" >/dev/null\nelse\n  glab mr create --source-branch \"$PECORE_JOB_BRANCH\" --target-branch \"$PECORE_JOB_TARGET\" \\\n    --title \"$title\" --description \"$description\" -R \"$repo\" --yes >/dev/null\nfi\nrequests=$(glab mr list -R \"$repo\" --source-branch \"$PECORE_JOB_BRANCH\" --target-branch \"$PECORE_JOB_TARGET\" --output json)\nurl=$(printf '%s\\n' \"$requests\" | jq -er '.[0].web_url | strings | select(length > 0)')\nprintf '%s\\n' \"$draft\" | jq -c --arg url \"$url\" '. + {url: $url}'",
-  "probe": {
-    "script": "gitlab-mr.sh"
-  },
-  "mergedCheck": {
-    "script": "gitlab-mr.sh"
-  },
-  "mergedCheckRules": {
-    "stdoutJson": "state",
-    "done": [
-      "merged"
-    ],
-    "notDone": []
-  },
+  "failOutcomes": [],
+  "filesAccess": "write",
+  "script": "set -eu\nmkdir -p .pecore\nfeedback() {\n  printf '%s\\n' \"$1\" > .pecore/delivery-feedback.txt\n}\ndraft=$(jq -ce '.pull_request') || { feedback 'Delivery needs a merge request title and body.'; exit 1; }\ntitle=$(printf '%s\\n' \"$draft\" | jq -er '.title')\nbody=$(printf '%s\\n' \"$draft\" | jq -r '.body')\nrepo=\"$PECORE_PROJECT_REPO_URL\"\ntarget=\"$PECORE_JOB_TARGET\"\nbranch=\"$PECORE_JOB_BRANCH\"\n\ngit fetch --no-tags --no-recurse-submodules --no-write-fetch-head origin \"+refs/heads/$target:refs/remotes/origin/$target\" >&2 || {\n  feedback \"Cannot read $target from the repository.\"\n  exit 1\n}\nif ! git merge-base --is-ancestor \"refs/remotes/origin/$target\" HEAD; then\n  if [ \"$PECORE_PROJECT_UPDATE_BRANCHES\" = \"merge\" ]; then\n    if ! git merge --no-edit \"refs/remotes/origin/$target\" >&2; then\n      git merge --abort || :\n      feedback \"The merge request conflicts with $target. Resolve the conflict and deliver the job again.\"\n      exit 1\n    fi\n  else\n    if ! git rebase \"refs/remotes/origin/$target\" >&2; then\n      git rebase --abort || :\n      feedback \"The merge request conflicts with $target. Resolve the conflict and deliver the job again.\"\n      exit 1\n    fi\n  fi\nfi\n\nhead=$(git rev-parse HEAD)\nexpected=$(git ls-remote --refs origin \"refs/heads/$branch\" | sed -n '1s/[[:space:]].*//p')\ngit push --force-with-lease=\"refs/heads/$branch:$expected\" origin \"$head:refs/heads/$branch\" >&2\n\nrequests=$(glab mr list -R \"$repo\" --source-branch \"$branch\" --all --output json)\niid=$(printf '%s\\n' \"$requests\" | jq -r '[.[] | select(.state == \"opened\")][0].iid // empty')\nif [ -n \"$iid\" ]; then\n  glab mr update \"$iid\" -R \"$repo\" --target-branch \"$target\" --title \"$title\" --description \"$body\" >&2\nelse\n  glab mr create -R \"$repo\" --source-branch \"$branch\" --target-branch \"$target\" --title \"$title\" --description \"$body\" --draft --yes >&2\n  requests=$(glab mr list -R \"$repo\" --source-branch \"$branch\" --all --output json)\n  iid=$(printf '%s\\n' \"$requests\" | jq -r '[.[] | select(.state == \"opened\")][0].iid // empty')\nfi\n[ -n \"$iid\" ] || { feedback 'The merge request was not created.'; exit 1; }\nmr=$(glab mr view \"$iid\" -R \"$repo\" --output json)\nurl=$(printf '%s\\n' \"$mr\" | jq -er '.web_url | strings | select(length > 0)')\nprintf '%s\\n' \"$draft\" | jq -c --arg url \"$url\" '. + {url: $url}' > .pecore/delivery-pull-request.json\nstatus=$(printf '%s\\n' \"$mr\" | jq -r '.head_pipeline.status // empty')\ncase \"$status\" in\n  created|waiting_for_resource|preparing|pending|running) exit 75 ;;\n  failed|canceled)\n    {\n      printf 'CI failed for the merge request.\\n'\n      printf '%s\\n' \"$mr\" | jq -r '.head_pipeline | \"Pipeline: \\(.status)\\n\\(.web_url // \"\")\"'\n    } > .pecore/delivery-feedback.txt\n    exit 1\n    ;;\nesac\nif ! glab mr update \"$iid\" -R \"$repo\" --ready >&2; then\n  feedback \"Could not move the merge request to ready.\"\n  exit 1\nfi\nprintf '%s\\n' \"$draft\" | jq -c --arg url \"$url\" '. + {url: $url}' > .pecore/delivery-pull-request.json",
   "outcomeRules": [
     {
       "exitCode": 0,
       "outcome": "success"
     },
     {
+      "exitCode": 75,
+      "outcome": "pending"
+    },
+    {
       "exitCode": "other",
-      "outcome": "failure"
+      "outcome": "needs_rework"
     }
   ],
   "outputRules": {
     "success": {
-      "stdoutJson": ""
+      "file": ".pecore/delivery-pull-request.json"
+    },
+    "needs_rework": {
+      "file": ".pecore/delivery-feedback.txt"
     }
   },
-  "timeoutSec": 120
+  "timeoutSec": 1800,
+  "probe": {
+    "script": "gitlab-mr-probe.sh"
+  },
+  "probeRules": {
+    "stdoutJson": "state",
+    "done": [
+      "delivered"
+    ],
+    "notDone": [
+      "needed"
+    ]
+  }
 }

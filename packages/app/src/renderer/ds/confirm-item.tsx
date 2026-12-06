@@ -25,9 +25,9 @@ function Snapshot({ value }: { value: unknown }) {
 }
 
 const artifactLabel: Record<Artifact["type"], string> = {
-  feedback: "Feedback", log: "Log", diff: "Changes", spec: "Spec", code_review: "Code review", sha: "Commit SHA", pull_request: "Pull request", attachment: "Attachment",
+  feedback: "Feedback", log: "Log", diff: "Changes", spec: "Spec", code_review: "Code review", sha: "Commit SHA", pull_request: "Pull request", pull_request_state: "Pull request state", attachment: "Attachment",
 };
-const reportOrder: Artifact["type"][] = ["spec", "code_review", "feedback", "log", "pull_request", "sha"];
+const reportOrder: Artifact["type"][] = ["spec", "code_review", "feedback", "log", "pull_request", "pull_request_state", "sha"];
 
 type ArtifactRenderer = (artifact: Artifact, review?: Artifact | undefined, onComment?: ((line: ReviewLine) => void) | undefined) => ReactNode;
 

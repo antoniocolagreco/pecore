@@ -3,11 +3,12 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tempDir } from "./tmp";
 
-export type Pr = { number: number; url: string; repo: string; head: string; base: string; title: string; body: string; state: "OPEN" | "MERGED" };
+export type Pr = { number: number; url: string; repo: string; head: string; base: string; title: string; body: string; state: "OPEN" | "MERGED" | "CLOSED"; draft?: boolean; reviewDecision?: "APPROVED" | "CHANGES_REQUESTED" | null; mergeable?: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"; comments?: { id: string; author: string; body: string; createdAt: string }[]; checks?: { name: string; bucket: string; link: string; description?: string }[] };
 export type ForgeState = {
   offline: boolean;
   tokenValid: boolean;
   hang: string | null;
+  hangBefore: string | null;
   repos: string[];
   prs: Pr[];
   comments: { issue: string; body: string }[];
@@ -49,13 +50,18 @@ if (cmd === "auth login") {
 if (s.offline) fail("error connecting to api.github.com");
 const repo = flag("--repo") ?? flag("-R");
 if (cmd === "pr list") {
-  const pr = s.prs.find((p) => p.repo === repo && p.head === flag("--head") && (flag("--base") === undefined || p.base === flag("--base")) && p.state === "OPEN");
-  done(flag("--jq") ? pr?.url : JSON.stringify(pr ? [pr] : []));
+  const prs = s.prs.filter((p) => p.repo === repo && (flag("--head") === undefined || p.head === flag("--head")) && (flag("--base") === undefined || p.base === flag("--base")) && (flag("--state") === "all" || p.state === "OPEN"));
+  if (flag("--jq")) {
+    const first = prs.find((p) => p.state === "OPEN") ?? prs[0];
+    done(first?.url);
+  } else {
+    done(JSON.stringify(prs));
+  }
 }
 if (cmd === "pr create") {
   const n = s.prs.length + 1;
   const url = "https://github.com/" + repo + "/pull/" + n;
-  s.prs.push({ number: n, url, repo, head: flag("--head"), base: flag("--base"), title: flag("--title"), body: readBody(), state: "OPEN" });
+  s.prs.push({ number: n, url, repo, head: flag("--head"), base: flag("--base"), title: flag("--title"), body: readBody(), state: "OPEN", draft: args.includes("--draft") });
   write(s);
   done(url);
 }
@@ -68,11 +74,27 @@ if (cmd === "pr edit") {
   write(s);
   done();
 }
+if (cmd === "pr ready") {
+  const pr = s.prs.find((p) => p.url === positional[0] || String(p.number) === positional[0]);
+  if (!pr) fail("no pull request " + positional[0]);
+  pr.draft = false;
+  write(s);
+  done();
+}
 if (cmd === "pr view") {
   const pr = s.prs.find((p) => p.repo === repo?.replace(/^github\.com\//, "") && (p.head === positional[0] || p.url === positional[0] || String(p.number) === positional[0]));
   if (!pr) fail("no pull requests found for branch " + positional[0]);
-  if (flag("--json") === "headRefOid") {
-    done(execFileSync("git", ["--git-dir", path.join(dir, "remotes", pr.repo + ".git"), "rev-parse", "refs/heads/" + pr.head], { encoding: "utf8" }).trim());
+  const fields = flag("--json");
+  const headOid = () => execFileSync("git", ["--git-dir", path.join(dir, "remotes", pr.repo + ".git"), "rev-parse", "refs/heads/" + pr.head], { encoding: "utf8" }).trim();
+  if (fields === "headRefOid") done(headOid());
+  if (fields?.includes("headRefOid")) {
+    done(JSON.stringify({ url: pr.url, title: pr.title, body: pr.body, isDraft: pr.draft === true, headRefOid: headOid() }));
+  }
+  if (fields?.includes("reviewDecision")) {
+    done(JSON.stringify({
+      url: pr.url, state: pr.state, isDraft: pr.draft === true, mergeable: pr.mergeable ?? "MERGEABLE",
+      reviewDecision: pr.reviewDecision ?? null, baseRefName: pr.base, comments: pr.comments ?? [], reviews: [],
+    }));
   }
   done(pr.state === "MERGED" ? "MERGED" : undefined);
 }
@@ -80,7 +102,7 @@ if (cmd === "pr checks") {
   const pr = s.prs.find((p) => String(p.number) === positional[0] && p.repo === repo?.replace(/^github\.com\//, ""));
   if (!pr) fail("no pull request " + positional[0]);
   const sha = execFileSync("git", ["--git-dir", path.join(dir, "remotes", pr.repo + ".git"), "rev-parse", "refs/heads/" + pr.head], { encoding: "utf8" }).trim();
-  done(JSON.stringify(s.checks?.[sha] ?? []));
+  done(JSON.stringify(s.checks?.[sha] ?? s.checks?.["*"] ?? []));
 }
 if (cmd === "issue view") done(JSON.stringify(s.comments.filter((c) => c.issue === positional[0]).map((c) => ({ body: c.body }))));
 if (cmd === "issue comment") {
@@ -111,10 +133,14 @@ fail("fake gh: unsupported command " + args.join(" "));
 `;
 
 const gitWrapper = (realGit: string) => `#!/bin/sh
+state="$(dirname "$0")/../state.json"
+for a; do
+  if [ "$a" = push ] && grep -q '"hangBefore": "push"' "$state"; then exec sleep 100000; fi
+done
 "${realGit}" "$@"
 rc=$?
 for a; do
-  if [ "$a" = push ] && grep -q '"hang": "git push"' "$(dirname "$0")/../state.json"; then exec sleep 100000; fi
+  if [ "$a" = push ] && grep -q '"hang": "git push"' "$state"; then exec sleep 100000; fi
 done
 exit $rc
 `;
@@ -131,7 +157,7 @@ export class FakeForge {
     await writeFile(join(dir, "bin", "git"), gitWrapper(realGit));
     await chmod(join(dir, "bin", "gh"), 0o755);
     await chmod(join(dir, "bin", "git"), 0o755);
-    await f.write({ offline: false, tokenValid: true, hang: null, repos: [], prs: [], comments: [], calls: [] });
+    await f.write({ offline: false, tokenValid: true, hang: null, hangBefore: null, repos: [], prs: [], comments: [], calls: [] });
     await writeFile(
       join(dir, "home", ".gitconfig"),
       `[user]\n\tname = Test\n\temail = test@example.com\n[url "${join(dir, "remotes")}/"]\n\tinsteadOf = https://github.com/\n`,
