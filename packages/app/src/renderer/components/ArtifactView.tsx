@@ -7,6 +7,7 @@ import { ArtifactChanged, ArtifactLoading, ArtifactStack, ArtifactView } from ".
 import type { ReviewLine } from "../ds/artifacts";
 import { ErrorText } from "../ds/feedback";
 import { useArtifactViewState } from "./useArtifactViewState";
+import { useDelayedLoading } from "./useDelayedLoading";
 
 export { diffFiles } from "../ds/diff";
 export type { ReviewLine } from "../ds/artifacts";
@@ -43,6 +44,10 @@ export function latestCodeReview(artifacts: Artifact[], filesHash: string | null
 }
 
 export function ArtifactLoader({ artifact, review, onComment, scope = "" }: { artifact: Artifact; review?: Artifact | undefined; onComment?: ((line: ReviewLine) => void) | undefined; scope?: string }) {
+  return <ArtifactLoaderContent key={artifactKey(artifact)} artifact={artifact} review={review} onComment={onComment} scope={scope} />;
+}
+
+function ArtifactLoaderContent({ artifact, review, onComment, scope = "" }: { artifact: Artifact; review?: Artifact | undefined; onComment?: ((line: ReviewLine) => void) | undefined; scope?: string }) {
   const connected: boolean = useConnected();
   const key: string = artifactKey(artifact);
   const view: string = `${scope}:${key}`;
@@ -59,16 +64,20 @@ export function ArtifactLoader({ artifact, review, onComment, scope = "" }: { ar
     const parsed = CodeReviewArtifact.safeParse(json(result.content));
     return parsed.success ? parsed.data.riskSnippets : undefined;
   }, [artifact.type, review && artifactKey(review), review?.sha256]);
-  const changed = file.data && file.data.sha256 !== artifact.sha256;
+  const current = file.data && artifactKey(file.data.artifact) === key ? file.data : undefined;
+  const changed = current && current.sha256 !== artifact.sha256;
+  const showLoading = useDelayedLoading(file.loading && !current);
+  const error = file.loading ? null : file.error;
+  const riskError = risk.loading ? null : risk.error;
   return (
     <ArtifactStack>
-      <ErrorText error={file.error ?? risk.error} />
+      <ErrorText error={error ?? riskError} />
       {changed ? <ArtifactChanged /> : null}
-      {file.data && artifactKey(file.data.artifact) === key
+      {current
         ? <ArtifactView key={artifact.sha256} view={view}
-            artifact={artifact} content={file.data.content} risk={risk.data} linked={connected} onComment={onComment}
+            artifact={artifact} content={current.content} risk={risk.data} linked={connected} onComment={onComment}
             state={state} />
-        : file.loading && <ArtifactLoading />}
+        : showLoading && file.loading && <ArtifactLoading />}
     </ArtifactStack>
   );
 }

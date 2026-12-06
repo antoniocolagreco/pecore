@@ -103,6 +103,7 @@ Keep friction low: defaults everywhere, and only what the user needs to understa
 *   Every account picker labels options `Provider · Technology · Account · Site`, leaving out unknown parts.
 *   There is no Models section: provider, model and effort are chosen on the Agents page. Model lists are read at startup and cached, with a refresh button.
 *   Appearance offers a mode (System, Light, Dark) and a bundled theme, each with light and dark versions. Text has at least 4.5:1 contrast and is never below 14 px.
+*   A side panel keeps its layout while content loads: sections that are missing or belong to another selection show skeletons, never the previous selection's content, and the current content stays visible during a background refresh of the same selection. A skeleton appears after a short delay, so a fast or cached response shows no flash.
 *   Projects open on their Jobs tab. Project settings edit name, base branch, repository, forge account, folder and Compose file, with no raw editor, default workflow, project limits or budgets. Job usage stays on the job; the Usage page shows only provider-reported quota for installed harnesses and connected accounts, read by the engine in the background every 5 minutes.
 
 ## Critical user journeys

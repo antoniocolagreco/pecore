@@ -5,11 +5,11 @@ import type { QueueItemView, ReviewDraft } from "@pecore/schemas";
 import { Button } from "./button";
 import { CodeSnapshot } from "./code-snapshot";
 import { CodeBlock, Details, Item, ItemList } from "./data";
-import { EmptyState, ErrorText, Notice } from "./feedback";
+import { EmptyState, ErrorText, Notice, Skeleton } from "./feedback";
 import { FieldGroup, TextArea } from "./field";
 import { Inline, Stack } from "./layout";
 import { Dialog } from "./overlay";
-import { Text } from "./text";
+import { Text, VisuallyHidden } from "./text";
 
 const positive: ReadonlySet<string> = new Set(["approved", "approve", "confirm", "accept", "yes", "continue", "retry", "allow", "start", "post"]);
 
@@ -107,6 +107,24 @@ function Subject({ item, connected, onComment, renderArtifact }: { item: QueueIt
     default:
       return <Snapshot value={item.subject} />;
   }
+}
+
+export function ConfirmItemLoading() {
+  return (
+    <Stack>
+      <VisuallyHidden role="status">Loading item…</VisuallyHidden>
+      <div aria-hidden="true">
+        <Stack gap="field">
+          <Skeleton width="38%" height={18} />
+          <Stack gap="item">
+            <Skeleton width="100%" height={12} />
+            <Skeleton width="92%" height={12} />
+            <Skeleton width="74%" height={12} />
+          </Stack>
+        </Stack>
+      </div>
+    </Stack>
+  );
 }
 
 export function ConfirmItemDetail({ item, replacement, connected, locked, submitted, title, line, comments, inline, note, acceptsNote, busy, error, onComment, onCloseComment, onInlineChange, onAddComment, onRemoveComment, onNoteChange, onAnswer, renderArtifact, noteDescription }: {
