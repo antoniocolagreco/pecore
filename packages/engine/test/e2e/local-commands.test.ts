@@ -418,6 +418,23 @@ const recipes: Record<string, object> = {
       { from: "commit-two", on: "failure", result: "failed" },
     ],
   },
+  "human-then-agent-review": {
+    name: "human-then-agent-review",
+    description: "a human approval followed by an agent review on the same tree still advances the commit",
+    start: "write",
+    nodes: { write: { use: "touch-file" }, human: { use: "human-code-review" }, review: { use: "emit-updated-review" }, commit: { use: "git-commit" } },
+    edges: [
+      { from: "write", on: "done", to: "human" },
+      { from: "human", on: "approved", to: "review" },
+      { from: "human", on: "changes_requested", to: "write" },
+      { from: "review", on: "success", to: "commit" },
+    ],
+    ends: [
+      { from: "human", on: "rejected", result: "not_delivered" },
+      { from: "commit", on: "success", result: "succeeded" },
+      { from: "commit", on: "failure", result: "failed" },
+    ],
+  },
 };
 
 async function templates(): Promise<string> {
@@ -682,6 +699,24 @@ describe("phase 2 gate: command-only recipe on a local-only project", () => {
     const value = JSON.parse(project.ctx.db.requireArtifact(final).toString("utf8")) as { baseSha: string; reviews: { author: { type: string }; verdict: string }[] };
     expect(value.baseSha).toBe(commits[0]);
     expect(value.reviews.at(-1)).toMatchObject({ author: { type: "agent" } });
+    await engine.shutdown();
+  }, 30000);
+
+  it("advances baseSha when an agent reviews the same tree after human approval", async () => {
+    const { engine, project } = await setup("human-then-agent-review");
+    const id = await engine.createJob("demo", { title: "Human then agent", request: "x" });
+    const item = await until(() => project.ctx.db.db.prepare(
+      "SELECT id, subject_hash FROM human_queue WHERE job_id = ? AND kind = 'human-node' AND state = 'open'",
+    ).get(id) as { id: string; subject_hash: string } | undefined, 20000);
+    await project.executor.answer(item.id, "approved", null, item.subject_hash);
+    await until(() => project.executor.job(id).state === "succeeded", 20000);
+    const commit = project.ctx.db.requireArtifact(project.executor.artifacts(id).find(({ type }) => type === "sha")!).toString("utf8");
+    const canonical = project.executor.artifacts(id).findLast(({ type, run }) => type === "code_review" && run === "commit-0")!;
+    const value = JSON.parse(project.ctx.db.requireArtifact(canonical).toString("utf8")) as { baseSha: string; riskSnippets: unknown[]; reviews: { author: { type: string }; headSha: string; verdict: string }[] };
+    expect(value).toMatchObject({ baseSha: commit, riskSnippets: [] });
+    expect(value.reviews.at(-1)?.author.type).toBe("agent");
+    const human = value.reviews.find(({ author }) => author.type === "human")!;
+    expect(human).toMatchObject({ verdict: "approved", headSha: commit });
     await engine.shutdown();
   }, 30000);
 

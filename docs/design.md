@@ -355,7 +355,7 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
     *   The builder marks an open change request `addressed` after a successful write; the reviewer marks it `resolved` or opens it again, finding it by description because lines move.
     *   Code is safe or risky: there is no severity.
     *   The Code Review node reviews the whole job diff against the spec and the ticket and writes `riskSnippets` for the diff from `baseSha` to the current commit. The human review shows that diff, risky snippets first.
-    *   A human approval does not move `baseSha`. When a commit is created from exactly the tree a human approved, the engine writes the canonical review version for that tree: `baseSha` moves to that commit, the approving review's `headSha` becomes that commit, and `riskSnippets` become empty. Later reviews of the same tree use that version. A skipped review never moves `baseSha`.
+    *   A human approval does not move `baseSha`. When a commit is created from exactly the tree a human approved, the engine writes the canonical review version for that tree: `baseSha` moves to that commit, the approving review's `headSha` becomes that commit, and `riskSnippets` become empty. Later reviews of the same tree use that version; a later agent review on the same tree does not block the approved commit. A skipped review never moves `baseSha`.
 
 #### 3.4 Accounts, profiles and tiers
 

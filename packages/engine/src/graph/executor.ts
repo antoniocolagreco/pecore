@@ -355,7 +355,8 @@ export class JobExecutor {
     const latest = this.latestCodeReview(jobId);
     if (!latest || latest.artifact.filesHash !== filesHash) return null;
     const approval = this.humanApprovalForTree(jobId, filesHash);
-    if (!approval || latest.value.reviews.at(-1)?.id !== approval.review.id) return null;
+    const latestHuman = latest.value.reviews.findLast(({ author }) => author.type === "human");
+    if (!approval || latestHuman?.id !== approval.review.id) return null;
     return advanceBaseSha(latest.value, sha, approval.review.id);
   }
 
