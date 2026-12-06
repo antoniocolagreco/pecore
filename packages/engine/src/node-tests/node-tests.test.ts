@@ -224,7 +224,7 @@ const human = Node.parse({
 
 const review = Node.parse({
   name: "review", description: "Review the change", kind: "human", interface: "code-review",
-  outcomes: ["approved", "changes_requested", "rejected"], outputs: { changes_requested: "code_review" },
+  outcomes: ["approved", "changes_requested", "rejected"], outputs: { approved: "code_review", changes_requested: "code_review", rejected: "code_review" },
   params: { type: "object", properties: { question: { type: "string", default: "Not the review text" } } },
 });
 
@@ -583,7 +583,7 @@ describe("node tests", { timeout: 15_000 }, () => {
       });
       expect(waiting.question).toEqual({
         kind: "human", text: "Review the change", choices: ["approved", "changes_requested", "rejected"],
-        notes: ["changes_requested"], inputs: [{ type: "diff", content: diff }],
+        notes: ["approved", "changes_requested", "rejected"], inputs: [{ type: "diff", content: diff }],
       });
       await call("answerNodeTest", { params: { id: first.id }, body: { choice: "changes_requested", note: "Fix the typo." } });
       const firstDone = await finished(call, first.id);

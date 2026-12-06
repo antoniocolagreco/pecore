@@ -35,7 +35,7 @@ const writeCode = {
   timeoutSec: 3600,
 };
 
-const review = { name: "review", description: "Review the job", kind: "human", interface: "code-review", outcomes: ["approved", "changes_requested", "rejected"], outputs: { changes_requested: "feedback" } };
+const review = { name: "review", description: "Review the job", kind: "human", interface: "code-review", outcomes: ["approved", "changes_requested", "rejected"], outputs: { approved: "code_review", changes_requested: "code_review", rejected: "code_review" } };
 
 const poll = {
   name: "poll", description: "Poll a condition", kind: "command", script: "true",
@@ -184,11 +184,18 @@ describe("human node", () => {
   it("gives review interfaces result names", () => {
     expect(issues(review)).toEqual([]);
     expect(issues({ ...review, interface: "report-review", outcomes: ["approved", "changes_requested", "rejected"], outputs: { changes_requested: "feedback" } })).toEqual([]);
-    expect(issues({ ...review, outcomes: ["approve", "reject"], outputs: {} })).toEqual(["outcomes: Code review needs approved, changes_requested, rejected"]);
+    expect(issues({ ...review, outcomes: ["approve", "reject"], outputs: {} })).toContain("outcomes: Code review needs approved, changes_requested, rejected");
   });
 
   it("lets a person write feedback or a code review", () => {
-    expect(issues({ ...review, outputs: { changes_requested: "spec" } })).toEqual(["outputs.changes_requested: Choose feedback or a code review for human input."]);
+    expect(issues({ ...review, outputs: { approved: "spec", changes_requested: "code_review", rejected: "code_review" } })).toContain("outputs.approved: Choose feedback or a code review for human input.");
+  });
+
+  it("requires a code review to hand on the code review for every result", () => {
+    expect(issues({ ...review, outputs: { changes_requested: "code_review" } })).toEqual(expect.arrayContaining([
+      "outputs.approved: A code review hands on the code review for every result.",
+      "outputs.rejected: A code review hands on the code review for every result.",
+    ]));
   });
 
   it("skips a human code review only when allowed and when it is the review interface", () => {

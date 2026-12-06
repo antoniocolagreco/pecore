@@ -84,6 +84,7 @@ function Subject({ item, connected, onComment, renderArtifact }: { item: QueueIt
           {iface !== "decision" && typeof subject.filesHash === "string" && <div>Files hash: <code>{subject.filesHash}</code></div>}
           {connected && item.jobId ? <Link to={`/jobs/${item.jobId}`}>Open the job</Link> : null}
           {typeof record(subject.job).request === "string" && <section><strong>{String(record(subject.job).title)}</strong><p>{String(record(subject.job).request)}</p></section>}
+          {subject.staleReview === true && <Notice tone="warning">The latest code review is out of date for these changes. Review the diff; run Code Review again to restore the comments and risky snippets.</Notice>}
           {View && artifacts.success ? <View artifacts={artifacts.data} onComment={onComment} renderArtifact={renderArtifact} /> : <Snapshot value={item.subject} />}
         </>
       );

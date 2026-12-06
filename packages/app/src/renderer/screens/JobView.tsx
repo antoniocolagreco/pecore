@@ -63,7 +63,7 @@ function Result({ detail, definitions }: { detail: JobDetail; definitions: Retur
   const { job, artifacts, nodeRuns } = detail;
   const diff: Artifact | undefined = artifacts.findLast((artifact) => artifact.type === "diff");
   const review: Artifact | undefined = latestCodeReview(artifacts);
-  const reviewForDiff: Artifact | undefined = latestCodeReview(artifacts, diff?.filesHash ?? null) ?? review;
+  const reviewForDiff: Artifact | undefined = latestCodeReview(artifacts, diff?.filesHash ?? null);
   const files = useData(async () => diff ? diffFiles((await readArtifact(diff)).content) : null, [diff && artifactKey(diff), diff?.sha256]);
   const delivered = useDelivery(artifacts);
   const last: NodeRunView | undefined = nodeRuns.at(-1);

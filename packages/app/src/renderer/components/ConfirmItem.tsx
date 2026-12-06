@@ -80,8 +80,8 @@ function ItemDetail({ item, replacement, reload, onDone }: {
     comments={comments}
     inline={inline}
     note={note}
-    noteDescription={`Sent with ${notes.join(", ")}`}
-    acceptsNote={notes.length > 0}
+    noteDescription={iface === "code-review" ? "Optional: the review summary" : `Sent with ${notes.join(", ")}`}
+    acceptsNote={iface === "code-review" || notes.length > 0}
     busy={answer.busy}
     error={answer.error}
     onComment={inlineReview && !locked && connected && !answer.busy ? setLine : undefined}

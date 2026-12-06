@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { basename, join } from "node:path";
 import { monotonicFactory } from "ulid";
 import type { Usage } from "@pecore/agents";
-import type { AgentSession, AgentNode, Artifact, ArtifactType, CodeReviewArtifact, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, ReviewDraft, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
-import { artifactContentProblem, artifactTypes, accountEnabled, defaultAgentId, hasCommandAccount, isHumanNode, nodeChangesFiles, Recipe } from "@pecore/schemas";
+import type { AgentSession, AgentNode, Artifact, ArtifactType, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, Review, ReviewDraft, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
+import { artifactContentProblem, artifactTypes, CodeReviewArtifact, accountEnabled, defaultAgentId, hasCommandAccount, isHumanNode, nodeChangesFiles, Recipe } from "@pecore/schemas";
 import type { AgentServices } from "../accounts/agents";
 import { knowledgeClosure } from "../definitions/knowledge";
 import type { Definitions } from "../definitions/load";
@@ -21,7 +21,7 @@ import { outcomeOutputs, runCommandNode, runMergedCheck } from "../runners/comma
 import type { CommandInput, CommandRun } from "../runners/command";
 import { identityOk, ToolAuthError } from "../runners/forge-env";
 import { humanArtifacts, humanItem, humanResult, subjectHash } from "../runners/human";
-import { addReview, approvedCommit, emptyCodeReview, humanReview, markChangeRequestsAddressed, openChangeRequests, parseCodeReview, shouldSkipReview } from "../runners/review";
+import { addReview, advanceBaseSha, composeCodeReview, emptyCodeReview, humanReview, markChangeRequestsAddressed, openChangeRequests, parseCodeReview, shouldSkipReview } from "../runners/review";
 import { paramsWithDefaults } from "../runners/placeholders";
 import { killJobProcesses, signalGroup, stopGroup } from "../runners/process";
 import { enoughDisk } from "../scheduler/disk";
@@ -286,13 +286,29 @@ export class JobExecutor {
     return value ? { ...found, value } : undefined;
   }
 
-  private async reviewDiff(jobId: string, run: string, baseSha: string, tree: string): Promise<Artifact> {
+  private reviewProducerArtifact(jobId: string, artifact: Artifact): boolean {
+    const run = this.runs(jobId).find((candidate) => runDirName(candidate.id) === artifact.run);
+    if (!run) return false;
+    const recipe = this.recipe(this.job(jobId));
+    if (!Object.hasOwn(recipe.nodes, run.node)) return false;
+    const node = this.nodeFor(recipe, run.node, jobNodes(jobDefinitions(this.ctx.db, jobId), this.ctx.defs.nodes));
+    return (isHumanNode(node) && node.interface === "code-review") || ("outputs" in node && Object.values(node.outputs).includes("code_review"));
+  }
+
+  private latestReviewForTree(jobId: string, filesHash: string): (JobArtifact & { value: CodeReviewArtifact }) | undefined {
+    const found: JobArtifact | undefined = jobArtifacts(this.ctx.db.events(jobId))
+      .findLast(({ artifact }) => artifact.type === "code_review" && artifact.filesHash === filesHash && this.reviewProducerArtifact(jobId, artifact));
+    if (!found) return undefined;
+    const value: CodeReviewArtifact | null = parseCodeReview(this.ctx.db.requireArtifact(found.artifact));
+    return value ? { ...found, value } : undefined;
+  }
+
+  private async reviewDiff(jobId: string, run: string, baseSha: string, tree: string): Promise<{ artifact: Artifact | null; error: string | null }> {
     const wd: string = workdirOf(this.ctx.dir, jobId);
     try {
-      const patch: string = await gitWork(wd, ["diff", baseSha, tree]);
-      return this.saveArtifact(jobId, run, "diff", patch, tree, "review");
+      return { artifact: this.saveArtifact(jobId, run, "diff", await gitWork(wd, ["diff", baseSha, tree]), tree, "review"), error: null };
     } catch {
-      return this.latestDiff(jobId) ?? this.saveArtifact(jobId, run, "diff", "", tree, "review");
+      return { artifact: null, error: `The last approved commit ${baseSha} is unavailable, so the review cannot show a safe diff.` };
     }
   }
 
@@ -311,10 +327,32 @@ export class JobExecutor {
     return latest ? markChangeRequestsAddressed(latest.value) : null;
   }
 
+  private humanApprovalForTree(jobId: string, filesHash: string): { artifact: Artifact; review: Review } | undefined {
+    const events = this.ctx.db.events(jobId);
+    const recipe = this.recipe(this.job(jobId));
+    const nodes: Map<string, Node> = jobNodes(jobDefinitions(this.ctx.db, jobId), this.ctx.defs.nodes);
+    for (let index = events.length - 1; index >= 0; index--) {
+      const event = events[index]!;
+      if (event.type !== "node_run.completed" || event.payload.filesHashAfter !== filesHash || event.payload.outcome !== "approved") continue;
+      const nodeId: string = nodeOfRun(event.payload.nodeRunId);
+      if (!Object.hasOwn(recipe.nodes, nodeId)) continue;
+      const node = this.nodeFor(recipe, nodeId, nodes);
+      if (!isHumanNode(node) || node.interface !== "code-review") continue;
+      const artifact: Artifact | undefined = event.payload.artifacts.find(({ type }) => type === "code_review");
+      if (!artifact) continue;
+      const value: CodeReviewArtifact | null = parseCodeReview(this.ctx.db.requireArtifact(artifact));
+      const review: Review | undefined = value?.reviews.findLast(({ author, verdict }) => author.type === "human" && verdict === "approved");
+      if (review) return { artifact, review };
+    }
+    return undefined;
+  }
+
   private committedReview(jobId: string, sha: string, filesHash: string): CodeReviewArtifact | null {
     const latest = this.latestCodeReview(jobId);
     if (!latest || latest.artifact.filesHash !== filesHash) return null;
-    return approvedCommit(latest.value, sha);
+    const approval = this.humanApprovalForTree(jobId, filesHash);
+    if (!approval || latest.value.reviews.at(-1)?.id !== approval.review.id) return null;
+    return advanceBaseSha(latest.value, sha, approval.review.id);
   }
 
   private saveArtifact(jobId: string, run: string, type: ArtifactType, content: string, state: string | null, name: string = type): Artifact {
@@ -730,16 +768,23 @@ export class JobExecutor {
       const { question } = paramsWithDefaults(node.params, recipeNode.params);
       const request = storedJobRequest(job);
       const latest = node.interface === "code-review" ? this.latestCodeReview(job.id) : undefined;
-      if (shouldSkipReview(latest?.value ?? null, node.interface === "code-review" && node.skipWhenNoRiskSnippets)) {
+      const current = node.interface === "code-review" ? this.latestReviewForTree(job.id, before) : undefined;
+      if (shouldSkipReview(current?.value ?? null, node.interface === "code-review" && node.skipWhenNoRiskSnippets)) {
         this.complete(job.id, run.id, "approved", before, before, []);
         return true;
       }
-      const diff: Artifact | undefined = node.interface === "code-review"
-        ? await this.reviewDiff(job.id, runDir, latest?.value.baseSha ?? job.base, before)
-        : this.latestDiff(job.id);
+      let diff: Artifact | undefined = this.latestDiff(job.id);
+      if (node.interface === "code-review") {
+        const reviewed = await this.reviewDiff(job.id, runDir, latest?.value.baseSha ?? job.base, before);
+        if (reviewed.error !== null) {
+          this.fail(job, run.id, "HARNESS_ERROR", reviewed.error);
+          return false;
+        }
+        diff = reviewed.artifact ?? undefined;
+      }
       const read: Artifact[] = this.readArtifacts(job.id, recipeNode.reads).map(({ artifact }) => artifact);
-      const show: Artifact[] = humanArtifacts(node, diff, latest ? [...read, latest.artifact] : read);
-      const item = humanItem(run.id, run.node, node, show, before, question, { title: request.title, request: request.request });
+      const show: Artifact[] = humanArtifacts(node, diff, current ? [...read, current.artifact] : read);
+      const item = humanItem(run.id, run.node, node, show, before, question, { title: request.title, request: request.request }, latest !== undefined && current === undefined);
       this.waitForHuman(job, run, item, `${run.node} waits for your ${node.interface === "decision" ? "decision" : "review"}`);
       return false;
     }
@@ -838,6 +883,15 @@ export class JobExecutor {
           const found: JobArtifact | undefined = read.find(({ artifact }) => artifact.type === type);
           return found ? [{ type, content: this.ctx.db.requireArtifact(found.artifact).toString("utf8") }] : [];
         });
+        if (node.kind === "command" && Object.values(node.outputs).includes("code_review")) {
+          const latest = this.latestCodeReview(job.id);
+          if (latest) {
+            const content: string = JSON.stringify(latest.value);
+            const found: number = commandInputs.findIndex(({ type }) => type === "code_review");
+            if (found === -1) commandInputs.push({ type: "code_review", content });
+            else commandInputs[found] = { type: "code_review", content };
+          }
+        }
         const diff: Artifact | undefined = this.latestDiff(job.id);
         const agentInputs: AgentInput[] = node.kind !== "agent" ? [] : [
           ...(diff ? [{ artifact: diff, node: null }] : []),
@@ -983,12 +1037,30 @@ export class JobExecutor {
         const artifacts: Artifact[] = node.kind === "command" && !repository && node.outputs[result.outcome] !== "log" ? [this.saveArtifact(job.id, runDir, "log", result.log, after, "log")] : [];
         let committed: string | null = null;
         for (const o of result.outputs) {
-          const content: string = o.content;
+          let content: string = o.content;
           const invalid: string | null = outputProblem(o.type, content);
           if (invalid) {
             this.saveArtifact(job.id, runDir, "log", `${result.log ?? ""}\nthe ${o.type} output is not valid: ${invalid}\n`, before, "log");
             this.fail(job, run.id, "INVALID_OUTPUT");
             return false;
+          }
+          if (o.type === "code_review") {
+            const output = CodeReviewArtifact.safeParse(JSON.parse(content));
+            const composed = output.success ? composeCodeReview({
+              trusted: this.latestCodeReview(job.id)?.value ?? null,
+              output: output.data,
+              baseSha: job.base,
+              headSha: jobCommit(this.ctx.db, this.ctx.db.events(job.id)) ?? job.base,
+              producer: { id: node.name, name: node.title?.trim() || node.name },
+              createdAt: new Date().toISOString(),
+              newId: () => ulid(),
+            }) : null;
+            if (!composed?.ok) {
+              this.saveArtifact(job.id, runDir, "log", `${result.log ?? ""}\nthe code_review output cannot change review history: ${composed?.errors.join("; ") ?? "invalid artifact"}\n`, before, "log");
+              this.fail(job, run.id, "INVALID_OUTPUT");
+              return false;
+            }
+            content = JSON.stringify(composed.value);
           }
           if (o.type === "sha") {
             const tree: string = (await gitWork(wd, ["rev-parse", `${content}^{tree}`])).trim();

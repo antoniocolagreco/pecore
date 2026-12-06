@@ -1674,12 +1674,19 @@ function NodeFile({
 				to End. Turn on Allow a note where the person may write a note with the
 				answer.
 			</>
+		) : iface === "code-review" ? (
+			<>
+				Reviews use approved, changes_requested and rejected. Connect each result
+				to the next node or End. A code review always accepts a note and comments
+				on individual lines, and hands on the code review for every result. Turn
+				on Skip without risky snippets to skip the review when the code review has
+				no risky snippets.
+			</>
 		) : (
 			<>
 				Reviews use approved, changes_requested and rejected. Connect each
 				result to the next node or End. Turn on Allow a note where the person
-				may write a note; a code review can also send comments on individual
-				lines.
+				may write a note.
 			</>
 		)
 	) : (
@@ -2279,7 +2286,7 @@ function NodeFile({
 																					label={`${nameLabel} ${outcome}`}
 																					action={
 																						<Inline>
-																							{human && (
+																							{human && iface !== "code-review" && (
 																								<Switch
 																									label="Allow a note"
 																									checked={!!type}

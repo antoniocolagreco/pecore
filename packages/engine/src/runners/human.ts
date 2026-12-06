@@ -9,6 +9,7 @@ export type HumanSubject = {
   filesHash: string | null;
   show: Artifact[];
   notes: string[];
+  staleReview?: true;
   job?: { title: string; request: string };
 };
 
@@ -19,11 +20,11 @@ export function subjectHash(subject: unknown): string {
 export function humanArtifacts(node: HumanNode, diff: Artifact | undefined, read: Artifact[]): Artifact[] {
   if (node.interface !== "code-review") return read.filter(({ type }) => type !== "diff");
   if (!diff) return [];
-  const review: Artifact | undefined = read.findLast(({ type }) => type === "code_review");
+  const review: Artifact | undefined = read.findLast(({ type, filesHash }) => type === "code_review" && filesHash !== null && filesHash === diff.filesHash);
   return review ? [diff, review] : [diff];
 }
 
-export function humanItem(nodeRunId: string, recipeNodeId: string, node: HumanNode, show: Artifact[], filesHash: string | null, question?: unknown, job?: HumanSubject["job"]) {
+export function humanItem(nodeRunId: string, recipeNodeId: string, node: HumanNode, show: Artifact[], filesHash: string | null, question?: unknown, job?: HumanSubject["job"], staleReview = false) {
   const subject: HumanSubject = {
     nodeRunId,
     node: recipeNodeId,
@@ -32,6 +33,7 @@ export function humanItem(nodeRunId: string, recipeNodeId: string, node: HumanNo
     filesHash,
     show,
     job,
+    ...(staleReview ? { staleReview: true as const } : {}),
     notes: node.outcomes.filter((outcome) => ["feedback", "code_review"].includes(node.outputs[outcome] ?? "")),
   };
   return { kind: "human-node" as const, subject, subjectHash: subjectHash(subject), choices: [...node.outcomes] };

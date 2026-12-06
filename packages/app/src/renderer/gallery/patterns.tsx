@@ -70,7 +70,7 @@ export function Layouts() {
             </FieldGroup>
             <FieldGroup label="Results">
               <RowList>
-                <FieldGroup label="Success" action={<Badge>Code analysis, Diff</Badge>}>
+                <FieldGroup label="Success" action={<Badge>Code review, Diff</Badge>}>
                   <Inline justify="between">
                     <Text tone="muted" size="sm">To Human</Text>
                     <IconButton label="Remove connection from Success" icon={<TrashIcon />} />

@@ -40,3 +40,23 @@ it("renders a decision with its outcomes and snapshot hash", () => {
   expect(screen.getByText("Reject")).toBeTruthy();
   expect(screen.getByText(/SHA-256/)).toBeTruthy();
 });
+
+it("warns when the shown code review is out of date", () => {
+  const stale: QueueItemView = {
+    ...item,
+    subject: {
+      interface: "code-review",
+      node: "human",
+      description: "Review the change",
+      notes: ["approved", "changes_requested", "rejected"],
+      show: [],
+      filesHash: "tree",
+      staleReview: true,
+    },
+  };
+  render(<MemoryRouter><ConfirmItemDetail item={stale} replacement={undefined} connected locked={false} submitted={null} title="Code review"
+    line={null} comments={[]} inline="" note="" noteDescription="" acceptsNote busy={false} error={null}
+    onComment={undefined} onCloseComment={() => undefined} onInlineChange={() => undefined} onAddComment={() => undefined}
+    onRemoveComment={() => undefined} onNoteChange={() => undefined} onAnswer={() => undefined} renderArtifact={() => null} /></MemoryRouter>);
+  expect(screen.getByText(/latest code review is out of date/)).toBeTruthy();
+});

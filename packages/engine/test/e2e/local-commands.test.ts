@@ -66,14 +66,15 @@ const nodes: Record<string, object> = {
   },
   "emit-current-review": {
     name: "emit-current-review",
-    description: "writes a code review from the latest commit",
+    description: "writes a code review from the latest commit and requires the latest review on stdin",
     kind: "command",
-    script: "printf '{\"baseSha\":\"%s\",\"reviews\":[],\"riskSnippets\":[]}' \"$PECORE_JOB_COMMIT\"",
-    outcomes: ["success"],
+    script: `node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);if(!j.code_review||j.code_review.reviews.length===0)process.exit(3);process.stdout.write(JSON.stringify({baseSha:process.env.PECORE_JOB_COMMIT,reviews:[],riskSnippets:[{location:{path:"world.txt",side:"head",startLine:1,endLine:1},description:"New output",riskAnalysis:"Adds a new file a person must read."}]}))})'`,
+    outcomes: ["success", "failure"],
+    failOutcomes: ["failure"],
     outputs: { success: "code_review" },
     outputRules: { success: { stdoutJson: "" } },
     filesAccess: "read",
-    outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
     timeoutSec: 30,
   },
   "touch-other": {
@@ -83,6 +84,40 @@ const nodes: Record<string, object> = {
     script: "echo world > world.txt",
     outcomes: ["done"],
     filesAccess: "write",
+    outcomeRules: [{ exitCode: 0, outcome: "done" }],
+    timeoutSec: 30,
+  },
+  "emit-open-review": {
+    name: "emit-open-review",
+    description: "writes an agent review with two open change requests",
+    kind: "command",
+    script: `printf '%s' '{"baseSha":"0000000000000000000000000000000000000000","reviews":[{"id":"agent-1","author":{"id":"code-review","name":"Code Review","type":"agent"},"headSha":"0000000000000000000000000000000000000000","verdict":"changes_requested","summary":"Two fixes.","comments":[],"changeRequests":[{"id":"change-1","location":{"path":"hello.txt","side":"head","startLine":1,"endLine":1},"description":"Rename hello","reason":"Use the requested name.","status":"open"},{"id":"change-2","location":{"path":"main.txt","side":"head","startLine":1,"endLine":1},"description":"Keep main","reason":"Keep the entry point.","status":"open"}],"createdAt":"2026-01-01T00:00:00.000Z"}],"riskSnippets":[]}'`,
+    outcomes: ["success"],
+    outputs: { success: "code_review" },
+    outputRules: { success: { stdoutJson: "" } },
+    filesAccess: "read",
+    outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    timeoutSec: 30,
+  },
+  "emit-updated-review": {
+    name: "emit-updated-review",
+    description: "marks one change request resolved and reopens the other",
+    kind: "command",
+    script: `printf '%s' '{"baseSha":"0000000000000000000000000000000000000000","reviews":[{"id":"agent-2","author":{"id":"code-review","name":"Code Review","type":"agent"},"headSha":"0000000000000000000000000000000000000000","verdict":"changes_requested","summary":"One still open.","comments":[],"changeRequests":[{"id":"update-1","location":{"path":"hello.txt","side":"head","startLine":1,"endLine":1},"description":"Rename hello","reason":"Use the requested name.","status":"resolved"},{"id":"update-2","location":{"path":"main.txt","side":"head","startLine":1,"endLine":1},"description":"Keep main","reason":"Keep the entry point.","status":"open"}],"createdAt":"2026-01-01T00:00:00.000Z"}],"riskSnippets":[]}'`,
+    outcomes: ["success"],
+    outputs: { success: "code_review" },
+    outputRules: { success: { stdoutJson: "" } },
+    filesAccess: "read",
+    outcomeRules: [{ exitCode: 0, outcome: "success" }],
+    timeoutSec: 30,
+  },
+  pause: {
+    name: "pause",
+    description: "leaves time to corrupt the latest review",
+    kind: "command",
+    script: "sleep 5",
+    outcomes: ["done"],
+    filesAccess: "read",
     outcomeRules: [{ exitCode: 0, outcome: "done" }],
     timeoutSec: 30,
   },
@@ -157,6 +192,23 @@ const recipes: Record<string, object> = {
       { from: "human", on: "rejected", result: "not_delivered" },
     ],
   },
+  "skip-review-commit": {
+    name: "skip-review-commit",
+    description: "a skipped human review never advances baseSha",
+    start: "write",
+    nodes: { write: { use: "touch-file" }, review: { use: "emit-empty-review" }, human: { use: "human-skip-review" }, commit: { use: "git-commit" } },
+    edges: [
+      { from: "write", on: "done", to: "review" },
+      { from: "review", on: "success", to: "human" },
+      { from: "human", on: "approved", to: "commit" },
+    ],
+    ends: [
+      { from: "human", on: "changes_requested", result: "failed" },
+      { from: "human", on: "rejected", result: "not_delivered" },
+      { from: "commit", on: "success", result: "succeeded" },
+      { from: "commit", on: "failure", result: "failed" },
+    ],
+  },
   "review-scope": {
     name: "review-scope",
     description: "a second human review shows only changes since the first approval",
@@ -183,6 +235,98 @@ const recipes: Record<string, object> = {
       { from: "human-second", on: "approved", result: "succeeded" },
       { from: "human-second", on: "rejected", result: "not_delivered" },
       { from: "commit", on: "failure", result: "failed" },
+      { from: "review", on: "failure", result: "failed" },
+    ],
+  },
+  "review-rounds": {
+    name: "review-rounds",
+    description: "a builder marks change requests addressed and the next reviewer resolves or reopens them",
+    start: "review",
+    nodes: {
+      review: { use: "emit-open-review" },
+      build: { use: "touch-other" },
+      "review-update": { use: "emit-updated-review" },
+    },
+    edges: [
+      { from: "review", on: "success", to: "build" },
+      { from: "build", on: "done", to: "review-update" },
+    ],
+    ends: [
+      { from: "review-update", on: "success", result: "succeeded" },
+    ],
+  },
+  "agent-human-review": {
+    name: "agent-human-review",
+    description: "an agent review and a human review share one code review artifact",
+    start: "write",
+    nodes: { write: { use: "touch-file" }, review: { use: "emit-open-review" }, human: { use: "human-code-review" } },
+    edges: [
+      { from: "write", on: "done", to: "review" },
+      { from: "review", on: "success", to: "human" },
+      { from: "human", on: "changes_requested", to: "write" },
+    ],
+    ends: [
+      { from: "human", on: "approved", result: "succeeded" },
+      { from: "human", on: "rejected", result: "not_delivered" },
+    ],
+  },
+  "stale-review": {
+    name: "stale-review",
+    description: "a stale code review never skips or pairs with the new diff",
+    start: "write",
+    nodes: { write: { use: "touch-file" }, review: { use: "emit-empty-review" }, build: { use: "touch-other" }, human: { use: "human-skip-review" } },
+    edges: [
+      { from: "write", on: "done", to: "review" },
+      { from: "review", on: "success", to: "build" },
+      { from: "build", on: "done", to: "human" },
+    ],
+    ends: [
+      { from: "human", on: "approved", result: "succeeded" },
+      { from: "human", on: "changes_requested", result: "failed" },
+      { from: "human", on: "rejected", result: "not_delivered" },
+    ],
+  },
+  "missing-base-review": {
+    name: "missing-base-review",
+    description: "fails a human review when the last approved commit is unavailable",
+    start: "write",
+    nodes: { write: { use: "touch-file" }, review: { use: "emit-empty-review" }, pause: { use: "pause" }, human: { use: "human-code-review" } },
+    edges: [
+      { from: "write", on: "done", to: "review" },
+      { from: "review", on: "success", to: "pause" },
+      { from: "pause", on: "done", to: "human" },
+    ],
+    ends: [
+      { from: "human", on: "approved", result: "succeeded" },
+      { from: "human", on: "changes_requested", result: "failed" },
+      { from: "human", on: "rejected", result: "not_delivered" },
+    ],
+  },
+  "old-approval-new-review": {
+    name: "old-approval-new-review",
+    description: "an old human approval never marks a newer agent-reviewed commit approved",
+    start: "first",
+    nodes: {
+      first: { use: "touch-file" },
+      "human-first": { use: "human-code-review" },
+      "commit-one": { use: "git-commit" },
+      second: { use: "touch-other" },
+      review: { use: "emit-updated-review" },
+      "commit-two": { use: "git-commit" },
+    },
+    edges: [
+      { from: "first", on: "done", to: "human-first" },
+      { from: "human-first", on: "approved", to: "commit-one" },
+      { from: "human-first", on: "changes_requested", to: "first" },
+      { from: "commit-one", on: "success", to: "second" },
+      { from: "second", on: "done", to: "review" },
+      { from: "review", on: "success", to: "commit-two" },
+    ],
+    ends: [
+      { from: "human-first", on: "rejected", result: "not_delivered" },
+      { from: "commit-one", on: "failure", result: "failed" },
+      { from: "commit-two", on: "success", result: "succeeded" },
+      { from: "commit-two", on: "failure", result: "failed" },
     ],
   },
 };
@@ -242,9 +386,10 @@ describe("phase 2 gate: command-only recipe on a local-only project", () => {
       reviews: [{ author: { type: "human" }, verdict: "approved" }],
     });
     const commit = project.executor.artifacts(id).findLast((artifact) => artifact.type === "sha")!;
-    expect(JSON.parse(project.ctx.db.requireArtifact(reviews.at(-1)!).toString("utf8"))).toMatchObject({
-      baseSha: project.ctx.db.requireArtifact(commit).toString("utf8"),
-    });
+    const commitSha: string = project.ctx.db.requireArtifact(commit).toString("utf8");
+    const latestReview = JSON.parse(project.ctx.db.requireArtifact(reviews.at(-1)!).toString("utf8")) as { baseSha: string; reviews: { author: { type: string }; headSha: string }[] };
+    expect(latestReview.baseSha).toBe(commitSha);
+    expect(latestReview.reviews.at(-1)).toMatchObject({ author: { type: "human" }, headSha: commitSha });
     await engine.shutdown();
   });
 
@@ -262,6 +407,18 @@ describe("phase 2 gate: command-only recipe on a local-only project", () => {
     await engine.shutdown();
   }, 30000);
 
+  it("a skipped human review never advances baseSha", async () => {
+    const { engine, project } = await setup("skip-review-commit");
+    const id = await engine.createJob("demo", { title: "Skip then commit", request: "x" });
+    await until(() => project.executor.job(id).state === "succeeded", 20000);
+    const job = project.ctx.db.db.prepare("SELECT base FROM jobs WHERE id = ?").pluck().get(id) as string;
+    const commit = project.ctx.db.requireArtifact(project.executor.artifacts(id).findLast(({ type }) => type === "sha")!).toString("utf8");
+    const review = project.ctx.db.requireArtifact(project.executor.artifacts(id).findLast(({ type }) => type === "code_review")!).toString("utf8");
+    expect(commit).not.toBe(job);
+    expect(JSON.parse(review)).toMatchObject({ baseSha: job, reviews: [] });
+    await engine.shutdown();
+  }, 30000);
+
   it("shows a second human review only the lines changed since the last approval", async () => {
     const { engine, project } = await setup("review-scope");
     const id = await engine.createJob("demo", { title: "Review twice", request: "x" });
@@ -274,12 +431,106 @@ describe("phase 2 gate: command-only recipe on a local-only project", () => {
     await project.executor.answer(first.id, "approved", null, first.subject_hash);
 
     const second = await until(() => item("human-second"), 20000);
-    const secondDiff = (JSON.parse(second.subject) as { show: Artifact[] }).show.find(({ type }) => type === "diff")!;
+    const secondSubject = JSON.parse(second.subject) as { show: Artifact[] };
+    const secondDiff = secondSubject.show.find(({ type }) => type === "diff")!;
     const patch = project.ctx.db.requireArtifact(secondDiff).toString("utf8");
     expect(patch).toContain("+world");
     expect(patch).not.toContain("hello");
+    const secondReview = secondSubject.show.find(({ type }) => type === "code_review")!;
+    const composed = JSON.parse(project.ctx.db.requireArtifact(secondReview).toString("utf8")) as { reviews: { author: { type: string }; verdict: string }[]; riskSnippets: { location: { path: string } }[] };
+    expect(composed.reviews.map(({ author, verdict }) => ({ type: author.type, verdict }))).toEqual([{ type: "human", verdict: "approved" }]);
+    expect(composed.riskSnippets).toEqual([{ location: { path: "world.txt", side: "head", startLine: 1, endLine: 1 }, description: "New output", riskAnalysis: "Adds a new file a person must read." }]);
     await project.executor.answer(second.id, "approved", null, second.subject_hash);
     await until(() => project.executor.job(id).state === "succeeded", 20000);
+    const finalReview = project.executor.artifacts(id).findLast(({ type }) => type === "code_review")!;
+    const final = JSON.parse(project.ctx.db.requireArtifact(finalReview).toString("utf8")) as { reviews: { author: { type: string }; verdict: string }[] };
+    expect(final.reviews.map(({ author, verdict }) => ({ type: author.type, verdict }))).toEqual([{ type: "human", verdict: "approved" }, { type: "human", verdict: "approved" }]);
+    await engine.shutdown();
+  }, 30000);
+
+  it("marks change requests addressed after the builder and resolves or reopens them in the next review", async () => {
+    const { engine, project } = await setup("review-rounds");
+    const id = await engine.createJob("demo", { title: "Review rounds", request: "x" });
+    await until(() => project.executor.job(id).state === "succeeded", 20000);
+    const reviews = project.executor.artifacts(id).filter(({ type }) => type === "code_review");
+    const statuses = reviews.map((artifact) => {
+      const value = JSON.parse(project.ctx.db.requireArtifact(artifact).toString("utf8")) as { reviews: { id: string; changeRequests: { description: string; status: string }[] }[] };
+      return value.reviews.flatMap(({ changeRequests }) => changeRequests.map(({ description, status }) => `${description}:${status}`));
+    });
+    expect(statuses).toEqual([
+      ["Rename hello:open", "Keep main:open"],
+      ["Rename hello:addressed", "Keep main:addressed"],
+      ["Rename hello:resolved", "Keep main:open"],
+    ]);
+    const final = JSON.parse(project.ctx.db.requireArtifact(reviews.at(-1)!).toString("utf8")) as { reviews: { id: string; author: { type: string }; summary: string; changeRequests: unknown[] }[] };
+    expect(final.reviews).toMatchObject([
+      { author: { type: "agent" }, summary: "Two fixes." },
+      { author: { type: "agent" }, summary: "One still open.", changeRequests: [] },
+    ]);
+    await engine.shutdown();
+  }, 30000);
+
+  it("keeps an agent review and a human review in one code review artifact", async () => {
+    const { engine, project } = await setup("agent-human-review");
+    const id = await engine.createJob("demo", { title: "Agent and human", request: "x" });
+    const item = await until(() => project.ctx.db.db.prepare(
+      "SELECT id, subject_hash FROM human_queue WHERE job_id = ? AND kind = 'human-node' AND state = 'open'",
+    ).get(id) as { id: string; subject_hash: string } | undefined, 20000);
+    const before = project.executor.artifacts(id).findLast(({ type }) => type === "code_review")!;
+    expect(JSON.parse(project.ctx.db.requireArtifact(before).toString("utf8"))).toMatchObject({ reviews: [{ author: { type: "agent" }, verdict: "changes_requested" }] });
+    await project.executor.answer(item.id, "approved", "Approved.", item.subject_hash);
+    await until(() => project.executor.job(id).state === "succeeded", 20000);
+    const final = project.executor.artifacts(id).findLast(({ type }) => type === "code_review")!;
+    const reviews = (JSON.parse(project.ctx.db.requireArtifact(final).toString("utf8")) as { reviews: { author: { type: string }; verdict: string }[] }).reviews;
+    expect(reviews).toHaveLength(2);
+    expect(reviews.map(({ author, verdict }) => ({ type: author.type, verdict }))).toEqual([
+      { type: "agent", verdict: "changes_requested" },
+      { type: "human", verdict: "approved" },
+    ]);
+    await engine.shutdown();
+  }, 30000);
+
+  it("does not skip or show a stale code review", async () => {
+    const { engine, project } = await setup("stale-review");
+    const id = await engine.createJob("demo", { title: "Stale review", request: "x" });
+    const item = await until(() => project.ctx.db.db.prepare(
+      "SELECT id, subject, subject_hash FROM human_queue WHERE job_id = ? AND kind = 'human-node' AND state = 'open'",
+    ).get(id) as { id: string; subject: string; subject_hash: string } | undefined, 20000);
+    const subject = JSON.parse(item.subject) as { staleReview?: boolean; show: Artifact[] };
+    expect(subject.staleReview).toBe(true);
+    expect(subject.show.map(({ type }) => type)).toEqual(["diff"]);
+    await project.executor.answer(item.id, "approved", null, item.subject_hash);
+    await until(() => project.executor.job(id).state === "succeeded", 20000);
+    await engine.shutdown();
+  }, 30000);
+
+  it("fails the human review when the last approved commit is unavailable", async () => {
+    const { engine, project } = await setup("missing-base-review");
+    const id = await engine.createJob("demo", { title: "Missing base", request: "x" });
+    const artifact = await until(() => project.executor.artifacts(id).find(({ type }) => type === "code_review"), 20000);
+    project.ctx.db.db.prepare("UPDATE artifacts SET content = ? WHERE job_id = ? AND run = ? AND name = ? AND type = ?").run(
+      JSON.stringify({ baseSha: "f".repeat(40), reviews: [], riskSnippets: [] }), id, artifact.run, artifact.name, artifact.type,
+    );
+    await until(() => project.executor.job(id).state === "failed", 20000);
+    expect(project.executor.job(id).failure_reason).toBe("HARNESS_ERROR");
+    expect(project.ctx.db.db.prepare("SELECT count(*) FROM human_queue").pluck().get()).toBe(0);
+    await engine.shutdown();
+  }, 30000);
+
+  it("does not advance baseSha for a newer agent-reviewed commit after an old human approval", async () => {
+    const { engine, project } = await setup("old-approval-new-review");
+    const id = await engine.createJob("demo", { title: "Old approval", request: "x" });
+    const item = await until(() => project.ctx.db.db.prepare(
+      "SELECT id, subject_hash FROM human_queue WHERE job_id = ? AND kind = 'human-node' AND state = 'open'",
+    ).get(id) as { id: string; subject_hash: string } | undefined, 20000);
+    await project.executor.answer(item.id, "approved", null, item.subject_hash);
+    await until(() => project.executor.job(id).state === "succeeded", 20000);
+    const commits = project.executor.artifacts(id).filter(({ type }) => type === "sha").map((artifact) => project.ctx.db.requireArtifact(artifact).toString("utf8"));
+    expect(commits).toHaveLength(2);
+    const final = project.executor.artifacts(id).findLast(({ type }) => type === "code_review")!;
+    const value = JSON.parse(project.ctx.db.requireArtifact(final).toString("utf8")) as { baseSha: string; reviews: { author: { type: string }; verdict: string }[] };
+    expect(value.baseSha).toBe(commits[0]);
+    expect(value.reviews.at(-1)).toMatchObject({ author: { type: "agent" } });
     await engine.shutdown();
   }, 30000);
 

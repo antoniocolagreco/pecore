@@ -315,7 +315,7 @@ it("shows a Human review output problem once in the results box error", async ()
   const row = within(results).getByRole("group", { name: "Result approved" });
   const alerts = await screen.findAllByRole("alert");
   expect(alerts).toHaveLength(1);
-  expect(within(alerts[0]!).getByText("Result “approved”, output: Choose feedback or a code review for human input.")).toBeTruthy();
+  expect(within(alerts[0]!).getByText("Result “approved”, output: A code review hands on the code review for every result. Choose feedback or a code review for human input.")).toBeTruthy();
   expect(within(row).queryByText("Choose feedback or a code review for human input.")).toBeNull();
   expect(screen.queryByText(/outputs\.approved:/)).toBeNull();
 });
@@ -359,7 +359,7 @@ it("shows a Choices box with one Allow a note switch per choice", async () => {
   expect(JSON.parse(saved!)).toMatchObject({ outputs: { no: "feedback" } });
 });
 
-it("shows a Results box with a note switch per review outcome", async () => {
+it("shows a Results box with the code review output and the skip switch per review outcome", async () => {
   stubNode(humanReview);
   const user = renderNode("human-review");
   const results = await rowList("Results");
@@ -368,18 +368,20 @@ it("shows a Results box with a note switch per review outcome", async () => {
   expect(within(results).getByRole("group", { name: "Result rejected" })).toBeTruthy();
   expect(within(results).queryAllByRole("textbox")).toHaveLength(0);
   expect(within(results).queryByRole("button", { name: "Add result" })).toBeNull();
+  expect(within(results).queryByRole("switch", { name: "Allow a note" })).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Timeout" })).toBeNull();
   expect(screen.queryByRole("switch", { name: "Repeat while pending" })).toBeNull();
   expect(screen.queryByRole("group", { name: "Required inputs" })).toBeNull();
   expect(screen.queryByRole("group", { name: "Optional inputs" })).toBeNull();
-  const approved = within(results).getByRole("group", { name: "Result approved" });
-  expect(within(approved).getByRole("switch", { name: "Allow a note" }).getAttribute("aria-checked")).toBe("true");
-  await user.click(within(approved).getByRole("switch", { name: "Allow a note" }));
+  await user.click(screen.getByRole("switch", { name: "Skip without risky snippets" }));
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
   await waitFor(() => expect(save.disabled).toBe(false));
   await user.click(save);
   await waitFor(() => expect(saved).toBeDefined());
-  expect(JSON.parse(saved!)).toMatchObject({ outputs: { changes_requested: "code_review", rejected: "code_review" } });
+  expect(JSON.parse(saved!)).toMatchObject({
+    skipWhenNoRiskSnippets: true,
+    outputs: { approved: "code_review", changes_requested: "code_review", rejected: "code_review" },
+  });
 });
 
 it("shows a Results box with feedback for a report review", async () => {
@@ -408,7 +410,7 @@ const unchanged: {
   { kind: "Agent", node: writeCode, content: writeCodeRaw, name: "write-code", scope: "Form", switchName: "Repeat while pending", sidecar: "Build the change" },
   { kind: "Command", node: checkCi, content: checkCiRaw, name: "check-ci", scope: "Form", switchName: "Repeat while pending" },
   { kind: "Human decision", node: humanDecision, content: humanDecisionRaw, name: "human-decision", scope: "Choices", row: "Choice yes", switchName: "Allow a note" },
-  { kind: "Human review", node: humanReview, content: humanReviewRaw, name: "human-review", scope: "Results", row: "Result approved", switchName: "Allow a note" },
+  { kind: "Human review", node: humanReview, content: humanReviewRaw, name: "human-review", scope: "Form", switchName: "Skip without risky snippets" },
   { kind: "Human report review", node: humanReport, content: humanReportRaw, name: "human-report", scope: "Results", row: "Result approved", switchName: "Allow a note" },
 ];
 

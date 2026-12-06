@@ -222,6 +222,11 @@ function checkNode(node: z.infer<typeof NodeShape>): Issue[] {
     if (node.skipWhenNoRiskSnippets && node.interface !== "code-review") {
       issues.push({ path: ["skipWhenNoRiskSnippets"], message: "Only a code review can skip itself." });
     }
+    if (node.interface === "code-review") {
+      for (const outcome of node.outcomes) {
+        if (node.outputs[outcome] !== "code_review") issues.push({ path: ["outputs", outcome], message: "A code review hands on the code review for every result." });
+      }
+    }
     for (const [outcome, type] of Object.entries(node.outputs)) {
       if (type !== "feedback" && !(node.interface === "code-review" && type === "code_review")) issues.push({ path: ["outputs", outcome], message: "Choose feedback or a code review for human input." });
     }
