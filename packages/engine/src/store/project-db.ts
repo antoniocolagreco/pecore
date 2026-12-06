@@ -123,16 +123,20 @@ export class ProjectDb {
       case "job.delivery_merged":
         run("UPDATE jobs SET merged_at = @at, updated_at = @at WHERE id = @id", { id: e.jobId, at });
         return;
-      case "job.pull_request_state": {
-        const p = e.payload;
-        run(
-          `UPDATE jobs SET pull_request_url = @url, pull_request_state = @state, pull_request_mergeable = @mergeable,
-             pull_request_review = @review, pull_request_base = @base, pull_request_comments = @comments,
-             pull_request_checked_at = @checkedAt, updated_at = @at WHERE id = @id`,
-          { id: e.jobId, url: p.url, state: p.state, mergeable: p.mergeable, review: p.review, base: p.base, comments: JSON.stringify(p.comments), checkedAt: p.checkedAt, at },
-        );
+      case "job.pull_request_state":
+        run("UPDATE jobs SET pull_request_url = @url, pull_request_state = @state, updated_at = @at WHERE id = @id", {
+          id: e.jobId, url: e.payload.url, state: e.payload.state, at,
+        });
         return;
-      }
+      case "job.target_changed":
+        run("UPDATE jobs SET target = @target, updated_at = @at WHERE id = @id", { id: e.jobId, target: e.payload.target, at });
+        return;
+      case "job.completion_requested":
+        run("UPDATE jobs SET completion_pending = 1, updated_at = @at WHERE id = @id", { id: e.jobId, at });
+        return;
+      case "job.completion_done":
+        run("UPDATE jobs SET completion_pending = 0, restart_pending = 0, updated_at = @at WHERE id = @id", { id: e.jobId, at });
+        return;
       case "job.restart_requested":
         run("UPDATE jobs SET restart_pending = 1, updated_at = @at WHERE id = @id", { id: e.jobId, at });
         return;

@@ -20,11 +20,7 @@ function definitionError(errors: DefinitionError[]): Error {
   return new Error(errors.map(({ file, path, message }) => `${file}${path ? ` at ${path}` : ""}: ${message}`).join("\n"));
 }
 
-export function loadForgeDefaults(templatesDir: string, forge: string): Promise<ForgeDefaults> {
-  return loadForge(templatesDir, forge);
-}
-
-async function loadForge(templatesDir: string, forge: string): Promise<ForgeDefaults> {
+export async function loadForgeDefaults(templatesDir: string, forge: string): Promise<ForgeDefaults> {
   const file = join(templatesDir, "forges", `${Name.parse(forge)}.json`);
   const { value, error } = await readJson(file);
   if (error) throw definitionError([error]);

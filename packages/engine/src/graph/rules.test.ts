@@ -144,10 +144,12 @@ describe("graph rules (4.2), examples", () => {
 });
 
 describe("job states (4.1)", () => {
-  it("allows resume only from failed or stopped and not archived; base change only from succeeded or not_delivered", () => {
+  it("allows resume only from failed or stopped and not archived; restart only from succeeded or not_delivered", () => {
     expect(canTransition("failed", "running", { archived: false, cause: "resume" })).toBe(true);
     expect(canTransition("failed", "running", { archived: true, cause: "resume" })).toBe(false);
-    expect(canTransition("succeeded", "running", { archived: true, cause: "base_change" })).toBe(true);
+    expect(canTransition("failed", "running", { archived: false, cause: "restart" })).toBe(false);
+    expect(canTransition("stopped", "running", { archived: false, cause: "restart" })).toBe(false);
+    expect(canTransition("succeeded", "running", { archived: true, cause: "restart" })).toBe(true);
     expect(canTransition("succeeded", "running", { archived: false, cause: "resume" })).toBe(false);
     expect(canTransition("queued", "waiting", { archived: false })).toBe(false);
     expect(canTransition("paused", "waiting", { archived: false })).toBe(true);

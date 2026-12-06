@@ -32,9 +32,11 @@ export function latestPullRequest(db: ProjectDb, artifacts: JobArtifact[], node:
 export function latestPullRequestState(events: StoredEvent[]): PullRequestState | null {
   const found = events.findLast((event) => event.type === "job.pull_request_state");
   if (found?.type !== "job.pull_request_state") return null;
-  const { artifact, ...state } = found.payload;
-  void artifact;
-  return state;
+  return {
+    url: found.payload.url, state: found.payload.state, draft: found.payload.draft,
+    mergeable: found.payload.mergeable, review: found.payload.review, base: found.payload.base,
+    comments: found.payload.comments, checkedAt: found.payload.checkedAt,
+  };
 }
 
 export function restartFeedback(events: StoredEvent[]): { reason: "changes_requested" | "conflict"; feedback: string } | null {

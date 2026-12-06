@@ -80,6 +80,10 @@ function runReason(ctx: ProjectContext, r: WaitingRun): WhyReason {
 
 export function whyJob(ctx: ProjectContext, job: JobRow, globalPause: boolean): WhyView {
   const reasons: WhyReason[] = [];
+  if (job.state === "running" || job.state === "waiting" || job.state === "paused") {
+    const restart = ctx.db.events(job.id).findLast((event) => event.type === "job.restarted");
+    if (restart?.type === "job.restarted") reasons.push(reason({ reason: "restart", text: `Restarted from Start: ${restart.payload.reason}` }));
+  }
   if (job.state === "queued") reasons.push(queuedReason(ctx, job, globalPause));
   if (job.state === "paused")
     reasons.push(job.waiting_reason === "quit" ? reason({ reason: "quit", text: "Paused when the app quit: press Play to continue" }) : reason({ reason: "user", text: "Paused by you: press Play to continue" }));

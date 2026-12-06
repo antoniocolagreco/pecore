@@ -83,13 +83,16 @@ if (cmd === "pr ready") {
 if (cmd === "pr view") {
   const pr = s.prs.find((p) => p.repo === repo?.replace(/^github\.com\//, "") && (p.head === positional[0] || p.url === positional[0] || String(p.number) === positional[0]));
   if (!pr) fail("no pull requests found for branch " + positional[0]);
-  if (flag("--json") === "headRefOid") {
-    done(execFileSync("git", ["--git-dir", path.join(dir, "remotes", pr.repo + ".git"), "rev-parse", "refs/heads/" + pr.head], { encoding: "utf8" }).trim());
+  const fields = flag("--json");
+  const headOid = () => execFileSync("git", ["--git-dir", path.join(dir, "remotes", pr.repo + ".git"), "rev-parse", "refs/heads/" + pr.head], { encoding: "utf8" }).trim();
+  if (fields === "headRefOid") done(headOid());
+  if (fields?.includes("headRefOid")) {
+    done(JSON.stringify({ url: pr.url, title: pr.title, body: pr.body, isDraft: pr.draft === true, headRefOid: headOid() }));
   }
-  if (flag("--json")?.includes("reviewDecision")) {
+  if (fields?.includes("reviewDecision")) {
     done(JSON.stringify({
       url: pr.url, state: pr.state, isDraft: pr.draft === true, mergeable: pr.mergeable ?? "MERGEABLE",
-      reviewDecision: pr.reviewDecision ?? null, baseRefName: pr.base, comments: pr.comments ?? [],
+      reviewDecision: pr.reviewDecision ?? null, baseRefName: pr.base, comments: pr.comments ?? [], reviews: [],
     }));
   }
   done(pr.state === "MERGED" ? "MERGED" : undefined);

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-export const NodeOutputType = z.enum(["spec", "code_review", "code_analysis", "sha", "pull_request", "pull_request_state", "feedback", "log"]);
-export const ArtifactType = NodeOutputType.or(z.literal("diff"));
+export const NodeOutputType = z.enum(["spec", "code_review", "code_analysis", "sha", "pull_request", "feedback", "log"]);
+export const ArtifactType = z.union([NodeOutputType, z.literal("pull_request_state"), z.literal("diff")]);
 export type ArtifactType = z.infer<typeof ArtifactType>;
 
 export const Artifact = z.object({

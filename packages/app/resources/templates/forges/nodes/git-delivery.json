@@ -1,13 +1,18 @@
 {
   "name": "git-delivery",
-  "tags": ["source control"],
+  "tags": [
+    "source control"
+  ],
   "description": "Update and push the job branch as the delivery.",
   "kind": "command",
   "account": "project.account",
   "inputs": [
     "pull_request"
   ],
-  "outcomes": ["success", "needs_rework"],
+  "outcomes": [
+    "success",
+    "needs_rework"
+  ],
   "outputs": {
     "success": "pull_request",
     "needs_rework": "feedback"
@@ -16,8 +21,14 @@
   "filesAccess": "write",
   "script": "set -eu\nmkdir -p .pecore\nfeedback() {\n  printf '%s\\n' \"$1\" > .pecore/delivery-feedback.txt\n}\ndraft=$(jq -ce '.pull_request') || { feedback 'Delivery needs a pull request title and body.'; exit 1; }\ntarget=\"$PECORE_JOB_TARGET\"\nbranch=\"$PECORE_JOB_BRANCH\"\ngit fetch --no-tags --no-recurse-submodules --no-write-fetch-head origin \"+refs/heads/$target:refs/remotes/origin/$target\" >&2 || {\n  feedback \"Cannot read $target from the repository.\"\n  exit 1\n}\nif ! git merge-base --is-ancestor \"refs/remotes/origin/$target\" HEAD; then\n  if [ \"$PECORE_PROJECT_UPDATE_BRANCHES\" = \"merge\" ]; then\n    if ! git merge --no-edit \"refs/remotes/origin/$target\" >&2; then\n      git merge --abort || :\n      feedback \"The branch conflicts with $target. Resolve the conflict and deliver the job again.\"\n      exit 1\n    fi\n  else\n    if ! git rebase \"refs/remotes/origin/$target\" >&2; then\n      git rebase --abort || :\n      feedback \"The branch conflicts with $target. Resolve the conflict and deliver the job again.\"\n      exit 1\n    fi\n  fi\nfi\nhead=$(git rev-parse HEAD)\nexpected=$(git ls-remote --refs origin \"refs/heads/$branch\" | sed -n '1s/[[:space:]].*//p')\ngit push --force-with-lease=\"refs/heads/$branch:$expected\" origin \"$head:refs/heads/$branch\" >&2\nprintf '%s\\n' \"$draft\" > .pecore/delivery-pull-request.json",
   "outcomeRules": [
-    { "exitCode": 0, "outcome": "success" },
-    { "exitCode": "other", "outcome": "needs_rework" }
+    {
+      "exitCode": 0,
+      "outcome": "success"
+    },
+    {
+      "exitCode": "other",
+      "outcome": "needs_rework"
+    }
   ],
   "outputRules": {
     "success": {
@@ -27,7 +38,29 @@
       "file": ".pecore/delivery-feedback.txt"
     }
   },
-  "mergedCheck": { "script": "git-delivery-merged.sh" },
-  "mergedCheckRules": { "stdoutJson": "state", "done": ["merged"], "notDone": ["unmerged"] },
-  "timeoutSec": 1800
+  "mergedCheck": {
+    "script": "git-delivery-merged.sh"
+  },
+  "mergedCheckRules": {
+    "stdoutJson": "state",
+    "done": [
+      "merged"
+    ],
+    "notDone": [
+      "unmerged"
+    ]
+  },
+  "timeoutSec": 1800,
+  "probe": {
+    "script": "git-delivery-probe.sh"
+  },
+  "probeRules": {
+    "stdoutJson": "state",
+    "done": [
+      "delivered"
+    ],
+    "notDone": [
+      "needed"
+    ]
+  }
 }

@@ -247,7 +247,7 @@ A node template holds its defaults and its prompt or script. Recipe steps supply
 
 **Placeholders**, substituted in prompts and check arguments and passed to scripts as variables: `{params.<name>}`, `{job.id}`, `{job.title}`, `{job.branch}`, `{job.base}`, `{job.oldBase}`, `{job.target}`, `{job.commit}`, `{ticket.id}`, `{workdir}`, `{project.repoDir}`, `{project.repo.url}`, `{project.repo.owner}`, `{project.repo.name}`, `{project.vars.<name>}`.
 
-**Delivery** is an agent node that handles the pull request as a person would: it writes the title and description, opens the pull request as a draft, updates the branch by the project's rebase or merge setting, pushes, reads CI and moves the pull request to ready when CI has no errors caused by the code. Its results are `success` and `needs_rework`; `needs_rework` connects to another agent node and carries the CI problem as `feedback`. Its forge access comes from `templates/forges/<forge>.json`, chosen by the project account. It replaces Write PR, Open PR, Git Rebase, Resolve Conflicts and Link PR on Ticket.
+**Delivery** is an agent node that handles the pull request as a person would: it writes the title and description, opens the pull request as a draft, updates the branch by the project's rebase or merge setting, pushes, reads CI and moves the pull request to ready when CI has no errors caused by the code. Its results are `success` and `needs_rework`; `needs_rework` connects to another agent node and carries the CI problem as `feedback`. Its forge access comes from `templates/forges/<forge>.json`, chosen by the project account. It replaces Write PR, Open PR, Git Rebase, Resolve Conflicts and Link PR on Ticket. When the user gives tracker access and asks it in the prompt, Delivery can update the ticket: post the pull request link and move the ticket to In review; shipped recipes do not do this by default.
 
 **Git Merge** is a deterministic Command node for recipes that merge into the target branch without a pull request.
 
@@ -336,7 +336,7 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 |---|---|---|
 | `spec` | `feature`, `scenarios[]` with `name`, `given[]`, `when`, `then[]`, optional `examples[]` | Write Spec, Review Spec |
 | `diff` | Git patch | the engine, after a node that can edit files |
-| `code_review` | `baseSha`, `reviews[]`, `riskSnippets[]` (below) | Code Review, Human Code Review, Delivery for pull request reviews |
+| `code_review` | `baseSha`, `reviews[]`, `riskSnippets[]` (below) | Code Review, Human Code Review |
 | `sha` | commit SHA | Git Commit |
 | `pull_request` | `title`, `body`, optional `url` | Delivery |
 | `pull_request_state` | `url`, `state`, `draft`, `mergeable`, `review`, `base`, `comments[]`, `checkedAt` | the engine, after Delivery and every pull request check |
@@ -345,10 +345,10 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 
 *   Each type has one purpose; a Command input connects only to a node producing that type.
 *   Attachments are stored apart; agents get a workdir copy of each with its path in the prompt.
-*   The latest `sha` is the job commit. PR delivery uses `pull_request.url`; branch delivery uses the job branch.
+*   The latest `sha` is the job commit, including the commit Delivery pushed after updating the branch. PR delivery uses `pull_request.url`; branch delivery uses the job branch.
 *   `pull_request_state` is the latest state the engine read from the forge, with its comments. A step that reads the Delivery step receives it; its text and comments are untrusted.
 *   Write Tests names at least one test per BDD scenario; Code Review checks each scenario has a test.
-*   `code_review` holds every review of the job: agent, human and pull request reviews.
+*   `code_review` holds every agent and human review of the job. Pull request review bodies stay in `pull_request_state.comments` for now; mapping them into `code_review` is deferred.
     *   `baseSha` is the last commit a human review approved, or the job's start. `riskSnippets[]` cover the diff from `baseSha` to the current commit, each with `location`, `description` and `riskAnalysis`.
     *   Each review has `id`, `author` (`id`, `name`, `type` human or agent), `headSha` (the commit reviewed), `verdict` (approved, changes_requested, commented), `summary`, `comments[]` (`id`, optional `location`, `body`), `changeRequests[]` (`id`, `location`, `description`, `reason`, optional `suggestedCode`, `status` open, addressed or resolved) and `createdAt`.
     *   A `location` is `path`, `side` (base or head), `startLine` and `endLine`.
@@ -414,6 +414,8 @@ The project definition lives in the project's `pecore.db` (`project_definition` 
 | `running` | `succeeded`, `not_delivered`, `failed` | the recipe ends (4.2) |
 | `queued`, `running`, `waiting`, `paused` | `stopped` | stop |
 | `failed`, `stopped` | `running` | resume, unless archived |
+| `failed`, `stopped`, `not_delivered` | `succeeded` | its pull request is merged or closed (4.11) |
+| `waiting`, `paused` | `succeeded` | its pull request is merged or closed while it waits (4.11) |
 | `succeeded` | `running` | restart from Start (4.11) |
 
 *   Final states: `succeeded`, `not_delivered` (a path such as `spec:rejected`, with the outcome as reason), `failed` (retries exhausted, an unrouted failure outcome, or the user ended a round limit) and `stopped`. Only final jobs can be archived or deleted.
@@ -450,7 +452,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 *   After every node run that can write files (a Command or Agent with Files Access Write), the engine computes the **files hash**: the Git tree hash of tracked and untracked files, built with a temporary index. Ignored files and `.pecore/` are excluded.
 *   Every run records the files hash before and after. A check result is bound to the hash it saw; a check whose before and after differ counts for neither. A human review is bound to the hash of the diff it showed.
 *   The engine recomputes the hash before a commit, because another job runs as the same app user. Before a commit-like Command (Write access and a `sha` output) starts, the current hash must equal the hash the previous completed run left. Otherwise the Command does not run: it ends with its first failure outcome and a log that says the files changed after that step and the checks must run again.
-*   A commit node must produce a tree equal to the hash at the start of its run, else `READ_ONLY_VIOLATION`. Delivery pushes that exact SHA (`{job.commit}`).
+*   A commit node must produce a tree equal to the hash at the start of its run, else `READ_ONLY_VIOLATION`. Delivery records the commit it pushed as the latest `sha` (`{job.commit}`) and the target head it updated onto as the job base for the diff.
 *   Ignored files (`node_modules/`, caches, `.env`) are outside the hash, so local checks can pass because of them; Check CI checks the commit itself.
 *   New files matching `scratchPaths` are deleted before the hash. A Read Command or Agent must leave the hash unchanged, else the engine restores it and fails with `READ_ONLY_VIOLATION`; test output must be ignored or in `scratchPaths`.
 *   Before each run the engine records the branch SHA and HEAD; an interrupted run aborts any Git operation, resets them and restores the files hash, so a new attempt starts clean. `refs/stash` is shared by all worktrees, so nothing uses it.

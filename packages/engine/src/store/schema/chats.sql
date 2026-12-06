@@ -263,7 +263,6 @@ CREATE TABLE catalog_recipes (
   icon TEXT,
   shipped INTEGER NOT NULL CHECK (shipped IN (0, 1)),
   start TEXT,
-  on_base_changed TEXT,
   has_ends INTEGER NOT NULL,
   has_layout INTEGER NOT NULL
 ) STRICT;

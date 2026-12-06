@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PullRequestArtifact } from "@pecore/schemas";
 import type { ArtifactType, FailureReason, ForgeAccount, OutputRule, Recipe } from "@pecore/schemas";
@@ -13,8 +14,8 @@ export function deliveryStepId(recipe: Recipe): string | null {
 
 export type DeliveryOutcome =
   | { kind: "success"; pullRequest: PullRequestArtifact; log: string }
-  | { kind: "needs_rework"; feedback: string; log: string }
-  | { kind: "pending"; log: string }
+  | { kind: "needs_rework"; feedback: string; pullRequest?: PullRequestArtifact; log: string }
+  | { kind: "pending"; pullRequest?: PullRequestArtifact; log: string }
   | { kind: "waiting"; reason: "network" | "auth"; log: string }
   | { kind: "failed"; reason: FailureReason; log: string };
 
@@ -26,19 +27,14 @@ export type DeliveryRun = Pick<CommandRun, "workdir" | "context" | "params" | "i
   extraEnv: Record<string, string>;
 };
 
-export async function deliveryForge(templates: string, account: ForgeAccount): Promise<ForgeDefaults> {
-  return loadForgeDefaults(templates, account.forge);
-}
-
 export async function runDeliveryStep(c: DeliveryRun): Promise<DeliveryOutcome> {
-  const forge: ForgeDefaults = await deliveryForge(c.templates, c.account);
+  const forge: ForgeDefaults = await loadForgeDefaults(c.templates, c.account.forge);
   const dir: string = join(c.templates, "forges", "nodes");
   const { value: node, errors } = await loadNodeFile(join(dir, `${forge.delivery}.json`));
   if (!node || node.kind !== "command" || !node.script) {
     throw new Error(errors.map(({ message }) => message).join("; ") || "Delivery has no forge implementation.");
   }
   const outputs = (outcome: string): [ArtifactType, OutputRule][] => {
-    if (outcome === "success") return [["pull_request", { file: ".pecore/delivery-pull-request.json" }]];
     if (outcome === "needs_rework") return [["feedback", { file: ".pecore/delivery-feedback.txt" }]];
     return [];
   };
@@ -58,20 +54,30 @@ export async function runDeliveryStep(c: DeliveryRun): Promise<DeliveryOutcome> 
     stopping: c.stopping,
     ...(c.effect ? { effect: c.effect } : {}),
   });
+  const pullRequest = async (): Promise<PullRequestArtifact | undefined> => {
+    try {
+      return PullRequestArtifact.parse(JSON.parse(await readFile(join(c.workdir, ".pecore", "delivery-pull-request.json"), "utf8")));
+    } catch {
+      return undefined;
+    }
+  };
   if (result.kind === "completed") {
-    if (result.outcome === "pending") return { kind: "pending", log: result.log };
+    if (result.outcome === "pending") return { kind: "pending", ...(await pullRequest() ? { pullRequest: await pullRequest() } : {}), log: result.log };
     if (result.outcome === "success") {
-      const output = result.outputs.find(({ type }) => type === "pull_request");
-      if (!output) return { kind: "failed", reason: "HARNESS_ERROR", log: result.log + "Delivery produced no pull request.\n" };
-      return { kind: "success", pullRequest: PullRequestArtifact.parse(JSON.parse(output.content)), log: result.log };
+      const request = await pullRequest();
+      if (!request) return { kind: "failed", reason: "HARNESS_ERROR", log: result.log + "Delivery produced no pull request.\n" };
+      return { kind: "success", pullRequest: request, log: result.log };
     }
     if (result.outcome === "needs_rework") {
       const output = result.outputs.find(({ type }) => type === "feedback");
-      return { kind: "needs_rework", feedback: output?.content.trim() || "Delivery needs another round.", log: result.log };
+      return { kind: "needs_rework", feedback: output?.content.trim() || "Delivery needs another round.", ...(await pullRequest() ? { pullRequest: await pullRequest() } : {}), log: result.log };
     }
     return { kind: "failed", reason: "HARNESS_ERROR", log: result.log + `Delivery ended with ${result.outcome}.\n` };
   }
   if (result.kind === "waiting") return { kind: "waiting", reason: result.reason, log: result.log };
+  if (result.reason === "TIMEOUT" || result.reason === "PROCESS_KILLED") {
+    return { kind: "needs_rework", feedback: "Delivery did not finish before its timeout. Run it again.", log: result.log };
+  }
   return { kind: "failed", reason: result.reason, log: result.log };
 }
 

@@ -16,7 +16,7 @@ const controls: Record<JobControlAction, { label: string; effect: string; icon: 
   playJob: { label: "Play", effect: "Continues from the next step.", icon: <PlayIcon /> },
   stopJob: { label: "Stop", effect: "Kills the running step now and ends the job as Stopped. Resume restarts it.", icon: <StopIcon /> },
   resumeJob: { label: "Resume", effect: "Restarts the failed or stopped step from scratch in the same folder.", icon: <RefreshIcon /> },
-  realignJob: { label: "Realign", effect: "Moves the job onto the current head of a target branch and retargets the PR.", icon: <ArrowRightIcon /> },
+  realignJob: { label: "Realign", effect: "Moves a queued job onto the current head of a target branch.", icon: <ArrowRightIcon /> },
   archiveJob: { label: "Archive", effect: "Hides the job from default lists.", icon: <BoxIcon /> },
   deleteJob: { label: "Delete", effect: "Removes the folder, local branch, artifacts, logs and history. The forge is untouched.", icon: <TrashIcon /> },
 };

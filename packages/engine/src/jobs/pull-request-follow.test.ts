@@ -1,9 +1,11 @@
 import { expect, it } from "vitest";
 import { Recipe } from "@pecore/schemas";
 import type { PullRequestState } from "@pecore/schemas";
+import { setTestConfiguration } from "../../test/configuration";
 import { forgeProject, until } from "../../test/forge-project";
 import { Engine } from "../main";
 import { gitApp } from "../workdir/git-as";
+import { jobCommit } from "./stacked";
 
 async function delivered() {
   const fixture = await forgeProject();
@@ -51,6 +53,7 @@ it("a conflict restarts from Start, updates the branch by the project setting an
   try {
     const before: string = f.forge.remoteHead("acme/shop", `factory/${f.id}`)!;
     f.forge.advance("acme/shop", "main", "later.txt");
+    const target: string = f.forge.remoteHead("acme/shop", "main")!;
     await f.setPr({ mergeable: "CONFLICTING" });
     await f.p.executor.checkPullRequests();
     await until(() => f.restarted().length === 1);
@@ -59,6 +62,12 @@ it("a conflict restarts from Start, updates the branch by the project setting an
     const after: string = f.forge.remoteHead("acme/shop", `factory/${f.id}`)!;
     expect(after).not.toBe(before);
     expect(await gitApp(f.forge.remote("acme/shop"), ["show", `${after}:later.txt`])).toContain("later");
+    expect(jobCommit(f.p.ctx.db, f.p.ctx.db.events(f.id))).toBe(after);
+    expect(f.p.executor.job(f.id).base).toBe(target);
+    const diff = f.p.executor.artifacts(f.id).findLast(({ type }) => type === "diff")!;
+    const patch: string = f.p.ctx.db.requireArtifact(diff).toString("utf8");
+    expect(patch).toContain("hello.txt");
+    expect(patch).not.toContain("later.txt");
   } finally {
     await f.engine.shutdown();
   }
@@ -107,6 +116,68 @@ it("a merged or closed pull request completes the job without an agent", async (
   }
 }, 90_000);
 
+
+it("completes once when the pull request is closed on every check", async () => {
+  const f = await delivered();
+  try {
+    await f.setPr({ state: "CLOSED" });
+    await f.p.executor.checkPullRequests();
+    await f.p.executor.checkPullRequests();
+    expect(f.p.executor.job(f.id)).toMatchObject({ state: "succeeded", merged_at: null });
+    expect(f.p.ctx.db.events(f.id).filter((e) => e.type === "job.completion_requested")).toHaveLength(0);
+    expect(f.p.ctx.db.events(f.id).filter((e) => e.type === "job.state_changed" && e.payload.state === "succeeded")).toHaveLength(1);
+    expect(f.p.ctx.db.events(f.id).filter((e) => e.type === "job.pull_request_state" && e.payload.state === "closed")).toHaveLength(1);
+  } finally {
+    await f.engine.shutdown();
+  }
+}, 60_000);
+
+it("completes a running job when its pull request is merged", async () => {
+  const f = await delivered();
+  try {
+    await f.setPr({ title: "Changed title", reviewDecision: "CHANGES_REQUESTED" });
+    await f.p.executor.checkPullRequests();
+    await until(() => f.p.ctx.db.events(f.id).some((e) => e.type === "effect.requested" && e.payload.node === "delivery"));
+    await f.forge.merge(f.pr.url);
+    await f.p.executor.checkPullRequests();
+    await until(() => f.p.executor.job(f.id).state === "succeeded");
+    expect(f.p.ctx.db.events(f.id).filter((e) => e.type === "job.completion_requested")).toHaveLength(1);
+    expect(f.p.ctx.db.db.prepare("SELECT count(*) FROM node_runs WHERE job_id = ? AND state IN ('running', 'waiting', 'pending')").pluck().get(f.id)).toBe(0);
+  } finally {
+    await f.engine.shutdown();
+  }
+}, 60_000);
+
+it("reserves the jobs waiting for merge slots atomically", async () => {
+  const f = await delivered();
+  try {
+    await f.setPr({ state: "CLOSED" });
+    await f.p.executor.checkPullRequests();
+    await setTestConfiguration(f.home, "settings", { jobsWaitingForMerge: 1 });
+    await f.engine.reloadGlobal();
+    expect(f.engine.reserveMergeSlot("first")).toBe(true);
+    expect(f.engine.reserveMergeSlot("second")).toBe(false);
+    f.engine.releaseMergeSlot("first");
+    expect(f.engine.reserveMergeSlot("second")).toBe(true);
+    f.engine.releaseMergeSlot("second");
+  } finally {
+    await f.engine.shutdown();
+  }
+}, 60_000);
+
+it("does not retarget a normal pull request from the follow check", async () => {
+  const f = await delivered();
+  try {
+    await f.setPr({ base: "release" });
+    await f.p.executor.checkPullRequests();
+    const states = f.p.ctx.db.events(f.id).filter((e) => e.type === "job.pull_request_state");
+    expect(states.at(-1)).toMatchObject({ payload: { base: "release" } });
+    expect(f.p.executor.job(f.id).target).toBe("main");
+    expect(f.p.ctx.db.events(f.id).filter((e) => e.type === "effect.requested" && e.payload.node === "delivery-retarget")).toHaveLength(0);
+  } finally {
+    await f.engine.shutdown();
+  }
+}, 60_000);
 
 it("moves a child's pull request to the parent's target after the parent merges, and a conflict restarts it", async () => {
   const f = await forgeProject();
@@ -159,7 +230,8 @@ it("a branch behind the target or a new comment alone starts nothing, and two ch
 it("waits before opening a pull request when the jobs waiting for merge limit is reached", async () => {
   const f = await delivered();
   try {
-    f.p.ctx.settings.jobsWaitingForMerge = 1;
+    await setTestConfiguration(f.home, "settings", { jobsWaitingForMerge: 1 });
+    await f.engine.reloadGlobal();
     const second: string = await f.engine.createJob("shop", { title: "Add another hello", request: "y" });
     await until(() => f.p.ctx.db.db.prepare("SELECT 1 FROM node_runs WHERE job_id = ? AND node = 'delivery' AND state = 'waiting'").get(second));
     expect((await f.forge.state()).prs).toHaveLength(1);
@@ -202,6 +274,13 @@ it("gives needs_rework with the CI failure as feedback", async () => {
     expect(runs[0]?.outcome).toBe("needs_rework");
     const feedback = f.engine.project("shop").executor.artifacts(id).filter(({ type }) => type === "feedback").at(-1)!;
     expect(f.engine.project("shop").ctx.db.requireArtifact(feedback).toString("utf8")).toContain("unit tests failed");
+    const job = f.engine.project("shop").executor.job(id);
+    expect(job.pull_request_url).not.toBeNull();
+    expect(f.engine.project("shop").executor.artifacts(id).some(({ type }) => type === "pull_request")).toBe(true);
+    const pr = (await f.forge.state()).prs[0]!;
+    await f.forge.merge(pr.url);
+    await f.engine.project("shop").executor.checkPullRequests();
+    expect(f.engine.project("shop").executor.job(id).state).toBe("succeeded");
   } finally {
     await f.engine.shutdown();
   }

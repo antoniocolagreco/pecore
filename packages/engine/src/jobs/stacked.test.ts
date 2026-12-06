@@ -221,14 +221,15 @@ describe("stacked jobs (4.6, decision 10)", () => {
     const child = await engine.createJob("demo", { title: "child", request: "y", recipe: "reviewed", parentJobId: parent });
     await until(() => openItem(child));
     expect(await p.executor.checkMerge(parent)).toBe(false);
-    expect(job(parent).merged_at).toBeNull();
+    expect(job(parent)).toMatchObject({ state: "succeeded", merged_at: null });
+    expect(p.ctx.db.events(parent).filter((e) => e.type === "effect.requested" && e.payload.node === "delivery-retarget")).toHaveLength(0);
     await writeFile(marker, "");
     await p.executor.checkPullRequests();
     expect(job(parent).merged_at).not.toBeNull();
-    expect(job(child)).toMatchObject({ state: "waiting", target: `factory/${parent}` });
+    expect(job(child)).toMatchObject({ state: "waiting", target: "main" });
     const review = openItem(child)!;
     await p.executor.answer(review.id, "approved", null, review.subject_hash);
-    await until(() => job(child).state === "succeeded" && job(child).target === "main");
+    await until(() => job(child).state === "succeeded");
     expect(job(child).base).toBe(await branchHead(repo, "main"));
     await engine.shutdown();
   });

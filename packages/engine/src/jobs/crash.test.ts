@@ -8,9 +8,12 @@ import { createProjectWithRecipes } from "../../test/project";
 import { Engine } from "../main";
 import { jobCommit } from "./stacked";
 
+// A kill during push happens before the pull request exists, and a kill during
+// creation leaves it as a draft, so both restarts must run delivery again. The
+// repeat check still keeps the number of pull requests at one.
 const deliveryNodes = [
-  { node: "delivery", hang: "git push" },
-  { node: "delivery", hang: "pr create" },
+  { node: "delivery", hang: "git push", effects: 2 },
+  { node: "delivery", hang: "pr create", effects: 2 },
 ] as const;
 
 describe("crash during delivery (G12, 4.8)", () => {
@@ -31,8 +34,8 @@ describe("crash during delivery (G12, 4.8)", () => {
     await engine.shutdown();
   });
 
-  for (const { node, hang } of deliveryNodes) {
-    it(`a kill during ${node}, then a restart and play, delivers once`, async () => {
+  for (const { node, hang, effects } of deliveryNodes) {
+    it(`a kill during ${hang}, then a restart and play, opens one pull request`, async () => {
       const { forge, home, templates, agents, engine } = await forgeProject();
       const p = engine.project("shop");
       await forge.set({ hang });
@@ -51,7 +54,7 @@ describe("crash during delivery (G12, 4.8)", () => {
       expect(s.prs).toHaveLength(1);
       expect(s.calls.filter((c) => c.startsWith("pr create"))).toHaveLength(1);
       const requested = q.ctx.db.events(id).filter((e) => e.type === "effect.requested" && e.payload.node === node);
-      expect(requested.length).toBeGreaterThan(0);
+      expect(requested).toHaveLength(effects);
       await again.shutdown();
     }, 60_000);
   }

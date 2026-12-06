@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { Artifact, PullRequestState } from "./artifacts";import { AuthKind, FailureReason, JobState, JobWaitingReason, NodeRunState, PauseReason, WaitingReason } from "./errors";
+import { Artifact, PullRequestState } from "./artifacts";
+import { AuthKind, FailureReason, JobState, JobWaitingReason, NodeRunState, PauseReason, WaitingReason } from "./errors";
 import { JobDefinitions } from "./job-definitions";
 import { AgentSession } from "./node";
 
@@ -75,8 +76,11 @@ export const EventBody = z.discriminatedUnion("type", [
   ev("job.state_changed", z.object({ state: JobState, reason: z.union([JobWaitingReason, PauseReason, z.string()]).nullable(), detail: z.string().optional() })),
   ev(
     "job.base_changed",
-    z.object({ cause: z.enum(["parent_commit", "parent_merged", "realign", "fetched"]), base: z.string(), oldBase: z.string(), target: z.string() }),
+    z.object({ cause: z.enum(["parent_commit", "parent_merged", "realign", "fetched", "delivered"]), base: z.string(), oldBase: z.string(), target: z.string() }),
   ),
+  ev("job.target_changed", z.object({ target: z.string() })),
+  ev("job.completion_requested", z.object({ reason: z.enum(["merged", "closed"]) })),
+  ev("job.completion_done", z.object({})),
   ev(
     "job.base_change_requested",
     z.object({ cause: z.enum(["parent_commit", "parent_merged", "realign"]), base: z.string().nullable(), target: z.string() }),

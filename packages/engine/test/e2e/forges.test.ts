@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { jobCommit } from "../../src/jobs/stacked";
 import { Engine } from "../../src/main";
-import { until } from "../forge-project";
+import { fakeAgentConfig, modelAccount, until } from "../forge-project";
 import { readCreation } from "../../src/projects/create";
 import { createProjectWithRecipes } from "../project";
 import { shippedTemplates, tempDir } from "../tmp";
@@ -54,30 +54,27 @@ const writeFileNode = {
   name: "write-job-file",
   description: "writes a file named after the job and drafts a pull request",
   kind: "command",
-  script: 'echo "$PECORE_JOB_ID" > "e2e-$PECORE_JOB_ID.txt" && mkdir -p .pecore && printf \'{"title":"PE/CORE e2e","body":"Delivery fixture"}\' > .pecore/spec.json',
+  script: 'echo "$PECORE_JOB_ID" > "e2e-$PECORE_JOB_ID.txt"',
   outcomes: ["done"],
-  outputs: { done: "pull_request" },
+  outputs: { done: "log" },
   filesAccess: "write",
   outcomeRules: [{ exitCode: 0, outcome: "done" }],
-  outputRules: { done: { file: ".pecore/spec.json" } },
   timeoutSec: 30,
 };
 
 const recipe = {
   name: "forge-e2e",
-  description: "write, commit, push, pull or merge request",
+  description: "write, commit and deliver a pull or merge request",
   start: "write",
-  nodes: { write: { use: "write-job-file" }, commit: { use: "git-commit" }, push: { use: "git-push" }, pr: { use: "open-pr", reads: ["write"] } },
+  nodes: { write: { use: "write-job-file" }, commit: { use: "git-commit" }, delivery: { use: "delivery" } },
   edges: [
     { from: "write", on: "done", to: "commit" },
-    { from: "commit", on: "success", to: "push" },
-    { from: "push", on: "success", to: "pr" },
+    { from: "commit", on: "success", to: "delivery" },
   ],
   ends: [
     { from: "commit", on: "failure", result: "failed" },
-    { from: "push", on: "failure", result: "failed" },
-    { from: "pr", on: "success", result: "succeeded" },
-    { from: "pr", on: "failure", result: "failed" },
+    { from: "delivery", on: "success", result: "succeeded" },
+    { from: "delivery", on: "needs_rework", result: "not_delivered" },
   ],
 };
 
@@ -115,9 +112,14 @@ for (const c of cases) {
       const path = process.env.PATH;
       process.env.PATH = `${bin}:${path}`;
       await mkdir(home, { recursive: true });
-      await setTestConfiguration(home, "accounts", { accounts: [{ id: c.forge, kind: "forge", forge: c.forge, host: c.host, tool: c.tool, user: c.user, author: { name: "PE/CORE Test", email: "pecore-test@example.com" } }] });
+      const agents = await fakeAgentConfig(root);
+      await setTestConfiguration(home, "accounts", { accounts: [{ id: c.forge, kind: "forge", forge: c.forge, host: c.host, tool: c.tool, user: c.user, author: { name: "PE/CORE Test", email: "pecore-test@example.com" } }, modelAccount] });
+      await setTestConfiguration(home, "agents", { agents: [{
+        id: "agent-default", kind: "agent", name: "Default Agent", color: "purple",
+        model: { account: modelAccount.id, model: "m1", effort: null }, compaction: { auto: 131_072, max: 262_144 },
+      }] });
 
-      let engine = await Engine.start({ home, templates });
+      let engine = await Engine.start({ home, templates, agents, checkLogins: false });
       await createProjectWithRecipes(engine, { id: "e2e", name: "E2E", repo: { url, account: c.forge }, createRepo: c.createRepo }, ["forge-e2e"]);
       let p = engine.project("e2e");
       await until(async () => !(await readCreation(p.ctx.dir)), 180_000);
@@ -130,12 +132,12 @@ for (const c of cases) {
 
       await writeFile(flag, "");
       const second = await engine.createJob("e2e", { title: "PE/CORE e2e: kill during push", request: "x" });
-      await until(() => p.ctx.db.events(second).some((e) => e.type === "effect.requested" && e.payload.node === "push"), 300_000);
+      await until(() => p.ctx.db.events(second).some((e) => e.type === "effect.requested" && e.payload.node === "delivery"), 300_000);
       await new Promise((r) => setTimeout(r, 5000));
       await engine.shutdown();
       await rm(flag);
 
-      engine = await Engine.start({ home, templates });
+      engine = await Engine.start({ home, templates, agents, checkLogins: false });
       p = engine.project("e2e");
       expect(p.executor.job(second)).toMatchObject({ state: "paused", waiting_reason: "quit" });
       await p.executor.play(second);
@@ -143,7 +145,9 @@ for (const c of cases) {
       expect(p.executor.job(second)).toMatchObject({ state: "succeeded" });
       expect(remoteHead(`factory/${second}`)).toBe(jobCommit(p.ctx.db, p.ctx.db.events(second)));
       expect(c.requests(repo, `factory/${second}`)).toHaveLength(1);
-      expect(p.ctx.db.events(second).filter((e) => e.type === "effect.requested" && e.payload.node === "push")).toHaveLength(1);
+      // The kill happened during the push, before the request existed, so the
+      // restart runs delivery again; the repeat check keeps one request.
+      expect(p.ctx.db.events(second).filter((e) => e.type === "effect.requested" && e.payload.node === "delivery")).toHaveLength(2);
       console.log(`${c.forge}: ${c.requests(repo, `factory/${first}`)[0]!.url} ${c.requests(repo, `factory/${second}`)[0]!.url}`);
       await engine.shutdown();
       process.env.PATH = path;

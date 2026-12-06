@@ -24,5 +24,6 @@ it("allows a PR draft without a URL and reserves Diff for the engine", () => {
   expect(ShaArtifact.safeParse("feature").success).toBe(false);
   expect(ArtifactType.safeParse("diff").success).toBe(true);
   expect(NodeOutputType.safeParse("diff").success).toBe(false);
-  expect(NodeOutputType.options).toEqual(["spec", "code_review", "code_analysis", "sha", "pull_request", "pull_request_state", "feedback", "log"]);
+  expect(NodeOutputType.options).toEqual(["spec", "code_review", "code_analysis", "sha", "pull_request", "feedback", "log"]);
+  expect(ArtifactType.safeParse("pull_request_state").success).toBe(true);
 });
