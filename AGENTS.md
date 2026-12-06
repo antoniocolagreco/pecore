@@ -102,7 +102,7 @@ A review is incomplete until every item is evaluated. Report each finding with f
 - **Merge:** every PR is reviewed before merge, small fixes too. When the review is clean and the checks pass, merge at once without asking Antonio.
 - **Agent panes:** OpenCode agents run in herdr tabs named `DS Coder N` and `DS Review N`. Find a pane by its tab name (`herdr tab list` gives the label, `herdr agent list` the pane and session of each tab), and send work with `herdr agent prompt <pane> "<text>"`.
 - **Workflow per issue:**
-  1. A new issue always starts a new session on a free `DS Coder` pane (`/new` first if the pane has an old session).
+  1. A new issue always starts a new session on a free `DS Coder` pane (send `/clear` first to reset the harness if the pane has an old session).
   2. When the PR is ready, a new session on the coder's paired reviewer reviews it: `DS Coder N` pairs with `DS Review N`.
   3. The same coder session fixes the findings; the same review session checks only the fixes. Repeat until the review is clean.
   4. If the coder session is over 400k tokens of context, compact it (`herdr agent prompt <pane> "/compact" --wait`) before sending it the review findings.
