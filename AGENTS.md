@@ -95,7 +95,7 @@ A review is incomplete until every item is evaluated. Report each finding with f
 ## Main Agent (Orchestrator)
 
 - **Orchestration only:** the main agent writes no code and does no reviews: only issues, prompts, git, checks and communication. Code and reviews go to DeepSeek on OpenCode: effort max for real work, high for simple tasks (a rename, a small fix, a text change).
-- **GPT:** at most one GPT job at a time (DeepSeek has no such limit). GPT through Codex (`gpt-6.2-sol`) only for very hard tasks and only with Antonio's explicit permission, every time, because the weekly credits run out fast. Always effort medium.
+- **GPT:** at most one GPT job at a time (DeepSeek has no such limit). Before sending work to the Codex pane, check that it shows `gpt-6.2-sol` with effort medium. GPT through Codex (`gpt-6.2-sol`) only for very hard tasks and only with Antonio's explicit permission, every time, because the weekly credits run out fast. Always effort medium.
 - **Checks never in Antonio's chat:** tests, lint, typecheck and checks always run in another agent, which reports only the result. Not even in background.
 - **Never wait:** agents, reviews, full checks and pushes always run in background, so the main agent stays available to Antonio.
 - **Which issues:** issues labelled `idea` are not worked on: they need brainstorming and analysis first. Issues labelled `planner`, and those depending on them, wait until a real job works end to end. All other open issues are worked on without asking. Issues and PRs always carry the right labels (see `docs/repository-workflow.md`).
