@@ -8,6 +8,7 @@ export type ForgeState = {
   offline: boolean;
   tokenValid: boolean;
   hang: string | null;
+  hangBefore: string | null;
   repos: string[];
   prs: Pr[];
   comments: { issue: string; body: string }[];
@@ -132,10 +133,14 @@ fail("fake gh: unsupported command " + args.join(" "));
 `;
 
 const gitWrapper = (realGit: string) => `#!/bin/sh
+state="$(dirname "$0")/../state.json"
+for a; do
+  if [ "$a" = push ] && grep -q '"hangBefore": "push"' "$state"; then exec sleep 100000; fi
+done
 "${realGit}" "$@"
 rc=$?
 for a; do
-  if [ "$a" = push ] && grep -q '"hang": "git push"' "$(dirname "$0")/../state.json"; then exec sleep 100000; fi
+  if [ "$a" = push ] && grep -q '"hang": "git push"' "$state"; then exec sleep 100000; fi
 done
 exit $rc
 `;
@@ -152,7 +157,7 @@ export class FakeForge {
     await writeFile(join(dir, "bin", "git"), gitWrapper(realGit));
     await chmod(join(dir, "bin", "gh"), 0o755);
     await chmod(join(dir, "bin", "git"), 0o755);
-    await f.write({ offline: false, tokenValid: true, hang: null, repos: [], prs: [], comments: [], calls: [] });
+    await f.write({ offline: false, tokenValid: true, hang: null, hangBefore: null, repos: [], prs: [], comments: [], calls: [] });
     await writeFile(
       join(dir, "home", ".gitconfig"),
       `[user]\n\tname = Test\n\temail = test@example.com\n[url "${join(dir, "remotes")}/"]\n\tinsteadOf = https://github.com/\n`,

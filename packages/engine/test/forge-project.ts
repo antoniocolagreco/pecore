@@ -91,13 +91,16 @@ export async function forgeHome() {
   return { forge, root, home, templates };
 }
 
-export async function forgeProject(options: { deliveryTimeoutSec?: number } = {}) {
+export async function forgeProject(options: { deliveryTimeoutSec?: number; nodes?: Record<string, object> } = {}) {
   const h = await forgeHome();
   await h.forge.createRepo("acme/shop");
   if (options.deliveryTimeoutSec !== undefined) {
     const file = join(h.templates, "nodes", "delivery.json");
     const node = JSON.parse(await readFile(file, "utf8")) as { timeoutSec: number };
     await writeFile(file, JSON.stringify({ ...node, timeoutSec: options.deliveryTimeoutSec }));
+  }
+  for (const [name, node] of Object.entries(options.nodes ?? {})) {
+    await writeFile(join(h.templates, "nodes", `${name}.json`), JSON.stringify(node));
   }
   const agents = await fakeAgentConfig(h.root);
   await setTestConfiguration(h.home, "accounts", { accounts: [forgeAccount, modelAccount] });

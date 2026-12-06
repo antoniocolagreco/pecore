@@ -488,7 +488,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 #### 4.8 External effects and crash safety
 
 *   Commands with an account record `effect.requested` before and `effect.completed` or `effect.failed` after, with the command hash and exit result. Credentials are masked in their output. Agent tracker calls are in the attempt log.
-*   Shipped delivery nodes run their repeat check first: done means use its output and end; needed means run; unknown means wait and retry with the 4.7 backoff. This covers crashes and restarts.
+*   Shipped delivery nodes run their repeat check first: done means use its output and end; needed means run; unknown means wait and retry with the 4.7 backoff. This covers crashes and restarts. When Delivery times out, the engine discovers the pull request from the forge and records only a branch head confirmed on the remote.
 *   Create Repo checks the remote base branch before skipping the initial push, which expects an absent branch.
 *   Job delete removes its local branch, worktree, logs, services and rows, artifacts included; the forge is untouched.
 *   **Project delete** stops unfinished jobs, shuts down services, removes workdirs and the project folder (as the app user, which owns them) and the project directory with its database. The engine resolves the folder's canonical path and refuses a symbolic link, a filesystem root, the home folder or one containing it, any overlap with `PECORE_HOME`, and a folder nested with another project's; creation and Settings refuse those too. The folder is moved aside first and a failed step restores it. The remote is never touched. A project with no remote needs its name typed, checked by the API too.

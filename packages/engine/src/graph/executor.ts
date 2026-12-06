@@ -441,7 +441,6 @@ export class JobExecutor {
       await this.restartFromStartLocked(current, pending.payload);
       return;
     }
-    if (state === "failed" && current.restart_pending === 1) this.ctx.db.append([{ jobId: job.id, type: "job.completion_done", payload: {} }]);
     if (state !== "failed") await removeWorktree(this.ctx.dir, workdirOf(this.ctx.dir, job.id));
     if (state !== "failed") await this.copyToFolder(job);
     this.setState(job.id, state, reason);
@@ -517,8 +516,10 @@ export class JobExecutor {
     });
   }
 
-  private async recordDeliveredBranch(job: JobRow, workdir: string): Promise<{ head: string; base: string } | null> {
-    const head = (await gitWork(workdir, ["rev-parse", "HEAD"])).trim();
+  private async recordDeliveredBranch(job: JobRow, workdir: string, source: "local" | "remote" = "local"): Promise<{ head: string; base: string } | null> {
+    const head = source === "remote"
+      ? ((await gitWork(workdir, ["ls-remote", "--refs", "origin", `refs/heads/${job.branch}`])).trim().split(/\s+/)[0] ?? "")
+      : (await gitWork(workdir, ["rev-parse", "HEAD"])).trim();
     if (!ShaArtifact.safeParse(head).success) return null;
     let base: string = job.base;
     try {
@@ -531,6 +532,22 @@ export class JobExecutor {
       this.ctx.changed(job.id);
     }
     return { head, base };
+  }
+
+  private async discoverTimedOutPullRequest(job: JobRow, workdir: string, draft: PullRequestArtifact | null): Promise<PullRequestArtifact | null> {
+    let state: PullRequestState | null = null;
+    try {
+      state = await this.readPullRequestState(job);
+    } catch (error) {
+      console.error(`pull request state of job ${job.id}:`, error);
+    }
+    if (state !== null) this.recordPullRequestState(job, state);
+    const file = await deliveryPullRequest(workdir);
+    if (file !== undefined) {
+      if (state === null) this.recordDeliveryPullRequest(job, file, null);
+      return file;
+    }
+    return state !== null && draft !== null ? { ...draft, url: state.url } : null;
   }
 
   private waitDelivery(job: JobRow, run: NodeRunRow, deadline: number, resetAt: number): void {
@@ -646,6 +663,24 @@ export class JobExecutor {
     return pending;
   }
 
+  private async childBaseChange(jobId: string, cause: "parent_merged", target: string): Promise<void> {
+    this.ctx.db.append([
+      { jobId, type: "job.target_changed", payload: { target } },
+      { jobId, type: "job.base_change_requested", payload: { cause, base: null, target } },
+    ]);
+    this.ctx.changed(jobId);
+    await this.applyBaseChange(jobId);
+  }
+
+  private async retryBaseChange(jobId: string): Promise<void> {
+    if (this.pendingBaseChange(jobId) === null) return;
+    try {
+      await this.applyBaseChange(jobId);
+    } catch (error) {
+      console.error(`base change of job ${jobId}:`, error);
+    }
+  }
+
   private async applyBaseChange(jobId: string): Promise<void> {
     await this.exclusive(jobId, () => withProjectLocation(this.ctx, async () => {
       const job = this.job(jobId);
@@ -705,6 +740,7 @@ export class JobExecutor {
   }
 
   private async followPullRequest(jobId: string): Promise<void> {
+    await this.retryBaseChange(jobId);
     await withProjectLocation(this.ctx, async () => {
       const initial: JobRow = this.job(jobId);
       if (initial.merged_at !== null || !this.hasDelivery(initial)) return;
@@ -929,17 +965,7 @@ export class JobExecutor {
     for (const child of this.children(parent.id)) {
       this.ctx.notify({ kind: "job-finished", title: child.title, body: `its parent's delivery was merged into ${parent.target}`, jobId: child.id });
       try {
-        if (child.target !== parent.target) {
-          if (child.state === "queued" || isFinal(child.state)) {
-            await this.requestBaseChange(child.id, "parent_merged", parent.target);
-          } else {
-            this.ctx.db.append([
-              { jobId: child.id, type: "job.target_changed", payload: { target: parent.target } },
-              { jobId: child.id, type: "job.base_change_requested", payload: { cause: "parent_merged", base: null, target: parent.target } },
-            ]);
-            this.ctx.changed(child.id);
-          }
-        }
+        if (child.target !== parent.target) await this.childBaseChange(child.id, "parent_merged", parent.target);
       } catch (error) {
         console.error(`base change of child job ${child.id}:`, error);
         this.ctx.notify({ kind: "needs-user", title: child.title, body: "the base change after its parent's merge will be retried", jobId: child.id });
@@ -1013,16 +1039,13 @@ export class JobExecutor {
         const before = run.files_hash_before;
         const artifacts: Artifact[] = [this.saveArtifact(job.id, runDir, "feedback", "Delivery did not finish before its timeout.\n", before)];
         try {
-          const delivered = await this.recordDeliveredBranch(job, wd);
+          const delivered = await this.recordDeliveredBranch(job, wd, "remote");
           if (delivered) artifacts.push(this.saveArtifact(job.id, runDir, "sha", delivered.head, before, "delivered-sha"));
         } catch (error) {
           console.error(`delivered branch of job ${job.id}:`, error);
         }
-        const pullRequest = await deliveryPullRequest(wd);
-        if (pullRequest) {
-          this.recordDeliveryPullRequest(job, pullRequest, null);
-          artifacts.push(this.saveArtifact(job.id, runDir, "pull_request", JSON.stringify(pullRequest), before, "delivery-pr"));
-        }
+        const pullRequest = await this.discoverTimedOutPullRequest(job, wd, this.deliveryDraft(job.id, run.id));
+        if (pullRequest) artifacts.push(this.saveArtifact(job.id, runDir, "pull_request", JSON.stringify(pullRequest), before, "delivery-pr"));
         this.ctx.releaseMergeSlot?.(job.id);
         this.complete(job.id, run.id, "needs_rework", before, before, artifacts);
       } else {
@@ -1186,7 +1209,7 @@ export class JobExecutor {
         let diffBase: string = job.base;
         let deliveredHead: string | null = null;
         let deliveredPullRequest: PullRequestArtifact | null = null;
-        let deliveryOutcome: DeliveryOutcome | null = null;
+        let deliveryDraftRequest: PullRequestArtifact | null = null;
         const draft: PullRequestArtifact | null = isDeliveryNode(node) ? this.deliveryDraft(job.id, run.id) : null;
         let result: Attempt = draft !== null
           ? { kind: "completed", outcome: "success", outputs: [{ type: "pull_request", content: JSON.stringify(draft) }], log: "", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }
@@ -1228,6 +1251,7 @@ export class JobExecutor {
           }
           this.ctx.db.saveArtifact(job.id, run.id, "delivery-draft.json", "pull_request", output.content, before);
           const pullRequest: PullRequestArtifact = PullRequestArtifact.parse(JSON.parse(output.content));
+          deliveryDraftRequest = pullRequest;
           if (job.pull_request_url === null && !(this.ctx.reserveMergeSlot?.(job.id) ?? true)) {
             end("jobs_waiting_for_merge");
             this.waitDelivery(job, run, waitForMergeForever, Date.now() + 30_000);
@@ -1254,7 +1278,6 @@ export class JobExecutor {
               stopping: () => this.stopRequested.has(job.id) || this.closing,
               effect: effectRecorder(this.ctx.db, job.id, run.id, run.node),
             });
-            deliveryOutcome = delivery;
           } catch (error) {
             this.ctx.releaseMergeSlot?.(job.id);
             end("failed");
@@ -1292,6 +1315,7 @@ export class JobExecutor {
               result = { ...result, kind: "completed", outcome: "needs_rework", outputs: [{ type: "feedback", content: delivery.feedback }], log: result.log + delivery.log };
               if (delivery.pullRequest) deliveredPullRequest = delivery.pullRequest;
             } else {
+              deliveredPullRequest = delivery.pullRequest;
               result = { ...result, kind: "completed", outcome: "success", outputs: [{ type: "pull_request", content: JSON.stringify(delivery.pullRequest) }], log: result.log + delivery.log };
             }
           }
@@ -1306,16 +1330,19 @@ export class JobExecutor {
           end("timeout");
           if (isDeliveryNode(node)) {
             const artifacts: Artifact[] = [this.saveArtifact(job.id, runDir, "feedback", "Delivery did not finish before its timeout.\n", before)];
-            if (deliveryOutcome?.kind === "needs_rework" && deliveryOutcome.pullRequest && deliveredPullRequest === null) {
-              deliveredPullRequest = deliveryOutcome.pullRequest;
-              this.recordDeliveryPullRequest(job, deliveredPullRequest, null);
-            }
             if (deliveredHead === null) {
-              const delivered = await this.recordDeliveredBranch(job, wd);
-              if (delivered) {
-                deliveredHead = delivered.head;
-                diffBase = delivered.base;
+              try {
+                const delivered = await this.recordDeliveredBranch(job, wd, "remote");
+                if (delivered) {
+                  deliveredHead = delivered.head;
+                  diffBase = delivered.base;
+                }
+              } catch (error) {
+                console.error(`delivered branch of job ${job.id}:`, error);
               }
+            }
+            if (deliveredPullRequest === null) {
+              deliveredPullRequest = await this.discoverTimedOutPullRequest(job, wd, deliveryDraftRequest);
             }
             await undoInterrupted(wd, job.id, git, before);
             if (deliveredHead !== null) artifacts.push(this.saveArtifact(job.id, runDir, "sha", deliveredHead, before, "delivered-sha"));
@@ -1758,6 +1785,12 @@ export class JobExecutor {
   }
 
   async resume(jobId: string): Promise<void> {
+    const initial = this.job(jobId);
+    if (initial.restart_pending === 1 && this.hasDelivery(initial)) {
+      await this.followPullRequest(jobId).catch((e: unknown) => console.error(`pull request check of job ${jobId}:`, e));
+      const current = this.job(jobId);
+      if (current.state !== "failed" && current.state !== "stopped") return;
+    }
     await this.exclusive(jobId, () => withProjectLocation(this.ctx, async () => {
       const job = this.job(jobId);
       if (job.state !== "failed" && job.state !== "stopped") throw new Error(`job ${jobId} is ${job.state}`);
@@ -1839,6 +1872,7 @@ export class JobExecutor {
 
   async kick(): Promise<void> {
     if (this.closing) return;
+    for (const job of this.jobs()) await this.retryBaseChange(job.id);
     await this.applyPendingRestarts();
     for (const job of this.jobs()) {
       if (this.closing) return;
