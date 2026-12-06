@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { z } from "zod";
-import { accountEnabled, projectIdCandidate, ProjectManagerIdentity } from "@pecore/schemas";
-import type { ProjectInput } from "@pecore/schemas";
+import { accountEnabled, Name, projectIdCandidate, ProjectManagerIdentity } from "@pecore/schemas";
+import type { ProjectRepository } from "@pecore/schemas";
 import type { Engine } from "../main";
 import { ProjectCreateError, repoHost } from "../projects/create";
 import { loadForgeDefaults } from "../projects/defaults";
@@ -13,13 +13,16 @@ const requiredText = z.string().trim().min(1);
 const remote = { url: requiredText, account: requiredText };
 export const ProjectCreation = z.strictObject({
   name: requiredText,
-  repository: z.discriminatedUnion("mode", [
+  repositories: z.array(z.strictObject({
+    id: Name,
+    source: z.discriminatedUnion("mode", [
     z.strictObject({ mode: z.literal("local") }),
     z.strictObject({ mode: z.literal("existing"), ...remote }),
     z.strictObject({ mode: z.literal("new"), ...remote }),
-  ]),
-  folder: requiredText.optional(),
-  baseBranch: requiredText,
+    ]),
+    folder: requiredText.optional(),
+    baseBranch: requiredText,
+  })).min(1),
   pm: ProjectManagerIdentity.optional(),
 });
 
@@ -36,12 +39,11 @@ export async function validateBaseBranch(home: string, baseBranch: string): Prom
   }
 }
 
-export async function validateProjectCreation(engine: Engine, { name, repository, baseBranch, pm: chosen }: Settings) {
+async function validateRepository(engine: Engine, { id, source: repository, folder, baseBranch }: Settings["repositories"][number]): Promise<ProjectRepository> {
   const home: string = engine.opts.home;
-  const pm: ProjectManagerIdentity = engine.projectManagerFor(chosen);
   await validateBaseBranch(home, baseBranch);
 
-  let repo: ProjectInput["repo"] = null;
+  let repo: ProjectRepository["remote"] = null;
   let createRepo: string | null = null;
   if (repository.mode !== "local") {
     const { url, account: accountId } = repository;
@@ -76,31 +78,38 @@ export async function validateProjectCreation(engine: Engine, { name, repository
     }
     repo = { url, account: accountId };
   }
-  return { name, repo, createRepo, baseBranch, pm };
+  return { id, remote: repo, folder: folder ?? null, createRepo, baseBranch, updateBranches: "rebase", services: null };
 }
 
-export function projectCreationRows(engine: Engine, { name, repository, folder, baseBranch, pm }: Settings): { label: string; value: string }[] {
+export async function validateProjectCreation(engine: Engine, { name, repositories: inputs, pm: chosen }: Settings) {
+  const pm: ProjectManagerIdentity = engine.projectManagerFor(chosen);
+  if (new Set(inputs.map(({ id }) => id)).size !== inputs.length) throw new Error("Repository IDs must be unique.");
+  const repositories: ProjectRepository[] = await Promise.all(inputs.map((input) => validateRepository(engine, input)));
+  return { name, repositories, pm };
+}
+
+export function projectCreationRows(engine: Engine, { name, repositories, pm }: Settings): { label: string; value: string }[] {
   const manager: ProjectManagerIdentity = engine.projectManagerFor(pm);
   return [
     { label: "Name", value: name },
-    { label: "Repository", value: { local: "Local only", existing: "Existing repository", new: "New repository" }[repository.mode] },
-    ...(repository.mode === "local" ? [] : [
-      { label: "Repository URL", value: repository.url },
-      { label: "Forge account", value: repository.account },
+    ...repositories.flatMap(({ id, source, folder, baseBranch }) => [
+      { label: id, value: source.mode === "local" ? "Local only" : `${source.url} (${source.account})` },
+      ...(source.mode === "new" ? [{ label: "Remote setup", value: `Create a private repository and push ${baseBranch}` }] : []),
+      { label: "Folder", value: folder ?? join(defaultFolder(engine, projectIdCandidate(name, 1)), id) },
+      { label: "Base branch", value: baseBranch },
     ]),
-    ...(repository.mode === "new" ? [{ label: "Remote setup", value: `Create a private repository if needed and push ${baseBranch}` }] : []),
-    { label: "Folder", value: folder ?? defaultFolder(engine, projectIdCandidate(name, 1)) },
-    { label: "Base branch", value: baseBranch },
     { label: "Project Manager", value: `${manager.name} (${manager.color})` },
   ];
 }
 
 export async function createApprovedProject(engine: Engine, settings: Settings): Promise<{ project: string; creating: boolean; error?: string }> {
-  const { name, repo, createRepo, baseBranch, pm } = await validateProjectCreation(engine, settings);
+  const { name, repositories, pm } = await validateProjectCreation(engine, settings);
   for (let index: number = 1; ; index++) {
     const id: string = projectIdCandidate(name, index);
     try {
-      await engine.createProject({ id, name, repo, createRepo, baseBranch, pm, folder: settings.folder ?? defaultFolder(engine, id) });
+      await engine.createProject({ id, name, pm, repositories: repositories.map((repository) => ({
+        ...repository, folder: repository.folder ?? join(defaultFolder(engine, id), repository.id),
+      })) });
     } catch (error) {
       if (error instanceof ProjectCreateError && error.message === `step 1: project ${id} already exists`) continue;
       if (engine.creating.has(id)) return { project: id, creating: true, error: error instanceof Error ? error.message : String(error) };

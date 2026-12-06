@@ -162,15 +162,15 @@ Each control has a tooltip saying what it does.
 
 ## Projects
 
-*   Cards: project name, Project Manager avatar and name, repository (or "local only") and base branch, then the state as a dot with text (Idle, needs you, running, failed, login needed). A badge only for an unfinished creation or definition errors.
+*   Cards: project name, Project Manager avatar and name, repository names and job states.
 *   "New project" and "Import" side by side, also in the empty state. The sidebar lists the projects with their Project Manager avatar; the open one is highlighted.
 *   When the remote host has no Git hosting login, the project page offers Log in for that host, with the same login flow as Settings. A host other than GitHub, GitLab or CodeCommit uses the user's Git credentials and needs no login.
 
 ### Project page
 
-*   Header: name, base branch chip, and the open tab's actions. Tabs: Jobs (default), Settings, Variables, Workflows, Knowledge, PM. Jobs and Knowledge are full width; the others are centred. A project whose creation did not finish shows a persistent message with Resume creation instead of the tabs.
-*   **Jobs:** the project's jobs and New job, a dialog with Title, What to do and Workflow. Workflow is preset and locked when the project has one; with none, the dialog says to add one in Workflows.
-*   **Settings:** form panels. General: name and base branch. Source & Tracker: Repository (Local only or Existing remote), its forge account and URL, Update branches by (Rebase or Merge), and the Tracker account. The forge account lists the accounts on the repository's host and selects the only match. Paths & Runtime: folder (moving to an empty folder) and Compose file (relative, empty for automatic detection). Danger Zone: Delete project. The Project Manager colour comes from the colour picker; a name or colour used by another project blocks Save. Account pickers label options `Provider · Technology · Account · Site`. Actions: Export, Discard, Save.
+*   Header: project name and the open tab's actions. Tabs: Jobs (default), Settings, Variables, Workflows, Knowledge, PM. Jobs and Knowledge are full width; the others are centred. A project whose creation did not finish shows a persistent message with Resume creation instead of the tabs.
+*   **Jobs:** the project's jobs and New job, a dialog with Title, What to do, Repository and Workflow. Repository is preset when the project has one. Workflow is preset and locked when the project has one; with none, the dialog says to add one in Workflows.
+*   **Settings:** General holds the project name and tracker. Repositories lets the user add, select and remove repositories. Each repository has its own optional remote, Git hosting account, checkout folder, base branch, branch update strategy and Compose file. Danger Zone deletes the project. Actions: Export, Discard, Save.
 *   **Variables:** project variables workflows can reference. Discard and Save.
 *   **Workflows:** the selected workflows with links to their editors.
 *   **Knowledge:** a file manager of the project's Markdown files, filling the height. New file, Upload (several `.md` files; links to files not in the project are removed and listed in a dialog), Rename, Delete file (listing links that would break) and Save. Files show as a plain sheet with Markdown highlighting, broken links in red and formatting warnings in yellow. Save is refused while a link is broken. Unsaved changes ask before switching file. Links use bare names, such as `[naming](naming.md)`. At 640 px or less the list sits above the editor.
@@ -178,7 +178,9 @@ Each control has a tooltip saying what it does.
 
 ### New project wizard
 
-1.  **Inputs:** name, repository, its host's account, folder (projects folder plus id, following the name until edited) and base branch. A host with no login shows Log in; a private host offers "Use Git credentials". The wizard assigns a free Project Manager identity and the Default Agent. Workflows are added after creation.
+The wizard requires at least one repository. Each repository has its own checkout folder and base branch. A remote and Git hosting account are optional. Settings allows removing a repository after all its jobs are archived, while keeping at least one repository in the project.
+
+1.  **Inputs:** project name and one or more repositories. Checkout folders default to the project folder plus the repository ID. A host with no login shows Log in. A private host offers "Use Git credentials". The wizard assigns a free Project Manager identity and the Default Agent. Workflows are added after creation.
 2.  **Create:** the tasks of design.md "Project creation", each with its state. A failure undoes the done tasks, says why and returns to Inputs with the values kept. A repo created on the forge is never deleted; the page lists it.
 3.  No logins page: logins belong to the user and live in Settings > Accounts.
 

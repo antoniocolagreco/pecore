@@ -64,7 +64,7 @@ describe.skipIf(!real)("pi connector with the user's existing login", () => {
     await setTestConfiguration(home, "profiles", { profiles: [{ id: "p", account: "pi", model, ...(effort ? { effort } : {}) }] });
     await setTestConfiguration(home, "tiers", { tiers: { frontier: ["p"], strong: ["p"], standard: ["p"], cheap: ["p"] } });
     const engine = await Engine.start({ home, templates, agents: { connectorsDir, adaptersDir: join(agentsRoot, "out", "adapters"), adapters: (await adapters()).adapters }, checkLogins: false });
-    await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["one-agent"]);
+    await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }] }, ["one-agent"]);
     const p = engine.project("demo");
     const id = await engine.createJob("demo", { title: "Write done", request: "write done.txt" });
     for (;;) {

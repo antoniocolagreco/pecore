@@ -25,12 +25,25 @@ type ToolArgs = {
 type Account = { id: string; forge: ForgeAccount } | { id: string; bridge: "atlassian" | "linear"; user?: string; site?: string } | { id: string; jira: string; user?: string };
 type TrackerContext = {
   project?: Project;
+  repositoryId?: string;
   forgeAccount(id: string): ForgeAccount | undefined;
   forgeAccounts?(): ForgeAccount[];
   serviceAccount?(id: string): ServiceAccount | undefined;
   serviceAccounts?(): ServiceAccount[];
 };
 export type { TrackerContext };
+
+function trackerRemotes(ctx: TrackerContext): NonNullable<Project["repositories"][number]["remote"]>[] {
+  return (ctx.project?.repositories ?? []).flatMap(({ id, remote }) => remote && (!ctx.repositoryId || id === ctx.repositoryId) ? [remote] : []);
+}
+
+function repositoryTrackerAccount(ctx: TrackerContext, ticketId?: string): string | undefined {
+  const link: URL | null = URL.parse(ticketId ?? "");
+  const accounts: Set<string> = new Set(trackerRemotes(ctx)
+    .filter(({ url }) => !link || siteHost(url) === link.hostname.toLowerCase())
+    .map(({ account }) => account));
+  return accounts.size === 1 ? [...accounts][0] : undefined;
+}
 
 export function trackerToolNames(access: AgentTracker["access"]): ToolName[] {
   return (Object.keys(tools) as ToolName[]).filter((name) => access === "read-write" || !tools[name].write);
@@ -116,7 +129,7 @@ async function automaticJira(ctx: TrackerContext, args: ToolArgs): Promise<Accou
 
 export async function trackerAccount(ctx: TrackerContext, permission: string, args: ToolArgs = {}): Promise<Account> {
   const choice: string | undefined = permission === "project.account"
-    ? ctx.project?.tracker?.account ?? (ctx.project?.tracker?.provider === "jira" ? "active-jira" : ctx.project?.repo?.account)
+    ? ctx.project?.tracker?.account ?? (ctx.project?.tracker?.provider === "jira" ? "active-jira" : repositoryTrackerAccount(ctx, args.ticketId))
     : permission;
   const id: string | undefined = choice ? ctx.project?.credentials?.[choice] ?? choice : undefined;
   const forge: ForgeAccount | undefined = id ? ctx.forgeAccount(id) : undefined;
@@ -362,7 +375,7 @@ async function forgeReadAccount(ctx: TrackerContext, target: string, accountId?:
     if (!account) throw new Error("Sign in to this Git host in Settings → Accounts.");
     return account;
   }
-  const projectAccount: ReadableForge | undefined = [ctx.project?.repo?.account, ctx.project?.tracker?.account].flatMap((id) => {
+  const projectAccount: ReadableForge | undefined = [repositoryTrackerAccount(ctx), ctx.project?.tracker?.account].flatMap((id) => {
     const account: ForgeAccount | undefined = id ? ctx.forgeAccount(id) : undefined;
     return account ? [account] : [];
   }).find(forgeReadable);
@@ -724,7 +737,8 @@ export async function callTrackerReadTool(ctx: TrackerContext, tool: TrackerRead
 }
 
 function forgeTarget(ctx: TrackerContext, account: ForgeAccount, ticketId?: string): { repo: string; id: string } {
-  const repoUrl: string = ctx.project?.repo?.url ?? "";
+  const remotes: string[] = trackerRemotes(ctx).filter((remote) => remote.account === account.id).map(({ url }) => url);
+  const repoUrl: string = remotes.length === 1 ? remotes[0]! : "";
   const selected: string = ticketId ?? "";
   const link: URL | null = URL.parse(selected);
   if (link) {

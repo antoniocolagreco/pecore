@@ -51,7 +51,7 @@ async function command(call: ApiClient, home: string, args: string[], out: Out):
   const [group, action, id] = positionals;
   if (group === "project" && action === "list") {
     const projects = await call("listProjects");
-    out.log(table([["ID", "NAME", "REPO", "BASE"], ...projects.map((p) => [p.id, p.project?.name ?? "(invalid)", p.project ? (p.project.repo?.url ?? "local only") : "", p.project?.baseBranch ?? ""])]));
+    out.log(table([["ID", "NAME", "REPOSITORIES"], ...projects.map((p) => [p.id, p.project?.name ?? "(invalid)", p.project?.repositories.map(({ id, baseBranch }) => `${id} (${baseBranch})`).join(", ") ?? ""])]));
     return 0;
   }
   if (group === "project" && action === "export" && id && positionals.length === 3) {

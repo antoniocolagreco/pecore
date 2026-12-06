@@ -60,7 +60,7 @@ describe.skipIf(!real)("phase 6 gate: Codex and opencode connectors with the use
       await setTestConfiguration(home, "profiles", { profiles: [{ id: "p", account, model, ...(effort ? { effort } : {}) }] });
       const adapters = (await import(join(agentsRoot, "adapters.json"), { with: { type: "json" } })).default as { adapters: Record<string, { version: string; entry: string }> };
       const engine = await Engine.start({ home, templates, agents: { connectorsDir, adaptersDir: join(agentsRoot, "out", "adapters"), adapters: adapters.adapters }, checkLogins: false });
-      await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["one-agent"]);
+      await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }] }, ["one-agent"]);
       const p = engine.project("demo");
       const id = await engine.createJob("demo", { title: "Write done", request: "write done.txt" });
       for (;;) {
@@ -88,7 +88,7 @@ describe.skipIf(!real)("phase 6 gate: Codex and opencode connectors with the use
       await setTestConfiguration(home, "tiers", { tiers: { frontier: ["p"], strong: ["p"], standard: ["p"], cheap: ["p"] } });
       const adapters = (await import(join(agentsRoot, "adapters.json"), { with: { type: "json" } })).default as { adapters: Record<string, { version: string; entry: string }> };
       const engine = await Engine.start({ home, templates: shippedTemplates, agents: { connectorsDir, adaptersDir: join(agentsRoot, "out", "adapters"), adapters: adapters.adapters }, checkLogins: false });
-      await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["feature-to-local-commit"]);
+      await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }] }, ["feature-to-local-commit"]);
       const p = engine.project("demo");
       const id = await engine.createJob("demo", {
         title: "Add a sum function",
@@ -110,7 +110,7 @@ describe.skipIf(!real)("phase 6 gate: Codex and opencode connectors with the use
       expect(j.state).toBe("succeeded");
       const agents = p.ctx.db.db.prepare("SELECT DISTINCT n.node FROM node_runs n JOIN attempts a ON a.node_run_id = n.id WHERE a.tokens_out > 0").pluck().all();
       expect(agents).toEqual(expect.arrayContaining(["spec", "tests", "code", "review", "approve"]));
-      expect(await gitApp(join(p.ctx.dir, "repo.git"), ["ls-tree", "-r", "--name-only", `factory/${id}`])).toContain("src/math.ts");
+      expect(await gitApp(join(p.ctx.dir, "repositories", "repository", "repo.git"), ["ls-tree", "-r", "--name-only", `factory/${id}`])).toContain("src/math.ts");
       await engine.shutdown();
     }, 3_600_000);
   }

@@ -760,7 +760,7 @@ it("uses one tinted avatar style for Project Managers and the Assistant", () => 
 const projectView = (id: string, name: string): ProjectView => ({ id, project: { name }, creating: null, errors: [] }) as unknown as ProjectView;
 
 const job: JobView = {
-  id: "job-1", projectId: "demo", title: "Fix login timeout", workflow: "feature", state: "running", waitingReason: null,
+  id: "job-1", projectId: "demo", repositoryId: "repository", title: "Fix login timeout", workflow: "feature", state: "running", waitingReason: null,
   failureReason: null, parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/job-1",
   archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
 };

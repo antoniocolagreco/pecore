@@ -57,7 +57,7 @@ describe.skipIf(!real)("one-node job through the local API with Claude Code", ()
     const api = await startApi(engine, { handlers: handlers("0.0.0-test"), validateResponses: true });
     const call = apiClient({ port: api.port, token: api.token });
     try {
-      await call("createProject", { body: { project: { id: "hello", name: "Hello", repo: null, baseBranch: "main" } } });
+      await call("createProject", { body: { project: { id: "hello", name: "Hello", repositories: [{ id: "repository", remote: null, baseBranch: "main" }] } } });
       await call("instantiate", { body: { kind: "workflow", name: "hello-file", project: "hello" } });
       const { id } = await call("createJob", { body: { project: "hello", workflow: "hello-file", title: "Write hello.txt", request: "Create hello.txt containing hi." } });
       const p = engine.project("hello");

@@ -26,7 +26,7 @@ describe.skipIf(!real)("phase 3 gate: local-only job with Claude Code, existing 
       const run = engine.project("demo").ctx.db.db.prepare("SELECT node, state, outcome, failure_reason FROM node_runs ORDER BY rowid DESC LIMIT 1").get();
       console.log(new Date().toISOString(), j.state, j.waiting_reason ?? "", JSON.stringify(run));
     });
-    await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["feature-to-local-commit"]);
+    await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }] }, ["feature-to-local-commit"]);
     const p = engine.project("demo");
     const id = await engine.createJob("demo", {
       title: "Add a sum function",
@@ -47,7 +47,7 @@ describe.skipIf(!real)("phase 3 gate: local-only job with Claude Code, existing 
     if (j.state !== "succeeded") console.log("WHY", JSON.stringify(engine.why(id), null, 2));
     console.log(p.ctx.db.db.prepare("SELECT n.node, n.outcome, n.failure_reason, a.profile, a.model, a.tokens_in, a.tokens_out, a.cache_read, a.cache_write, a.cost FROM node_runs n LEFT JOIN attempts a ON a.node_run_id = n.id ORDER BY n.rowid").all());
     expect(j.state).toBe("succeeded");
-    const files: string[] = (await gitApp(join(p.ctx.dir, "repo.git"), ["ls-tree", "-r", "--name-only", `factory/${id}`])).split("\n").filter(Boolean);
+    const files: string[] = (await gitApp(join(p.ctx.dir, "repositories", "repository", "repo.git"), ["ls-tree", "-r", "--name-only", `factory/${id}`])).split("\n").filter(Boolean);
     console.log(files);
     expect(files).toContain("src/math.ts");
     expect(files).toContain(".gitignore");

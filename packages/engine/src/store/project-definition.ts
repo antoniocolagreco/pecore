@@ -1,16 +1,20 @@
 import { Project } from "@pecore/schemas";
 import type Database from "better-sqlite3";
 
-type ProjectRow = {
+type RepositoryRow = {
   id: string;
-  name: string;
-  repo_url: string | null;
-  repo_account: string | null;
+  remote_url: string | null;
+  remote_account: string | null;
   folder: string | null;
   base_branch: string;
   update_branches: string;
   create_repo: string | null;
   services: string | null;
+};
+
+type ProjectRow = {
+  id: string;
+  name: string;
   pm_name: string | null;
   pm_color: string | null;
   pm_agent_id: string | null;
@@ -36,8 +40,15 @@ export class ProjectDefinition {
     ) : undefined;
     return Project.parse({
       id: row.id, name: row.name,
-      repo: row.repo_url === null ? null : { url: row.repo_url, account: row.repo_account },
-      folder: row.folder, baseBranch: row.base_branch, updateBranches: row.update_branches as Project["updateBranches"], createRepo: row.create_repo, services: row.services,
+      repositories: this.db.prepare<[], RepositoryRow>("SELECT * FROM project_repositories ORDER BY position").all().map((repository) => ({
+        id: repository.id,
+        remote: repository.remote_url === null ? null : { url: repository.remote_url, account: repository.remote_account },
+        folder: repository.folder,
+        baseBranch: repository.base_branch,
+        updateBranches: repository.update_branches,
+        createRepo: repository.create_repo,
+        services: repository.services,
+      })),
       pm: row.pm_name === null ? null : { name: row.pm_name, color: row.pm_color, ...(row.pm_agent_id === null ? {} : { agentId: row.pm_agent_id }) },
       tracker: row.tracker_provider === null ? null : { provider: row.tracker_provider, account: row.tracker_account ?? undefined },
       ...(row.uses_templates ? { workflows: this.db.prepare<[], string>("SELECT name FROM project_workflows ORDER BY position").pluck().all() } : {}),
@@ -59,17 +70,23 @@ export class ProjectDefinition {
   write(input: Project): void {
     const project: Project = Project.parse(input);
     this.db.transaction(() => {
-      this.db.exec(`DELETE FROM project_definition; DELETE FROM project_workflows; DELETE FROM project_variables;
+      this.db.exec(`DELETE FROM project_definition; DELETE FROM project_repositories; DELETE FROM project_workflows; DELETE FROM project_variables;
         DELETE FROM project_credentials; DELETE FROM project_knowledge_workflows`);
       this.db.prepare(`INSERT INTO project_definition
-        (id, name, repo_url, repo_account, folder, base_branch, update_branches, create_repo, services, pm_name, pm_color, pm_agent_id, tracker_provider, tracker_account,
+        (id, name, pm_name, pm_color, pm_agent_id, tracker_provider, tracker_account,
           uses_templates, has_variables, has_credentials, has_workflow_knowledge)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-        project.id, project.name, project.repo?.url ?? null, project.repo?.account ?? null, project.folder, project.baseBranch, project.updateBranches,
-        project.createRepo, project.services, project.pm?.name ?? null, project.pm?.color ?? null, project.pm?.agentId ?? null,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        project.id, project.name, project.pm?.name ?? null, project.pm?.color ?? null, project.pm?.agentId ?? null,
         project.tracker?.provider ?? null, project.tracker?.account ?? null, Number(project.workflows !== undefined), Number(project.variables !== undefined),
         Number(project.credentials !== undefined), Number(project.workflowKnowledge !== undefined),
       );
+      const repository: Database.Statement<[string, number, string | null, string | null, string | null, string, string, string | null, string | null]> = this.db.prepare(
+        `INSERT INTO project_repositories (id, position, remote_url, remote_account, folder, base_branch, update_branches, create_repo, services)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const [position, entry] of project.repositories.entries()) {
+        repository.run(entry.id, position, entry.remote?.url ?? null, entry.remote?.account ?? null, entry.folder, entry.baseBranch, entry.updateBranches, entry.createRepo, entry.services);
+      }
       const workflow: Database.Statement<[number, string]> = this.db.prepare("INSERT INTO project_workflows (position, name) VALUES (?, ?)");
       for (const [position, name] of (project.workflows ?? []).entries()) workflow.run(position, name);
       const params = (table: "project_variables", data: Record<string, unknown>): void => {

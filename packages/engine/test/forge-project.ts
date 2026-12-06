@@ -91,9 +91,10 @@ export async function forgeHome() {
   return { forge, root, home, templates };
 }
 
-export async function forgeProject(options: { deliveryTimeoutSec?: number; nodes?: Record<string, object> } = {}) {
+export async function forgeProject(options: { deliveryTimeoutSec?: number; nodes?: Record<string, object>; severalRepositories?: boolean } = {}) {
   const h = await forgeHome();
   await h.forge.createRepo("acme/shop");
+  if (options.severalRepositories) await h.forge.createRepo("acme/shop-admin");
   if (options.deliveryTimeoutSec !== undefined) {
     const file = join(h.templates, "nodes", "delivery.json");
     const node = JSON.parse(await readFile(file, "utf8")) as { timeoutSec: number };
@@ -109,6 +110,13 @@ export async function forgeProject(options: { deliveryTimeoutSec?: number; nodes
     model: { account: modelAccount.id, model: "m1", effort: null }, compaction: { auto: 131_072, max: 262_144 },
   }] });
   const engine = await Engine.start({ home: h.home, templates: h.templates, agents, checkLogins: false });
-  await createProjectWithWorkflows(engine, { id: "shop", name: "Shop", repo: { url: "https://github.com/acme/shop.git", account: forgeAccount.id } }, ["deliver"]);
+  await createProjectWithWorkflows(engine, {
+    id: "shop",
+    name: "Shop",
+    repositories: [
+      { id: "shop", remote: { url: "https://github.com/acme/shop.git", account: forgeAccount.id } },
+      ...(options.severalRepositories ? [{ id: "admin", remote: { url: "https://github.com/acme/shop-admin.git", account: forgeAccount.id } }] : []),
+    ],
+  }, ["deliver"]);
   return { ...h, agents, engine };
 }

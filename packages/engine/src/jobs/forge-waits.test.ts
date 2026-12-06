@@ -85,14 +85,13 @@ describe("auth versus network on forge nodes (decision 4)", () => {
   it("a queued job whose project account no longer exists stays queued with reason auth", async () => {
     const { forge, home, templates } = await forgeHome();
     await forge.createRepo("acme/empty");
-    await writeFile(join(templates, "workflows", "empty.json"), JSON.stringify({ name: "empty", description: "No steps" }));
     const engine = await Engine.start({ home, templates });
     try {
-      await createProjectWithWorkflows(engine, { id: "empty", name: "Empty", repo: { url: "https://github.com/acme/empty.git", account: forgeAccount.id } }, ["empty"]);
+      await createProjectWithWorkflows(engine, { id: "empty", name: "Empty", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/empty.git", account: forgeAccount.id } }] }, ["deliver"]);
       const p = engine.project("empty");
       const settings = p.ctx.settings;
       p.ctx.settings = { ...settings, minFreeDiskGb: 1e12 };
-      const id = await engine.createJob("empty", { title: "Add hello", request: "x" });
+      const id = await engine.createJob("empty", { title: "Add hello", request: "x", workflow: "deliver" });
       await until(() => p.executor.job(id).waiting_reason === "disk");
       p.ctx.forgeAccount = () => undefined;
       p.ctx.settings = settings;
@@ -105,4 +104,21 @@ describe("auth versus network on forge nodes (decision 4)", () => {
     }
   });
 
+  it("an unreachable remote lets a workflow with no remote step use the checkout on disk, and refuses a delivery workflow", async () => {
+    const { forge, home, templates } = await forgeHome();
+    await forge.createRepo("acme/empty");
+    await writeFile(join(templates, "workflows", "empty.json"), JSON.stringify({ name: "empty", description: "No steps" }));
+    const engine = await Engine.start({ home, templates });
+    try {
+      await createProjectWithWorkflows(engine, { id: "empty", name: "Empty", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/empty.git", account: forgeAccount.id } }] }, ["empty", "deliver"]);
+      const p = engine.project("empty");
+      await rename(forge.remote("acme/empty"), `${forge.remote("acme/empty")}.away`);
+      await expect(engine.createJob("empty", { title: "Deliver", request: "x", workflow: "deliver" })).rejects.toThrow();
+      const id = await engine.createJob("empty", { title: "Work offline", request: "x", workflow: "empty" });
+      await until(() => p.executor.job(id).state === "succeeded");
+      expect(p.executor.job(id).waiting_reason).toBeNull();
+    } finally {
+      await engine.shutdown();
+    }
+  });
 });

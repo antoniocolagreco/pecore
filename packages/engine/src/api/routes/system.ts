@@ -10,7 +10,7 @@ const prerequisiteSetting: Record<string, string> = { compose: "servicesRuntime"
 
 async function prerequisites(engine: Engine): Promise<Prerequisite[]> {
   const { settings, accounts } = engine.global();
-  const services = settings.servicesRuntime !== null || [...engine.projects.values()].some(({ ctx }) => ctx.project.services !== null);
+  const services: boolean = settings.servicesRuntime !== null || [...engine.projects.values()].some(({ ctx }) => ctx.project.repositories.some(({ services }) => services !== null));
   return checkPrerequisites({ accounts: accounts.accounts, services, servicesRuntime: settings.servicesRuntime });
 }
 

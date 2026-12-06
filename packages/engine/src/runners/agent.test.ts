@@ -81,7 +81,7 @@ async function setup(scripts: object[][], node: object = agentNode(), workflowEx
   const engine = await Engine.start({ home, templates: lib, agents: { connectorsDir: connectors, adaptersDir: join(root, "adapters"), adapters: {} }, checkLogins: false });
   engine.setAgentContext("agent-default", "# Shared agent context");
   if (configureAgent) engine.setAgentContext("reviewer", "# Reviewer instructions");
-  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null, workflowKnowledge }, ["one-agent"]);
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }], workflowKnowledge }, ["one-agent"]);
   const p = engine.project("demo");
   for (const [name, content] of Object.entries(knowledge)) await writeFile(join(p.ctx.dir, "knowledge", name), content);
   const id = await engine.createJob("demo", { title: "Fix it", request: "x" });

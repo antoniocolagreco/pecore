@@ -5,6 +5,7 @@ export type JobRequestFields = {
   key?: string;
   title: string;
   workflow?: string;
+  repositoryId?: string;
   request: string;
   ticketId?: string;
   dependsOn?: string[];
@@ -31,6 +32,7 @@ export function canonicalJobRequest(value: JobRequest): JobRequest {
     ...(request.baseBranch !== undefined ? { baseBranch: request.baseBranch } : {}),
     dependsOn: request.dependsOn,
     key: request.key,
+    ...(request.repositoryId !== undefined ? { repositoryId: request.repositoryId } : {}),
     request: request.request,
     ...(request.ticketId !== undefined ? { ticketId: request.ticketId } : {}),
     title: request.title,
@@ -43,6 +45,7 @@ export function jobRequest(fields: JobRequestFields): JobRequest {
     key: fields.key ?? "job",
     title: fields.title,
     ...(fields.workflow !== undefined ? { workflow: fields.workflow } : {}),
+    ...(fields.repositoryId !== undefined ? { repositoryId: fields.repositoryId } : {}),
     request: fields.request,
     ...(fields.ticketId !== undefined ? { ticketId: fields.ticketId } : {}),
     dependsOn: fields.dependsOn ?? [],

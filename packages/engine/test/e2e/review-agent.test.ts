@@ -97,7 +97,7 @@ async function setup() {
   await setTestConfiguration(home, "profiles", { profiles: [{ id: "p1", account: "fake", model: "m1" }] });
   await setTestConfiguration(home, "tiers", { tiers: { strong: ["p1"], standard: ["p1"] } });
   const engine = await Engine.start({ home, templates, agents: { connectorsDir: connectors, adaptersDir: join(root, "adapters"), adapters: {} }, checkLogins: false });
-  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["reviewed-agent"]);
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }] }, ["reviewed-agent"]);
   return { engine, project: engine.project("demo") };
 }
 

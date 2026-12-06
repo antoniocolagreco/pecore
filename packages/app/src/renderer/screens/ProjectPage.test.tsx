@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 it("restores the project's tab and expanded variable on Forward", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null, variables: { tools: { editor: "Helix" } } });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }], variables: { tools: { editor: "Helix" } } });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -58,7 +58,7 @@ it("restores the project's tab and expanded variable on Forward", async () => {
 it("labels every account in project Settings with one format", async () => {
   const project = Project.parse({
     id: "garden", name: "Garden",
-    repo: { url: "https://github.com/alice/garden.git", account: "gh-alice" },
+    repositories: [{ id: "repository", remote: { url: "https://github.com/alice/garden.git", account: "gh-alice" } }],
     tracker: { provider: "jira", account: "atlassian" },
   });
   const view = { id: "garden", project, creating: false, errors: [] };
@@ -99,7 +99,7 @@ it("labels every account in project Settings with one format", async () => {
 it("leaves disabled accounts out of the project pickers", async () => {
   const project = Project.parse({
     id: "garden", name: "Garden",
-    repo: { url: "https://github.com/alice/garden.git", account: "gh-alice" },
+    repositories: [{ id: "repository", remote: { url: "https://github.com/alice/garden.git", account: "gh-alice" } }],
     tracker: { provider: "github", account: "gh-alice" },
   });
   const view = { id: "garden", project, creating: false, errors: [] };
@@ -139,7 +139,7 @@ it("leaves disabled accounts out of the project pickers", async () => {
 it("offers the active Jira login only when the CLI is logged in", async () => {
   const project = Project.parse({
     id: "garden", name: "Garden",
-    repo: { url: "https://github.com/alice/garden.git", account: "gh-alice" },
+    repositories: [{ id: "repository", remote: { url: "https://github.com/alice/garden.git", account: "gh-alice" } }],
     tracker: { provider: "jira", account: "active-jira" },
   });
   const view = { id: "garden", project, creating: false, errors: [] };
@@ -173,7 +173,7 @@ it("offers the active Jira login only when the CLI is logged in", async () => {
 });
 
 it("hides the Saved toast three seconds after saving project settings", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -212,7 +212,7 @@ it("hides the Saved toast three seconds after saving project settings", async ()
 });
 
 it("keeps an unfinished creation on the page with a resume action", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }] });
   const view = { id: "garden", project, creating: true, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -232,7 +232,7 @@ it("keeps an unfinished creation on the page with a resume action", async () => 
 });
 
 it("shows a field's error after Save, never while the field is untouched", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", folder: "/home/alice/garden", repo: null });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", folder: "/home/alice/garden", remote: null }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -254,7 +254,7 @@ it("shows a field's error after Save, never while the field is untouched", async
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
   const user = userEvent.setup();
   await user.click(await screen.findByRole("tab", { name: "Settings" }));
-  const paths = await screen.findByRole("region", { name: "Paths & Runtime" });
+  const paths = await screen.findByRole("region", { name: "Repositories" });
   await user.click(within(paths).getAllByRole("button", { name: "Choose…" })[1]!);
   const message: string = "Choose a file inside /home/alice/garden.";
   await waitFor(() => expect(window.pecore.pickFile).toHaveBeenCalled());
@@ -269,7 +269,7 @@ it("shows a field's error after Save, never while the field is untouched", async
 });
 
 it("centers fixed-width tab content and keeps the project header and tabs full width", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -304,8 +304,8 @@ it("centers fixed-width tab content and keeps the project header and tabs full w
   }
 });
 
-it("groups project Settings into panels with the ID and base branch chips", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", baseBranch: "dev", repo: null });
+it("groups project settings and repository settings into separate panels", async () => {
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", baseBranch: "dev", remote: null }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -324,24 +324,21 @@ it("groups project Settings into panels with the ID and base branch chips", asyn
   await user.click(await screen.findByRole("tab", { name: "Settings" }));
 
   const general = await screen.findByRole("region", { name: "General" });
-  const source = screen.getByRole("region", { name: "Source & Tracker" });
-  const paths = screen.getByRole("region", { name: "Paths & Runtime" });
+  const source = screen.getByRole("region", { name: "Repositories" });
   const danger = screen.getByRole("region", { name: "Danger Zone" });
   expect(within(general).getByRole("textbox", { name: "Name" })).toBeTruthy();
-  expect(within(general).getByRole("textbox", { name: "Base branch" })).toBeTruthy();
+  expect(within(source).getByRole<HTMLInputElement>("textbox", { name: "Base branch" }).value).toBe("dev");
   expect(within(source).getByRole("button", { name: "Local only" })).toBeTruthy();
-  expect(within(paths).getByRole("textbox", { name: "Folder" })).toBeTruthy();
-  expect(within(paths).getByRole("textbox", { name: "Services compose file" })).toBeTruthy();
+  expect(within(source).getByRole("textbox", { name: "Folder" })).toBeTruthy();
+  expect(within(source).getByRole("textbox", { name: "Services compose file" })).toBeTruthy();
   expect(screen.queryByText("ID: garden")).toBeNull();
   expect(screen.getByText("Delete Garden and its folder on this computer. The remote repository stays.")).toBeTruthy();
-  const branch = screen.getByText("dev");
-  expect(branch.querySelector("svg")).toBeTruthy();
   expect(within(danger).getByRole("button", { name: "Delete project" })).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Delete project" })).toHaveLength(1);
 });
 
 it("chooses the repository type with a segmented control", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   const accounts: Accounts = { accounts: [
     { id: "gh-alice", kind: "forge", forge: "github", tool: "gh", host: "github.com", user: "alice", author: { name: "Alice", email: "alice@example.test" } },
@@ -375,7 +372,7 @@ it("chooses the repository type with a segmented control", async () => {
 });
 
 it("reverts project Settings changes when Discard is chosen", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -402,10 +399,10 @@ it("reverts project Settings changes when Discard is chosen", async () => {
 });
 
 it("disables project deletion and says why while a job runs", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   const job: JobView = {
-    id: "job-1", title: "Fix login", projectId: "garden", workflow: "feature", state: "running", waitingReason: null,
+    id: "job-1", title: "Fix login", projectId: "garden", repositoryId: "repository", workflow: "feature", state: "running", waitingReason: null,
     failureReason: null, parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/job-1",
     archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
   };
@@ -431,7 +428,7 @@ it("disables project deletion and says why while a job runs", async () => {
 });
 
 it("shows a jobs error and disables project deletion", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -454,7 +451,7 @@ it("shows a jobs error and disables project deletion", async () => {
 });
 
 it("orders the project Settings panels with the Danger Zone last", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -473,13 +470,13 @@ it("orders the project Settings panels with the Danger Zone last", async () => {
   await user.click(await screen.findByRole("tab", { name: "Settings" }));
   const form = (await screen.findByRole("textbox", { name: "Name" })).closest("form")!;
   expect(within(form).getAllByRole("region").map((panel) => panel.querySelector("h2")?.textContent)).toEqual([
-    "General", "Source & Tracker", "Paths & Runtime", "Danger Zone",
+    "General", "Repositories", "Danger Zone",
   ]);
 });
 
 it("disables the repository choice and its label while disconnected", async () => {
   live.connected = false;
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -503,8 +500,8 @@ it("disables the repository choice and its label while disconnected", async () =
 });
 
 it("offers a login for the project's remote host when no account covers it", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: { url: "https://github.com/alice/garden.git", account: "gh-missing" } });
-  const view = { id: "garden", project, forge: { host: "github.com", forge: "github", tool: "gh", account: null, state: "not_checked", enabled: true, login: true }, creating: false, errors: [] };
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: { url: "https://github.com/alice/garden.git", account: "gh-missing" } }] });
+  const view = { id: "garden", project, forges: { repository: { host: "github.com", forge: "github", tool: "gh", account: null, state: "not_checked", enabled: true, login: true } }, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
     if (route === "listProjects") return [view];
@@ -526,7 +523,7 @@ it("offers a login for the project's remote host when no account covers it", asy
 });
 
 it("deletes the project from the Danger Zone", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -561,7 +558,7 @@ it("deletes the project from the Danger Zone", async () => {
 
 it("names the folder and warns that a local-only project's code will be lost", async () => {
   const folder: string = "/home/alice/garden";
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null, folder });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null, folder }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -582,7 +579,7 @@ it("names the folder and warns that a local-only project's code will be lost", a
   await user.click(within(danger).getByRole("button", { name: "Delete project" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText(folder)).toBeTruthy();
-  expect(within(dialog).getByText(`The code in ${folder} exists only there and will be lost.`)).toBeTruthy();
+  expect(within(dialog).getByText("Code in local-only repositories will be lost.")).toBeTruthy();
   expect((within(dialog).getByRole("button", { name: "Delete project" }) as HTMLButtonElement).disabled).toBe(true);
   await user.type(within(dialog).getByRole("textbox", { name: "Type Garden to confirm" }), "Garden");
   expect((within(dialog).getByRole("button", { name: "Delete project" }) as HTMLButtonElement).disabled).toBe(false);
@@ -590,7 +587,7 @@ it("names the folder and warns that a local-only project's code will be lost", a
 
 it("deletes a project with a remote without asking for the project name", async () => {
   const folder: string = "/home/alice/garden";
-  const project = Project.parse({ id: "garden", name: "Garden", repo: { url: "https://github.com/alice/garden.git", account: "gh-alice" }, folder });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: { url: "https://github.com/alice/garden.git", account: "gh-alice" }, folder }] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string) => {
     if (route === "getProject") return view;
@@ -616,7 +613,7 @@ it("deletes a project with a remote without asking for the project name", async 
 });
 
 it("shows the project's workflows and returns to the Workflows tab from the editor", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null, workflows: ["feature"] });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }], workflows: ["feature"] });
   const view = { id: "garden", project, creating: false, errors: [] };
   const workflow = { name: "feature", title: "Feature to PR", description: "Delivers a feature", nodes: {}, edges: [], ends: [] };
   api.call.mockImplementation(async (route: string, input?: { query?: { dir: string }; params?: { path: string } }) => {
@@ -656,7 +653,7 @@ it("shows the project's workflows and returns to the Workflows tab from the edit
 });
 
 it("preselects the project's only workflow when starting a job", async () => {
-  const project = Project.parse({ id: "garden", name: "Garden", repo: null, workflows: ["feature"] });
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }], workflows: ["feature"] });
   const view = { id: "garden", project, creating: false, errors: [] };
   api.call.mockImplementation(async (route: string, input?: { query?: { dir: string } }) => {
     if (route === "getProject") return view;

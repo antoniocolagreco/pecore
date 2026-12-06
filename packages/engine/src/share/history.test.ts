@@ -16,7 +16,7 @@ function succeeded(db: ProjectDb, id: string, request: JobRequest): void {
     {
       jobId: id,
       type: "job.created",
-      payload: { title: request.title, workflow, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${id}` },
+      payload: { repositoryId: "repository", title: request.title, workflow, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${id}` },
     },
     { jobId: id, type: "job.state_changed", payload: { state: "succeeded", reason: null } },
   ]);

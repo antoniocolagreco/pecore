@@ -204,9 +204,9 @@ async function setup() {
   const home: string = join(root, "home");
   await setTestConfiguration(home, "accounts", { accounts: [{ id: "git-fixture", kind: "forge", forge: "git", tool: "git", host: "forge.example.com", user: "", author: { name: "", email: "" } }] });
   const engine = await Engine.start({ home, templates: lib });
-  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, Object.keys(workflows));
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }] }, Object.keys(workflows));
   const p = engine.project("demo");
-  const repo = join(p.ctx.dir, "repo.git");
+  const repo = join(p.ctx.dir, "repositories", "repository", "repo.git");
   const job = (id: string) => p.executor.job(id);
   const files = async (id: string) => (await gitApp(repo, ["ls-tree", "--name-only", `refs/heads/factory/${id}`])).trim().split("\n").sort();
   const sha = (id: string): string => jobCommit(p.ctx.db, p.ctx.db.events(id))!;

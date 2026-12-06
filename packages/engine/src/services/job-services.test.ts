@@ -70,9 +70,9 @@ describe.skipIf(!ready())("job services (4.9)", () => {
     await mkdir(home, { recursive: true });
     await setTestConfiguration(home, "settings", { servicesRuntime: "docker" });
     const engine = await Engine.start({ home, templates: lib });
-    await createProjectWithWorkflows(engine, { id: "svc", name: "Svc", repo: null, services: "compose.yaml" }, ["svc"]);
+    await createProjectWithWorkflows(engine, { id: "svc", name: "Svc", repositories: [{ id: "repository", remote: null, services: "compose.yaml" }] }, ["svc"]);
     const p = engine.project("svc");
-    const repo = join(p.ctx.dir, "repo.git");
+    const repo = join(p.ctx.dir, "repositories", "repository", "repo.git");
     const blob = (await gitApp(repo, ["hash-object", "-w", "--stdin"], { input: compose })).trim();
     const tree = (await gitApp(repo, ["mktree"], { input: `100644 blob ${blob}\tcompose.yaml\n` })).trim();
     const commit = (await gitApp(repo, ["commit-tree", tree, "-p", (await branchHead(repo, "main"))!, "-m", "compose"])).trim();
@@ -97,9 +97,9 @@ describe.skipIf(!ready())("job services (4.9)", () => {
     await mkdir(home, { recursive: true });
     await setTestConfiguration(home, "settings", { servicesRuntime: "docker" });
     const engine = await Engine.start({ home, templates: lib });
-    await createProjectWithWorkflows(engine, { id: "auto", name: "Auto", repo: null }, ["noop"]);
+    await createProjectWithWorkflows(engine, { id: "auto", name: "Auto", repositories: [{ id: "repository", remote: null }] }, ["noop"]);
     const p = engine.project("auto");
-    await commitFile(join(p.ctx.dir, "repo.git"), "docker-compose.yml", compose);
+    await commitFile(join(p.ctx.dir, "repositories", "repository", "repo.git"), "docker-compose.yml", compose);
     const id: string = await engine.createJob("auto", { title: "t", request: "x" });
     await until(() => p.executor.job(id).state === "succeeded");
     expect(p.ctx.db.events(id)).toContainEqual(expect.objectContaining({ type: "job.state_changed", payload: { state: "waiting", reason: "services" } }));
@@ -122,16 +122,16 @@ describe("automatic compose file (decision 78)", () => {
     const repo = join(dir, "repo.git");
     await createLocalRepo(repo, "main");
     const base = file === null ? (await branchHead(repo, "main"))! : await commitFile(repo, file, compose);
-    return { base, jobs: new JobServices(dir, () => null, () => runtime) };
+    return { base, repo, jobs: new JobServices(() => runtime) };
   }
 
   it("starts nothing when no services runtime is set, even with a compose file", async () => {
-    const { base, jobs } = await services(null, "compose.yaml");
-    expect(await jobs.ensure("j1", base, () => { throw new Error("started"); })).toEqual({});
+    const { base, repo, jobs } = await services(null, "compose.yaml");
+    expect(await jobs.ensure("j1", repo, base, null, () => { throw new Error("started"); })).toEqual({});
   });
 
   it("starts nothing when the repository has no standard compose file", async () => {
-    const { base, jobs } = await services("docker", "other.yaml");
-    expect(await jobs.ensure("j1", base, () => { throw new Error("started"); })).toEqual({});
+    const { base, repo, jobs } = await services("docker", "other.yaml");
+    expect(await jobs.ensure("j1", repo, base, null, () => { throw new Error("started"); })).toEqual({});
   });
 });

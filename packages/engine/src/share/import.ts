@@ -158,7 +158,9 @@ type RequiredAccount = "forge" | "tracker";
 
 function requiredAccounts(loaded: LoadedProject): Map<string, RequiredAccount> {
   const ids: Map<string, RequiredAccount> = new Map();
-  if (loaded.project.repo) ids.set(loaded.project.repo.account, "forge");
+  for (const { remote } of loaded.project.repositories) {
+    if (remote !== null) ids.set(remote.account, "forge");
+  }
   const aliases: Record<string, string> = loaded.project.credentials ?? {};
   const trackerAccount: string | undefined = loaded.project.tracker?.account;
   if (trackerAccount && trackerAccount !== "active-jira" && !ids.has(trackerAccount)) ids.set(trackerAccount, "tracker");
@@ -169,15 +171,13 @@ function requiredAccounts(loaded: LoadedProject): Map<string, RequiredAccount> {
     }
     if (!hasCommandAccount(node)) continue;
     if (node.account !== "project.account") ids.set(aliases[node.account] ?? node.account, "forge");
-    else if (!loaded.project.repo) throw new InvalidArchive(`node ${node.name} needs a project Git hosting account`);
+    else if (!loaded.project.repositories.some(({ remote }) => remote !== null)) throw new InvalidArchive(`node ${node.name} needs a Git hosting account on a repository`);
   }
   for (const id of Object.values(aliases)) if (!ids.has(id)) ids.set(id, "forge");
   return ids;
 }
 
 async function accountChoices(ids: Map<string, RequiredAccount>, project: Project, accounts: Accounts): Promise<ImportProjectPreview["accounts"]> {
-  const repoAccount: string | undefined = project.repo?.account;
-  const host: string | null = project.repo ? repoHost(project.repo.url) : null;
   const jira = [...ids.values()].includes("tracker") ? await activeJiraAccount() : null;
   return [...ids].sort(([left], [right]) => left.localeCompare(right)).map(([id, kind]) => ({
     id,
@@ -187,7 +187,8 @@ async function accountChoices(ids: Map<string, RequiredAccount>, project: Projec
           ? [{ id: account.id, label: accountLabel(account) }] : []),
         ...(jira ? [{ id: jira.account.id, label: accountLabel({ ...jira.account, site: jira.site }) }] : []),
       ]
-      : accounts.accounts.flatMap((account) => account.kind === "forge" && accountEnabled(account) && (repoAccount !== id || account.host === host)
+      : accounts.accounts.flatMap((account) => account.kind === "forge" && accountEnabled(account)
+        && project.repositories.every(({ remote }) => remote?.account !== id || repoHost(remote.url) === account.host)
         ? [{ id: account.id, label: accountLabel(account) }] : []),
   }));
 }
@@ -247,14 +248,18 @@ export async function beginImport(home: string, input: ImportProjectBody, option
         throw new InvalidArchive(`forge account ${target} not found`);
       }
     }
-    if (project.repo) project.repo.account = accounts[project.repo.account]!;
+    for (const repository of project.repositories) {
+      if (repository.remote) repository.remote.account = accounts[repository.remote.account]!;
+      forgeAccountOf(repository, options.accounts);
+      repository.createRepo = null;
+      repository.folder = null;
+    }
     if (project.tracker?.account && project.tracker.account !== "active-jira") {
       project.tracker.account = accounts[project.tracker.account]!;
       const selected = options.accounts.accounts.find(({ id }) => id === project.tracker?.account);
       project.tracker.provider = selected?.kind === "service" && selected.tool === "linear" ? "linear"
         : selected?.kind === "forge" && (selected.forge === "github" || selected.forge === "gitlab") ? selected.forge : "jira";
     }
-    forgeAccountOf(project, options.accounts);
     const aliases: Record<string, string> = project.credentials ?? {};
     const mapped: Record<string, string> = Object.fromEntries([
       ...Object.entries(aliases).map(([key, account]) => [key, accounts[account]!]),
@@ -270,8 +275,6 @@ export async function beginImport(home: string, input: ImportProjectBody, option
     else delete project.credentials;
     project.workflows ??= [...loaded.workflows.keys()];
     project.id = id;
-    project.createRepo = null;
-    project.folder = null;
     await rm(join(original, "project.json"));
     await rm(join(original, "manifest.json"));
     for (const name of ["knowledge", "work"]) await mkdir(join(original, name), { recursive: true, mode: 0o700 });

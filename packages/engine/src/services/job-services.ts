@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import type { Settings } from "@pecore/schemas";
 import { gitAppResult } from "../workdir/git-as";
 import { readComposeFile } from "./compose-file";
@@ -13,8 +12,6 @@ export class JobServices {
   private readonly jobs = new Map<string, Running>();
 
   constructor(
-    private readonly projectDir: string,
-    private readonly configuredPath: () => string | null,
     private readonly runtime: () => Settings["servicesRuntime"],
   ) {}
 
@@ -22,22 +19,21 @@ export class JobServices {
     return new ServicesRuntimeController(this.runtime());
   }
 
-  private async composePath(base: string): Promise<string | null> {
-    const path: string | null = this.configuredPath();
+  private async composePath(repo: string, base: string, path: string | null): Promise<string | null> {
     if (path !== null) return path;
     if (this.runtime() === null) return null;
     for (const name of standardComposeFiles) {
-      if ((await gitAppResult(join(this.projectDir, "repo.git"), ["cat-file", "-e", `${base}:${name}`])).code === 0) return name;
+      if ((await gitAppResult(repo, ["cat-file", "-e", `${base}:${name}`])).code === 0) return name;
     }
     return null;
   }
 
-  async ensure(jobId: string, base: string, onStarting: () => void): Promise<Record<string, string>> {
+  async ensure(jobId: string, repo: string, base: string, configuredPath: string | null, onStarting: () => void): Promise<Record<string, string>> {
     const running = this.jobs.get(jobId);
     if (running && !running.stopped) return running.env;
-    const path: string | null = running?.path ?? (await this.composePath(base));
+    const path: string | null = running?.path ?? (await this.composePath(repo, base, configuredPath));
     if (path === null) return {};
-    const file = running?.file ?? (await readComposeFile(join(this.projectDir, "repo.git"), base, path, this.runtime()));
+    const file = running?.file ?? (await readComposeFile(repo, base, path, this.runtime()));
     onStarting();
     if (running) await this.controller().start(jobId, file);
     else await this.controller().up(jobId, file);
@@ -58,7 +54,7 @@ export class JobServices {
   }
 
   async down(jobId: string): Promise<void> {
-    if (!this.jobs.has(jobId) && this.configuredPath() === null && this.runtime() === null) return;
+    if (!this.jobs.has(jobId) && this.runtime() === null) return;
     this.jobs.delete(jobId);
     await this.controller().sweep((id) => id === jobId);
   }

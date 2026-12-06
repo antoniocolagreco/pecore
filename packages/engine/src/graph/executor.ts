@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { monotonicFactory } from "ulid";
 import type { Usage } from "@pecore/agents";
-import type { AgentSession, AgentNode, Artifact, ArtifactType, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, Review, ReviewDraft, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
+import type { AgentSession, AgentNode, Artifact, ArtifactType, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, ProjectRepository, Review, ReviewDraft, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
 import { artifactContentProblem, artifactTypes, CodeReviewArtifact, accountEnabled, defaultAgentId, hasCommandAccount, isDeliveryNode, isHumanNode, isMergeNode, nodeChangesFiles, PullRequestArtifact, PullRequestState, Workflow, ShaArtifact } from "@pecore/schemas";
 import type { AgentServices } from "../accounts/agents";
 import { knowledgeClosure } from "../definitions/knowledge";
@@ -41,11 +41,12 @@ import { filesHash, deleteScratch, recordGit, restoreState, undoInterrupted } fr
 import type { GitRecord } from "../workdir/files-hash";
 import { gitAppResult, gitWork, gitWorkResult } from "../workdir/git-as";
 import { writeFileAs, readFileAs } from "../workdir/fs-as";
-import { setupJobId } from "../projects/create";
+import { isSetupJob, setupJobId } from "../projects/create";
+import { remoteIssues } from "../definitions/workflow-check";
 import { ProjectLocationConflict, withProjectLocation } from "../projects/location";
 import { JobServices } from "../services/job-services";
 import { branchHead, jobBranch } from "../workdir/repo";
-import { addWorktree, recreateWorktree, removeWorktree, workdirOf } from "../workdir/worktrees";
+import { addWorktree, recreateWorktree, removeWorktree, repositoryDir, workdirOf } from "../workdir/worktrees";
 import { assertTransition, isFinal } from "./job-machine";
 import { nextStep } from "./rules";
 import type { Allowances, RunRecord } from "./rules";
@@ -53,6 +54,7 @@ import type { Allowances, RunRecord } from "./rules";
 const ulid = monotonicFactory();
 
 export type JobRow = {
+  repository_id: string;
   request: string;
   job_request: string | null;
   request_hash: string | null;
@@ -180,7 +182,7 @@ export class JobExecutor {
   readonly services: JobServices;
 
   constructor(readonly ctx: ProjectContext) {
-    this.services = new JobServices(ctx.dir, () => ctx.project.services, () => ctx.settings.servicesRuntime);
+    this.services = new JobServices(() => ctx.settings.servicesRuntime);
     const requests = ctx.db.db.prepare("SELECT id, job_id FROM human_queue WHERE kind IN ('engine-node', 'workflow-change', 'services', 'import') AND state = 'open'").all() as { id: string; job_id: string | null }[];
     const runs = ctx.db.db.prepare("SELECT id, job_id FROM node_runs WHERE state = 'waiting' AND waiting_reason = 'confirmation'").all() as { id: string; job_id: string }[];
     const jobs = ctx.db.db.prepare("SELECT id FROM jobs WHERE state = 'waiting' AND waiting_reason = 'confirmation'").all() as { id: string }[];
@@ -456,14 +458,14 @@ export class JobExecutor {
       }
     }
     if (job.waiting_reason === "confirmation") this.setState(job.id, "queued", null);
-    if (job.id !== setupJobId && this.ctx.held?.()) return false;
+    if (!isSetupJob(job.id) && this.ctx.held?.()) return false;
     const definitions: JobDefinitions | null = jobDefinitions(this.ctx.db, job.id);
     const nodes: Map<string, Node> = jobNodes(definitions, this.ctx.defs.nodes);
     for (const use of new Set(Object.values(this.workflow(job).nodes).map((step) => step.use))) {
       const node: Node | undefined = nodes.get(use);
       if (!hasCommandAccount(node)) continue;
       try {
-        repositoryAccount(this.ctx, node);
+        repositoryAccount(this.ctx, node, this.repository(job));
       } catch (error) {
         this.setState(job.id, "queued", "auth", undefined, (error as Error).message);
         return false;
@@ -473,27 +475,34 @@ export class JobExecutor {
       if (job.waiting_reason !== "disk") this.ctx.db.append([{ jobId: job.id, type: "job.state_changed", payload: { state: "queued", reason: "disk" } }]);
       return false;
     }
-    const base = await this.freshBase(job);
+    const base = await this.freshBase(job, remoteIssues(this.workflow(job), this.ctx.defs.nodes).length === 0);
     if (base === null) return false;
-    const wd: string = await addWorktree(this.ctx.dir, job.id, base);
+    const wd: string = await addWorktree(this.ctx.dir, job.repository_id, job.id, base);
     this.setState(job.id, "running", null);
     await this.copyAttachments(job.id, wd);
     return true;
   }
 
-  private async freshBase(job: JobRow): Promise<string | null> {
-    const repo = this.ctx.project.repo;
-    if (job.id === setupJobId || job.target.startsWith(jobBranch(""))) return job.base;
+  private repository(job: JobRow): ProjectRepository {
+    const repository: ProjectRepository | undefined = this.ctx.project.repositories.find(({ id }) => id === job.repository_id);
+    if (!repository) throw new Error(`Repository ${job.repository_id} has been removed from the project.`);
+    return repository;
+  }
+
+  private async freshBase(job: JobRow, allowCached: boolean): Promise<string | null> {
+    const repository: ProjectRepository = this.repository(job);
+    const repo: ProjectRepository["remote"] = repository.remote;
+    if (isSetupJob(job.id) || job.target.startsWith(jobBranch(""))) return job.base;
     if (repo === null) {
-      if (this.ctx.project.folder === null) return job.base;
-      const local: string = await fetchBase(this.ctx, job.target).catch(() => job.base);
+      if (repository.folder === null) return job.base;
+      const local: string = await fetchBase(this.ctx, job.target, repository, allowCached).catch(() => job.base);
       if (local !== job.base) this.ctx.db.append([{ jobId: job.id, type: "job.base_changed", payload: { cause: "fetched", base: local, oldBase: local, target: job.target } }]);
       return local;
     }
     if ((job.waiting_reason === "network" || job.waiting_reason === "auth") && this.timers.has(job.id)) return null;
     let head: string;
     try {
-      head = await fetchBase(this.ctx, job.target);
+      head = await fetchBase(this.ctx, job.target, repository, allowCached);
     } catch (e) {
       const account = this.ctx.forgeAccount(repo.account);
       const auth = e instanceof ToolAuthError || !account || !(await identityOk(account));
@@ -525,7 +534,7 @@ export class JobExecutor {
       await this.restartFromStartLocked(current, pending.payload);
       return;
     }
-    if (state !== "failed") await removeWorktree(this.ctx.dir, workdirOf(this.ctx.dir, job.id));
+    if (state !== "failed") await removeWorktree(this.ctx.dir, job.repository_id, workdirOf(this.ctx.dir, job.id));
     if (state !== "failed") await this.copyToFolder(job);
     this.setState(job.id, state, reason);
     this.ctx.notify({ kind: "job-finished", title: job.title, body: `${state}${reason ? `: ${reason}` : ""}`, jobId: job.id });
@@ -534,9 +543,9 @@ export class JobExecutor {
 
   private async restartFromStartLocked(job: JobRow, request: { reason: "changes_requested" | "conflict"; feedback: string }): Promise<void> {
     const wd: string = workdirOf(this.ctx.dir, job.id);
-    const worktrees: string = await gitWork(this.ctx.dir, [`--git-dir=${join(this.ctx.dir, "repo.git")}`, "worktree", "list", "--porcelain"]);
+    const worktrees: string = await gitWork(this.ctx.dir, [`--git-dir=${repositoryDir(this.ctx.dir, job.repository_id)}`, "worktree", "list", "--porcelain"]);
     if (!worktrees.includes(`worktree ${wd}\n`)) {
-      await recreateWorktree(this.ctx.dir, job.id);
+      await recreateWorktree(this.ctx.dir, job.repository_id, job.id);
       await this.copyAttachments(job.id, wd);
     }
     this.ctx.db.append([
@@ -693,10 +702,10 @@ export class JobExecutor {
   }
 
   private async copyToFolder(job: JobRow): Promise<void> {
-    const folder: string | null = this.ctx.project.folder;
-    const repo: string = join(this.ctx.dir, "repo.git");
+    const folder: string | null = this.repository(job).folder;
+    const repo: string = repositoryDir(this.ctx.dir, job.repository_id);
     const branch: string = jobBranch(job.id);
-    if (folder === null || job.id === setupJobId || !(await branchHead(repo, branch))) return;
+    if (folder === null || isSetupJob(job.id) || !(await branchHead(repo, branch))) return;
     const pushed = await gitAppResult(repo, ["push", "-q", "--force", "--no-verify", folder, `refs/heads/${branch}:refs/heads/${branch}`]);
     if (pushed.code !== 0) this.ctx.notify({ kind: "folder", title: job.title, body: `${branch} was not copied to ${folder}: ${pushed.stderr.trim()}`, jobId: job.id });
   }
@@ -705,36 +714,37 @@ export class JobExecutor {
     return this.ctx.db.db.prepare("SELECT * FROM jobs WHERE parent_job_id = ? ORDER BY id").all(parentId) as JobRow[];
   }
 
-  async createSetupJob(createRepo: string): Promise<void> {
-    if (this.ctx.db.db.prepare("SELECT 1 FROM jobs WHERE id = ?").get(setupJobId)) return;
+  async createSetupJob(repository: ProjectRepository, createRepo: string): Promise<void> {
+    const id: string = setupJobId(repository.id);
+    if (this.ctx.db.db.prepare("SELECT 1 FROM jobs WHERE id = ?").get(id)) return;
     let definition: Awaited<ReturnType<typeof repositoryDefinition>>;
-    if (createRepo === "create-repo") definition = await repositorySetupDefinition(this.ctx);
+    if (createRepo === "create-repo") definition = await repositorySetupDefinition(this.ctx, repository);
     else {
       const custom = this.ctx.defs.nodes.get(createRepo);
       if (!hasCommandAccount(custom)) throw new Error(`repo creation node ${createRepo} not found`);
-      definition = await repositoryDefinition(this.ctx, custom, repositoryAccount(this.ctx, custom), this.ctx.defs.sidecars);
+      definition = await repositoryDefinition(this.ctx, custom, repositoryAccount(this.ctx, custom, repository), this.ctx.defs.sidecars);
     }
     const node = definition.definition;
     const workflow = Workflow.parse({
-      name: setupJobId,
+      name: id,
       description: "Create the remote repository",
       start: "create",
       ends: node.outcomes.map((outcome) => ({ from: "create", on: outcome, result: node.failOutcomes.includes(outcome) ? "failed" as const : "succeeded" as const })),
       nodes: { create: { use: createRepo } },
     });
-    const baseBranch = this.ctx.project.baseBranch;
-    const base = await branchHead(join(this.ctx.dir, "repo.git"), baseBranch);
+    const baseBranch: string = repository.baseBranch;
+    const base: string | null = await branchHead(repositoryDir(this.ctx.dir, repository.id), baseBranch);
     if (!base) throw new Error(`branch ${baseBranch} not found`);
-    const request = jobRequest({ key: setupJobId, title: "Create the remote repository", request: "Create the remote repository.", workflow: setupJobId, baseBranch });
+    const request = jobRequest({ key: id, title: "Create the remote repository", request: "Create the remote repository.", workflow: id, repositoryId: repository.id, baseBranch });
     const definitions: JobDefinitions = { workflowHash: definitionHash(workflow), nodes: { [createRepo]: definition } };
-    this.ctx.db.append([{ jobId: setupJobId, type: "job.created", payload: { title: request.title, workflow, definitions, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch, base, target: baseBranch, branch: jobBranch(setupJobId) } }]);
-    this.ctx.changed(setupJobId);
-    void this.tick(setupJobId);
+    this.ctx.db.append([{ jobId: id, type: "job.created", payload: { title: request.title, repositoryId: repository.id, workflow, definitions, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch, base, target: baseBranch, branch: jobBranch(id) } }]);
+    this.ctx.changed(id);
+    void this.tick(id);
   }
 
   private ended(parentId: string): void {
     const parent = this.job(parentId);
-    if (parentId === setupJobId) this.ctx.setupEnded?.(parent.state);
+    if (isSetupJob(parentId)) this.ctx.setupEnded?.(parent.state);
     void this.applyBaseChange(parentId).catch((e: unknown) => console.error(`base change of job ${parentId}:`, e));
     this.settleChildren(parentId);
   }
@@ -837,8 +847,8 @@ export class JobExecutor {
       const job = this.job(jobId);
       const request = this.pendingBaseChange(jobId);
       if (!request || !this.idle(job)) return;
-      const repo = join(this.ctx.dir, "repo.git");
-      const base = request.base ?? (request.target.startsWith(jobBranch("")) ? await branchHead(repo, request.target) : await fetchBase(this.ctx, request.target));
+      const repo: string = repositoryDir(this.ctx.dir, job.repository_id);
+      const base: string | null = request.base ?? (request.target.startsWith(jobBranch("")) ? await branchHead(repo, request.target) : await fetchBase(this.ctx, request.target, this.repository(job), remoteIssues(this.workflow(job), this.ctx.defs.nodes).length === 0));
       if (!base) throw new Error(`branch ${request.target} not found`);
       this.ctx.db.append([{ jobId, type: "job.base_changed", payload: { cause: request.cause, base, oldBase: job.base, target: request.target } }]);
       this.ctx.changed(jobId);
@@ -847,7 +857,7 @@ export class JobExecutor {
 
   async checkPullRequests(): Promise<void> {
     for (const job of this.jobs()) {
-      if (job.merged_at !== null) continue;
+      if (job.merged_at !== null || !this.ctx.project.repositories.some(({ id }) => id === job.repository_id)) continue;
       await this.followPullRequest(job.id).catch((e: unknown) => {
         if (!(e instanceof ProjectLocationConflict)) console.error(`pull request check of job ${job.id}:`, e);
       });
@@ -1003,7 +1013,7 @@ export class JobExecutor {
   }
   private async readPullRequestState(job: JobRow): Promise<PullRequestState | null> {
     if (deliveryStepId(this.workflow(job)) === null) return null;
-    const forge: ForgeDefaults = await loadForgeDefaults(this.ctx.templates, this.deliveryAccount().forge);
+    const forge: ForgeDefaults = await loadForgeDefaults(this.ctx.templates, this.deliveryAccount(job).forge);
     if (forge.pullRequestCheck === null) return null;
     const r = await this.runForgeScript(job, forge.pullRequestCheck);
     if (r.code !== 0) throw new Error(`pull request check failed: ${r.stderr.trim() || r.code}`);
@@ -1013,7 +1023,7 @@ export class JobExecutor {
   }
 
   private async retargetPullRequest(job: JobRow, target: string): Promise<void> {
-    const forge: ForgeDefaults = await loadForgeDefaults(this.ctx.templates, this.deliveryAccount().forge);
+    const forge: ForgeDefaults = await loadForgeDefaults(this.ctx.templates, this.deliveryAccount(job).forge);
     if (forge.retarget === null) return;
     const hash: string = sha256(`${forge.retarget}\n${target}`);
     const nodeRunId: string = `${job.id}/delivery#retarget`;
@@ -1034,7 +1044,7 @@ export class JobExecutor {
     const cwd: string = await mkdtemp(join(tmpdir(), "pecore-pr-"));
     try {
       const values = placeholderValues({ ...this.placeholderContext(job), params: {}, workdir: cwd });
-      const env: Record<string, string> = { ...baseEnv(), ...placeholderEnv(values), ...await repositoryEnv(this.ctx, this.deliveryAccount()), ...extraEnv };
+      const env: Record<string, string> = { ...baseEnv(), ...placeholderEnv(values), ...await repositoryEnv(this.ctx, this.deliveryAccount(job), this.repository(job)), ...extraEnv };
       return await run({ argv: ["/bin/sh", "-c", script, scriptName], cwd, env, timeoutMs: 120_000 });
     } finally {
       await rm(cwd, { recursive: true, force: true });
@@ -1050,23 +1060,24 @@ export class JobExecutor {
     this.ctx.changed(job.id);
   }
 
-  private deliveryAccount(): ForgeAccount {
-    const account: ForgeAccount | undefined = this.ctx.project.repo === null ? undefined : this.ctx.forgeAccount(this.ctx.project.repo.account);
-    if (!account) throw new ToolAuthError("project", "Delivery needs the project's Git hosting account.");
+  private deliveryAccount(job: JobRow): ForgeAccount {
+    const remote: ProjectRepository["remote"] = this.repository(job).remote;
+    const account: ForgeAccount | undefined = remote === null ? undefined : this.ctx.forgeAccount(remote.account);
+    if (!account) throw new ToolAuthError("project", "Delivery needs the repository's Git hosting account.");
     return account;
   }
 
   private async mergedBranch(parent: JobRow): Promise<string | null> {
     const stepId: string | null = deliveryStepId(this.workflow(parent));
     if (stepId === null) return this.mergedCommandDelivery(parent);
-    const account: ForgeAccount = this.deliveryAccount();
+    const account: ForgeAccount = this.deliveryAccount(parent);
     const forge: ForgeDefaults = await loadForgeDefaults(this.ctx.templates, account.forge);
     if (forge.pullRequestCheck !== null) return null;
     const dir: string = join(this.ctx.templates, "forges", "nodes");
     const { value: implementation } = await loadNodeFile(join(dir, `${forge.delivery}.json`));
     if (!implementation || implementation.kind !== "command" || !implementation.mergedCheck) return null;
     const pullRequest = latestPullRequest(this.ctx.db, jobArtifacts(this.ctx.db.events(parent.id)), stepId);
-    const env: Record<string, string> = await repositoryEnv(this.ctx, account);
+    const env: Record<string, string> = await repositoryEnv(this.ctx, account, this.repository(parent));
     const result = await runMergedCheck({
       node: implementation,
       nodeDir: dir,
@@ -1094,7 +1105,7 @@ export class JobExecutor {
     const node = this.nodeFor(workflow, nodeId, nodes);
     if (!hasCommandAccount(node) || !node.mergedCheck) return null;
     const pullRequest = latestPullRequest(this.ctx.db, jobArtifacts(this.ctx.db.events(parent.id)), nodeId);
-    const env: Record<string, string> = await repositoryEnv(this.ctx, repositoryAccount(this.ctx, node));
+    const env: Record<string, string> = await repositoryEnv(this.ctx, repositoryAccount(this.ctx, node, this.repository(parent)), this.repository(parent));
     const result = await runMergedCheck({
       node,
       nodeDir: this.ctx.defs.nodeDir,
@@ -1259,14 +1270,14 @@ export class JobExecutor {
     let repository: ForgeAccount | undefined;
     if (hasCommandAccount(node)) {
       try {
-        repository = repositoryAccount(this.ctx, node);
+        repository = repositoryAccount(this.ctx, node, this.repository(job));
       } catch (error) {
         this.fail(job, run.id, "HARNESS_ERROR", (error as Error).message);
         return false;
       }
     } else if (isDeliveryNode(node)) {
       try {
-        repository = this.deliveryAccount();
+        repository = this.deliveryAccount(job);
       } catch (error) {
         this.fail(job, run.id, "HARNESS_ERROR", (error as Error).message);
         return false;
@@ -1302,8 +1313,8 @@ export class JobExecutor {
     }
 
     let servicesEnv: Record<string, string> = {};
-    if (job.id !== setupJobId) {
-      servicesEnv = await this.services.ensure(job.id, job.base, () => {
+    if (!isSetupJob(job.id)) {
+      servicesEnv = await this.services.ensure(job.id, repositoryDir(this.ctx.dir, job.repository_id), job.base, this.repository(job).services, () => {
         this.setRun(job.id, run.id, "waiting", "services");
         this.setState(job.id, "waiting", "services");
       });
@@ -1312,7 +1323,7 @@ export class JobExecutor {
 
     let toolEnv: Record<string, string> = {};
     try {
-      if (repository) toolEnv = await repositoryEnv(this.ctx, repository);
+      if (repository) toolEnv = await repositoryEnv(this.ctx, repository, this.repository(job));
     } catch (e) {
       if (!(e instanceof ToolAuthError)) throw e;
       this.waitAuth(job, run.id, e.account);
@@ -1454,7 +1465,7 @@ export class JobExecutor {
             delivery = await runDeliveryStep({
               templates: this.ctx.templates,
               account: repository!,
-              updateBranches: this.ctx.project.updateBranches,
+              updateBranches: this.repository(job).updateBranches,
               workdir: wd,
               context,
               params: paramsWithDefaults(node.params, workflowNode.params),
@@ -1710,10 +1721,11 @@ export class JobExecutor {
 
   placeholderContext(job: JobRow): CommandRun["context"] {
     const request = storedJobRequest(job);
+    const repository: ProjectRepository = this.repository(job);
     return {
       job: { id: job.id, title: request.title, request: request.request, branch: job.branch, base: job.base, oldBase: job.old_base, target: job.target, commit: jobCommit(this.ctx.db, this.ctx.db.events(job.id)) },
       ticketId: request.ticketId ?? job.ticket_id,
-      project: { repoDir: join(this.ctx.dir, "repo.git"), repoUrl: this.ctx.project.repo?.url ?? null, baseBranch: this.ctx.project.baseBranch },
+      project: { repoDir: repositoryDir(this.ctx.dir, job.repository_id), repoUrl: repository.remote?.url ?? null, baseBranch: repository.baseBranch },
     };
   }
 
@@ -1765,7 +1777,7 @@ export class JobExecutor {
   async releaseAuth(account: string): Promise<void> {
     for (const job of this.jobs()) {
       if (job.waiting_reason !== "auth") continue;
-      if (job.state === "queued" && this.ctx.project.repo?.account === account) {
+      if (job.state === "queued" && this.repository(job).remote?.account === account) {
         clearTimeout(this.timers.get(job.id));
         this.timers.delete(job.id);
         void this.tick(job.id);
@@ -1829,7 +1841,7 @@ export class JobExecutor {
       this.ctx.live?.(attemptId, line);
     };
     const knowledge = await this.knowledgeFiles(x.knowledge && Object.hasOwn(x.knowledge, run.node) ? x.knowledge[run.node]! : node.knowledge);
-    const agentRun = await this.ctx.openAgentRun?.(this.ctx, node.tracker, connector, log);
+    const agentRun = await this.ctx.openAgentRun?.(this.ctx, node.tracker, connector, log, job.repository_id);
     const r = await runAgentNode({
       node,
       nodeDir: this.ctx.defs.nodeDir,
@@ -2057,8 +2069,8 @@ export class JobExecutor {
         }
       }
       const wd = workdirOf(this.ctx.dir, jobId);
-      const exists = await gitWork(this.ctx.dir, [`--git-dir=${join(this.ctx.dir, "repo.git")}`, "worktree", "list", "--porcelain"]);
-      if (!exists.includes(`worktree ${wd}\n`)) await recreateWorktree(this.ctx.dir, jobId);
+      const exists: string = await gitWork(this.ctx.dir, [`--git-dir=${repositoryDir(this.ctx.dir, job.repository_id)}`, "worktree", "list", "--porcelain"]);
+      if (!exists.includes(`worktree ${wd}\n`)) await recreateWorktree(this.ctx.dir, job.repository_id, jobId);
       await this.copyAttachments(jobId, wd);
       this.setState(jobId, "running", null, "resume");
     }));
@@ -2096,7 +2108,7 @@ export class JobExecutor {
     await this.exclusive(jobId, async () => {
       const job = this.job(jobId);
       if (!isFinal(job.state)) throw new Error(`job ${jobId} is ${job.state}`);
-      await removeWorktree(this.ctx.dir, workdirOf(this.ctx.dir, jobId));
+      await removeWorktree(this.ctx.dir, job.repository_id, workdirOf(this.ctx.dir, jobId));
       this.ctx.db.append([{ jobId, type: "job.archived", payload: {} }]);
       this.ctx.changed(jobId);
     });
@@ -2109,8 +2121,8 @@ export class JobExecutor {
       if (!isFinal(job.state)) throw new Error(`job ${jobId} is ${job.state}; stop it first`);
       const live = this.children(jobId).filter((c) => !isFinal(c.state));
       if (live.length > 0) throw new Error(`job ${jobId} has children that are not finished: ${live.map((c) => c.id).join(", ")}`);
-      await removeWorktree(this.ctx.dir, workdirOf(this.ctx.dir, jobId));
-      await gitWork(this.ctx.dir, [`--git-dir=${join(this.ctx.dir, "repo.git")}`, "update-ref", "-d", `refs/heads/${jobBranch(jobId)}`]).catch(() => "");
+      await removeWorktree(this.ctx.dir, job.repository_id, workdirOf(this.ctx.dir, jobId));
+      await gitWork(this.ctx.dir, [`--git-dir=${repositoryDir(this.ctx.dir, job.repository_id)}`, "update-ref", "-d", `refs/heads/${jobBranch(jobId)}`]).catch(() => "");
       await this.services.down(jobId);
       const db = this.ctx.db.db;
       db.transaction(() => {

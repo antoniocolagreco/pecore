@@ -77,7 +77,7 @@ describe("local API (phase 5 decisions 2-5)", () => {
     try {
       const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", request: "Create hello.txt", ticketId: "7" } });
       const detail = await call("getJob", { params: { id } });
-      const request = { key: "job", title: "Add hello", request: "Create hello.txt", workflow: "reviewed", ticketId: "7", dependsOn: [] };
+      const request = { key: "job", title: "Add hello", request: "Create hello.txt", workflow: "reviewed", repositoryId: "demo", ticketId: "7", dependsOn: [] };
       expect(detail.request).toBe("Create hello.txt");
       expect(detail.jobRequest).toEqual(request);
       expect(detail.requestHash).toMatch(/^[0-9a-f]{64}$/);

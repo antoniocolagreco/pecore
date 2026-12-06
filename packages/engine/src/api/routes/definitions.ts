@@ -14,6 +14,7 @@ import { homePaths } from "../../home/layout";
 import { NotFoundError } from "../../main";
 import type { Engine } from "../../main";
 import { absoluteProjectFolder, changeProjectLocation, ProjectLocationConflict, sameRepository } from "../../projects/location";
+import { isSetupJob } from "../../projects/create";
 import type { Catalog } from "../../store/catalog";
 import { HttpError } from "../server";
 import type { Handlers } from "../server";
@@ -184,7 +185,7 @@ export function definitionOperations(engine: Engine) {
       if (result.data.name !== basename(path, ".json")) errors.push({ file: path, path: "name", message: `name must match the file name ${basename(path, ".json")}` });
       if (id) {
         const ctx = projectContext(engine, id);
-        errors.push(...checkWorkflow(result.data, ctx.defs.nodes, ctx.project.repo !== null).map((issue) => ({ file: path, ...issue })));
+        errors.push(...checkWorkflow(result.data, ctx.defs.nodes, ctx.project.repositories.some(({ remote }) => remote !== null)).map((issue) => ({ file: path, ...issue })));
       }
       return { value, errors };
     }
@@ -230,7 +231,7 @@ export function definitionOperations(engine: Engine) {
     }
     for (const { ctx } of engine.projects.values()) {
       if (ctx.project.workflows !== undefined) {
-        if (ctx.project.createRepo === name) users.push(`project ${ctx.id}`);
+        if (ctx.project.repositories.some(({ createRepo }) => createRepo === name)) users.push(`project ${ctx.id}`);
       } else {
         for (const workflow of ctx.defs.workflows.values()) {
           if (Object.values(workflow.nodes).some((step) => step.use === name)) users.push(`workflow ${workflow.name} in project ${ctx.id}`);
@@ -404,6 +405,17 @@ export function definitionOperations(engine: Engine) {
       const loaded = engine.project(id);
       const current: Project = loaded.ctx.project;
       const next: Project = Project.parse(value);
+      const currentRepositoryIds: Set<string> = new Set(current.repositories.map(({ id: repositoryId }) => repositoryId));
+      const nextRepositoryIds: Set<string> = new Set(next.repositories.map(({ id: repositoryId }) => repositoryId));
+      for (const job of loaded.executor.jobs()) {
+        if (isSetupJob(job.id)) continue;
+        if (currentRepositoryIds.has(job.repository_id) && !nextRepositoryIds.has(job.repository_id) && !job.archived) {
+          throw new HttpError("conflict", `Archive the jobs for repository ${job.repository_id} before removing it.`);
+        }
+        if (!currentRepositoryIds.has(job.repository_id) && nextRepositoryIds.has(job.repository_id)) {
+          throw new HttpError("conflict", `Repository ID ${job.repository_id} belongs to an archived repository. Choose another ID.`);
+        }
+      }
       if (current.workflows !== undefined && next.workflows === undefined) throw new HttpError("bad_request", "Keep the list of selected workflow templates.");
       const missing: string[] = (next.workflows ?? []).filter((name) => !loaded.ctx.defs.workflows.has(name));
       if (missing.length > 0) {
@@ -411,7 +423,7 @@ export function definitionOperations(engine: Engine) {
         for (const name of missing) {
           const workflow: Workflow | undefined = templates.workflows.get(name);
           if (!workflow) throw new HttpError("bad_request", `workflow template ${name} not found`);
-          const issues = checkWorkflow(workflow, templates.nodes, next.repo !== null);
+          const issues = checkWorkflow(workflow, templates.nodes, next.repositories.some(({ remote }) => remote !== null));
           if (issues.length) throw new HttpError("bad_request", issues.map(({ message }) => message).join("\n"));
         }
       }
@@ -421,14 +433,19 @@ export function definitionOperations(engine: Engine) {
       if (next.pm?.agentId && next.pm.agentId !== current.pm?.agentId && engine.projectManagers(id).some(({ agentId }) => agentId === next.pm?.agentId)) {
         throw new HttpError("bad_request", "This Project Manager already belongs to another project.");
       }
-      if (current.folder !== next.folder || !sameRepository(current.repo, next.repo)) {
-        if (engine.creating.has(id) || loaded.deleting || loaded.executor.jobs().some(({ state }) => !isFinal(state))) {
-          throw new HttpError("conflict", "Finish or stop this project's jobs before changing its repository or folder.");
+      const changedLocations: Set<string> = new Set(current.repositories.filter((repository) => {
+        const updated = next.repositories.find(({ id: repositoryId }) => repositoryId === repository.id);
+        return updated === undefined || updated.folder !== repository.folder || updated.baseBranch !== repository.baseBranch || !sameRepository(updated.remote, repository.remote);
+      }).map(({ id: repositoryId }) => repositoryId));
+      if (changedLocations.size > 0 || next.repositories.some(({ id: repositoryId }) => !currentRepositoryIds.has(repositoryId))) {
+        if (engine.creating.has(id) || loaded.deleting || loaded.executor.jobs().some(({ state, repository_id: repositoryId }) => changedLocations.has(repositoryId) && !isFinal(state))) {
+          throw new HttpError("conflict", "Finish or stop the repository's jobs before changing its settings.");
         }
         try {
-          if (next.folder !== current.folder) next.folder = absoluteProjectFolder(next.folder);
-          if (next.repo?.url !== current.repo?.url) {
-            next.createRepo = null;
+          for (const repository of next.repositories) {
+            const previous = current.repositories.find(({ id: repositoryId }) => repositoryId === repository.id);
+            if (repository.folder !== previous?.folder) repository.folder = absoluteProjectFolder(repository.folder);
+            if (repository.remote?.url !== previous?.remote?.url) repository.createRepo = null;
           }
           await changeProjectLocation(loaded.ctx, current, next, engine.global().accounts, async () => {
             loaded.ctx.db.definition.write(next);
@@ -471,7 +488,7 @@ export function definitionOperations(engine: Engine) {
       const templates = await loadTemplates(home.templates, engine.catalog);
       const workflow: Workflow | undefined = templates.workflows.get(name);
       const errors: DefinitionError[] = workflow
-        ? checkWorkflow(workflow, templates.nodes, project.repo !== null).map((issue) => ({ file: path, ...issue }))
+        ? checkWorkflow(workflow, templates.nodes, project.repositories.some(({ remote }) => remote !== null)).map((issue) => ({ file: path, ...issue }))
         : [{ file: path, path: "name", message: `workflow template ${name} not found` }];
       if (errors.length > 0) return { created: [], kept: [], errors };
       const projectPath: string = `projects/${id}/project.json`;
@@ -516,7 +533,7 @@ export function definitionOperations(engine: Engine) {
     }
     const workflowPath: string = `projects/${id}/workflows/${name}.json`;
     const existingWorkflow: boolean = workflow !== null && db.catalog.workflow(name) !== null;
-    if (workflow && !existingWorkflow) errors.push(...checkWorkflow(workflow, nodes, project.repo !== null).map((issue) => ({ file: workflowPath, ...issue })));
+    if (workflow && !existingWorkflow) errors.push(...checkWorkflow(workflow, nodes, project.repositories.some(({ remote }) => remote !== null)).map((issue) => ({ file: workflowPath, ...issue })));
     if (errors.length) return { created: [], kept, errors };
     db.db.transaction(() => {
       for (const [key, body] of contents) {

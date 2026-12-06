@@ -109,7 +109,7 @@ async function run(workflow: string) {
   for (const n of nodes) await writeFile(join(templates, "nodes", `${n.name}.json`), JSON.stringify(n));
   for (const r of workflows) await writeFile(join(templates, "workflows", `${r.name}.json`), JSON.stringify(r));
   const engine = await Engine.start({ home: join(root, "home"), templates });
-  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, [workflow]);
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }] }, [workflow]);
   const project = engine.project("demo");
   const id = await engine.createJob("demo", { title: "Add add", request: "add two numbers" });
   await until(() => ["succeeded", "failed"].includes(project.executor.job(id).state), 600_000);
@@ -128,7 +128,7 @@ describe("G2: the same workflow shape on a TypeScript and a Rust project, with d
         { node: "test", outcome: "success" },
         { node: "commit", outcome: "success" },
       ]);
-      const tree = (await gitApp(join(project.ctx.dir, "repo.git"), ["ls-tree", "-r", "--name-only", `factory/${id}`])).trim().split("\n").sort();
+      const tree = (await gitApp(join(project.ctx.dir, "repositories", "repository", "repo.git"), ["ls-tree", "-r", "--name-only", `factory/${id}`])).trim().split("\n").sort();
       expect(tree).toEqual([".gitignore", ...files]);
       expect(await readdir(join(project.ctx.dir, "work"))).toEqual([]);
       await engine.shutdown();

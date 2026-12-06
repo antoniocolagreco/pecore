@@ -55,7 +55,9 @@ async function copyTemplates(ctx: Pick<ProjectContext, "project" | "defs">, dir:
     await writeFile(join(dir, "workflows", `${name}.json`), JSON.stringify(workflow, null, 2) + "\n");
     for (const { use } of Object.values(workflow.nodes)) nodes.add(use);
   }
-  if (ctx.project.createRepo && ctx.project.createRepo !== "create-repo") nodes.add(ctx.project.createRepo);
+  for (const { createRepo } of ctx.project.repositories) {
+    if (createRepo && createRepo !== "create-repo") nodes.add(createRepo);
+  }
   const bodies: Set<string> = new Set();
   for (const name of nodes) {
     const node = ctx.defs.nodes.get(name);
@@ -101,7 +103,7 @@ export async function exportProject(ctx: ProjectContext, input: ExportProjectBod
         }
       }
     }
-    const manifest: Manifest = { format: 1, projectId: ctx.id, exportedAt: new Date().toISOString(), history, logs };
+    const manifest: Manifest = { format: 2, projectId: ctx.id, exportedAt: new Date().toISOString(), history, logs };
     await writeFile(join(dir, "manifest.json"), JSON.stringify(manifest) + "\n");
     const tar: string = join(dir, "project.tar");
     await create({ cwd: dir, file: tar, portable: true, strict: true }, ["manifest.json", "project.json", ...definitionDirs, ...(history ? ["pecore.db"] : [])]);

@@ -9,9 +9,9 @@ import { addWorktree, removeWorktree } from "./worktrees";
 
 async function setup() {
   const project = await tempDir();
-  const repo = join(project, "repo.git");
+  const repo = join(project, "repositories", "repository", "repo.git");
   const base = await createLocalRepo(repo, "main");
-  const wd = await addWorktree(project, "J1", base);
+  const wd = await addWorktree(project, "repository", "J1", base);
   return { project, repo, base, wd };
 }
 
@@ -199,7 +199,7 @@ describe("content state", () => {
 
   it("removes a worktree", async () => {
     const { project, wd } = await setup();
-    await removeWorktree(project, wd);
+    await removeWorktree(project, "repository", wd);
     await expect(readdir(wd)).rejects.toThrow();
   });
 });

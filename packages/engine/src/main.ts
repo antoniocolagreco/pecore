@@ -10,6 +10,7 @@ import { readQuota, satisfies } from "@pecore/agents";
 import type { LoginState } from "@pecore/agents";
 import type { Account, AccountCheckState, AccountCheckStates, AccountOptions, AccountState, Accounts, AgentDefinitions, ChatAgent, ForgeAccount, ForgeKind, HarnessStatus, JobState, LiveMessage, LoginView, NodeAgent, NodeAgentCatalog, NotificationTarget, PendingQuestionView, Project, ProjectForgeView, ProjectManagerAgent, Profiles, ProjectInput, ProjectManagerIdentity, ServiceAccount, Settings, SetupView, StoredProjectManager, Tiers, UsageAccount, UsageHarness, UsageView, WhyView } from "@pecore/schemas";
 import type { AccountDiscovery } from "@pecore/schemas";
+import type { ProjectRepository } from "@pecore/schemas";
 import { HttpError } from "./api/server";
 import type { CompleteProjectImportBody, ExportProjectBody, ExportProjectResult, ImportProjectBody, ImportProjectPreview, ImportProjectResult } from "@pecore/schemas";
 import { AgentServices, spawnFor } from "./accounts/agents";
@@ -40,7 +41,7 @@ import { homePaths, initHome } from "./home/layout";
 import { closeHome } from "./home/close";
 import { detectHarness, ensureBuiltInAgents, findHarness, registerHarnessAccount, saveHarnessProfiles } from "./home/autosetup";
 import { takeLock } from "./home/lock";
-import { beginProject, cancelCreation, finishProject, prepareRepo, readCreation, repoCreated, repoHost, setupJobId } from "./projects/create";
+import { beginProject, cancelCreation, finishProject, isSetupJob, prepareRepo, readCreation, repoCreated, repoHost, setupJobId, writeCreation } from "./projects/create";
 import type { CreateOptions } from "./projects/create";
 import { checkProjectFolder, removeStagedProjectFolder, restoreProjectFolder, stageProjectFolder } from "./projects/delete";
 import type { StagedProjectFolder } from "./projects/delete";
@@ -241,15 +242,14 @@ export class Engine extends EventEmitter {
   projectFolders(exceptId?: string): string[] {
     const folders: Set<string> = new Set<string>();
     for (const [id, project] of this.projects) {
-      if (id !== exceptId && project.ctx.project.folder !== null) folders.add(project.ctx.project.folder);
+      if (id !== exceptId) for (const { folder } of project.ctx.project.repositories) if (folder !== null) folders.add(folder);
     }
     for (const id of new Set([...this.creating.keys(), ...this.projectErrors.keys()])) {
       if (id === exceptId || this.projects.has(id)) continue;
       try {
         const db = new ProjectDb(join(this.projectDir(id), "pecore.db"));
         try {
-          const folder: string | null = db.definition.read()?.folder ?? null;
-          if (folder !== null) folders.add(folder);
+          for (const { folder } of db.definition.read()?.repositories ?? []) if (folder !== null) folders.add(folder);
         } finally {
           db.close();
         }
@@ -750,8 +750,8 @@ export class Engine extends EventEmitter {
     return Object.fromEntries(this.checkStates);
   }
 
-  forgeView(project: Project | null): ProjectForgeView | null {
-    const repo = project?.repo;
+  forgeView(repository: ProjectRepository): ProjectForgeView | null {
+    const repo: ProjectRepository["remote"] = repository.remote;
     if (!repo) return null;
     const host: string | null = repoHost(repo.url)?.toLowerCase() ?? null;
     if (!host) return null;
@@ -990,8 +990,8 @@ export class Engine extends EventEmitter {
     return account;
   }
 
-  private projectAccount(project: Project): ForgeAccount | undefined {
-    const repo = project.repo;
+  private repositoryAccount(repository: ProjectRepository): ForgeAccount | undefined {
+    const repo: ProjectRepository["remote"] = repository.remote;
     if (!repo) return undefined;
     const host: string | undefined = repoHost(repo.url)?.toLowerCase();
     if (!host) return undefined;
@@ -1001,20 +1001,16 @@ export class Engine extends EventEmitter {
   }
 
   private async prepareProjectAccount(project: Project, db: ProjectDb): Promise<Project> {
-    const repo = project.repo;
-    if (!repo) return project;
-    const host: string | undefined = repoHost(repo.url)?.toLowerCase();
-    if (!host) return project;
-    const match: ForgeAccount | undefined = this.projectAccount(project);
-    if (match) {
-      if (match.id === repo.account) return project;
-      const next: Project = { ...project, repo: { ...repo, account: match.id } };
-      db.definition.write(next);
-      return next;
+    const repositories: ProjectRepository[] = [];
+    for (const repository of project.repositories) {
+      const remote: ProjectRepository["remote"] = repository.remote;
+      const host: string | undefined = remote ? repoHost(remote.url)?.toLowerCase() : undefined;
+      let account: ForgeAccount | undefined = this.repositoryAccount(repository);
+      if (!account && host && forgeForHost(host) === "git") account = await this.createForgeAccount(host, "git");
+      repositories.push(remote && account && remote.account !== account.id ? { ...repository, remote: { ...remote, account: account.id } } : repository);
     }
-    if (forgeForHost(host) !== "git") return project;
-    const account: ForgeAccount = await this.createForgeAccount(host, "git");
-    const next: Project = { ...project, repo: { ...repo, account: account.id } };
+    if (repositories.every((repository, index) => repository === project.repositories[index])) return project;
+    const next: Project = { ...project, repositories };
     db.definition.write(next);
     return next;
   }
@@ -1022,11 +1018,15 @@ export class Engine extends EventEmitter {
   private async bindProjects(account: ForgeAccount): Promise<void> {
     const host: string = account.host.toLowerCase();
     for (const { ctx } of [...this.projects.values()]) {
-      const repo = ctx.project.repo;
-      if (!repo || repoHost(repo.url)?.toLowerCase() !== host) continue;
-      const current: Account | undefined = this.accounts.accounts.find((entry) => entry.id === repo.account);
-      if (current?.kind === "forge" && current.host.toLowerCase() === host) continue;
-      ctx.db.definition.write({ ...ctx.project, repo: { ...repo, account: account.id } });
+      const repositories: ProjectRepository[] = ctx.project.repositories.map((repository) => {
+        const remote: ProjectRepository["remote"] = repository.remote;
+        if (!remote || repoHost(remote.url)?.toLowerCase() !== host) return repository;
+        const current: Account | undefined = this.accounts.accounts.find((entry) => entry.id === remote.account);
+        if (current?.kind === "forge" && current.host.toLowerCase() === host) return repository;
+        return { ...repository, remote: { ...remote, account: account.id } };
+      });
+      if (repositories.every((repository, index) => repository === ctx.project.repositories[index])) continue;
+      ctx.db.definition.write({ ...ctx.project, repositories });
       await this.reloadProject(ctx.id);
     }
   }
@@ -1216,7 +1216,7 @@ export class Engine extends EventEmitter {
   }
 
   findJob(jobId: string): LoadedProject & { job: JobRow } {
-    if (jobId !== setupJobId)
+    if (!isSetupJob(jobId))
       for (const p of this.projects.values()) {
         const job = p.ctx.db.db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId) as JobRow | undefined;
         if (job) return { ...p, job };
@@ -1385,7 +1385,8 @@ export class Engine extends EventEmitter {
     let count = 0;
     for (const { ctx } of this.projects.values()) {
       count += ctx.db.db.prepare<[string], number>(
-        "SELECT count(*) FROM jobs WHERE id <> ? AND merged_at IS NULL AND pull_request_url IS NOT NULL AND pull_request_state = 'open'",
+        `SELECT count(*) FROM jobs JOIN project_repositories ON project_repositories.id = jobs.repository_id
+         WHERE jobs.id <> ? AND merged_at IS NULL AND pull_request_url IS NOT NULL AND pull_request_state = 'open'`,
       ).pluck().get(exceptJobId) ?? 0;
     }
     return count;
@@ -1506,16 +1507,22 @@ export class Engine extends EventEmitter {
     const loaded: LoadedProject = this.project(id);
     const { ctx, executor } = loaded;
     try {
-      if (creation.step < 4 && (await prepareRepo(dir, ctx.project, this.createOptions())) === "setup") {
-        const setup = executor.jobs().find((j) => j.id === setupJobId);
-        if (!setup) await executor.createSetupJob(ctx.project.createRepo!);
-        else if (setup.state === "succeeded") {
-          await repoCreated(dir, ctx.project);
-          return await this.continueCreation(id);
-        } else if (setup.state === "failed" || setup.state === "stopped") await executor.resume(setupJobId);
-        else if (setup.state === "paused") await executor.play(setupJobId);
-        this.setCreating(id, { step: creation.step, error: null });
-        return;
+      if (creation.step < 4) {
+        for (const repository of ctx.project.repositories) {
+          if (await prepareRepo(dir, repository, this.createOptions()) === "ready") continue;
+          const setupId: string = setupJobId(repository.id);
+          const setup = executor.jobs().find(({ id: jobId }) => jobId === setupId);
+          if (setup?.state === "succeeded") {
+            await repoCreated(dir, repository);
+            continue;
+          }
+          if (!setup) await executor.createSetupJob(repository, repository.createRepo!);
+          else if (setup.state === "failed" || setup.state === "stopped") await executor.resume(setupId);
+          else if (setup.state === "paused") await executor.play(setupId);
+          this.setCreating(id, { step: creation.step, error: null });
+          return;
+        }
+        await writeCreation(dir, 4);
       }
       const findings = await finishProject(dir);
       this.setCreating(id, null);
@@ -1548,15 +1555,15 @@ export class Engine extends EventEmitter {
     const running = p.executor.jobs().filter((j) => j.state === "running");
     if (running.length > 0) throw new Error(`stop the running jobs first: ${running.map((j) => j.title).join(", ")}`);
     const project = p.ctx.project;
-    if (project.repo === null && confirmName.trim() !== project.name) {
+    if (project.repositories.some(({ remote }) => remote === null) && confirmName.trim() !== project.name) {
       throw new Error(`Type ${project.name} to confirm deleting a project with no remote repository.`);
     }
     const others: string[] = this.projectFolders(id);
-    await checkProjectFolder(project.folder, this.opts.home, others);
+    for (const { folder } of project.repositories) await checkProjectFolder(folder, this.opts.home, others);
     const jobs = p.executor.jobs();
     p.deleting = true;
     let stagedDir: string | null = null;
-    let stagedFolder: StagedProjectFolder | null = null;
+    const stagedFolders: StagedProjectFolder[] = [];
     let dbClosed: boolean = false;
     let executorClosed: boolean = false;
     const failures: string[] = [];
@@ -1584,14 +1591,17 @@ export class Engine extends EventEmitter {
       dbClosed = true;
       stagedDir = join(homePaths(this.opts.home).projects, `.delete-${id}-${randomUUID()}`);
       await rename(p.ctx.dir, stagedDir);
-      stagedFolder = await stageProjectFolder(project.folder, this.opts.home, others);
+      for (const { folder } of project.repositories) {
+        const staged: StagedProjectFolder | null = await stageProjectFolder(folder, this.opts.home, others);
+        if (staged !== null) stagedFolders.push(staged);
+      }
       this.projects.delete(id);
       this.projectErrors.delete(id);
       this.creating.delete(id);
       this.live({ type: "project.updated", projectId: id });
     } catch (error) {
       const reported: string[] = [(error as Error).message];
-      if (stagedFolder !== null) await restoreProjectFolder(stagedFolder).catch((failure: unknown) => reported.push(`restore project folder: ${(failure as Error).message}`));
+      for (const folder of stagedFolders.reverse()) await restoreProjectFolder(folder).catch((failure: unknown) => reported.push(`restore project folder: ${(failure as Error).message}`));
       if (stagedDir !== null) await rename(stagedDir, p.ctx.dir).catch((failure: unknown) => reported.push(`restore project data: ${(failure as Error).message}`));
       if (dbClosed) {
         try {
@@ -1606,7 +1616,7 @@ export class Engine extends EventEmitter {
     } finally {
       delete p.deleting;
     }
-    if (stagedFolder !== null) await removeStagedProjectFolder(stagedFolder).catch((error: unknown) => failures.push(`project folder ${stagedFolder!.staged}: ${(error as Error).message}`));
+    for (const folder of stagedFolders) await removeStagedProjectFolder(folder).catch((error: unknown) => failures.push(`project folder ${folder.staged}: ${(error as Error).message}`));
     if (stagedDir !== null) await rm(stagedDir, { recursive: true, force: true }).catch((error: unknown) => failures.push(`project data ${stagedDir!}: ${(error as Error).message}`));
     if (failures.length > 0) throw new Error(`Project ${id} was deleted, but its staged data could not be removed: ${failures.join("; ")}`);
   }

@@ -76,7 +76,7 @@ it.each([
   }] });
   const engine: Engine = await Engine.start({ home, templates, agents, checkLogins: false });
   try {
-    await createProjectWithWorkflows(engine, { id: "shop", name: "Shop", repo: { url: `https://${host}/acme/shop.git`, account: account.id } }, ["deliver"]);
+    await createProjectWithWorkflows(engine, { id: "shop", name: "Shop", repositories: [{ id: "repository", remote: { url: `https://${host}/acme/shop.git`, account: account.id } }] }, ["deliver"]);
     const { ctx, executor } = engine.project("shop");
     const id: string = await engine.createJob("shop", { title: "Deliver hello", request: "Add hello.txt" });
     await until(() => executor.job(id).state === "succeeded");

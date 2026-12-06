@@ -75,7 +75,7 @@ describe("engine host over parentPort", () => {
       nodes: { check: { use: "wait-check" } },
       ends: [{ from: "check", on: "success", result: "succeeded" }, { from: "check", on: "timeout", result: "failed" }],
     }));
-    await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["wait"]);
+    await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }] }, ["wait"]);
     const id: string = await engine.createJob("demo", { title: "Wait for readiness", request: "Wait" });
     await until(() => engine.findJob(id).job.waiting_reason === "node_wait");
     send({ type: "active?" });

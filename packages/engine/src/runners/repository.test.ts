@@ -27,7 +27,9 @@ it("passes credentials only to a Command with an account and runs it in an empty
   const { engine, close } = await apiProject();
   try {
     const { ctx, executor } = engine.project("demo");
-    expect(await repositoryEnv(ctx, forgeAccount)).toMatchObject({ PECORE_PROJECT_UPDATE_BRANCHES: "rebase" });
+    const repository = ctx.project.repositories[0]!;
+    expect(await repositoryEnv(ctx, forgeAccount, repository)).toMatchObject({ PECORE_PROJECT_UPDATE_BRANCHES: "rebase" });
+    expect(await repositoryEnv(ctx, forgeAccount, { ...repository, updateBranches: "merge" })).toMatchObject({ PECORE_PROJECT_UPDATE_BRANCHES: "merge" });
     const publish: Node = Node.parse({
       name: "publish", kind: "command", timeoutSec: 120, filesAccess: "none", description: "Publish a branch", account: forgeAccount.id,
       script: 'test "$GH_TOKEN" = fixture-token && test "$GH_HOST" = github.com && test -z "$(ls -A)" && test "$PECORE_WORKDIR" = "$PWD" && echo "$GH_TOKEN"',

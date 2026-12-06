@@ -26,7 +26,6 @@ export function projectPaths(projectDir: string) {
     workflows: join(projectDir, "workflows"),
     knowledge: join(projectDir, "knowledge"),
     db: join(projectDir, "pecore.db"),
-    repo: join(projectDir, "repo.git"),
     work: join(projectDir, "work"),
   };
 }

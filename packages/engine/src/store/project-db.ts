@@ -98,9 +98,9 @@ export class ProjectDb {
         const request: string = p.request.request;
         const jobRequest: string = JSON.stringify(p.request);
         run(
-          `INSERT INTO jobs (id, title, request, job_request, request_hash, ticket_id, workflow, state, parent_job_id, base_branch, base, old_base, target, branch, created_at, updated_at, order_id, order_key)
-           VALUES (@id, @title, @request, @jobRequest, @requestHash, @ticketId, @workflow, 'queued', @parent, @baseBranch, @base, @base, @target, @branch, @at, @at, @orderId, @orderKey)`,
-          { id: e.jobId, title: p.title, request, jobRequest, requestHash: p.requestHash, ticketId: p.ticketId ?? null, workflow: JSON.stringify(p.workflow), parent: p.parentJobId, baseBranch: p.baseBranch, base: p.base, target: p.target, branch: p.branch, at, orderId: p.orderId ?? null, orderKey: p.orderKey ?? null },
+          `INSERT INTO jobs (id, repository_id, title, request, job_request, request_hash, ticket_id, workflow, state, parent_job_id, base_branch, base, old_base, target, branch, created_at, updated_at, order_id, order_key)
+           VALUES (@id, @repositoryId, @title, @request, @jobRequest, @requestHash, @ticketId, @workflow, 'queued', @parent, @baseBranch, @base, @base, @target, @branch, @at, @at, @orderId, @orderKey)`,
+          { id: e.jobId, repositoryId: p.repositoryId, title: p.title, request, jobRequest, requestHash: p.requestHash, ticketId: p.ticketId ?? null, workflow: JSON.stringify(p.workflow), parent: p.parentJobId, baseBranch: p.baseBranch, base: p.base, target: p.target, branch: p.branch, at, orderId: p.orderId ?? null, orderKey: p.orderKey ?? null },
         );
         return;
       }

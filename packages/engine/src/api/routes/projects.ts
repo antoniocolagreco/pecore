@@ -1,7 +1,7 @@
 import type { CreationView, JobState, Project, ProjectView } from "@pecore/schemas";
 import type { Engine } from "../../main";
 import { NotFoundError } from "../../main";
-import { ProjectCreateError, setupJobId } from "../../projects/create";
+import { ProjectCreateError } from "../../projects/create";
 import { InvalidArchive, ShareConflict } from "../../share/archive";
 import { analyzeProjectSource } from "../../share/review";
 import { HttpError } from "../server";
@@ -12,14 +12,20 @@ function creationView(engine: Engine, id: string): CreationView | null {
   const c = engine.creating.get(id);
   if (!c) return null;
   const p = engine.projects.get(id);
-  const job = p?.ctx.db.db.prepare("SELECT state, waiting_reason FROM jobs WHERE id = ?").get(setupJobId) as { state: JobState; waiting_reason: string | null } | undefined;
+  const job = p?.ctx.db.db.prepare<[], { state: JobState; waiting_reason: string | null }>(
+    "SELECT state, waiting_reason FROM jobs WHERE id GLOB 'project-setup-*' AND state <> 'succeeded' ORDER BY created_at DESC LIMIT 1",
+  ).get();
   return { step: c.step, error: c.error, setupJob: job ? { state: job.state, waitingReason: job.waiting_reason } : null };
 }
 
 function projectView(engine: Engine, id: string): ProjectView {
   const p = engine.projects.get(id);
   const project: Project | null = p ? { ...p.ctx.project, pm: engine.projectManagerIdentity(id) } : null;
-  return { id, project, forge: engine.forgeView(project), creating: creationView(engine, id), errors: engine.projectErrors.get(id) ?? [] };
+  const forges: ProjectView["forges"] = Object.fromEntries((project?.repositories ?? []).flatMap((repository) => {
+    const forge = engine.forgeView(repository);
+    return forge === null ? [] : [[repository.id, forge]];
+  }));
+  return { id, project, forges, creating: creationView(engine, id), errors: engine.projectErrors.get(id) ?? [] };
 }
 
 function known(engine: Engine, id: string): void {

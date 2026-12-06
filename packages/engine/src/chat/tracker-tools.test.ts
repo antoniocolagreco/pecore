@@ -16,7 +16,7 @@ const gitlab: ForgeAccount = {
   author: { name: "Bob", email: "bob@example.test" },
 };
 const ctx = {
-  project: Project.parse({ id: "example", name: "Example", repo: { url: "git@github.com:team/repo.git", account: github.id } }),
+  project: Project.parse({ id: "example", name: "Example", repositories: [{ id: "repository", remote: { url: "git@github.com:team/repo.git", account: github.id } }] }),
   forgeAccount: (id: string): ForgeAccount | undefined => [github, gitlab].find((account) => account.id === id),
   forgeAccounts: (): ForgeAccount[] => [github, gitlab],
   serviceAccount: (id: string) => [atlassianAccount, linearAccount].find((account) => account.id === id),

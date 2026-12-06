@@ -54,7 +54,7 @@ None offers together: several providers in one pipeline through their own harnes
 *   **G5. Shared templates.** Templates hold node and workflow definitions. A project saves its chosen workflows, variables and account bindings. A job saves its request, workflow, definitions, prompts and scripts with their hashes at creation; template changes affect later jobs only.
 *   **G6. Several providers at once.** One job can run agents from three harnesses. Verified by an end-to-end test of the `feature` workflow.
 *   **G7. Waits, not failures.** Parallelism is configuration. A quota, rate limit, concurrency limit, network outage or expired login makes the job wait with a visible reason and resume when it clears.
-*   **G8. Self-contained projects.** A project directory holds definitions, knowledge and a database with history, artifacts and logs. A project links at most one remote and one account; the engine can create the remote with the configured node.
+*   **G8. Self-contained projects.** A project directory holds definitions, knowledge and a database with history, artifacts and logs. A project has one Project Manager and at least one repository. Each repository can use its own remote and Git hosting account.
 *   **G9. Stacked jobs.** A large order becomes tickets with dependencies. A child starts from the SHA of the parent's step marked Unblock child jobs and follows its parent through the delivery rules (4.11).
 *   **G10. No secrets kept by PE/CORE.** Each tool keeps its own login; PE/CORE stores references only.
 *   **G11. Rules live in workflows.** Workflows define checks, reviews and model choice. The empty workflow is valid.
@@ -172,7 +172,7 @@ App data lives in SQLite tables with a column per field. Files are kept only whe
 |---|---|
 | `chats.db` | Global database: configuration, accounts, profiles, tiers, agents, themes, templates, chats, notifications |
 | `projects/<id>/pecore.db` | Project database: definition, creation progress, job events, artifacts, attempt logs |
-| `projects/<id>/repo.git/`, `work/<job-id>/` | Bare repository and job worktrees |
+| `projects/<id>/repositories/<repository-id>/repo.git/`, `work/<job-id>/` | Bare repositories and job worktrees |
 | `projects/<id>/knowledge/*.md` | The user's Markdown documents |
 | `test/repo/` | The shared node-test folder, owned by the app user |
 | `chats/`, `harness/<app user>/<account>/` | Harness chat directories and managed logins |
@@ -184,8 +184,8 @@ App data lives in SQLite tables with a column per field. Files are kept only whe
 *   The engine reads no configuration files. Empty tables use defaults.
 *   Node and workflow definitions use columns plus child rows for outcomes, outputs, reads and edges. Shipped templates seed the catalog at first start and when the catalog format changes; updated or retired shipped rows are replaced or removed, user rows stay. Zod validates every change.
 *   `pecore.db` runs in WAL mode. Each event and the view it updates are written in one transaction. Attempt log rows are readable as soon as written and stay until their job or project is deleted.
-*   A project whose remote does not exist yet starts `repo.git` with one empty commit on `baseBranch`; the engine runs its `createRepo` node once, outside any job, then sets `origin`.
-*   Clone and fetch are engine operations, run as the app user with the project's account: clone at creation, fetch of the base branch before each job and on merge detection.
+*   A repository that needs a new remote starts with an empty commit on its base branch. The engine runs its setup node and sets `origin`.
+*   Clone and fetch run as the app user with the repository's account. The engine clones at setup and fetches the selected repository's base branch before jobs and when checking a merge.
 
 **Knowledge.** `knowledge/` is flat: `.md` files only, linking each other by bare name (`[naming](naming.md)`). It exists only inside a project. The user writes or uploads files, or asks the Project Manager or the Assistant (`write_knowledge`); job agents never write there. Every save checks links (a non-web link must be the bare name of an existing file, or the save is refused with the line) and formatting (`markdownlint`, warnings only). Renaming updates links; deleting lists the files that link to it. An agent node receives each selected document and every document it links to, under headings with their names.
 
@@ -386,19 +386,20 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 
 The project definition lives in the project's `pecore.db` (`project_definition` and related tables); the API and exports present it as `project.json`.
 
+The Project Manager, tracker, workflows, variables and knowledge belong to the project. Each repository has its own checkout settings and Git hosting account. A job records one repository at creation, checks out only that repository and opens at most one pull request there. The Project Manager rejects a ticket that needs changes in several repositories and asks for one ticket per repository. If an agent discovers this during a job, it calls `fail_job` with that reason.
+
+A repository can be removed from a project once all its jobs are archived. The project still needs at least one repository. Export format 2 records all configured repositories and, when history is included, the repository ID of every job.
+
+A repository can work entirely locally. If a configured remote is unreachable, workflows that need no remote can use the checkout already on disk. A workflow with remote operations still needs access to its repository's remote.
+
 | Field | Meaning |
 |---|---|
 | `id`, `name` | identity |
-| `repo` | remote `url` and `account`, or `null` for local-only |
-| `folder` | absolute path of the user's copy, or `null`; `~/` expands. Default `<projectsFolder>/<id>`, the projects folder defaulting to `~` |
-| `baseBranch` | branch new jobs start from and deliver to; a job can use another |
-| `updateBranches` | how Delivery updates a job branch before pushing: `rebase` or `merge` |
-| `createRepo` | node template that creates the remote when needed |
+| `repositories` | entries with an ID, optional remote URL and account, local checkout folder, base branch, branch update strategy, remote creation node and Compose path |
 | `workflows` | selected workflow templates |
 | `variables` | values steps can reference |
 | `credentials` | account ids bound to credential names used by templates |
 | `pm` | the Project Manager's `agentId`, `name` and `color`. New projects take the first free of the 18 hues (`agentColors` in `schemas/src/colors.ts`) and Default Agent |
-| `services` | Compose file path relative to the repo; `null` means the first standard Compose file at the base commit's root, if a runtime is set (4.9) |
 | `tracker` | tracker account for the PM and agent nodes using Project account; else the repository's account if it has ticket tools |
 
 *   Settings can connect, replace or disconnect a remote. The engine validates the base branch with the account before changing `origin`; a new URL clears `createRepo`. Workflows and history stay; custom Commands tied to the old provider should be reviewed.
@@ -829,7 +830,7 @@ Each row of `events` has `id` (ULID), `job_id`, `type`, `payload` (JSON) and `at
 
 | Event | Payload | Views |
 |---|---|---|
-| `job.created` | JobRequest and hash, workflow, definitions, attachments, parent, base branch, base commit, target | `jobs` |
+| `job.created` | repository ID, JobRequest and hash, workflow, definitions, attachments, parent, base branch, base commit, target | `jobs` |
 | `job.state_changed` | state, reason | `jobs` |
 | `job.base_change_requested` | cause, base commit, target | none; the latest after the last `job.base_changed` is pending |
 | `job.base_changed` | cause (`parent_commit`, `parent_merged`, `realign`), new and old base, target | `jobs` |

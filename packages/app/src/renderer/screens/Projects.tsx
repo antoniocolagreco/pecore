@@ -11,7 +11,7 @@ import { Page } from "../components/Page";
 import { Button } from "../ds/button";
 import { Badge, Card, EmptyState, LinkCard, Skeleton } from "../ds/feedback";
 import { BranchIcon, FolderIcon, LinkIcon, PlusIcon } from "../ds/icons";
-import { CardGrid, Inline } from "../ds/layout";
+import { CardGrid, Inline, Stack } from "../ds/layout";
 import { IconText, Text } from "../ds/text";
 import { SidebarItem, SidebarSection } from "../shell/sidebar";
 import { ProjectImportDialog } from "./ProjectShareDialogs";
@@ -59,7 +59,7 @@ export function Projects() {
       {projects.data?.length === 0 && (
         <Card padded>
           <EmptyState icon={<FolderIcon size="md" />} title="No projects yet" action={actions}>
-            A project is a repository {appName} works on. It can live only on this computer or on GitHub and GitLab.
+            A project groups the repositories {appName} works on.
           </EmptyState>
         </Card>
       )}
@@ -73,12 +73,12 @@ export function Projects() {
               <Text size="md" weight="strong">{project?.name ?? id}</Text>
               {project?.pm && <Inline><ProjectManagerAvatar pm={project.pm} /><Text tone="muted" size="sm">{project.pm.name}</Text></Inline>}
             </Inline>
-            <Inline>
-              {project?.repo
-                ? <IconText icon={<LinkIcon size="xs" />} tone="muted" size="sm" mono>{project.repo.url.replace(/^https?:\/\//, "").replace(/\.git$/, "")}</IconText>
-                : <Text tone="muted" size="sm">Local only</Text>}
-              {project && <IconText icon={<BranchIcon size="xs" />} tone="muted" size="sm" mono>{project.baseBranch}</IconText>}
-            </Inline>
+            <Stack gap="item">
+              {project?.repositories.map(({ id: repository, remote, baseBranch }) => <Inline key={repository}>
+                <IconText icon={<LinkIcon size="xs" />} tone="muted" size="sm" mono>{remote ? remote.url.replace(/^https?:\/\//, "").replace(/\.git$/, "") : repository}</IconText>
+                <IconText icon={<BranchIcon size="xs" />} tone="muted" size="sm" mono>{baseBranch}</IconText>
+              </Inline>)}
+            </Stack>
             <Inline>
               {creating && <Badge tone="warning">Unfinished creation</Badge>}
               {errors.length > 0 && <Badge tone="danger">Definition errors</Badge>}

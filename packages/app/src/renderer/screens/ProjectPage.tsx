@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { accountEnabled, accountLabel, activeJiraAccountLabel, appName, definitionTitle, forgeHost } from "@pecore/schemas";
-import type { DefinitionEntry, ForgeAccount, Project, ProjectForgeView, ProjectView, TrackerProvider } from "@pecore/schemas";
+import { accountEnabled, accountLabel, activeJiraAccountLabel, definitionTitle, forgeHost, projectIdCandidate } from "@pecore/schemas";
+import type { DefinitionEntry, ForgeAccount, Project, ProjectForgeView, ProjectRepository, ProjectView, TrackerProvider } from "@pecore/schemas";
 import { ProjectManagerSettings } from "./Agents";
 import { call } from "../api/client";
 import { useAction, useData } from "../api/hooks";
@@ -19,7 +19,7 @@ import { Item, ItemList, Table, Tabs } from "../ds/data";
 import { Badge, Card, EmptyState, ErrorText, Notice, Section, Spinner } from "../ds/feedback";
 import { FieldFrame, TextArea, TextField } from "../ds/field";
 import { Columns, Disclosure, FieldRow, Inline, Stack } from "../ds/layout";
-import { BranchIcon, FolderIcon, LinkIcon, PlusIcon, TrashIcon } from "../ds/icons";
+import { FolderIcon, LinkIcon, PlusIcon, TrashIcon } from "../ds/icons";
 import { Dialog, useToastMessage } from "../ds/overlay";
 import type { ToastMessage } from "../ds/overlay";
 import { Select } from "../ds/select";
@@ -97,7 +97,8 @@ function Workflows({ id }: { id: string }) {
 }
 
 
-type SettingsForm = { name: string; baseBranch: string; updateBranches: "rebase" | "merge"; services: string; folder: string; remote: boolean; account: string; url: string; tracker: string };
+type RepositoryForm = { id: string; baseBranch: string; updateBranches: "rebase" | "merge"; services: string; folder: string; remote: boolean; account: string; url: string };
+type SettingsForm = { name: string; tracker: string; repositories: RepositoryForm[] };
 
 function useProjectDefinition(id: string) {
   const path: string = `projects/${id}/project.json`;
@@ -112,8 +113,8 @@ function useProjectDefinition(id: string) {
   return { path, file, raw };
 }
 
-function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete, deleteNotice }: {
-  id: string; onSaved(): void; headerActions: ReactNode; deleteDisabled: boolean; onDelete(): void; deleteNotice: ReactNode;
+function ProjectSettings({ id, repositoriesInUse, onSaved, headerActions, deleteDisabled, onDelete, deleteNotice }: {
+  id: string; repositoriesInUse: ReadonlySet<string>; onSaved(): void; headerActions: ReactNode; deleteDisabled: boolean; onDelete(): void; deleteNotice: ReactNode;
 }) {
   const connected: boolean = useConnected();
   const { path, file, raw } = useProjectDefinition(id);
@@ -133,20 +134,23 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
   const [draft, setDraft] = useViewState<{ values: SettingsForm; sha256: string } | null>("project.settings.draft", null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
-  const repo: Project["repo"] = raw?.repo as Project["repo"] | undefined ?? null;
+  const [submitted, setSubmitted] = useState<boolean>(false);
+  const storedRepositories: Project["repositories"] = (raw?.repositories as Project["repositories"] | undefined) ?? [];
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const tracker: Project["tracker"] = raw?.tracker as Project["tracker"] | undefined ?? null;
   const current: SettingsForm | null = raw && {
     name: String(raw.name ?? ""),
-    baseBranch: String(raw.baseBranch ?? "main"),
-    updateBranches: raw.updateBranches === "merge" ? "merge" : "rebase",
-    services: typeof raw.services === "string" ? raw.services : "",
-    folder: typeof raw.folder === "string" ? raw.folder : "",
-    remote: repo !== null,
-    account: repo?.account ?? "",
-    url: repo?.url ?? "",
+    repositories: storedRepositories.map(({ id, baseBranch, updateBranches, services, folder, remote }) => ({
+      id, baseBranch, updateBranches, services: services ?? "", folder: folder ?? "", remote: remote !== null,
+      account: remote?.account ?? "", url: remote?.url ?? "",
+    })),
     tracker: tracker?.account ?? (tracker?.provider === "jira" ? "active-jira" : "project.account"),
   };
-  const value: SettingsForm | null = draft?.values ?? current;
+  const settings: SettingsForm | null = draft?.values ?? current;
+  const repository: RepositoryForm | undefined = settings?.repositories.find(({ id }) => id === selectedId) ?? settings?.repositories[0];
+  const value: (RepositoryForm & SettingsForm) | null = settings && repository ? { ...settings, ...repository } : null;
+  const stored: ProjectRepository | undefined = storedRepositories.find(({ id }) => id === repository?.id);
+  const repo: ProjectRepository["remote"] = stored?.remote ?? null;
   const dirty: boolean = draft !== null && JSON.stringify(draft.values) !== JSON.stringify(current);
   const missingForge: boolean = !!value?.remote && !!accounts.data && forgeAccounts.length === 0;
   const remoteChanged: boolean = !!repo && !!value && (value.remote ? value.url.trim() !== repo.url : true);
@@ -154,22 +158,33 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
     ? { id: `project-saved:${id}:${savedAt}`, title: "Saved", tone: "success", timeout: 3000 }
     : null;
   useToastMessage(savedToast);
-  const set = (changes: Partial<SettingsForm>): void => {
+  const setSettings = (changes: Partial<SettingsForm>): void => {
     setSavedAt(null);
-    if (file.data && value) setDraft({ values: { ...value, ...changes }, sha256: draft?.sha256 ?? file.data.sha256 });
+    if (file.data && settings) setDraft({ values: { ...settings, ...changes }, sha256: draft?.sha256 ?? file.data.sha256 });
+  };
+  const set = (changes: Partial<RepositoryForm>): void => {
+    if (!settings || !repository) return;
+    setSettings({ repositories: settings.repositories.map((item) => item === repository ? { ...item, ...changes } : item) });
   };
   const save = useAction(async () => {
     if (!raw || !value || !draft) return;
+    setSubmitted(true);
+    if (pickError) return;
     const trackerAccount = trackerAccounts.find(({ value: id }) => id === value.tracker);
     const next = {
       ...raw,
       name: value.name.trim(),
-      baseBranch: value.baseBranch.trim(),
-      updateBranches: value.updateBranches,
-      services: value.services.trim() || null,
-      folder: value.folder.trim() || null,
-      repo: value.remote ? { url: value.url.trim(), account: account?.id ?? value.account } : null,
-      createRepo: value.remote && value.url.trim() === repo?.url ? raw.createRepo ?? null : null,
+      repositories: value.repositories.map((item): ProjectRepository => {
+        const old: ProjectRepository | undefined = storedRepositories.find(({ id }) => id === item.id);
+        const host: string = forgeHost(item.url.trim());
+        const forge: ForgeAccount | undefined = forgeAccounts.find(({ id, host: domain }) => id === item.account && (!host || host === domain))
+          ?? forgeAccounts.find(({ host: domain }) => host === domain);
+        return {
+          id: item.id, baseBranch: item.baseBranch.trim(), updateBranches: item.updateBranches, services: item.services.trim() || null,
+          folder: item.folder.trim() || null, remote: item.remote ? { url: item.url.trim(), account: forge?.id ?? item.account } : null,
+          createRepo: item.remote && item.url.trim() === old?.remote?.url ? old.createRepo : null,
+        };
+      }),
       tracker: value.tracker === current?.tracker ? tracker : trackerAccount ? { provider: trackerAccount.provider, account: trackerAccount.value } : null,
     };
     await call("saveDefinition", { params: { path }, body: { content: JSON.stringify(next, null, 2) + "\n", baseSha256: draft.sha256 } });
@@ -180,16 +195,17 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
   });
   if (!value || !current) return <ErrorText error={file.error ?? (file.data ? "project.json is not valid JSON." : null)} />;
   const disabled: boolean = !connected || save.busy;
-  const folder: string | null = current.folder.replace(/\/+$/, "") || null;
+  const folder: string | null = stored?.folder?.replace(/\/+$/, "") || null;
   const host: string = value.url.trim() ? forgeHost(value.url) : "";
   const selectedAccount: ForgeAccount | undefined = forgeAccounts.find(({ id }) => id === value.account);
   const account: ForgeAccount | undefined = selectedAccount && (!host || selectedAccount.host === host)
     ? selectedAccount
     : forgeAccounts.find((entry) => host !== "" && entry.host === host) ?? selectedAccount;
-  const existingRemote: boolean = current.remote && account?.id === current.account && value.url === current.url;
-  const valid: boolean = !!value.name.trim() && !!value.baseBranch.trim() && (!value.remote || existingRemote || (!!account && !!value.url.trim() && (!host || account.host === host)));
+  const valid: boolean = !!value.name.trim() && value.repositories.every((item) => !!item.baseBranch.trim() &&
+    (!item.remote || (!!item.url.trim() && (!!item.account || forgeAccounts.some(({ host: domain }) => domain === forgeHost(item.url.trim()))))));
   const pickCompose = async (): Promise<void> => {
     setPickError(null);
+    setSubmitted(false);
     const picked: string | null = await window.pecore.pickFile(folder);
     if (!picked) return;
     if (folder === null || !picked.startsWith(`${folder}/`)) setPickError(folder === null ? "This project has no folder: type the path in the repository." : `Choose a file inside ${folder}.`);
@@ -198,13 +214,28 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
   return (
     <form id="project-settings" onSubmit={(e) => { e.preventDefault(); if (dirty && valid && !disabled) void save.run(); }}>
       <Stack gap="panel">
-      <Section title="General" description="The project's name and the branch new jobs start from.">
-        <Columns>
-          <TextField label="Name" value={value.name} onValueChange={(name) => set({ name })} disabled={disabled} error={value.name.trim() ? undefined : "Give the project a name."} />
-          <TextField label="Base branch" mono value={value.baseBranch} onValueChange={(baseBranch) => set({ baseBranch })} disabled={disabled} description="New jobs start from here." />
-        </Columns>
+      <Section title="General" description="Project name and tracker account.">
+          <TextField label="Name" value={value.name} onValueChange={(name) => setSettings({ name })} disabled={disabled} error={value.name.trim() ? undefined : "Give the project a name."} />
+          <Select label="Tracker account" value={value.tracker} disabled={disabled}
+            description="Used by the Project Manager and by Agent nodes set to Project account."
+            options={[{ value: "project.account", label: "Use repository account" }, ...trackerAccounts,
+              ...(value.tracker !== "project.account" && !trackerAccounts.some(({ value: id }) => id === value.tracker) ? [{ value: value.tracker, label: "Account unavailable" }] : [])]}
+            onValueChange={(tracker) => setSettings({ tracker: tracker ?? "project.account" })} />
       </Section>
-      <Section title="Source & Tracker" description="Where the code lives and the accounts that deliver and read its work.">
+      <Section title="Repositories" description="Each job works in one repository." actions={<Button icon={<PlusIcon />} disabled={disabled} onClick={() => {
+        let index: number = 1;
+        const used: Set<string> = new Set([...storedRepositories, ...value.repositories].map(({ id }) => id));
+        while (used.has(projectIdCandidate("repository", index))) index++;
+        const id: string = projectIdCandidate("repository", index);
+        setSettings({ repositories: [...value.repositories, { id, baseBranch: "main", updateBranches: "rebase", services: "", folder: "", remote: false, account: "", url: "" }] });
+        setSelectedId(id);
+      }}>Add repository</Button>}>
+          <Select label="Repository to edit" value={value.id} options={value.repositories.map(({ id }) => ({ value: id, label: id }))}
+            disabled={disabled} onValueChange={(id) => { setPickError(null); setSelectedId(id); }} />
+          <Button disabled={disabled || value.repositories.length === 1 || repositoriesInUse.has(value.id)}
+            onClick={() => setSettings({ repositories: value.repositories.filter(({ id }) => id !== value.id) })}>Remove repository</Button>
+          {repositoriesInUse.has(value.id) && <Text tone="muted" size="sm">Archive this repository's jobs before removing it.</Text>}
+          <TextField label="Base branch" mono value={value.baseBranch} onValueChange={(baseBranch) => set({ baseBranch })} disabled={disabled} description="New jobs start from here." />
           <FieldFrame label="Repository" disabled={disabled}>
             <Segmented wide label="Repository" value={value.remote ? "remote" : "local"} disabled={disabled}
               options={[{ value: "local", label: <><FolderIcon />Local only</> }, { value: "remote", label: <><LinkIcon />Existing remote repository</> }]}
@@ -229,18 +260,11 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
           {remoteChanged && <Notice tone={value.remote ? "accent" : "warning"} title="Remote changed">
             Changing the remote keeps your local files and the old repository. Review the project's workflows for the new setup.
           </Notice>}
-          <Select label="Tracker account" value={value.tracker} disabled={disabled}
-            description="Used by the Project Manager and by Agent nodes set to Project account."
-            options={[{ value: "project.account", label: "Use repository account" }, ...trackerAccounts,
-              ...(value.tracker !== "project.account" && !trackerAccounts.some(({ value: id }) => id === value.tracker) ? [{ value: value.tracker, label: "Account unavailable" }] : [])]}
-            onValueChange={(tracker) => set({ tracker: tracker ?? "project.account" })} />
-      </Section>
-      <Section title="Paths & Runtime" description="The local checkout and the Compose file that starts the project's services.">
           <TextField label="Folder" mono value={value.folder} onValueChange={(folder) => set({ folder })} disabled={disabled}
             description={folder ? "Enter a new path or choose an empty folder to move your copy of the code." : "Choose an existing checkout or an empty folder to create a local copy."}
             action={<Button disabled={disabled} onClick={() => void window.pecore.pickFolder().then((picked) => picked && set({ folder: picked }))}>Choose…</Button>} />
           <TextField label="Services compose file" mono value={value.services} onValueChange={(services) => { setPickError(null); set({ services }); }} disabled={disabled}
-            placeholder="Automatic" error={pickError ?? undefined} description="Empty: a compose file at the repository root, if there is one."
+            placeholder="Automatic" error={submitted ? pickError ?? undefined : undefined} description="Empty: a compose file at the repository root, if there is one."
             action={<Button disabled={disabled} onClick={() => void pickCompose()}>Choose…</Button>} />
       </Section>
       <Section title="Danger Zone" tone="danger" description={`Delete ${current.name || id} and its folder on this computer. The remote repository stays.`}
@@ -390,7 +414,7 @@ function ProjectVariables({ id, onSaved }: { id: string; onSaved(): void }) {
   );
 }
 
-function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
+function NewJobDialog({ id, repositories, onClose }: { id: string; repositories: Project["repositories"]; onClose(): void }) {
   const connected: boolean = useConnected();
   const dir: string = `projects/${id}/workflows`;
   const workflows = useData(() => call("listDefinitions", { query: { dir } }), [dir], (m) => m.type === "project.updated" && m.projectId === id);
@@ -400,10 +424,12 @@ function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
   const [title, setTitle] = useState<string>("");
   const [text, setText] = useState<string>("");
   const [chosen, setChosen] = useState<string | null>(null);
+  const [selectedRepository, setSelectedRepository] = useState<string | null>(null);
+  const repositoryId: string | null = selectedRepository ?? (repositories.length === 1 ? repositories[0]!.id : null);
   const workflow: string | null = chosen ?? (names.length === 1 ? names[0]! : null);
-  const valid: boolean = !!title.trim() && !!text.trim() && workflow !== null;
+  const valid: boolean = !!title.trim() && !!text.trim() && workflow !== null && repositories.some(({ id: repository }) => repository === repositoryId);
   const create = useAction(async () => {
-    await call("createJob", { body: { project: id, workflow: workflow!, title: title.trim(), request: text.trim(), parentJobId: null } });
+    await call("createJob", { body: { project: id, repositoryId: repositoryId!, workflow: workflow!, title: title.trim(), request: text.trim(), parentJobId: null } });
     onClose();
   });
   const disabled: boolean = !connected || create.busy;
@@ -417,6 +443,8 @@ function NewJobDialog({ id, onClose }: { id: string; onClose(): void }) {
         <Stack>
         <TextField label="Title" required autoFocus value={title} onValueChange={setTitle} disabled={disabled} placeholder="e.g. Add dark mode" />
         <TextArea label="What to do" required value={text} onValueChange={setText} disabled={disabled} placeholder="Describe the change, as in a ticket." />
+        <Select label="Repository" value={repositoryId} onValueChange={setSelectedRepository} disabled={disabled || repositories.length === 1}
+          options={repositories.map(({ id: repository }) => ({ value: repository, label: repository }))} />
         {workflows.data && names.length === 0
           ? <Notice tone="warning">This project has no workflows. Add one in the Workflows tab.</Notice>
           : <Select label="Workflow" value={workflow} onValueChange={setChosen} disabled={disabled || names.length < 2} options={workflowOptions} />}
@@ -468,20 +496,20 @@ function ProjectDetails({ id }: { id: string }) {
   });
   const view: ProjectView | undefined = data.data;
   const project: ProjectView["project"] | undefined = view?.project;
-  const folder: string | null = project?.folder ?? null;
-  const localOnly: boolean = project?.repo === null;
+  const folders: string[] = (project?.repositories ?? []).flatMap(({ folder }) => folder === null ? [] : [folder]);
+  const localOnly: boolean = project?.repositories.some(({ remote }) => remote === null) ?? false;
   const deleteReady: boolean = !localOnly || confirmName.trim() === project?.name;
   return (
-    <Page title={project?.name ?? id} titleExtra={project?.baseBranch ? <Badge><BranchIcon />{project.baseBranch}</Badge> : undefined} fillHeight={activeTab === "knowledge"} actions={project && !view?.creating && <>
+    <Page title={project?.name ?? id} fillHeight={activeTab === "knowledge"} actions={project && !view?.creating && <>
       <Inline ref={setActionSlot} />
       {activeTab === "jobs" && <Button variant="primary" icon={<PlusIcon />} disabled={!connected} onClick={() => setCreatingJob(true)}>New job</Button>}
     </>}>
-      {creatingJob && <NewJobDialog id={id} onClose={() => setCreatingJob(false)} />}
+      {creatingJob && project && <NewJobDialog id={id} repositories={project.repositories} onClose={() => setCreatingJob(false)} />}
       {exporting && <ProjectExportDialog id={id} onClose={() => setExporting(false)} />}
       <ErrorText error={data.error} />
       {data.loading && !view && <Spinner />}
       {view?.errors.map(({ file, path, message }, index) => <ErrorText key={index} error={`${file}${path ? ` · ${path}` : ""}: ${message}`} />)}
-      {view?.forge && <ForgeLoginNotice forge={view.forge} onLoggedIn={data.reload} />}
+      {Object.entries(view?.forges ?? {}).map(([repository, forge]) => <ForgeLoginNotice key={repository} forge={forge} onLoggedIn={data.reload} />)}
       {view?.creating ? <EmptyState title="This project was not fully created." action={connected
         ? <Button onClick={() => void navigate(`/projects/new?resume=${id}`)}>Resume creation</Button> : undefined} /> : project && (
         <PageActionsSlot.Provider value={actionSlot}>
@@ -502,6 +530,7 @@ function ProjectDetails({ id }: { id: string }) {
                   <PageContent>
                     <ProjectSettings
                       id={id}
+                      repositoriesInUse={new Set((jobs.data ?? []).map(({ repositoryId }) => repositoryId))}
                       onSaved={data.reload}
                       headerActions={<Button disabled={!connected} onClick={() => setExporting(true)}>Export</Button>}
                       deleteDisabled={deleteDisabled}
@@ -524,7 +553,7 @@ function ProjectDetails({ id }: { id: string }) {
             open={deleting}
             onOpenChange={(open) => { if (!open && !remove.busy) setDeleting(false); }}
             title={`Delete ${project.name}?`}
-            description={`${appName}'s copy of the repository, work folders, artifacts, logs, database, definitions and service containers${folder ? " and the project folder" : ""} are removed. The remote repository and its pull requests stay.`}
+            description={`This removes the project's local repositories, work folders, artifacts, logs, database, definitions and service containers.`}
             width={460}
             footer={<>
               <Button variant="danger" loading={remove.busy} disabled={deleteDisabled || !deleteReady} onClick={() => void remove.run()}>Delete project</Button>
@@ -533,10 +562,9 @@ function ProjectDetails({ id }: { id: string }) {
           >
             <Stack>
               {running && <span>Stop the running jobs first.</span>}
-              {folder
-                ? <span>Folder: <Text mono size="sm">{folder}</Text></span>
-                : <span>This project has no folder on this computer.</span>}
-              {localOnly && <Notice tone="warning">{folder ? `The code in ${folder} exists only there and will be lost.` : "The project has no remote repository. Its code exists only in PE/CORE and will be lost."}</Notice>}
+              {folders.map((folder) => <Text key={folder} mono size="sm">{folder}</Text>)}
+              {folders.length === 0 && <span>This project has no folder on this computer.</span>}
+              {localOnly && <Notice tone="warning">Code in local-only repositories will be lost.</Notice>}
               {localOnly && <TextField label={`Type ${project.name} to confirm`} value={confirmName} onValueChange={setConfirmName} disabled={remove.busy} />}
               <ErrorText error={remove.error} />
             </Stack>

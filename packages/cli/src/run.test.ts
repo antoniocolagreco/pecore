@@ -33,7 +33,7 @@ describe("pecore CLI over the local API", () => {
 
     const p = capture();
     expect(await run(["project", "list"], p.io, env)).toBe(0);
-    expect(p.out[0]).toMatch(/demo\s+Demo\s+local only\s+main/);
+    expect(p.out[0]).toMatch(/demo\s+Demo\s+demo \(main\)/);
 
     const j = capture();
     expect(await run(["job", "list"], j.io, env)).toBe(0);

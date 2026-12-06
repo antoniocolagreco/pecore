@@ -29,8 +29,9 @@ async function saveProject(engine: Engine, id: string, folder: string | null): P
   const { getDefinition, saveDefinition } = definitionOperations(engine).handlers;
   const params = { path: `projects/${id}/project.json` };
   const file = await getDefinition({ params, query: undefined, body: undefined });
-  const project = JSON.parse(file.content) as Record<string, unknown>;
-  await saveDefinition({ params, query: undefined, body: { content: JSON.stringify({ ...project, folder }), baseSha256: file.sha256 } });
+  const project = JSON.parse(file.content) as { repositories: Record<string, unknown>[] };
+  const repositories = [{ ...project.repositories[0]!, folder }, ...project.repositories.slice(1)];
+  await saveDefinition({ params, query: undefined, body: { content: JSON.stringify({ ...project, repositories }), baseSha256: file.sha256 } });
 }
 
 describe("project deletion", () => {
@@ -41,7 +42,7 @@ describe("project deletion", () => {
     const folder: string = join(dirname(home), "shop");
     const engine: Engine = await Engine.start({ home, templates });
     try {
-      await engine.createProject({ id: "shop", name: "Shop", repo: { url: "https://github.com/acme/shop.git", account: "gh-test" }, folder });
+      await engine.createProject({ id: "shop", name: "Shop", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/shop.git", account: "gh-test" }, folder }] });
       await writeFile(join(folder, "notes.md"), "mine\n");
       const dir: string = engine.projectDir("shop");
       const remote = await forge.state();
@@ -64,7 +65,7 @@ describe("project deletion", () => {
     await writeFile(join(outside, "keep.txt"), "keep\n");
     const engine: Engine = await Engine.start({ home, templates });
     try {
-      await engine.createProject({ id: "shop", name: "Shop", repo: { url: "https://github.com/acme/shop.git", account: "gh-test" }, folder });
+      await engine.createProject({ id: "shop", name: "Shop", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/shop.git", account: "gh-test" }, folder }] });
       await rm(folder, { recursive: true });
       await symlink(outside, folder, "dir");
       await expect(engine.deleteProject("shop")).rejects.toThrow("symbolic link");
@@ -128,32 +129,32 @@ describe("project deletion", () => {
     const other: string = join(root, "other");
     const engine: Engine = await Engine.start({ home, templates });
     try {
-      await engine.createProject({ id: "one", name: "One", repo: null, folder: outer });
-      await expect(engine.createProject({ id: "two", name: "Two", repo: null, folder: outer })).rejects.toThrow("step 1");
-      await expect(engine.createProject({ id: "three", name: "Three", repo: null, folder: inner })).rejects.toThrow("step 1");
+      await engine.createProject({ id: "one", name: "One", repositories: [{ id: "repository", remote: null, folder: outer }] });
+      await expect(engine.createProject({ id: "two", name: "Two", repositories: [{ id: "repository", remote: null, folder: outer }] })).rejects.toThrow("step 1");
+      await expect(engine.createProject({ id: "three", name: "Three", repositories: [{ id: "repository", remote: null, folder: inner }] })).rejects.toThrow("step 1");
       expect(engine.projects.has("two")).toBe(false);
       expect(engine.projects.has("three")).toBe(false);
 
-      await engine.createProject({ id: "two", name: "Two", repo: null, folder: other });
+      await engine.createProject({ id: "two", name: "Two", repositories: [{ id: "repository", remote: null, folder: other }] });
       await expect(saveProject(engine, "two", outer)).rejects.toThrow("another project");
       await expect(saveProject(engine, "two", inner)).rejects.toThrow("another project");
-      expect(engine.project("two").ctx.project.folder).toBe(other);
+      expect(engine.project("two").ctx.project.repositories[0]!.folder).toBe(other);
 
       const two = engine.project("two").ctx.project;
       await mkdir(inner);
-      two.folder = outer;
+      two.repositories[0]!.folder = outer;
       await expect(engine.deleteProject("two", "Two")).rejects.toThrow("another project");
-      two.folder = inner;
-      expect(engine.project("two").ctx.project.folder).toBe(inner);
+      two.repositories[0]!.folder = inner;
+      expect(engine.project("two").ctx.project.repositories[0]!.folder).toBe(inner);
       expect(engine.projectFolders("two")).toContain(outer);
       await expect(engine.deleteProject("two", "Two")).rejects.toThrow("another project");
-      two.folder = other;
+      two.repositories[0]!.folder = other;
       expect(await exists(outer)).toBe(true);
       expect(await exists(other)).toBe(true);
 
       const nestedParent: string = join(root, "nested-parent");
-      await engine.createProject({ id: "four", name: "Four", repo: null, folder: join(nestedParent, "inner") });
-      await expect(engine.createProject({ id: "five", name: "Five", repo: null, folder: nestedParent })).rejects.toThrow("step 1");
+      await engine.createProject({ id: "four", name: "Four", repositories: [{ id: "repository", remote: null, folder: join(nestedParent, "inner") }] });
+      await expect(engine.createProject({ id: "five", name: "Five", repositories: [{ id: "repository", remote: null, folder: nestedParent }] })).rejects.toThrow("step 1");
       expect(engine.projects.has("five")).toBe(false);
 
       await engine.deleteProject("one", "One");
@@ -177,7 +178,7 @@ describe("project deletion", () => {
     const folder: string = join(link, "shop");
     const engine: Engine = await Engine.start({ home, templates });
     try {
-      await engine.createProject({ id: "shop", name: "Shop", repo: null, folder });
+      await engine.createProject({ id: "shop", name: "Shop", repositories: [{ id: "repository", remote: null, folder }] });
       await writeFile(join(folder, "notes.md"), "mine\n");
       await engine.deleteProject("shop", "Shop");
       expect(await exists(join(real, "shop"))).toBe(false);
@@ -193,7 +194,7 @@ describe("project deletion", () => {
     const folder: string = join(await tempDir(), "gone");
     const engine: Engine = await Engine.start({ home, templates });
     try {
-      await engine.createProject({ id: "gone", name: "Gone", repo: null, folder });
+      await engine.createProject({ id: "gone", name: "Gone", repositories: [{ id: "repository", remote: null, folder }] });
       await rm(folder, { recursive: true });
       await engine.deleteProject("gone", "Gone");
       expect(engine.projects.has("gone")).toBe(false);
@@ -209,7 +210,7 @@ describe("project deletion", () => {
     const folder: string = join(root, "only");
     const engine: Engine = await Engine.start({ home, templates });
     try {
-      await engine.createProject({ id: "only", name: "Only", repo: null, folder });
+      await engine.createProject({ id: "only", name: "Only", repositories: [{ id: "repository", remote: null, folder }] });
       await expect(engine.deleteProject("only")).rejects.toThrow("Type Only");
       await expect(engine.deleteProject("only", "Wrong")).rejects.toThrow("Type Only");
       expect(await exists(folder)).toBe(true);
@@ -236,7 +237,7 @@ describe("project deletion", () => {
     const folder: string = join(await tempDir(), "slow");
     const engine: Engine = await Engine.start({ home, templates });
     try {
-      await createProjectWithWorkflows(engine, { id: "slow", name: "Slow", repo: null, folder }, ["slow"]);
+      await createProjectWithWorkflows(engine, { id: "slow", name: "Slow", repositories: [{ id: "repository", remote: null, folder }] }, ["slow"]);
       const id = await engine.createJob("slow", { title: "Running job", request: "wait" });
       await until(() => engine.project("slow").executor.job(id).state === "running");
       await expect(engine.deleteProject("slow", "Slow")).rejects.toThrow("stop the running jobs first");
@@ -254,7 +255,7 @@ describe("project deletion", () => {
     const { engine, close } = await apiProject();
     const folder: string = join(await tempDir(), "local");
     try {
-      await createProjectWithWorkflows(engine, { id: "local", name: "Local", repo: null, folder }, ["reviewed"]);
+      await createProjectWithWorkflows(engine, { id: "local", name: "Local", repositories: [{ id: "repository", remote: null, folder }] }, ["reviewed"]);
       const id = await engine.createJob("local", { title: "Waiting job", request: "x" });
       await until(() => engine.project("local").executor.job(id).state === "waiting");
       await engine.project("local").executor.stop(id);
@@ -279,7 +280,7 @@ describe("project deletion", () => {
     const { engine, close } = await apiProject();
     const folder: string = join(await tempDir(), "local");
     try {
-      await createProjectWithWorkflows(engine, { id: "local", name: "Local", repo: null, folder }, ["reviewed"]);
+      await createProjectWithWorkflows(engine, { id: "local", name: "Local", repositories: [{ id: "repository", remote: null, folder }] }, ["reviewed"]);
       const db = engine.project("local").ctx.db;
       const closeDb = db.close.bind(db);
       db.close = () => { throw new Error("database still open"); };

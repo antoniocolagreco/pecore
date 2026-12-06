@@ -23,7 +23,7 @@ const reason = (r: Partial<WhyReason> & Pick<WhyReason, "reason" | "text">): Why
 
 function queuedReason(ctx: ProjectContext, job: JobRow, globalPause: boolean): WhyReason {
   const parent = job.parent_job_id ? (ctx.db.db.prepare("SELECT id, title, state FROM jobs WHERE id = ?").get(job.parent_job_id) as Pick<JobRow, "id" | "title" | "state"> | undefined) : undefined;
-  const account = ctx.project.repo?.account ?? null;
+  const account: string | null = ctx.project.repositories.find(({ id }) => id === job.repository_id)?.remote?.account ?? null;
   switch (job.waiting_reason) {
     case "parent_job":
       return reason({ reason: "parent_job", text: `Waits for the parent job "${parent?.title ?? job.parent_job_id}" to finish its work`, jobId: job.parent_job_id });

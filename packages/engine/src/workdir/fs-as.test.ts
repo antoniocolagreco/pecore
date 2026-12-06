@@ -11,8 +11,8 @@ import { addWorktree } from "./worktrees";
 
 async function setup() {
   const project = await tempDir();
-  const base = await createLocalRepo(join(project, "repo.git"), "main");
-  const wd = await addWorktree(project, "J1", base);
+  const base = await createLocalRepo(join(project, "repositories", "repository", "repo.git"), "main");
+  const wd = await addWorktree(project, "repository", "J1", base);
   const secretDir = await tempDir();
   const secret = join(secretDir, "token");
   await writeFile(secret, "token");
@@ -44,7 +44,7 @@ describe("fs-as: symlinks at every engine file path", () => {
         nodeDir: project,
         params: {},
         workdir: wd,
-        context: { job: { id: "J1", title: "t", request: "Verify the job", branch: "factory/J1", base, oldBase: base, target: "main", commit: null }, ticketId: null, project: { repoDir: join(project, "repo.git"), repoUrl: null, baseBranch: "main" } },
+        context: { job: { id: "J1", title: "t", request: "Verify the job", branch: "factory/J1", base, oldBase: base, target: "main", commit: null }, ticketId: null, project: { repoDir: join(project, "repositories", "repository", "repo.git"), repoUrl: null, baseBranch: "main" } },
         inputs: [{ type: "log", content: "input" }],
       }),
     ).resolves.toMatchObject({ kind: "completed", log: expect.stringContaining('{"log":"input","job":{"title":"t","request":"Verify the job"}}') });
@@ -62,7 +62,7 @@ describe("fs-as: symlinks at every engine file path", () => {
       nodeDir: project,
       params: {},
       workdir: wd,
-      context: { job: { id: "J1", title: "t", request: "Verify the job", branch: "factory/J1", base, oldBase: base, target: "main", commit: null }, ticketId: null, project: { repoDir: join(project, "repo.git"), repoUrl: null, baseBranch: "main" } },
+      context: { job: { id: "J1", title: "t", request: "Verify the job", branch: "factory/J1", base, oldBase: base, target: "main", commit: null }, ticketId: null, project: { repoDir: join(project, "repositories", "repository", "repo.git"), repoUrl: null, baseBranch: "main" } },
       inputs: [],
     });
     expect(r).toMatchObject({ kind: "failed", reason: "HARNESS_ERROR" });

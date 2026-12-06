@@ -1,7 +1,7 @@
 import { monotonicFactory } from "ulid";
 import { definitionTitle, hasCommandAccount, isForgeOperation } from "@pecore/schemas";
-import type { Artifact, JobDefinitions, JobRequest, Node, Workflow } from "@pecore/schemas";
-import { checkWorkflow, hasUnblockStep, workflowParameterIssues } from "../definitions/workflow-check";
+import type { Artifact, JobDefinitions, JobRequest, Node, ProjectRepository, Workflow } from "@pecore/schemas";
+import { checkWorkflow, hasUnblockStep, remoteIssues, workflowParameterIssues } from "../definitions/workflow-check";
 import { definitionHash, jobDefinitions, jobNodes, snapshotNode } from "../definitions/snapshot";
 import type { JobRow, ProjectContext } from "../graph/executor";
 import { isFinal } from "../graph/job-machine";
@@ -32,6 +32,7 @@ export type CreateJob = {
     request: string;
     ticketId?: string;
     workflow?: string;
+    repositoryId?: string;
     baseBranch?: string;
   }
 );
@@ -42,6 +43,7 @@ function requestForJob(req: CreateJob): JobRequest {
     key: req.orderKey ?? "job",
     title: req.title,
     request: req.request,
+    ...(req.repositoryId !== undefined ? { repositoryId: req.repositoryId } : {}),
     ...(req.ticketId !== undefined ? { ticketId: req.ticketId } : {}),
     ...(req.workflow !== undefined ? { workflow: req.workflow } : {}),
     ...(req.baseBranch !== undefined ? { baseBranch: req.baseBranch } : {}),
@@ -73,7 +75,16 @@ function workflowForJob(ctx: ProjectContext, template: Workflow): Workflow {
   return workflow;
 }
 
-export async function prepareJob(ctx: ProjectContext, name: string): Promise<{ workflow: Workflow; definitions: JobDefinitions }> {
+export function jobRepository(ctx: ProjectContext, repositoryId: string | undefined): ProjectRepository {
+  const repositories: ProjectRepository[] = ctx.project.repositories;
+  if (repositoryId === undefined && repositories.length === 1) return repositories[0]!;
+  if (repositoryId === undefined) throw new JobCreateError("Choose a repository for this job.");
+  const repository: ProjectRepository | undefined = repositories.find(({ id }) => id === repositoryId);
+  if (!repository) throw new JobCreateError(`Repository ${repositoryId} is not in this project.`);
+  return repository;
+}
+
+export async function prepareJob(ctx: ProjectContext, name: string, repository: ProjectRepository): Promise<{ workflow: Workflow; definitions: JobDefinitions }> {
   const template: Workflow | undefined = ctx.defs.workflows.get(name);
   if (!template) throw new JobCreateError(`workflow ${name} not found in project ${ctx.id}`);
   const { nodeDir, sidecars } = ctx.defs;
@@ -85,28 +96,28 @@ export async function prepareJob(ctx: ProjectContext, name: string): Promise<{ w
   for (const use of uses) {
     const node: Node | undefined = nodes.get(use);
     if (node?.name === "delivery") {
-      if (ctx.project.repo === null || !ctx.forgeAccount(ctx.project.repo.account)) {
+      if (repository.remote === null || !ctx.forgeAccount(repository.remote.account)) {
         fail(new JobCreateError("Delivery needs a remote repository and its Git hosting account."));
       }
       continue;
     }
     if (!hasCommandAccount(node) || node.script || !isForgeOperation(use)) continue;
     try {
-      const entry = await repositoryDefinition(ctx, node, repositoryAccount(ctx, node));
+      const entry = await repositoryDefinition(ctx, node, repositoryAccount(ctx, node, repository));
       entries[use] = entry;
       nodes.set(use, entry.definition);
     } catch (error) {
       fail(error);
     }
   }
-  const issues = [...checkWorkflow(workflow, nodes, ctx.project.repo !== null), ...workflowParameterIssues(workflow, nodes)];
+  const issues = [...checkWorkflow(workflow, nodes, repository.remote !== null), ...workflowParameterIssues(workflow, nodes)];
   if (issues.length) throw new JobCreateError(`Check the ${definitionTitle(name, template.title)} workflow. ${issues.map(({ message }) => message).join(" ")}`);
   for (const use of new Set(Object.values(workflow.nodes).map(({ use }) => use))) {
     if (Object.hasOwn(entries, use)) continue;
     const node: Node = nodes.get(use)!;
     try {
       entries[use] = await (hasCommandAccount(node)
-        ? repositoryDefinition(ctx, node, repositoryAccount(ctx, node), sidecars)
+        ? repositoryDefinition(ctx, node, repositoryAccount(ctx, node, repository), sidecars)
         : snapshotNode(node, nodeDir, sidecars));
     } catch (error) {
       fail(error);
@@ -126,13 +137,16 @@ async function createJobInProject(ctx: ProjectContext, req: CreateJob): Promise<
   if ((req.orderId === undefined) !== (req.orderKey === undefined)) throw new JobCreateError("orderId and orderKey must be set together");
   const input: JobRequest = requestForJob(req);
   const workflowName: string = jobWorkflowName(ctx, input.workflow);
-  const { workflow, definitions } = await prepareJob(ctx, workflowName);
-  const request: JobRequest = canonicalJobRequest({ ...input, workflow: workflow.name });
+  const parent: JobRow | null | undefined = req.parentJobId ? ctx.db.db.prepare<[string], JobRow>("SELECT * FROM jobs WHERE id = ?").get(req.parentJobId) : null;
+  if (parent === undefined) throw new JobCreateError(`parent job ${req.parentJobId} not found`);
+  const repository: ProjectRepository = jobRepository(ctx, input.repositoryId ?? parent?.repository_id);
+  if (parent && parent.repository_id !== repository.id) throw new JobCreateError("A stacked job must use its parent job’s repository.");
+  const { workflow, definitions } = await prepareJob(ctx, workflowName, repository);
+  const allowCachedBase: boolean = remoteIssues(workflow, ctx.defs.nodes).length === 0;
+  const request: JobRequest = canonicalJobRequest({ ...input, workflow: workflow.name, repositoryId: repository.id });
   const knowledgeByWorkflow = ctx.project.workflowKnowledge;
   if (knowledgeByWorkflow && Object.hasOwn(knowledgeByWorkflow, workflow.name)) definitions.knowledgeByStep = knowledgeByWorkflow[workflow.name];
-  const parent = req.parentJobId ? (ctx.db.db.prepare("SELECT * FROM jobs WHERE id = ?").get(req.parentJobId) as JobRow | undefined) : null;
-  if (parent === undefined) throw new JobCreateError(`parent job ${req.parentJobId} not found`);
-  let baseBranch = request.baseBranch ?? ctx.project.baseBranch;
+  let baseBranch: string = request.baseBranch ?? repository.baseBranch;
   let target = baseBranch;
   let base: string;
   let reason: "parent_job" | "parent_failed" | null = null;
@@ -143,13 +157,13 @@ async function createJobInProject(ctx: ProjectContext, req: CreateJob): Promise<
     baseBranch = parent.base_branch;
     target = parent.merged_at === null ? parent.branch : parent.target;
     const sha: string | null = unblockCommit(ctx.db, ctx.db.events(parent.id), parentWorkflow, parentNodes);
-    if (parent.merged_at !== null) base = await fetchBase(ctx, target).catch((e: unknown) => fail(e));
+    if (parent.merged_at !== null) base = await fetchBase(ctx, target, repository, allowCachedBase).catch((e: unknown) => fail(e));
     else if (sha !== null) base = sha;
     else {
       base = parent.base;
       reason = isFinal(parent.state) ? "parent_failed" : "parent_job";
     }
-  } else base = await fetchBase(ctx, baseBranch).catch((e: unknown) => fail(e));
+  } else base = await fetchBase(ctx, baseBranch, repository, allowCachedBase).catch((e: unknown) => fail(e));
   const id = ulid();
   const orderKey: string | undefined = req.orderKey;
   ctx.db.db.transaction(() => {
@@ -158,7 +172,7 @@ async function createJobInProject(ctx: ProjectContext, req: CreateJob): Promise<
       {
         jobId: id,
         type: "job.created",
-        payload: { title: request.title, workflow, definitions, request, requestHash: jobRequestHash(request), ticketId: request.ticketId, ...(attachments.length ? { attachments } : {}), parentJobId: parent?.id ?? null, baseBranch, base, target, branch: jobBranch(id), orderId: req.orderId, orderKey },
+        payload: { title: request.title, repositoryId: repository.id, workflow, definitions, request, requestHash: jobRequestHash(request), ticketId: request.ticketId, ...(attachments.length ? { attachments } : {}), parentJobId: parent?.id ?? null, baseBranch, base, target, branch: jobBranch(id), orderId: req.orderId, orderKey },
       },
       ...(reason ? [{ jobId: id, type: "job.state_changed" as const, payload: { state: "queued" as const, reason } }] : []),
     ]);

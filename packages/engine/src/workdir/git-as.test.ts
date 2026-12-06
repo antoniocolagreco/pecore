@@ -8,9 +8,9 @@ import { addWorktree } from "./worktrees";
 
 async function setup() {
   const project = await tempDir();
-  const repo = join(project, "repo.git");
+  const repo = join(project, "repositories", "repository", "repo.git");
   const base = await createLocalRepo(repo, "main");
-  const wd = await addWorktree(project, "J1", base);
+  const wd = await addWorktree(project, "repository", "J1", base);
   const marker = join(await tempDir(), "ran");
   const evil = `#!/bin/sh\necho ran >> ${marker}\n`;
   return { project, repo, base, wd, marker, evil };

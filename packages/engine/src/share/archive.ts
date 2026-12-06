@@ -3,7 +3,7 @@ import { ProjectId } from "@pecore/schemas";
 import type { ProjectDb } from "../store/project-db";
 
 export const Manifest = z.object({
-  format: z.literal(1),
+  format: z.literal(2),
   projectId: ProjectId,
   exportedAt: z.iso.datetime(),
   history: z.boolean(),
