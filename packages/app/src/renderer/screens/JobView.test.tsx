@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import { Node, Recipe } from "@pecore/schemas";
+import { Recipe } from "@pecore/schemas";
 import type { JobDetail } from "@pecore/schemas";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
@@ -16,16 +16,11 @@ afterEach(() => {
   api.call.mockReset();
 });
 
-it("shows branch delivery for an Open PR step that produces no pull request", async () => {
+it("shows branch delivery for a Delivery step that produces no pull request URL", async () => {
   const recipe = Recipe.parse({
-    name: "branch", description: "Deliver a branch", start: "pr",
-    nodes: { pr: { use: "open-pr" } }, edges: [],
-    ends: [{ from: "pr", on: "success", result: "succeeded" }, { from: "pr", on: "failure", result: "failed" }],
-  });
-  const openPr = Node.parse({
-    name: "open-pr", description: "Deliver the pushed branch", kind: "command", timeoutSec: 120, filesAccess: "none",
-    account: "project.account", outcomes: ["success", "failure"], failOutcomes: ["failure"],
-    outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
+    name: "branch", description: "Deliver a branch", start: "delivery",
+    nodes: { delivery: { use: "delivery" } }, edges: [],
+    ends: [{ from: "delivery", on: "success", result: "succeeded" }],
   });
   const detail: JobDetail = {
     job: {
@@ -37,7 +32,7 @@ it("shows branch delivery for an Open PR step that produces no pull request", as
     jobRequest: { key: "job-1", title: "Deliver the branch", recipe: "branch", request: "Deliver the branch", dependsOn: [] },
     requestHash: "a".repeat(64),
     nodeRuns: [{
-      id: "job-1/pr#0", node: "pr", round: 0, state: "completed", outcome: "success", waitingReason: null,
+      id: "job-1/delivery#0", node: "delivery", round: 0, state: "completed", outcome: "success", waitingReason: null,
       resetAt: null, queueItemId: null, auth: null, failureReason: null, startedAt: 1, endedAt: 2,
     }],
     attempts: [],
@@ -49,7 +44,6 @@ it("shows branch delivery for an Open PR step that produces no pull request", as
     if (route === "whyJob") return { jobId: "job-1", state: "succeeded", reasons: [] };
     if (route === "getDefinition") {
       if (input?.params?.path === "projects/demo/recipes/branch.json") return { path: input.params.path, content: JSON.stringify(recipe), sha256: "recipe" };
-      if (input?.params?.path === "projects/demo/nodes/open-pr.json") return { path: input.params.path, content: JSON.stringify(openPr), sha256: "node" };
     }
     if (route === "getAgents") return { value: { agents: [] }, sha256: "agents" };
     if (route === "listDefinitions") return [];

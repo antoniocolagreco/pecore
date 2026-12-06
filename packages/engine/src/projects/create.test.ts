@@ -25,7 +25,7 @@ describe("project creation with a remote (section Project creation, decision 13)
     expect((await gitApp(repo, ["config", "remote.origin.url"])).trim()).toBe("https://github.com/acme/shop.git");
     expect((await gitApp(repo, ["config", "core.sharedRepository"])).trim()).toBe("group");
     expect(await readCreation(p.ctx.dir)).toBeNull();
-    expect(engine.catalog.node("open-pr")).not.toBeNull();
+    expect(engine.catalog.node("delivery")).not.toBeNull();
     expect(await exists(join(p.ctx.dir, "nodes"))).toBe(false);
     await engine.shutdown();
   });

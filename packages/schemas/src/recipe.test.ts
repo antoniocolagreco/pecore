@@ -5,31 +5,24 @@ const feature = {
   name: "feature-to-pr",
   description: "New feature on existing code: spec, tests, code, checks, review, commit, PR",
   start: "spec",
-  onBaseChanged: "rebase",
   ends: [
     { from: "spec", on: "rejected", result: "not_delivered" },
     { from: "human", on: "rejected", result: "not_delivered" },
     { from: "commit", on: "failure", result: "failed" },
-    { from: "push", on: "failure", result: "failed" },
-    { from: "pr", on: "success", result: "succeeded" },
-    { from: "pr", on: "failure", result: "failed" },
+    { from: "delivery", on: "success", result: "succeeded" },
   ],
   nodes: {
     spec: { use: "review-spec" },
     tests: { use: "write-tests", reads: ["spec", "tests-check", "code"] },
     "tests-check": { use: "typecheck" },
-    code: { use: "write-code", reads: ["spec", "lint", "types", "test", "review", "human"] },
+    code: { use: "write-code", reads: ["spec", "lint", "types", "test", "review", "human", "delivery"] },
     lint: { use: "eslint" },
     types: { use: "typecheck" },
     test: { use: "vitest", params: { suite: "unit" } },
     review: { use: "review-code", reads: ["spec", "lint", "types", "test"], agent: { providerNot: ["code"] } },
-    approve: { use: "brief-review", reads: ["spec", "review"] },
-    human: { use: "human-code-review", reads: ["approve"] },
+    human: { use: "human-code-review", reads: ["review"] },
     commit: { use: "git-commit" },
-    rebase: { use: "git-rebase" },
-    push: { use: "git-push" },
-    "write-pr": { use: "write-pr", reads: ["spec", "lint", "types", "test"] },
-    pr: { use: "open-pr", reads: ["write-pr"] },
+    delivery: { use: "delivery", reads: ["spec", "lint", "types", "test"] },
   },
   edges: [
     { from: "spec", on: "success", to: "tests" },
@@ -45,15 +38,11 @@ const feature = {
     { from: "test", on: "failure", to: "code", maxRounds: 3 },
     { from: "test", on: "success", to: "review" },
     { from: "review", on: "changes_requested", to: "code", maxRounds: 3 },
-    { from: "review", on: "approved", to: "approve" },
-    { from: "approve", on: "success", to: "human" },
+    { from: "review", on: "approved", to: "human" },
     { from: "human", on: "approved", to: "commit" },
     { from: "human", on: "changes_requested", to: "code" },
-    { from: "commit", on: "success", to: "push" },
-    { from: "push", on: "success", to: "write-pr" },
-    { from: "write-pr", on: "success", to: "pr" },
-    { from: "rebase", on: "success", to: "lint" },
-    { from: "rebase", on: "rebase_conflict", to: "code" },
+    { from: "commit", on: "success", to: "delivery" },
+    { from: "delivery", on: "needs_rework", to: "code" },
   ],
 };
 
@@ -88,7 +77,7 @@ describe("recipe schema", () => {
   });
 
   it("rejects two edges with the same from and on", () => {
-    expect(issues({ ...feature, edges: [...feature.edges, { from: "spec", on: "success", to: "code" }] })).toContain("edges.22: Review Spec has two connections for Success. Keep only one.");
+    expect(issues({ ...feature, edges: [...feature.edges, { from: "spec", on: "success", to: "code" }] })).toContain("edges.18: Review Spec has two connections for Success. Keep only one.");
   });
 
   it("rejects edges and start that name missing nodes", () => {

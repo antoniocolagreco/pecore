@@ -97,7 +97,7 @@ function Workflows({ id }: { id: string }) {
 }
 
 
-type SettingsForm = { name: string; baseBranch: string; services: string; folder: string; remote: boolean; account: string; url: string; tracker: string };
+type SettingsForm = { name: string; baseBranch: string; updateBranches: "rebase" | "merge"; services: string; folder: string; remote: boolean; account: string; url: string; tracker: string };
 
 function useProjectDefinition(id: string) {
   const path: string = `projects/${id}/project.json`;
@@ -138,6 +138,7 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
   const current: SettingsForm | null = raw && {
     name: String(raw.name ?? ""),
     baseBranch: String(raw.baseBranch ?? "main"),
+    updateBranches: raw.updateBranches === "merge" ? "merge" : "rebase",
     services: typeof raw.services === "string" ? raw.services : "",
     folder: typeof raw.folder === "string" ? raw.folder : "",
     remote: repo !== null,
@@ -164,6 +165,7 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
       ...raw,
       name: value.name.trim(),
       baseBranch: value.baseBranch.trim(),
+      updateBranches: value.updateBranches,
       services: value.services.trim() || null,
       folder: value.folder.trim() || null,
       repo: value.remote ? { url: value.url.trim(), account: account?.id ?? value.account } : null,
@@ -216,6 +218,11 @@ function ProjectSettings({ id, onSaved, headerActions, deleteDisabled, onDelete,
               placeholder={account ? `https://${account.host}/owner/name.git` : undefined} />
           </Columns>}
           {value.remote && <ErrorText error={accounts.error} />}
+          <FieldFrame label="Update branches by" disabled={disabled}>
+            <Segmented wide label="Update branches by" value={value.updateBranches} disabled={disabled}
+              options={[{ value: "rebase", label: "Rebase" }, { value: "merge", label: "Merge" }]}
+              onValueChange={(updateBranches) => set({ updateBranches: updateBranches === "merge" ? "merge" : "rebase" })} />
+          </FieldFrame>
           {missingForge && <Notice tone="warning" title="No Git hosting account">
             Use Log in on this project page for the repository's host.
           </Notice>}

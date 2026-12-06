@@ -34,7 +34,7 @@ async function forgeOperationDefinition(
   ctx: ProjectContext, name: ForgeOperation, account: ForgeAccount, description?: string,
 ): Promise<JobDefinitions["nodes"][string] & { definition: AccountCommand }> {
   const forge = await loadForgeDefaults(ctx.templates, account.forge);
-  const implementation: string | null = name === "open-pr" ? forge.delivery : forge.createRepo;
+  const implementation: string | null = forge.createRepo;
   if (!implementation) throw new Error("This Git hosting provider requires an existing repository.");
   const dir: string = join(ctx.templates, "forges", "nodes");
   const { value } = await loadNodeFile(join(dir, implementation + ".json"));

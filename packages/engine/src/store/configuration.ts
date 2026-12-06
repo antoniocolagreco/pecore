@@ -9,7 +9,8 @@ type SettingsRow = {
   agent_limit: number;
   services_runtime: Settings["servicesRuntime"];
   min_free_disk_gb: number;
-  merge_check_sec: number;
+  pull_request_check_sec: number;
+  jobs_waiting_for_merge: number;
   projects_folder: string;
 
 };
@@ -63,7 +64,8 @@ export class Configuration {
       limits: { jobs: row.job_limit, agents: row.agent_limit },
       servicesRuntime: row.services_runtime,
       minFreeDiskGb: row.min_free_disk_gb,
-      mergeCheckSec: row.merge_check_sec,
+      pullRequestCheckSec: row.pull_request_check_sec,
+      jobsWaitingForMerge: row.jobs_waiting_for_merge,
       projectsFolder: row.projects_folder,
       ui: Object.fromEntries(ui.map(({ name, value }) => [name, JSON.parse(value)])),
     });
@@ -118,9 +120,9 @@ export class Configuration {
 
   private writeSettings(value: Settings): void {
     this.db.exec("DELETE FROM settings; DELETE FROM ui_preferences");
-    const { user, limits, servicesRuntime, minFreeDiskGb, mergeCheckSec, projectsFolder, ui } = value;
-    this.db.prepare("INSERT INTO settings VALUES (1, ?, ?, ?, ?, ?, ?, ?)").run(
-      user.name, limits.jobs, limits.agents, servicesRuntime, minFreeDiskGb, mergeCheckSec, projectsFolder,
+    const { user, limits, servicesRuntime, minFreeDiskGb, pullRequestCheckSec, jobsWaitingForMerge, projectsFolder, ui } = value;
+    this.db.prepare("INSERT INTO settings VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+      user.name, limits.jobs, limits.agents, servicesRuntime, minFreeDiskGb, pullRequestCheckSec, jobsWaitingForMerge, projectsFolder,
     );
     const preference: Database.Statement<[string, string]> = this.db.prepare("INSERT INTO ui_preferences (name, value) VALUES (?, ?)");
     for (const [name, value] of Object.entries(ui)) if (value !== undefined) preference.run(name, JSON.stringify(value));

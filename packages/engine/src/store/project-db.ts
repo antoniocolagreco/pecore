@@ -123,12 +123,29 @@ export class ProjectDb {
       case "job.delivery_merged":
         run("UPDATE jobs SET merged_at = @at, updated_at = @at WHERE id = @id", { id: e.jobId, at });
         return;
+      case "job.pull_request_state": {
+        const p = e.payload;
+        run(
+          `UPDATE jobs SET pull_request_url = @url, pull_request_state = @state, pull_request_mergeable = @mergeable,
+             pull_request_review = @review, pull_request_base = @base, pull_request_comments = @comments,
+             pull_request_checked_at = @checkedAt, updated_at = @at WHERE id = @id`,
+          { id: e.jobId, url: p.url, state: p.state, mergeable: p.mergeable, review: p.review, base: p.base, comments: JSON.stringify(p.comments), checkedAt: p.checkedAt, at },
+        );
+        return;
+      }
+      case "job.restart_requested":
+        run("UPDATE jobs SET restart_pending = 1, updated_at = @at WHERE id = @id", { id: e.jobId, at });
+        return;
+      case "job.restarted":
+        run("UPDATE jobs SET restart_count = restart_count + 1, restart_pending = 0, updated_at = @at WHERE id = @id", { id: e.jobId, at });
+        return;
       case "job.archived":
       case "job.unarchived":
         run("UPDATE jobs SET archived = @a, updated_at = @at WHERE id = @id", { id: e.jobId, a: e.type === "job.archived" ? 1 : 0, at });
         return;
       case "node_run.created":
-        run("INSERT INTO node_runs (id, job_id, node, round, via_edge, state) VALUES (@id, @job, @node, @round, @via, 'pending')", {
+        run(`INSERT INTO node_runs (id, job_id, node, round, via_edge, restart, state)
+          VALUES (@id, @job, @node, @round, @via, (SELECT restart_count FROM jobs WHERE id = @job), 'pending')`, {
           id: e.payload.nodeRunId,
           job: e.jobId,
           node: e.payload.node,

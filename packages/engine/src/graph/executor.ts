@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { monotonicFactory } from "ulid";
 import type { Usage } from "@pecore/agents";
 import type { AgentSession, AgentNode, Artifact, ArtifactType, CodeReviewArtifact, FailureReason, ForgeAccount, JobDefinitions, JobState, Node, NodeAgent, Project, ServiceAccount, Settings, WaitingReason } from "@pecore/schemas";
-import { artifactContentProblem, artifactTypes, accountEnabled, defaultAgentId, hasCommandAccount, isHumanNode, nodeChangesFiles, Recipe } from "@pecore/schemas";
+import { artifactContentProblem, artifactTypes, accountEnabled, defaultAgentId, hasCommandAccount, isDeliveryNode, isHumanNode, nodeChangesFiles, PullRequestArtifact, PullRequestState, Recipe } from "@pecore/schemas";
 import type { AgentServices } from "../accounts/agents";
 import { knowledgeClosure } from "../definitions/knowledge";
 import type { Definitions } from "../definitions/load";
+import { loadNodeFile } from "../definitions/load";
 import { definitionHash, jobDefinitions, jobNodes } from "../definitions/snapshot";
 import { effectRecorder } from "../jobs/effects";
 import type { JobAttachment } from "../jobs/create";
@@ -15,13 +18,18 @@ import { runAgentNode } from "../runners/agent";
 import type { AgentChats } from "../chat/chat";
 import type { LogLine } from "../observability/logs";
 import type { AgentContinuation, AgentInput, AgentQuestion } from "../runners/agent";
-import { fetchBase, jobArtifacts, jobCommit, latestPullRequest, nodeOfRun, reentryPending } from "../jobs/stacked";
+import { fetchBase, jobArtifacts, jobCommit, latestPullRequest, latestPullRequestState, nodeOfRun, restartFeedback } from "../jobs/stacked";
 import type { JobArtifact } from "../jobs/stacked";
+import { pullRequestChange } from "../jobs/pull-request";
+import { deliveryInputs, deliveryStepId, runDeliveryStep, deliveryForge } from "../runners/delivery";
+import type { DeliveryOutcome } from "../runners/delivery";
+import type { ForgeDefaults } from "../projects/defaults";
 import { outcomeOutputs, runCommandNode, runMergedCheck } from "../runners/command";
 import type { CommandInput, CommandRun } from "../runners/command";
 import { identityOk, ToolAuthError } from "../runners/forge-env";
+import { baseEnv, run } from "../runners/process";
 import { humanArtifacts, humanItem, humanResult, subjectHash } from "../runners/human";
-import { paramsWithDefaults } from "../runners/placeholders";
+import { placeholderEnv, placeholderValues, paramsWithDefaults } from "../runners/placeholders";
 import { killJobProcesses, signalGroup, stopGroup } from "../runners/process";
 import { enoughDisk } from "../scheduler/disk";
 import type { Pools } from "../scheduler/pools";
@@ -37,7 +45,7 @@ import { JobServices } from "../services/job-services";
 import { branchHead, jobBranch } from "../workdir/repo";
 import { addWorktree, recreateWorktree, removeWorktree, workdirOf } from "../workdir/worktrees";
 import { assertTransition, isFinal } from "./job-machine";
-import { nextStep, reenterOnBaseChange } from "./rules";
+import { nextStep } from "./rules";
 import type { Allowances, RunRecord } from "./rules";
 
 const ulid = monotonicFactory();
@@ -61,6 +69,11 @@ export type JobRow = {
   branch: string;
   archived: number;
   merged_at: number | null;
+  pull_request_url: string | null;
+  pull_request_state: string | null;
+  pull_request_base: string | null;
+  restart_count: number;
+  restart_pending: number;
   order_key: string | null;
 };
 
@@ -70,6 +83,7 @@ type NodeRunRow = {
   node: string;
   round: number;
   via_edge: number | null;
+  restart: number;
   state: string;
   outcome: string | null;
   waiting_reason: string | null;
@@ -107,6 +121,7 @@ export type ProjectContext = {
   live?: (attemptId: string, line: LogLine) => void;
   orderAttachments?: (orderId: string, attachmentIds: string[]) => Promise<JobAttachment[]>;
   agentQuestion?: (itemId: string) => void;
+  waitingForMerge?: (exceptJobId: string) => number;
 };
 
 type AttemptExtra = { usage?: Usage; model?: string; cost?: number | null; log: string };
@@ -131,6 +146,7 @@ type QuestionSubject = AgentQuestion & {
 type QueueItem = Omit<Extract<NewEvent, { type: "queue.added" }>["payload"], "itemId">;
 
 const backoffMs = [60_000, 120_000, 240_000, 480_000];
+const waitForMergeForever = Number.MAX_SAFE_INTEGER;
 const waitingNodeChecks = `SELECT j.id, CASE WHEN j.waiting_reason = 'node_wait'
   THEN min(r.reset_at, r.wait_deadline_at) ELSE r.wait_deadline_at END AS due
   FROM jobs j JOIN node_runs r ON r.job_id = j.id
@@ -245,8 +261,9 @@ export class JobExecutor {
   }
 
   private history(jobId: string): RunRecord[] {
+    const restart: number = this.job(jobId).restart_count;
     return this.runs(jobId)
-      .filter((r) => r.state === "completed" && r.outcome !== null)
+      .filter((r) => r.restart === restart && r.state === "completed" && r.outcome !== null)
       .map((r) => ({ nodeId: r.node, outcome: r.outcome!, viaEdge: r.via_edge }));
   }
 
@@ -310,10 +327,14 @@ export class JobExecutor {
         continue;
       }
       const history: RunRecord[] = this.history(jobId);
-      const reentry: boolean = reentryPending(this.ctx.db.events(jobId), recipe.onBaseChanged);
-      const d = reentry
-        ? reenterOnBaseChange(recipe, history)!
-        : nextStep(recipe, history, this.allowances(jobId));
+      if (job.restart_pending === 1) {
+        const pending = this.ctx.db.events(jobId).findLast((event) => event.type === "job.restart_requested");
+        if (pending?.type === "job.restart_requested") {
+          await this.restartFromStart(job, pending.payload, false);
+          continue;
+        }
+      }
+      const d = nextStep(recipe, history, this.allowances(jobId));
       if (d.kind === "end") {
         await this.finish(job, d.state, d.reason);
         return;
@@ -406,11 +427,51 @@ export class JobExecutor {
   }
 
   private async finish(job: JobRow, state: "succeeded" | "not_delivered" | "failed", reason: string | null): Promise<void> {
+    const current = this.job(job.id);
+    const pending = current.restart_pending === 1 ? this.ctx.db.events(job.id).findLast((event) => event.type === "job.restart_requested") : null;
+    if (pending?.type === "job.restart_requested") {
+      await this.restartFromStart(current, pending.payload);
+      return;
+    }
     if (state !== "failed") await removeWorktree(this.ctx.dir, workdirOf(this.ctx.dir, job.id));
     if (state !== "failed") await this.copyToFolder(job);
     this.setState(job.id, state, reason);
     this.ctx.notify({ kind: "job-finished", title: job.title, body: `${state}${reason ? `: ${reason}` : ""}`, jobId: job.id });
     this.ended(job.id);
+  }
+
+  private async restartFromStart(job: JobRow, request: { reason: "changes_requested" | "conflict"; feedback: string }, resume: boolean = true): Promise<void> {
+    const wd: string = workdirOf(this.ctx.dir, job.id);
+    const worktrees: string = await gitWork(this.ctx.dir, [`--git-dir=${join(this.ctx.dir, "repo.git")}`, "worktree", "list", "--porcelain"]);
+    if (!worktrees.includes(`worktree ${wd}\n`)) {
+      await recreateWorktree(this.ctx.dir, job.id);
+      await this.copyAttachments(job.id, wd);
+    }
+    const events: NewEvent[] = [
+      { jobId: job.id, type: "job.restarted", payload: request },
+      ...(job.archived ? [{ jobId: job.id, type: "job.unarchived" as const, payload: {} }] : []),
+      { jobId: job.id, type: "job.state_changed", payload: { state: "running", reason: null } },
+    ];
+    this.ctx.db.append(events);
+    this.ctx.changed(job.id);
+    this.ctx.notify({ kind: "needs-user", title: job.title, body: `restarts from Start: ${request.reason}`, jobId: job.id });
+    if (resume) void this.tick(job.id);
+  }
+
+  private waitDelivery(job: JobRow, run: NodeRunRow, deadline: number, resetAt: number): void {
+    const events: NewEvent[] = [];
+    if (run.wait_deadline_at === null) events.push({ jobId: job.id, type: "node_run.wait_started", payload: { nodeRunId: run.id, deadline } });
+    events.push(
+      { jobId: job.id, type: "node_run.state_changed", payload: { nodeRunId: run.id, state: "waiting", waitingReason: "node_wait", resetAt } },
+      { jobId: job.id, type: "job.state_changed", payload: { state: "waiting", reason: "node_wait" } },
+    );
+    this.ctx.db.append(events);
+    this.ctx.changed(job.id);
+  }
+
+  private deliveryDraft(jobId: string, runId: string): PullRequestArtifact | null {
+    const content = this.ctx.db.artifactContent({ jobId, run: runId, name: "delivery-draft.json", type: "pull_request", sha256: "", filesHash: null });
+    return content ? PullRequestArtifact.parse(JSON.parse(content.toString("utf8"))) : null;
   }
 
   private async copyToFolder(job: JobRow): Promise<void> {
@@ -495,7 +556,7 @@ export class JobExecutor {
 
   async requestBaseChange(jobId: string, cause: "parent_commit" | "parent_merged" | "realign", target: string, base: string | null = null): Promise<void> {
     const job = this.job(jobId);
-    if (cause === "realign" && !this.idle(job)) throw new Error(`job ${jobId} is ${job.state}; its base can change only when it is stopped or finished`);
+    if (cause === "realign" && job.state !== "queued") throw new Error(`job ${jobId} is ${job.state}; its base can change only when it is queued`);
     this.ctx.db.append([{ jobId, type: "job.base_change_requested", payload: { cause, base, target } }]);
     this.ctx.changed(jobId);
     await this.applyBaseChange(jobId);
@@ -511,7 +572,6 @@ export class JobExecutor {
   }
 
   private async applyBaseChange(jobId: string): Promise<void> {
-    let reentered = false;
     await this.exclusive(jobId, () => withProjectLocation(this.ctx, async () => {
       const job = this.job(jobId);
       const request = this.pendingBaseChange(jobId);
@@ -519,29 +579,16 @@ export class JobExecutor {
       const repo = join(this.ctx.dir, "repo.git");
       const base = request.base ?? (request.target.startsWith(jobBranch("")) ? await branchHead(repo, request.target) : await fetchBase(this.ctx, request.target));
       if (!base) throw new Error(`branch ${request.target} not found`);
-      const changed = { jobId, type: "job.base_changed" as const, payload: { cause: request.cause, base, oldBase: job.base, target: request.target } };
-      if (job.state === "queued" || this.recipe(job).onBaseChanged === undefined) {
-        this.ctx.db.append([changed]);
-        this.ctx.changed(jobId);
-        return;
-      }
-      const worktrees = await gitWork(this.ctx.dir, [`--git-dir=${repo}`, "worktree", "list", "--porcelain"]);
-      if (!worktrees.includes(`worktree ${workdirOf(this.ctx.dir, jobId)}\n`)) {
-        const wd: string = await recreateWorktree(this.ctx.dir, jobId);
-        await this.copyAttachments(jobId, wd);
-      }
-      this.ctx.db.append([changed, ...(job.archived ? [{ jobId, type: "job.unarchived" as const, payload: {} }] : [])]);
-      this.setState(jobId, "running", null, "base_change");
-      reentered = true;
+      this.ctx.db.append([{ jobId, type: "job.base_changed", payload: { cause: request.cause, base, oldBase: job.base, target: request.target } }]);
+      this.ctx.changed(jobId);
     }));
-    if (reentered) void this.tick(jobId);
   }
 
-  async checkMerges(): Promise<void> {
+  async checkPullRequests(): Promise<void> {
     for (const job of this.jobs()) {
       if (job.merged_at !== null) continue;
-      await this.checkMerge(job.id).catch((e: unknown) => {
-        if (!(e instanceof ProjectLocationConflict)) console.error(`merge check of job ${job.id}:`, e);
+      await this.checkPullRequest(job.id).catch((e: unknown) => {
+        if (!(e instanceof ProjectLocationConflict)) console.error(`pull request check of job ${job.id}:`, e);
       });
     }
   }
@@ -568,17 +615,139 @@ export class JobExecutor {
   }
 
   async checkMerge(jobId: string): Promise<boolean> {
-    return withProjectLocation(this.ctx, async () => {
-      const job = this.job(jobId);
-      if (job.merged_at !== null) return true;
-      const delivery: string | null = await this.mergedDelivery(job);
-      if (delivery === null) return false;
-      await this.deliveryMerged(job, delivery);
-      return true;
+    await this.checkPullRequest(jobId);
+    return this.job(jobId).merged_at !== null;
+  }
+
+  private hasDelivery(job: JobRow): boolean {
+    return jobArtifacts(this.ctx.db.events(job.id)).some(({ artifact }) => artifact.type === "pull_request");
+  }
+
+  private async checkPullRequest(jobId: string): Promise<void> {
+    await withProjectLocation(this.ctx, async () => {
+      const job: JobRow = this.job(jobId);
+      if (job.merged_at !== null || !this.hasDelivery(job)) return;
+      const state: PullRequestState | null = await this.readPullRequestState(job);
+      if (state === null) {
+        const delivery: string | null = await this.mergedBranch(job);
+        if (delivery !== null) await this.deliveryMerged(job, delivery);
+        return;
+      }
+      const previous: PullRequestState | null = latestPullRequestState(this.ctx.db.events(job.id));
+      if (state.state === "open" && state.base !== job.target) await this.retargetPullRequest(job);
+      const recorded: PullRequestState = { ...state, base: job.target };
+      this.recordPullRequestState(job, recorded);
+      const change = pullRequestChange(previous, recorded);
+      if (change.kind === "none") return;
+      if (change.kind === "merged") {
+        await this.deliveryMerged(job, change.url);
+        await this.completeDelivered(job, "merged");
+        return;
+      }
+      if (change.kind === "closed") {
+        await this.completeDelivered(job, "closed");
+        return;
+      }
+      if (isFinal(job.state)) {
+        await this.restartFromStart(job, change);
+        return;
+      }
+      if (job.restart_pending === 0) {
+        this.ctx.db.append([{ jobId: job.id, type: "job.restart_requested", payload: change }]);
+        this.ctx.changed(job.id);
+        this.ctx.notify({ kind: "needs-user", title: job.title, body: `restarts from Start: ${change.reason}`, jobId: job.id });
+      }
     });
   }
 
-  private async mergedDelivery(parent: JobRow): Promise<string | null> {
+  private async completeDelivered(job: JobRow, reason: "merged" | "closed"): Promise<void> {
+    if (job.state !== "succeeded") {
+      this.ctx.db.append([{ jobId: job.id, type: "job.state_changed", payload: { state: "succeeded", reason } }]);
+      this.ctx.changed(job.id);
+    }
+    this.ctx.notify({ kind: "job-finished", title: job.title, body: `succeeded: ${reason}`, jobId: job.id });
+    this.ended(job.id);
+  }
+
+  private async readPullRequestState(job: JobRow): Promise<PullRequestState | null> {
+    const stepId: string | null = deliveryStepId(this.recipe(job));
+    if (stepId === null) return null;
+    const account: ForgeAccount = this.deliveryAccount();
+    const forge: ForgeDefaults = await deliveryForge(this.ctx.templates, account);
+    if (forge.pullRequestCheck === null) return null;
+    const dir: string = join(this.ctx.templates, "forges", "nodes");
+    const script: string = await readFile(join(dir, forge.pullRequestCheck), "utf8");
+    const cwd: string = await mkdtemp(join(tmpdir(), "pecore-pr-"));
+    try {
+      const values = placeholderValues({ ...this.placeholderContext(job), params: {}, workdir: cwd });
+      const env: Record<string, string> = { ...baseEnv(), ...placeholderEnv(values), ...await repositoryEnv(this.ctx, account) };
+      const r = await run({ argv: ["/bin/sh", "-c", script, forge.pullRequestCheck], cwd, env, timeoutMs: 120_000 });
+      if (r.code !== 0) throw new Error(`pull request check failed: ${r.stderr.trim() || r.code}`);
+      const text: string = r.stdout.trim();
+      if (!text) return null;
+      return PullRequestState.parse(JSON.parse(text.split("\n").pop()!));
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  }
+
+  private async retargetPullRequest(job: JobRow): Promise<void> {
+    const account: ForgeAccount = this.deliveryAccount();
+    const forge: ForgeDefaults = await deliveryForge(this.ctx.templates, account);
+    if (forge.retarget === null) return;
+    const dir: string = join(this.ctx.templates, "forges", "nodes");
+    const script: string = await readFile(join(dir, forge.retarget), "utf8");
+    const cwd: string = await mkdtemp(join(tmpdir(), "pecore-pr-"));
+    try {
+      const values = placeholderValues({ ...this.placeholderContext(job), params: {}, workdir: cwd });
+      const env: Record<string, string> = { ...baseEnv(), ...placeholderEnv(values), ...await repositoryEnv(this.ctx, account) };
+      const r = await run({ argv: ["/bin/sh", "-c", script, forge.retarget], cwd, env, timeoutMs: 120_000 });
+      if (r.code !== 0) throw new Error(`pull request retarget failed: ${r.stderr.trim() || r.code}`);
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  }
+
+  private recordPullRequestState(job: JobRow, state: PullRequestState): void {
+    const stepId: string = deliveryStepId(this.recipe(job)) ?? "delivery";
+    const count: number = this.ctx.db.events(job.id).filter((event) => event.type === "job.pull_request_state").length;
+    const artifact: Artifact = this.ctx.db.saveArtifact(
+      job.id, `${job.id}/${stepId}#state${count}`, "pull-request-state.json", "pull_request_state", JSON.stringify(state), null,
+    );
+    this.ctx.db.append([{ jobId: job.id, type: "job.pull_request_state", payload: { ...state, artifact } }]);
+    this.ctx.changed(job.id);
+  }
+
+  private deliveryAccount(): ForgeAccount {
+    const account: ForgeAccount | undefined = this.ctx.project.repo === null ? undefined : this.ctx.forgeAccount(this.ctx.project.repo.account);
+    if (!account) throw new ToolAuthError("project", "Delivery needs the project's Git hosting account.");
+    return account;
+  }
+
+  private async mergedBranch(parent: JobRow): Promise<string | null> {
+    const stepId: string | null = deliveryStepId(this.recipe(parent));
+    if (stepId === null) return this.mergedCommandDelivery(parent);
+    const account: ForgeAccount = this.deliveryAccount();
+    const forge: ForgeDefaults = await deliveryForge(this.ctx.templates, account);
+    if (forge.pullRequestCheck !== null) return null;
+    const dir: string = join(this.ctx.templates, "forges", "nodes");
+    const { value: implementation } = await loadNodeFile(join(dir, `${forge.delivery}.json`));
+    if (!implementation || implementation.kind !== "command" || !implementation.mergedCheck) return null;
+    const pullRequest = latestPullRequest(this.ctx.db, jobArtifacts(this.ctx.db.events(parent.id)), stepId);
+    const env: Record<string, string> = await repositoryEnv(this.ctx, account);
+    const result = await runMergedCheck({
+      node: implementation,
+      nodeDir: dir,
+      params: {},
+      context: this.placeholderContext(parent),
+      inputs: pullRequest ? [{ type: "pull_request", content: JSON.stringify(pullRequest) }] : [],
+      extraEnv: env,
+    });
+    if (result !== "done") return null;
+    return pullRequest?.url ?? parent.branch;
+  }
+
+  private async mergedCommandDelivery(parent: JobRow): Promise<string | null> {
     const recipe: Recipe = this.recipe(parent);
     const definitions: JobDefinitions | null = jobDefinitions(this.ctx.db, parent.id);
     const nodes: Map<string, Node> = jobNodes(definitions, this.ctx.defs.nodes);
@@ -608,11 +777,16 @@ export class JobExecutor {
   }
 
   private async deliveryMerged(parent: JobRow, delivery: string): Promise<void> {
-    this.ctx.db.append([{ jobId: parent.id, type: "job.delivery_merged", payload: { url: delivery } }]);
-    this.ctx.changed(parent.id);
+    if (parent.merged_at === null) {
+      this.ctx.db.append([{ jobId: parent.id, type: "job.delivery_merged", payload: { url: delivery } }]);
+      this.ctx.changed(parent.id);
+    }
     for (const child of this.children(parent.id)) {
       this.ctx.notify({ kind: "job-finished", title: child.title, body: `its parent's delivery was merged into ${parent.target}`, jobId: child.id });
       await this.requestBaseChange(child.id, "parent_merged", parent.target);
+      if (child.pull_request_url !== null) {
+        await this.checkPullRequest(child.id).catch((e: unknown) => console.error(`pull request check of job ${child.id}:`, e));
+      }
     }
   }
 
@@ -649,14 +823,19 @@ export class JobExecutor {
     const wd = workdirOf(this.ctx.dir, job.id);
     const runDir = runDirName(run.id);
     const wait = "wait" in node ? node.wait : undefined;
-    let deadline: number | undefined = run.wait_deadline_at ?? undefined;
+    let deadline: number | undefined = run.wait_deadline_at === waitForMergeForever ? undefined : run.wait_deadline_at ?? undefined;
     if (deadline !== undefined && Date.now() >= deadline) {
       const question = node.kind === "agent" ? this.agentQuestion(job.id, run.id) : null;
       if (question) {
         await undoInterrupted(wd, job.id, question.subject.git, question.subject.filesHash);
         if (run.queue_item_id) this.ctx.db.append([{ jobId: job.id, type: "queue.resolved", payload: { itemId: run.queue_item_id, state: "cancelled", choice: null, note: null } }]);
       }
-      this.complete(job.id, run.id, "timeout", null, null, []);
+      if (isDeliveryNode(node)) {
+        const feedback: Artifact = this.saveArtifact(job.id, runDir, "feedback", "Delivery did not finish before its timeout.\n", null);
+        this.complete(job.id, run.id, "needs_rework", null, null, [feedback]);
+      } else {
+        this.complete(job.id, run.id, "timeout", null, null, []);
+      }
       return true;
     }
     if (run.waiting_reason === "node_wait" && run.reset_at !== null && Date.now() < run.reset_at) {
@@ -699,6 +878,13 @@ export class JobExecutor {
     if (hasCommandAccount(node)) {
       try {
         repository = repositoryAccount(this.ctx, node);
+      } catch (error) {
+        this.fail(job, run.id, "HARNESS_ERROR", (error as Error).message);
+        return false;
+      }
+    } else if (isDeliveryNode(node)) {
+      try {
+        repository = this.deliveryAccount();
       } catch (error) {
         this.fail(job, run.id, "HARNESS_ERROR", (error as Error).message);
         return false;
@@ -790,18 +976,24 @@ export class JobExecutor {
           return found ? [{ type, content: this.ctx.db.requireArtifact(found.artifact).toString("utf8") }] : [];
         });
         const diff: Artifact | undefined = this.latestDiff(job.id);
+        const restart = restartFeedback(this.ctx.db.events(job.id));
         const agentInputs: AgentInput[] = node.kind !== "agent" ? [] : [
+          ...(restart ? [{ artifact: restart, node: null }] : []),
           ...(diff ? [{ artifact: diff, node: null }] : []),
           ...read,
-        ].map(({ artifact, node: from }) => ({ type: artifact.type as ArtifactType, content: this.ctx.db.requireArtifact(artifact).toString("utf8"), from }));
+        ].map(({ artifact, node: from }) => "feedback" in artifact
+          ? { type: "feedback" as ArtifactType, content: `Pull request feedback (${artifact.reason}):\n\n${artifact.feedback}`, from: "the pull request" }
+          : { type: artifact.type as ArtifactType, content: this.ctx.db.requireArtifact(artifact).toString("utf8"), from });
         const onStart = (pgid: number) => {
           this.running.set(job.id, pgid);
           if (this.stopRequested.has(job.id) || this.closing) void stopGroup(pgid);
           this.setRun(job.id, run.id, "running", null, { pgid });
         };
         this.running.set(job.id, null);
-        const result: Attempt =
-          node.kind === "command"
+        const draft: PullRequestArtifact | null = isDeliveryNode(node) ? this.deliveryDraft(job.id, run.id) : null;
+        let result: Attempt = draft !== null
+          ? { kind: "completed", outcome: "success", outputs: [{ type: "pull_request", content: JSON.stringify(draft) }], log: "", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }
+          : node.kind === "command"
             ? await runCommandNode({
                 node,
                 ...(repository ? { inlineScript: node.script, remote: true } : {}),
@@ -830,6 +1022,74 @@ export class JobExecutor {
         });
         const end = (reason: string): void => { this.ctx.db.append([ended(reason)]); };
 
+        if (isDeliveryNode(node) && result.kind === "completed" && result.outcome === "success") {
+          const output = result.outputs.find(({ type }) => type === "pull_request");
+          if (!output) {
+            end("failed");
+            this.fail(job, run.id, "INVALID_OUTPUT", "Delivery needs a pull request title and body.");
+            return false;
+          }
+          this.ctx.db.saveArtifact(job.id, run.id, "delivery-draft.json", "pull_request", output.content, before);
+          const pullRequest: PullRequestArtifact = PullRequestArtifact.parse(JSON.parse(output.content));
+          const open: number = this.ctx.waitingForMerge?.(job.id) ?? 0;
+          if (job.pull_request_url === null && open >= this.ctx.settings.jobsWaitingForMerge) {
+            end("jobs_waiting_for_merge");
+            this.waitDelivery(job, run, waitForMergeForever, Date.now() + 30_000);
+            return false;
+          }
+          const deliveryDeadline: number = deadline ?? Date.now() + node.timeoutSec * 1000;
+          if (deadline === undefined) {
+            deadline = deliveryDeadline;
+            this.ctx.db.append([{ jobId: job.id, type: "node_run.wait_started", payload: { nodeRunId: run.id, deadline } }]);
+          }
+          let delivery: DeliveryOutcome;
+          try {
+            delivery = await runDeliveryStep({
+              templates: this.ctx.templates,
+              account: repository!,
+              updateBranches: this.ctx.project.updateBranches,
+              workdir: wd,
+              context,
+              params: paramsWithDefaults(node.params, recipeNode.params),
+              inputs: deliveryInputs(pullRequest),
+              extraEnv: { ...servicesEnv, ...toolEnv },
+              deadline: deliveryDeadline,
+              onStart,
+              stopping: () => this.stopRequested.has(job.id) || this.closing,
+              effect: effectRecorder(this.ctx.db, job.id, run.id, run.node),
+            });
+          } catch (error) {
+            end("failed");
+            this.fail(job, run.id, "HARNESS_ERROR", (error as Error).message);
+            return false;
+          }
+          this.running.delete(job.id);
+          if (delivery.log) this.ctx.db.logs.write(attemptId, { dir: "cmd", text: delivery.log, at: Date.now() });
+          if (delivery.kind === "pending") {
+            end("pending");
+            this.waitDelivery(job, run, deliveryDeadline, Date.now() + 30_000);
+            return false;
+          }
+          if (delivery.kind === "waiting") {
+            result = { kind: "waiting", reason: delivery.reason, log: result.log + delivery.log };
+          } else if (delivery.kind === "failed") {
+            result = { kind: "failed", reason: delivery.reason, log: result.log + delivery.log };
+          } else if (delivery.kind === "needs_rework") {
+            result = { ...result, kind: "completed", outcome: "needs_rework", outputs: [{ type: "feedback", content: delivery.feedback }], log: result.log + delivery.log };
+          } else {
+            result = { ...result, kind: "completed", outcome: "success", outputs: [{ type: "pull_request", content: JSON.stringify(delivery.pullRequest) }], log: result.log + delivery.log };
+            if (delivery.pullRequest.url) {
+              const previous = latestPullRequestState(this.ctx.db.events(job.id));
+              const same = previous?.url === delivery.pullRequest.url ? previous : null;
+              this.recordPullRequestState(job, {
+                url: delivery.pullRequest.url, state: "open", draft: false,
+                mergeable: same?.mergeable ?? "unknown", review: same?.review ?? "none",
+                base: job.target, comments: same?.comments ?? [], checkedAt: Date.now(),
+              });
+            }
+          }
+        }
+
         if (this.stopRequested.has(job.id)) {
           end("interrupted");
           await this.interrupt(job.id, run.id, git, before);
@@ -838,7 +1098,12 @@ export class JobExecutor {
         if (deadline !== undefined && Date.now() >= deadline) {
           end("timeout");
           await undoInterrupted(wd, job.id, git, before);
-          this.complete(job.id, run.id, "timeout", before, before, []);
+          if (isDeliveryNode(node)) {
+            const feedback: Artifact = this.saveArtifact(job.id, runDir, "feedback", "Delivery did not finish before its timeout.\n", before);
+            this.complete(job.id, run.id, "needs_rework", before, before, [feedback]);
+          } else {
+            this.complete(job.id, run.id, "timeout", before, before, []);
+          }
           return true;
         }
         if (result.kind === "question") {

@@ -1,60 +1,35 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ForgeAccount } from "@pecore/schemas";
-import { expect, it } from "vitest";
-import { apiProject } from "../../test/api-project";
+import { expect, it, vi } from "vitest";
 import { tempDir } from "../../test/tmp";
-import { loadNodeFile } from "../definitions/load";
-import { outcomeOutputs, runCommandNode, runMergedCheck } from "../runners/command";
-import type { CommandRun } from "../runners/command";
-import { repositoryDefinition } from "../runners/repository";
+import { shippedTemplates } from "../../test/tmp";
 
-it("resolves Open PR for GitLab, skips an identical update and detects the merge", async () => {
+it("reads the GitLab merge request state and its conflict from the forge", async () => {
   const dir: string = await tempDir();
-  const url: string = "https://gitlab.example.com/team/app/-/merge_requests/3";
-  const draft: { title: string; body: string } = { title: "Fix the validator", body: "Accept valid\\n and reject invalid." };
   const script: string = `#!/bin/sh
 set -eu
 case "$2" in
-  list) if [ -f "$FORGE_FIXTURE" ]; then cat "$FORGE_FIXTURE"; else printf '[]'; fi ;;
-  view) test "$3" = 3; printf '{"state":"merged"}' ;;
-  create)
-    shift 2
-    while [ "$#" -gt 1 ]; do
-      case "$1" in
-        --title) title=$2; shift ;;
-        --description) body=$2; shift ;;
-      esac
-      shift
-    done
-    jq -nc --arg title "$title" --arg description "$body" '[{iid:3,web_url:"${url}",title:$title,description:$description}]' > "$FORGE_FIXTURE"
-    ;;
+  list) printf '%s\\n' '[{"iid":3,"state":"opened","web_url":"https://gitlab.example.com/team/app/-/merge_requests/3","target_branch":"main","detailed_merge_status":"cannot_be_merged"}]' ;;
+  view) printf '%s\\n' '{"state":"opened","web_url":"https://gitlab.example.com/team/app/-/merge_requests/3","target_branch":"main","draft":true,"detailed_merge_status":"cannot_be_merged","blocking_discussions_resolved":false}' ;;
   *) exit 2 ;;
 esac`;
   await writeFile(join(dir, "glab"), script, { mode: 0o700 });
-  const { engine, close } = await apiProject();
-  try {
-    const { ctx } = engine.project("demo");
-    const nodeDir: string = join(ctx.templates, "nodes");
-    const { value: template } = await loadNodeFile(join(nodeDir, "open-pr.json"));
-    if (template?.kind !== "command" || !template.account) throw new Error("Expected Open PR");
-    const account: ForgeAccount = { kind: "forge", id: "gitlab", forge: "gitlab", host: "gitlab.example.com", tool: "glab", user: "developer", author: { name: "Developer", email: "dev@example.com" } };
-    const { definition, sidecars } = await repositoryDefinition(ctx, { ...template, account: template.account }, account);
-    const run: CommandRun = {
-      node: definition, outputs: outcomeOutputs(definition), inlineScript: definition.script, sidecars, nodeDir, remote: true,
-      workdir: dir, params: {},
-      context: {
-        job: { id: "job", title: "Example", request: "Fix the validator", branch: "factory/job", base: "a".repeat(40), oldBase: "a".repeat(40), target: "main", commit: "b".repeat(40) },
-        project: { repoDir: dir, repoUrl: "https://gitlab.example.com/team/app.git", baseBranch: "main" }, ticketId: null,
-      },
-      inputs: [{ type: "pull_request", content: JSON.stringify(draft) }],
-      extraEnv: { PATH: `${dir}:${process.env.PATH}`, FORGE_FIXTURE: join(dir, "published") },
-    };
-    const outputs: CommandRun["inputs"] = [{ type: "pull_request", content: JSON.stringify({ ...draft, url }) }];
-    await expect(runCommandNode(run)).resolves.toMatchObject({ outcome: "success", fromProbe: false, outputs });
-    await expect(runCommandNode(run)).resolves.toMatchObject({ outcome: "success", fromProbe: true, outputs });
-    await expect(runMergedCheck({ ...run, inputs: outputs })).resolves.toBe("done");
-  } finally {
-    await close();
-  }
+  vi.stubEnv("PATH", `${dir}:${process.env.PATH ?? ""}`);
+  vi.stubEnv("PECORE_PROJECT_REPO_URL", "https://gitlab.example.com/team/app.git");
+  vi.stubEnv("PECORE_JOB_BRANCH", "factory/job");
+  const body: string = await readFile(join(shippedTemplates, "forges", "nodes", "gitlab-mr-state.sh"), "utf8");
+  const result = await new Promise<{ code: number | null; stdout: string }>((resolve) => {
+    import("node:child_process").then(({ execFile }) => {
+      execFile("/bin/sh", ["-c", body, "gitlab-mr-state"], { env: process.env }, (error, stdout) => resolve({ code: error ? 1 : 0, stdout }));
+    });
+  });
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    url: "https://gitlab.example.com/team/app/-/merge_requests/3",
+    state: "open",
+    draft: true,
+    mergeable: "conflicting",
+    review: "changes_requested",
+    base: "main",
+  });
 });

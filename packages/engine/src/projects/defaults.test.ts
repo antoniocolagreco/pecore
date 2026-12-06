@@ -3,21 +3,20 @@ import { Accounts } from "@pecore/schemas";
 import type { ForgeAccount } from "@pecore/schemas";
 import { apiProject } from "../../test/api-project";
 import { shippedTemplates } from "../../test/tmp";
-import { listNodeTools } from "../chat/node-tools";
 import { loadTemplates } from "../definitions/load";
 import { prepareJob } from "../jobs/create";
 import { repositorySetupDefinition } from "../runners/repository";
 import { loadForgeDefaults } from "./defaults";
 
 const cases = [
-  { forge: "github", host: "github.com", tool: "gh", executable: "gh pr list", pullRequest: true, create: "gh repo view", awsProfile: undefined },
-  { forge: "gitlab", host: "gitlab.example.com", tool: "glab", executable: "glab mr list", pullRequest: true, create: "glab repo view", awsProfile: undefined },
-  { forge: "git", host: "git.example.com", tool: "git", executable: "PECORE_JOB_BRANCH", pullRequest: false, create: null, awsProfile: undefined },
-  { forge: "codecommit", host: "git-codecommit.eu-south-1.amazonaws.com", tool: "aws", executable: "PECORE_JOB_BRANCH", pullRequest: false, create: null, awsProfile: "default" },
+  { forge: "github", host: "github.com", tool: "gh", create: "gh repo view", awsProfile: undefined },
+  { forge: "gitlab", host: "gitlab.example.com", tool: "glab", create: "glab repo view", awsProfile: undefined },
+  { forge: "git", host: "git.example.com", tool: "git", create: null, awsProfile: undefined },
+  { forge: "codecommit", host: "git-codecommit.eu-south-1.amazonaws.com", tool: "aws", create: null, awsProfile: "default" },
 ] as const;
 
 describe("forge operations", () => {
-  it.each(cases)("resolves the same recipe for $forge when creating a job", async ({ forge, host, tool, executable, pullRequest, create, awsProfile }) => {
+  it.each(cases)("resolves Delivery for $forge when creating a job", async ({ forge, host, tool, create, awsProfile }) => {
     const { engine, close } = await apiProject();
     try {
       const account: ForgeAccount = { id: "remote", kind: "forge", forge, host, tool, user: "dev", ...(awsProfile ? { awsProfile } : {}), author: { name: "Developer", email: "dev@example.com" } };
@@ -28,25 +27,14 @@ describe("forge operations", () => {
       expect(await engine.reloadProject("demo")).toEqual([]);
       for (const name of ["feature-to-pr", "bugfix-to-pr"]) {
         const { recipe, definitions } = await prepareJob(ctx, name);
-        expect(recipe.nodes.pr?.use).toBe("open-pr");
-        expect(recipe.edges).toContainEqual(expect.objectContaining({ from: "push", on: "success", to: pullRequest ? "write-pr" : "pr" }));
-        expect(recipe.nodes.pr?.reads).toEqual(pullRequest ? ["write-pr"] : []);
-        expect(Boolean(recipe.nodes["write-pr"])).toBe(pullRequest);
-        expect(ctx.defs.recipes.get(name)?.nodes["write-pr"]).toBeDefined();
-        expect(definitions.nodes["open-pr"]!.definition).toMatchObject({
-          name: "open-pr", account: account.id, script: expect.stringContaining(executable), mergedCheck: expect.anything(),
-          outputs: pullRequest ? { success: "pull_request" } : {},
-        });
-        expect(Object.keys(definitions.nodes["open-pr"]!.sidecars)).not.toHaveLength(0);
+        expect(recipe.nodes.delivery).toMatchObject({ use: "delivery" });
+        expect(definitions.nodes.delivery!.definition).toMatchObject({ name: "delivery", kind: "agent", outputs: { success: "pull_request", needs_rework: "feedback" } });
+        expect(definitions.nodes["open-pr"]).toBeUndefined();
+        expect(ctx.defs.recipes.get(name)?.nodes.delivery).toBeDefined();
       }
       const setup = repositorySetupDefinition(ctx);
       if (create) await expect(setup).resolves.toMatchObject({ definition: { name: "create-repo", script: expect.stringContaining(create) } });
       else await expect(setup).rejects.toThrow("requires an existing repository");
-      const tools = await listNodeTools(engine, "demo");
-      const delivery = tools.find(({ name }) => name === "node_open-pr");
-      expect(delivery?.inputSchema.required).toEqual(pullRequest ? ["inputs"] : []);
-      expect(tools.some(({ name }) => name === "node_create-repo")).toBe(false);
-      expect(tools.some(({ name }) => ["node_github-pr", "node_gitlab-mr", "node_git-delivery"].includes(name))).toBe(false);
     } finally {
       await close();
     }
@@ -56,13 +44,14 @@ describe("forge operations", () => {
     const { nodes, errors } = await loadTemplates(shippedTemplates);
     expect(errors).toEqual([]);
     expect([...nodes.keys()].filter((name) => /^(?:github|gitlab)-|^git-delivery$/.test(name))).toEqual([]);
-    expect(nodes.get("open-pr")).toMatchObject({ kind: "command", script: "", account: "project.account" });
+    expect(nodes.get("delivery")).toMatchObject({ kind: "agent" });
+    expect(nodes.has("open-pr")).toBe(false);
     expect(nodes.has("create-repo")).toBe(false);
     await expect(loadForgeDefaults(shippedTemplates, "bitbucket")).rejects.toThrow();
     expect((await loadForgeDefaults(shippedTemplates, "github")).credentialHelper).toBe("!gh auth git-credential");
   });
 
-  it("installs the portable definition instead of the GitLab implementation", async () => {
+  it("instantiates Delivery from the shared template without forge-specific files", async () => {
     const { engine, call, close } = await apiProject();
     try {
       const account: ForgeAccount = {
@@ -75,9 +64,9 @@ describe("forge operations", () => {
       ctx.db.definition.write({ ...ctx.project, repo: { url: "https://gitlab.example.com/team/shop.git", account: account.id }, recipes: undefined });
       await engine.reloadProject("demo");
       const result = await call("instantiate", { body: { kind: "recipe", name: "bugfix-to-pr", project: "demo" } });
-      expect(ctx.db.catalog.recipe("bugfix-to-pr")?.nodes.pr?.use).toBe("open-pr");
-      expect(ctx.db.catalog.recipe("bugfix-to-pr")?.nodes.comment?.use).toBe("link-pr-on-ticket");
-      expect(result.created).toContain("projects/demo/nodes/open-pr.json");
+      expect(ctx.db.catalog.recipe("bugfix-to-pr")?.nodes.delivery?.use).toBe("delivery");
+      expect(ctx.db.catalog.recipe("bugfix-to-pr")?.nodes.comment).toBeUndefined();
+      expect(result.created).toContain("projects/demo/nodes/delivery.json");
       expect(result.created.some((path) => /github-|gitlab-/.test(path))).toBe(false);
     } finally {
       await close();

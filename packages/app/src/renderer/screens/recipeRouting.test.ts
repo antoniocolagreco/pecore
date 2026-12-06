@@ -135,7 +135,7 @@ it.each(Object.entries(recipes).map(([file, value]) => [file.split("/").at(-1)!,
   "keeps ports, tracks, card margins and labels clear in the shipped %s recipe", (_, value) => {
   const recipe: Recipe = Recipe.parse(value);
   const positions: RecipeLayout = withRecipeBoundaries(
-    arrangeRecipe(Object.keys(recipe.nodes), recipe.edges, recipe.start!, recipe.onBaseChanged ?? ""), recipe.start!,
+    arrangeRecipe(Object.keys(recipe.nodes), recipe.edges, recipe.start!), recipe.start!,
   );
   const cards: RouteCard[] = Object.entries(positions).map(([id, { x, y }]) => {
     const use: string | undefined = recipe.nodes[id]?.use;

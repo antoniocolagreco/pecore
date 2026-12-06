@@ -119,6 +119,7 @@ export function NewProjectWizard() {
         repo: inputs.mode === "local" ? null : { url: repoUrl.trim(), account: inputs.account },
         folder: null,
         baseBranch: inputs.baseBranch.trim(),
+        updateBranches: "rebase",
         createRepo,
         services: null,
         pm: inputs.pm,

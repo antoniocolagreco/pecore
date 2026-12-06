@@ -27,16 +27,39 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+function fixturePr(engine: Engine): void {
+  const node: Node = Node.parse({
+    name: "fixture-pr", description: "Open a pull request for the pushed branch", kind: "command",
+    account: "project.account", inputs: ["pull_request"], outcomes: ["success", "failure"], outputs: { success: "pull_request" },
+    failOutcomes: ["failure"], filesAccess: "none", timeoutSec: 30,
+    script: `set -eu
+repo="$PECORE_PROJECT_REPO_OWNER/$PECORE_PROJECT_REPO_NAME"
+draft=$(jq -ce '.pull_request')
+title=$(printf '%s\n' "$draft" | jq -er '.title')
+body=$(printf '%s\n' "$draft" | jq -er '.body')
+url=$(gh pr list --repo "$repo" --head "$PECORE_JOB_BRANCH" --json url --jq '.[0].url // empty')
+if [ -z "$url" ]; then
+  url=$(printf '%s' "$body" | gh pr create --repo "$repo" --base "$PECORE_JOB_TARGET" --head "$PECORE_JOB_BRANCH" --title "$title" --body-file -)
+fi
+printf '%s\n' "$draft" | jq -c --arg url "$url" '. + {url: $url}'`,
+    outputRules: { success: { stdoutJson: "" } },
+    outcomeRules: [{ exitCode: 0, outcome: "success" }, { exitCode: "other", outcome: "failure" }],
+  });
+  engine.catalog.saveNode(node);
+  for (const { ctx } of engine.projects.values()) ctx.defs.nodes.set("fixture-pr", node);
+}
+
 it("runs a correction with the CI report and completes delivery after the next check", async () => {
   const fixture = await forgeProject();
   let engine: Engine = fixture.engine;
   try {
     const { ctx } = engine.project("shop");
+    fixturePr(engine);
     const recipe: Recipe = Recipe.parse({
       name: "with-ci", description: "Publish and check tests", start: "write",
       nodes: {
         write: { use: "write-spec" }, fix: { use: "fix-tests", reads: ["ci"] },
-        commit: { use: "git-commit" }, push: { use: "git-push" }, pr: { use: "open-pr", reads: ["write"] }, ci: { use: "check-ci", reads: ["pr"] },
+        commit: { use: "git-commit" }, push: { use: "git-push" }, pr: { use: "fixture-pr", reads: ["write"] }, ci: { use: "check-ci", reads: ["pr"] },
       },
       edges: [
         { from: "write", on: "done", to: "commit" }, { from: "commit", on: "success", to: "push" },
@@ -78,7 +101,8 @@ it("runs a correction with the CI report and completes delivery after the next c
     await vi.advanceTimersByTimeAsync(30_000);
     const second: string = await until<string>(() => {
       const next = fixture.forge.remoteHead("acme/shop", branch);
-      return executor.job(job).waiting_reason === "node_wait" && next && next !== first ? next : undefined;
+      const current = executor.job(job);
+      return current.waiting_reason === "node_wait" && next && next !== first ? next : undefined;
     });
     await fixture.forge.set({ checks: { [second]: [{ name: "tests", bucket: "pass", link: "" }] } });
     await vi.advanceTimersByTimeAsync(30_000);
@@ -95,19 +119,27 @@ it("routes unfinished CI to the timeout outcome at the node deadline", async () 
   const { engine } = await forgeProject();
   try {
     const { ctx, executor } = engine.project("shop");
+    fixturePr(engine);
     engine.catalog.saveNode(Node.parse({ ...engine.catalog.node("check-ci"), wait: { intervalSec: 30, timeoutSec: 15 } }));
-    const delivery: Recipe = engine.catalog.recipe("deliver")!;
-    engine.catalog.saveRecipe(Recipe.parse({
-      ...delivery, nodes: { ...delivery.nodes, ci: { use: "check-ci", reads: ["pr"] } },
-      edges: [...delivery.edges, { from: "pr", on: "success", to: "ci" }],
+    const recipe: Recipe = Recipe.parse({
+      name: "with-timeout", description: "Publish and wait for CI", start: "write",
+      nodes: {
+        write: { use: "write-spec" }, commit: { use: "git-commit" }, push: { use: "git-push" },
+        pr: { use: "fixture-pr", reads: ["write"] }, ci: { use: "check-ci", reads: ["pr"] },
+      },
+      edges: [
+        { from: "write", on: "done", to: "commit" }, { from: "commit", on: "success", to: "push" },
+        { from: "push", on: "success", to: "pr" }, { from: "pr", on: "success", to: "ci" },
+      ],
       ends: [
         { from: "commit", on: "failure", result: "failed" },
         { from: "push", on: "failure", result: "failed" }, { from: "pr", on: "failure", result: "failed" },
         { from: "ci", on: "success", result: "succeeded" }, { from: "ci", on: "failure", result: "failed" },
         { from: "ci", on: "timeout", result: "not_delivered" },
       ],
-    }));
-    ctx.db.definition.write({ ...ctx.project, recipes: ["deliver"] });
+    });
+    engine.catalog.saveRecipe(recipe);
+    ctx.db.definition.write({ ...ctx.project, recipes: ["with-timeout"] });
     expect(await engine.reloadProject("shop")).toEqual([]);
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     const job: string = await engine.createJob("shop", { title: "Check for timeout", request: "x" });

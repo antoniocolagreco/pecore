@@ -33,8 +33,3 @@ export function nextStep(recipe: Recipe, history: RunRecord[], allow: Allowances
   }
   return { kind: "run", nodeId: edge.to, round: roundOf(history, edge.to), viaEdge: edgeIndex };
 }
-
-export function reenterOnBaseChange(recipe: Recipe, history: RunRecord[]): Decision | null {
-  if (recipe.onBaseChanged === undefined) return null;
-  return { kind: "run", nodeId: recipe.onBaseChanged, round: roundOf(history, recipe.onBaseChanged), viaEdge: null };
-}

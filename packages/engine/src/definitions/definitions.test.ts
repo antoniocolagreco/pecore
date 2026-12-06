@@ -190,6 +190,7 @@ describe("phase 1 gate: shipped templates", () => {
     for (const recipe of lib.recipes.values()) {
       expect(recipe.start).toBe("spec");
       expect(recipe.nodes.spec).toMatchObject({ use: "review-spec", reads: [] });
+      expect(recipe).not.toHaveProperty("onBaseChanged");
     }
     expect(lib.nodes.get("review-spec")).toMatchObject({
       name: "review-spec",
@@ -199,12 +200,11 @@ describe("phase 1 gate: shipped templates", () => {
       outputs: { success: "spec", rejected: "feedback" },
       filesAccess: "read",
     });
-    for (const name of ["check-ci", "open-pr", "git-push"]) {
+    for (const name of ["check-ci", "git-push"]) {
       expect(lib.nodes.get(name)).toMatchObject({ kind: "command", account: "project.account", filesAccess: "none" });
     }
-    expect(lib.nodes.get("link-pr-on-ticket")).toMatchObject({ kind: "agent", filesAccess: "read" });
+    expect(lib.nodes.get("delivery")).toMatchObject({ kind: "agent", filesAccess: "write", outcomes: ["success", "needs_rework"] });
     expect(lib.nodes.get("git-commit")).toMatchObject({ kind: "command", filesAccess: "write" });
-    expect(lib.nodes.get("git-rebase")).toMatchObject({ kind: "command", filesAccess: "write" });
     expect(lib.nodes.get("typecheck")).toMatchObject({ kind: "command", filesAccess: "read" });
   });
 
@@ -222,45 +222,6 @@ describe("phase 1 gate: shipped templates", () => {
     });
   });
 
-  it("identifies a base-change route that reaches GitHub PR without Write PR", async () => {
-    const library = await loadTemplates(shippedTemplates);
-    library.nodes.set("read-ticket", Node.parse({
-      name: "read-ticket", kind: "agent", description: "Read a ticket", prompt: "read-ticket.md", agent: { tier: "standard" },
-      tracker: { access: "read", account: "project.account" }, timeoutSec: 120, filesAccess: "read",
-      outcomes: ["success", "failure"], failOutcomes: ["failure"], outputs: { success: "feedback" },
-    }));
-    const bugfix: Recipe = library.recipes.get("bugfix-to-pr")!;
-    const draft: Recipe = Recipe.parse({
-      ...bugfix, start: "ticket", nodes: { ...bugfix.nodes, ticket: { use: "read-ticket" } },
-      edges: [...bugfix.edges.map((edge) => edge.from === "rebase" && edge.on === "success" ? { ...edge, to: "pr" } : edge), { from: "ticket", on: "success", to: "spec" }],
-      ends: [...bugfix.ends!, { from: "ticket", on: "failure", result: "failed" }],
-    });
-    expect(checkRecipe(draft, library.nodes, true)).toContainEqual({
-      path: "nodes.pr.reads",
-      message: "Open PR needs the pull_request from Write PR. A base change can restart at Git Rebase before Write PR has produced it. Route that branch through Write PR, or clear the base-change step in Recipe settings and remove the disconnected steps.",
-    });
-    const throughSpec: Recipe = Recipe.parse({
-      ...draft, edges: draft.edges.map((edge) =>
-        (edge.from === "rebase" || edge.from === "resolve-conflicts") && (edge.on === "success" || edge.to === "pr") ? { ...edge, to: "spec" } : edge),
-    });
-    expect(checkRecipe(throughSpec, library.nodes, true)).toEqual([]);
-    const fromStart: Recipe = Recipe.parse({
-      ...draft, onBaseChanged: undefined,
-      nodes: Object.fromEntries(Object.entries(draft.nodes).filter(([id]) => id !== "rebase" && id !== "resolve-conflicts")),
-      edges: draft.edges.filter(({ from }) => from !== "rebase" && from !== "resolve-conflicts"),
-      ends: draft.ends!.filter(({ from }) => from !== "resolve-conflicts"),
-    });
-    expect(checkRecipe(fromStart, library.nodes, true)).toEqual([]);
-    const bypass: Recipe = Recipe.parse({
-      ...fromStart, edges: [...fromStart.edges, { from: "ticket", on: "failure", to: "pr" }],
-      ends: fromStart.ends!.filter(({ from }) => from !== "ticket"),
-    });
-    expect(checkRecipe(bypass, library.nodes, true)).toContainEqual({
-      path: "nodes.pr.reads",
-      message: "Open PR needs the pull_request from Write PR. A path reaches Open PR without that output. Route it through an outcome of Write PR that produces the pull_request.",
-    });
-  });
-
   it("ships only standard results, distinct paths and literal decision answers", async () => {
     const { nodes } = await loadTemplates(shippedTemplates);
     const extras: [string, string[]][] = [...nodes].flatMap(([name, node]) => {
@@ -268,7 +229,7 @@ describe("phase 1 gate: shipped templates", () => {
       return named.length ? [[name, named]] : [];
     });
     expect(extras).toEqual([
-      ["git-rebase", ["rebase_conflict"]],
+      ["delivery", ["needs_rework"]],
       ["human-code-review", ["approved", "changes_requested", "rejected"]],
       ["human-decision", ["yes", "no"]],
       ["human-report-review", ["approved", "changes_requested", "rejected"]],
@@ -278,21 +239,19 @@ describe("phase 1 gate: shipped templates", () => {
     ]);
   });
 
-  it("ships a final Agent for the ticket update and leaves other Agent outcomes alone", async () => {
+  it("ships Delivery for pull requests and leaves no ticket-update agent behind", async () => {
     const { nodes, recipes } = await loadTemplates(shippedTemplates);
     expect([...nodes.keys()].filter((name) => /^(?:github|gitlab|jira(?:-mcp)?)-(?:issue-comment|ticket-read|ticket-search)$/.test(name))).toEqual([]);
-    expect(nodes.get("link-pr-on-ticket")).toMatchObject({
-      kind: "agent", tracker: { access: "read-write", account: "project.account" }, outcomes: ["success", "failure"], failOutcomes: ["failure"],
-    });
-    expect(recipes.get("bugfix-to-pr")?.nodes.comment).toMatchObject({ use: "link-pr-on-ticket", reads: ["pr"] });
-    for (const name of ["brief-review", "write-tests", "write-pr"]) expect(nodes.get(name)?.outcomes).toEqual(["success"]);
+    expect(nodes.get("delivery")).toMatchObject({ kind: "agent", outcomes: ["success", "needs_rework"], outputs: { success: "pull_request", needs_rework: "feedback" } });
+    expect(recipes.get("bugfix-to-pr")?.nodes.comment).toBeUndefined();
+    for (const name of ["brief-review", "write-tests"]) expect(nodes.get(name)?.outcomes).toEqual(["success"]);
   });
 
   it("ships Command scripts with their node definitions and reads parameters from the environment", async () => {
     const { nodes } = await loadTemplates(shippedTemplates);
     const commands: Extract<Node, { kind: "command" }>[] = [...nodes.values()].filter((node): node is Extract<Node, { kind: "command" }> => node.kind === "command");
     expect(commands.length).toBeGreaterThan(0);
-    expect(commands.filter((node) => !node.script).map(({ name }) => name)).toEqual(["open-pr"]);
+    expect(commands.filter((node) => !node.script).map(({ name }) => name)).toEqual([]);
     expect(nodes.get("vitest")).toMatchObject({ kind: "command", script: expect.stringContaining("$PECORE_PARAMS_SUITE") });
     expect(nodes.get("vitest")).not.toHaveProperty("command");
   });
@@ -374,8 +333,8 @@ describe("phase 1 gate: shipped templates", () => {
     const sessions: [string, string][] = [...nodes.values()].flatMap((node): [string, string][] =>
       node.kind === "agent" ? [[node.name, node.agentSession]] : []);
     expect(sessions.sort(([a], [b]) => a.localeCompare(b))).toEqual([
-      ["brief-review", "new"], ["link-pr-on-ticket", "job"], ["resolve-conflicts", "job"], ["review-code", "new"],
-      ["review-spec", "job"], ["write-code", "job"], ["write-pr", "job"], ["write-spec", "job"], ["write-tests", "job"],
+      ["brief-review", "new"], ["delivery", "new"], ["review-code", "new"],
+      ["review-spec", "job"], ["write-code", "job"], ["write-spec", "job"], ["write-tests", "job"],
     ]);
   });
 });
@@ -408,7 +367,7 @@ describe("instantiate", () => {
       ctx.db.definition.write({ ...ctx.project, recipes: undefined });
       await engine.reloadProject("demo");
       await expect(call("instantiate", { body: { kind: "recipe", name: "feature-to-pr", project: "demo" } }))
-        .rejects.toThrow("Git Push needs a remote repository");
+        .rejects.toThrow("Delivery needs a remote repository");
       expect(ctx.db.catalog.node("git-push")).toBeNull();
       const response: RouteOutput<"instantiate"> = await call("instantiate", { body: { kind: "recipe", name: "feature-to-local-commit", project: "demo" } });
       expect(response.created).toContain("projects/demo/recipes/feature-to-local-commit.json");
