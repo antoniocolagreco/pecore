@@ -1,24 +1,16 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { Node, Workflow } from "@pecore/schemas";
+import type { CodeReviewArtifact } from "@pecore/schemas";
 import { expect, it } from "vitest";
-import { forgeProject } from "../../test/forge-project";
+import { forgeProject, until } from "../../test/forge-project";
+import { Engine } from "../main";
 import { gitApp } from "../workdir/git-as";
+import { jobCommit } from "./stacked";
 
-async function until<T>(read: () => T | undefined | false, ms = 20_000): Promise<T> {
-  const deadline: number = performance.now() + ms;
-  for (;;) {
-    const value: T | undefined | false = read();
-    if (value) return value;
-    if (performance.now() >= deadline) throw new Error("timed out");
-    await delay(25);
-  }
-}
-
-function writeNode(name: string, target: string): Node {
+function writeNode(name: string): Node {
   return Node.parse({
-    name, description: "Write the job files after the test changes the target", kind: "command", filesAccess: "write",
+    name, description: "Write the job file after the target changes", kind: "command", filesAccess: "write",
     script: `set -e
 while [ ! -f "$PECORE_PROJECT_REPODIR/../advance-now" ]; do sleep 0.1; done
 mkdir -p .pecore
@@ -26,7 +18,9 @@ if [ ! -f .pecore/advanced ]; then
   touch .pecore/advanced
   printf 'job\\n' > hello.txt
 else
-  printf '${target}\\n' > hello.txt
+  git fetch --no-tags origin main
+  git reset --hard origin/main
+  printf 'job\\n' > hello.txt
 fi`,
     outcomes: ["done"], outcomeRules: [{ exitCode: 0, outcome: "done" }], timeoutSec: 30,
   });
@@ -58,11 +52,11 @@ async function setup(workflow: string, node: Node, updateBranches?: "rebase" | "
   return fixture;
 }
 
-async function startJob(fixture: Awaited<ReturnType<typeof forgeProject>>, workflow: string, file: string) {
+async function startJob(fixture: Awaited<ReturnType<typeof forgeProject>>, workflow: string, hook?: () => Promise<void>) {
   const { executor, ctx } = fixture.engine.project("shop");
   const job: string = await fixture.engine.createJob("shop", { title: "Merge", request: "x", workflow });
   await until(() => executor.job(job).state === "running");
-  fixture.forge.advance("acme/shop", "main", file);
+  await hook?.();
   await writeFile(join(ctx.dir, "advance-now"), "");
   return job;
 }
@@ -73,10 +67,12 @@ async function targetParents(fixture: Awaited<ReturnType<typeof forgeProject>>):
 }
 
 it.each(["rebase", "merge"] as const)("merges a clean job into the target with a %s update", async (updateBranches) => {
-  const fixture = await setup(`merge-${updateBranches}`, writeNode(`write-${updateBranches}`, "resolved"), updateBranches);
+  const fixture = await setup(`merge-${updateBranches}`, writeNode(`write-${updateBranches}`), updateBranches);
   try {
     const { executor, ctx } = fixture.engine.project("shop");
-    const job: string = await startJob(fixture, `merge-${updateBranches}`, "fresh.txt");
+    const job: string = await startJob(fixture, `merge-${updateBranches}`, async () => {
+      fixture.forge.advance("acme/shop", "main", "fresh.txt");
+    });
     await until(() => executor.job(job).state === "succeeded");
     const remote: string = fixture.forge.remote("acme/shop");
     expect((await gitApp(remote, ["show", "refs/heads/main:hello.txt"])).trim()).toBe("job");
@@ -91,18 +87,165 @@ it.each(["rebase", "merge"] as const)("merges a clean job into the target with a
   }
 }, 30_000);
 
-it("restarts from Start with the conflict as feedback", async () => {
-  const fixture = await setup("merge-conflict", writeNode("write-conflict", "hello.txt"), "merge");
+it.each(["rebase", "merge"] as const)("restarts from Start with the conflict as feedback with a %s update", async (updateBranches) => {
+  const fixture = await setup(`merge-conflict-${updateBranches}`, writeNode(`write-conflict-${updateBranches}`), updateBranches);
   try {
     const { executor, ctx } = fixture.engine.project("shop");
-    const job: string = await startJob(fixture, "merge-conflict", "hello.txt");
+    const job: string = await startJob(fixture, `merge-conflict-${updateBranches}`, async () => {
+      fixture.forge.advance("acme/shop", "main", "hello.txt");
+    });
     const restarted = await until(() => ctx.db.events(job).find((event) => event.type === "job.restarted"));
     expect(restarted).toMatchObject({ payload: { reason: "conflict", feedback: expect.stringContaining("conflicts with main") } });
     await until(() => executor.job(job).state === "succeeded");
-    expect((await gitApp(fixture.forge.remote("acme/shop"), ["show", "refs/heads/main:hello.txt"])).trim()).toBe("hello.txt");
-    expect(await targetParents(fixture)).toHaveLength(3);
+    const remote: string = fixture.forge.remote("acme/shop");
+    expect((await gitApp(remote, ["show", "refs/heads/main:hello.txt"])).trim()).toBe("job");
+    expect(await targetParents(fixture)).toHaveLength(2);
     expect(ctx.db.events(job).filter((event) => event.type === "job.restarted")).toHaveLength(1);
+    expect(executor.job(job).base).toBe((await gitApp(remote, ["rev-parse", "main^"])).trim());
   } finally {
     await fixture.engine.shutdown();
   }
 }, 30_000);
+
+it("keeps a concurrent target commit when the target moves after the fetch", async () => {
+  const fixture = await setup("merge-concurrent", writeNode("write-concurrent"));
+  const remote: string = fixture.forge.remote("acme/shop");
+  const concurrent: string = join(fixture.forge.dir, "concurrent.txt");
+  try {
+    const script: string = join(fixture.forge.dir, "before-push.sh");
+    await writeFile(script, `set -e
+blob=$(printf 'concurrent\\n' | git --git-dir='${remote}' hash-object -w --stdin)
+tree=$(printf '100644 blob %s\\tfresh.txt\\n' "$blob" | git --git-dir='${remote}' mktree)
+parent=$(git --git-dir='${remote}' rev-parse refs/heads/main)
+commit=$(git --git-dir='${remote}' commit-tree "$tree" -p "$parent" -m "concurrent change")
+git --git-dir='${remote}' update-ref refs/heads/main "$commit"
+printf '%s\\n' "$commit" > '${concurrent}'
+`);
+    const { executor } = fixture.engine.project("shop");
+    const job: string = await startJob(fixture, "merge-concurrent", async () => {
+      await fixture.forge.set({ beforePush: `sh ${script}` });
+    });
+    await until(() => executor.job(job).state === "succeeded");
+    const concurrentHead: string = (await readFile(concurrent, "utf8")).trim();
+    expect(await gitApp(remote, ["rev-list", "main"])).toContain(concurrentHead);
+    expect((await gitApp(remote, ["show", "refs/heads/main:hello.txt"])).trim()).toBe("job");
+    expect((await gitApp(remote, ["show", "refs/heads/main:fresh.txt"])).trim()).toBe("concurrent");
+    expect(executor.job(job).base).toBe((await gitApp(remote, ["rev-parse", "main^"])).trim());
+  } finally {
+    await fixture.engine.shutdown();
+  }
+}, 30_000);
+
+it("keeps the delivered base and diff after a crash following the push", async () => {
+  const fixture = await setup("merge-crash", writeNode("write-crash"));
+  try {
+    const { engine } = fixture;
+    const base: string = fixture.forge.remoteHead("acme/shop", "main")!;
+    await fixture.forge.set({ hang: "git push" });
+    const job: string = await startJob(fixture, "merge-crash");
+    await until(() => engine.project("shop").ctx.db.events(job).some((event) => event.type === "effect.requested" && event.payload.node === "merge"));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await engine.shutdown();
+
+    await fixture.forge.set({ hang: null });
+    const again = await Engine.start({ home: fixture.home, templates: fixture.templates, agents: fixture.agents, checkLogins: false });
+    try {
+      const reopened = again.project("shop");
+      expect(reopened.executor.job(job)).toMatchObject({ state: "paused", waiting_reason: "quit" });
+      await reopened.executor.play(job);
+      await until(() => reopened.executor.job(job).state === "succeeded");
+      const head: string = fixture.forge.remoteHead("acme/shop", "main")!;
+      expect(reopened.executor.job(job).base).toBe(base);
+      expect(jobCommit(reopened.ctx.db, reopened.ctx.db.events(job))).toBe(head);
+      expect((await gitApp(fixture.forge.remote("acme/shop"), ["show", "refs/heads/main:hello.txt"])).trim()).toBe("job");
+      const diff = reopened.executor.artifacts(job).findLast(({ type }) => type === "diff")!;
+      expect(reopened.ctx.db.requireArtifact(diff).toString("utf8")).toContain("hello.txt");
+    } finally {
+      await again.shutdown();
+    }
+  } finally {
+    await fixture.engine.shutdown().catch(() => undefined);
+  }
+}, 60_000);
+
+it("fails without restarting when the target cannot be read", async () => {
+  const fixture = await setup("merge-missing", writeNode("write-missing"));
+  try {
+    const { executor, ctx } = fixture.engine.project("shop");
+    const job: string = await startJob(fixture, "merge-missing", async () => {
+      await gitApp(fixture.forge.remote("acme/shop"), ["update-ref", "-d", "refs/heads/main"]);
+    });
+    await until(() => executor.job(job).state === "failed");
+    expect(ctx.db.events(job).filter((event) => event.type === "job.restarted")).toHaveLength(0);
+    const feedback = executor.artifacts(job).findLast(({ type }) => type === "feedback")!;
+    expect(ctx.db.requireArtifact(feedback).toString("utf8")).toContain("Cannot read main");
+  } finally {
+    await fixture.engine.shutdown();
+  }
+}, 30_000);
+
+it("fails clearly when Git Merge records no target head", async () => {
+  const fixture = await setup("merge-broken", writeNode("write-broken"));
+  try {
+    fixture.engine.catalog.saveNode(Node.parse({ ...fixture.engine.catalog.node("git-merge")!, script: "exit 0" }));
+    await fixture.engine.reloadProject("shop");
+    const { executor, ctx } = fixture.engine.project("shop");
+    const job: string = await startJob(fixture, "merge-broken");
+    await until(() => executor.job(job).state === "failed");
+    const failed = ctx.db.events(job).findLast((event) => event.type === "job.state_changed" && event.payload.state === "failed");
+    expect(failed?.payload).toMatchObject({ reason: "INVALID_OUTPUT", detail: expect.stringContaining("did not record") });
+  } finally {
+    await fixture.engine.shutdown();
+  }
+}, 30_000);
+
+it("leaves code review change requests open when Git Merge runs", async () => {
+  const sha = "0".repeat(40);
+  const fixture = await forgeProject({
+    nodes: {
+      "open-review": {
+        name: "open-review",
+        description: "writes a code review with one open change request",
+        kind: "command",
+        script: `printf '%s' '{"baseSha":"${sha}","reviews":[{"id":"agent-1","author":{"id":"code-review","name":"Code Review","type":"agent"},"headSha":"${sha}","verdict":"changes_requested","summary":"One fix.","comments":[],"changeRequests":[{"id":"change-1","location":{"path":"hello.txt","side":"head","startLine":1,"endLine":1},"description":"Rename hello","reason":"Use the requested name.","status":"open"}],"createdAt":"2026-01-01T00:00:00.000Z"}],"riskSnippets":[]}'`,
+        outcomes: ["success"],
+        outputs: { success: "code_review" },
+        outputRules: { success: { stdoutJson: "" } },
+        filesAccess: "read",
+        outcomeRules: [{ exitCode: 0, outcome: "success" }],
+        timeoutSec: 30,
+      },
+    },
+  });
+  try {
+    const { engine } = fixture;
+    engine.catalog.saveWorkflow(Workflow.parse({
+      name: "merge-reviewed", description: "Review, then merge", start: "write",
+      nodes: {
+        write: { use: "write-spec" }, commit: { use: "git-commit" },
+        review: { use: "open-review" }, merge: { use: "git-merge" },
+      },
+      edges: [
+        { from: "write", on: "done", to: "commit" },
+        { from: "commit", on: "success", to: "review" },
+        { from: "review", on: "success", to: "merge" },
+      ],
+      ends: [
+        { from: "commit", on: "failure", result: "failed" },
+        { from: "merge", on: "success", result: "succeeded" },
+        { from: "merge", on: "failure", result: "failed" },
+      ],
+    }));
+    const { ctx } = engine.project("shop");
+    ctx.db.definition.write({ ...ctx.project, workflows: ["merge-reviewed"] });
+    await engine.reloadProject("shop");
+    const { executor } = engine.project("shop");
+    const job: string = await engine.createJob("shop", { title: "Review then merge", request: "x" });
+    await until(() => executor.job(job).state === "succeeded", 60_000);
+    const artifact = executor.artifacts(job).findLast(({ type }) => type === "code_review")!;
+    const review = JSON.parse(ctx.db.requireArtifact(artifact).toString("utf8")) as CodeReviewArtifact;
+    expect(review.reviews.flatMap(({ changeRequests }) => changeRequests.map(({ status }) => status))).toEqual(["open"]);
+  } finally {
+    await fixture.engine.shutdown();
+  }
+}, 60_000);

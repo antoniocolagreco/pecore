@@ -9,6 +9,7 @@ export type ForgeState = {
   tokenValid: boolean;
   hang: string | null;
   hangBefore: string | null;
+  beforePush: string | null;
   repos: string[];
   prs: Pr[];
   comments: { issue: string; body: string }[];
@@ -137,6 +138,15 @@ state="$(dirname "$0")/../state.json"
 for a; do
   if [ "$a" = push ] && grep -q '"hangBefore": "push"' "$state"; then exec sleep 100000; fi
 done
+for a; do
+  if [ "$a" = push ]; then
+    hook=$(jq -r '.beforePush // empty' "$state" 2>/dev/null) || hook=""
+    if [ -n "$hook" ]; then
+      jq 'del(.beforePush)' "$state" > "$state.next" && mv "$state.next" "$state"
+      sh -c "$hook" || exit 1
+    fi
+  fi
+done
 "${realGit}" "$@"
 rc=$?
 for a; do
@@ -157,7 +167,7 @@ export class FakeForge {
     await writeFile(join(dir, "bin", "git"), gitWrapper(realGit));
     await chmod(join(dir, "bin", "gh"), 0o755);
     await chmod(join(dir, "bin", "git"), 0o755);
-    await f.write({ offline: false, tokenValid: true, hang: null, hangBefore: null, repos: [], prs: [], comments: [], calls: [] });
+    await f.write({ offline: false, tokenValid: true, hang: null, hangBefore: null, beforePush: null, repos: [], prs: [], comments: [], calls: [] });
     await writeFile(
       join(dir, "home", ".gitconfig"),
       `[user]\n\tname = Test\n\temail = test@example.com\n[url "${join(dir, "remotes")}/"]\n\tinsteadOf = https://github.com/\n`,

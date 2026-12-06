@@ -656,16 +656,17 @@ export class JobExecutor {
   }
 
   private async recordMergedBranch(job: JobRow, workdir: string): Promise<{ head: string; base: string } | null> {
-    const head: string = (await gitWork(workdir, ["rev-parse", "HEAD"])).trim();
-    if (!ShaArtifact.safeParse(head).success) return null;
-    // Pushing the target moves its remote-tracking ref, so the base comes from the node.
-    let base: string = job.base;
-    try {
-      const recorded: string = (await readFileAs(workdir, ".pecore/merge-base.txt")).trim();
-      if (ShaArtifact.safeParse(recorded).success) base = recorded;
-    } catch {
-      // A node without the recorded target keeps the job base.
-    }
+    const recorded = async (file: string): Promise<string | null> => {
+      try {
+        const content: string = (await readFileAs(workdir, file)).trim();
+        return ShaArtifact.safeParse(content).success ? content : null;
+      } catch {
+        return null;
+      }
+    };
+    const base: string | null = await recorded(".pecore/merge-target-head.txt");
+    const head: string | null = await recorded(".pecore/merge-delivered-head.txt");
+    if (base === null || head === null) return null;
     this.recordBase(job, base);
     return { head, base };
   }
@@ -1372,7 +1373,7 @@ export class JobExecutor {
                 context,
                 inputs: commandInputs,
                 waitDeadline: deadline,
-                extraEnv: { ...servicesEnv, ...toolEnv, ...(isMergeNode(node) ? { PECORE_PROJECT_UPDATE_BRANCHES: this.ctx.project.updateBranches } : {}) },
+                extraEnv: { ...servicesEnv, ...toolEnv },
                 onStart,
                 stopping: () => this.stopRequested.has(job.id) || this.closing,
                 effect: effectRecorder(this.ctx.db, job.id, run.id, run.node),
@@ -1479,10 +1480,13 @@ export class JobExecutor {
           }
           if (result.outcome === "success") {
             const delivered = await this.recordMergedBranch(job, wd);
-            if (delivered) {
-              deliveredHead = delivered.head;
-              diffBase = delivered.base;
+            if (!delivered) {
+              end("failed");
+              this.fail(job, run.id, "INVALID_OUTPUT", "Git Merge did not record the target head and the delivered commit. Check the node script.");
+              return false;
             }
+            deliveredHead = delivered.head;
+            diffBase = delivered.base;
           }
         }
         if (this.stopRequested.has(job.id)) {
