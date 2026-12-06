@@ -1,10 +1,13 @@
 import { cp, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Engine } from "../src/main";
 import { setTestConfiguration } from "./configuration";
 import { FakeForge, forgeAccount } from "./fake-forge";
 import { createProjectWithRecipes } from "./project";
 import { shippedTemplates, tempDir } from "./tmp";
+
+const fakeAgent = fileURLToPath(new URL("../../agents/test/fake-agent/agent.mjs", import.meta.url));
 
 const writeSpec = {
   name: "write-spec",
@@ -21,21 +24,27 @@ const writeSpec = {
 
 const deliver = {
   name: "deliver",
-  description: "Write, commit, push and open a pull request",
+  description: "Write, commit and deliver a pull request",
   start: "write",
-  nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, push: { use: "git-push" }, pr: { use: "open-pr", reads: ["write"] } },
+  nodes: { write: { use: "write-spec" }, commit: { use: "git-commit" }, delivery: { use: "delivery", reads: ["write"] } },
   edges: [
     { from: "write", on: "done", to: "commit" },
-    { from: "commit", on: "success", to: "push" },
-    { from: "push", on: "success", to: "pr" },
+    { from: "commit", on: "success", to: "delivery" },
+    { from: "delivery", on: "needs_rework", to: "write" },
   ],
   ends: [
     { from: "commit", on: "failure", result: "failed" },
-    { from: "push", on: "failure", result: "failed" },
-    { from: "pr", on: "success", result: "succeeded" },
-    { from: "pr", on: "failure", result: "failed" },
+    { from: "delivery", on: "success", result: "succeeded" },
   ],
 };
+
+const init = [{ expect: "initialize" }, { send: { jsonrpc: "2.0", id: "$id", result: { protocolVersion: 1, agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} } } } } }];
+const session = [{ expect: "session/new" }, { send: { jsonrpc: "2.0", id: "$id", result: { sessionId: "S1" } } }];
+const prompt = { expect: "session/prompt" };
+const answer = (value: object) => ({
+  send: { jsonrpc: "2.0", method: "session/update", params: { sessionId: "S1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify(value) } } } },
+});
+const usageAnswer = { send: { jsonrpc: "2.0", id: "$id", result: { stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 20, cachedReadTokens: 0, cachedWriteTokens: 0 } } } };
 
 export async function until<T>(fn: () => T | undefined | false | Promise<T | undefined | false>, ms = 30000): Promise<T> {
   const end = Date.now() + ms;
@@ -45,6 +54,28 @@ export async function until<T>(fn: () => T | undefined | false | Promise<T | und
     if (Date.now() > end) throw new Error("timed out");
     await new Promise((r) => setTimeout(r, 25));
   }
+}
+
+export const modelAccount = { id: "fake", kind: "model", provider: "fakeco", connector: "fake", login: "subscription" } as const;
+
+export async function fakeAgentConfig(root: string): Promise<{ connectorsDir: string; adaptersDir: string; adapters: Record<string, never> }> {
+  const connectors = join(root, "connectors");
+  const script = join(root, "agent.jsonl");
+  await mkdir(connectors, { recursive: true });
+  await writeFile(script, [
+    ...init, ...session, prompt,
+    answer({ outcome: "success", output: { title: "Add hello", body: "Add hello.txt" } }),
+    usageAnswer,
+  ].map((step) => JSON.stringify(step)).join("\n") + "\n");
+  await writeFile(join(connectors, "fake.json"), JSON.stringify({
+    name: "fake", title: "Fake", kind: "native",
+    harness: { program: "node", versionArgs: ["--version"], versionRange: ">=18.0.0" },
+    command: ["{harnessPath}", fakeAgent],
+    env: { FAKE_AGENT_SCRIPT: script },
+    reader: "claude-code",
+    loginCheck: { kind: "models", source: "command", command: ["/bin/sh", "-c", "printf '%s\\n' m1"], pattern: "^\\S+$" },
+  }));
+  return { connectorsDir: connectors, adaptersDir: join(root, "adapters"), adapters: {} };
 }
 
 export async function forgeHome() {
@@ -57,13 +88,19 @@ export async function forgeHome() {
   await writeFile(join(templates, "recipes", "deliver.json"), JSON.stringify(deliver));
   await mkdir(home, { recursive: true });
   await setTestConfiguration(home, "accounts", { accounts: [forgeAccount] });
-  return { forge, home, templates };
+  return { forge, root, home, templates };
 }
 
 export async function forgeProject() {
   const h = await forgeHome();
   await h.forge.createRepo("acme/shop");
-  const engine = await Engine.start({ home: h.home, templates: h.templates });
+  const agents = await fakeAgentConfig(h.root);
+  await setTestConfiguration(h.home, "accounts", { accounts: [forgeAccount, modelAccount] });
+  await setTestConfiguration(h.home, "agents", { agents: [{
+    id: "agent-default", kind: "agent", name: "Default Agent", color: "purple",
+    model: { account: modelAccount.id, model: "m1", effort: null }, compaction: { auto: 131_072, max: 262_144 },
+  }] });
+  const engine = await Engine.start({ home: h.home, templates: h.templates, agents, checkLogins: false });
   await createProjectWithRecipes(engine, { id: "shop", name: "Shop", repo: { url: "https://github.com/acme/shop.git", account: forgeAccount.id } }, ["deliver"]);
-  return { ...h, engine };
+  return { ...h, agents, engine };
 }

@@ -339,12 +339,14 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 | `code_review` | `baseSha`, `reviews[]`, `riskSnippets[]` (below) | Code Review, Human Code Review, Delivery for pull request reviews |
 | `sha` | commit SHA | Git Commit |
 | `pull_request` | `title`, `body`, optional `url` | Delivery |
+| `pull_request_state` | `url`, `state`, `draft`, `mergeable`, `review`, `base`, `comments[]`, `checkedAt` | the engine, after Delivery and every pull request check |
 | `feedback` | text for whoever revises the work | rejections, disputed tests, conflicts |
 | `log` | execution output | Commands, CI reports |
 
 *   Each type has one purpose; a Command input connects only to a node producing that type.
 *   Attachments are stored apart; agents get a workdir copy of each with its path in the prompt.
 *   The latest `sha` is the job commit. PR delivery uses `pull_request.url`; branch delivery uses the job branch.
+*   `pull_request_state` is the latest state the engine read from the forge, with its comments. A step that reads the Delivery step receives it; its text and comments are untrusted.
 *   Write Tests names at least one test per BDD scenario; Code Review checks each scenario has a test.
 *   `code_review` holds every review of the job: agent, human and pull request reviews.
     *   `baseSha` is the last commit a human review approved, or the job's start. `riskSnippets[]` cover the diff from `baseSha` to the current commit, each with `location`, `description` and `riskAnalysis`.
@@ -385,6 +387,7 @@ The project definition lives in the project's `pecore.db` (`project_definition` 
 | `repo` | remote `url` and `account`, or `null` for local-only |
 | `folder` | absolute path of the user's copy, or `null`; `~/` expands. Default `<projectsFolder>/<id>`, the projects folder defaulting to `~` |
 | `baseBranch` | branch new jobs start from and deliver to; a job can use another |
+| `updateBranches` | how Delivery updates a job branch before pushing: `rebase` or `merge` |
 | `createRepo` | node template that creates the remote when needed |
 | `recipes` | selected recipe templates |
 | `variables` | values steps can reference |
@@ -764,7 +767,7 @@ The Assistant manages what is global: templates and projects themselves. Each pr
 | claude.ai MCP connectors join a session | an agent acts on the user's mail or files | `ENABLE_CLAUDEAI_MCP_SERVERS=false` |
 | Anthropic treats automated subscription use as a breach | the user's Claude account is restricted | the unmodified Claude Code binary logged in by the user, no token handling, API keys supported; ask Anthropic before the public release, or make API keys the default |
 | A crash during a Git operation or a delivery | broken repo state, double push or PR | recorded refs reset on interruption; repeat checks in delivery nodes |
-| Parent changes re-run every descendant | tokens, quota, repeated reviews | merged base-change requests |
+| A parent's pull request changes while children are open | children target a stale branch | children retarget to the parent's target and restart only on a conflict |
 | Forge outages or expired logins in long jobs | lost work | `network` and `auth` waits, resume |
 | A quota refresh opens one ACP session per account | a slow provider can hold the refresh for up to 30 s per account | cached rows stay visible; the timeout covers session opening and the local command; failures keep the last snapshot |
 

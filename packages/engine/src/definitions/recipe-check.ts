@@ -39,7 +39,7 @@ export function recipeParameterIssues(recipe: Recipe, nodes: Map<string, Node>):
 
 export { nodeOutcomes, producedOn, producedTypes } from "@pecore/schemas";
 
-export function availableOutputs(recipe: Recipe, byId: Map<string, Node>, includeBaseChange: boolean = true): Map<string, Set<string>> {
+export function availableOutputs(recipe: Recipe, byId: Map<string, Node>): Map<string, Set<string>> {
   const ids = Object.keys(recipe.nodes);
   const pair = (id: string, type: ArtifactType): string => `${id}:${type}`;
   const all = new Set<string>(ids.flatMap((id) => {
@@ -48,12 +48,8 @@ export function availableOutputs(recipe: Recipe, byId: Map<string, Node>, includ
   }));
   const incoming = new Map<string, { from: string; on: string }[]>(ids.map((id) => [id, []]));
   for (const e of recipe.edges) incoming.get(e.to)?.push({ from: e.from, on: e.on });
-  const startNode = recipe.start !== undefined ? byId.get(recipe.start) : undefined;
   const entry = new Map<string, Set<string>>();
   if (recipe.start !== undefined) entry.set(recipe.start, new Set());
-  if (includeBaseChange && recipe.onBaseChanged !== undefined && recipe.onBaseChanged !== recipe.start) {
-    entry.set(recipe.onBaseChanged, new Set([...(startNode && recipe.start !== undefined ? producedTypes(startNode).map((type) => pair(recipe.start!, type)) : [])]));
-  }
   const avail = new Map<string, Set<string>>(ids.map((id) => [id, entry.has(id) && incoming.get(id)!.length === 0 ? new Set(entry.get(id)) : new Set(all)]));
   let changed = true;
   while (changed) {
@@ -80,7 +76,6 @@ export function availableOutputs(recipe: Recipe, byId: Map<string, Node>, includ
 function readIssues(recipe: Recipe, resolved: Map<string, Node>, live: Set<string>): RecipeIssue[] {
   const issues: RecipeIssue[] = [];
   const avail = availableOutputs(recipe, resolved);
-  let fromStart: Map<string, Set<string>> | undefined;
   for (const [id, node] of resolved) {
     if (!live.has(id)) continue;
     const reads: string[] = recipe.nodes[id]!.reads;
@@ -104,12 +99,7 @@ function readIssues(recipe: Recipe, resolved: Map<string, Node>, live: Set<strin
       const output: string = `${provider}:${type}`;
       if (avail.get(id)!.has(output)) continue;
       const source: string = stepTitle(recipe, provider);
-      fromStart ??= availableOutputs(recipe, resolved, false);
-      const reentry: string | undefined = recipe.onBaseChanged;
-      const message: string = reentry && fromStart.get(id)?.has(output)
-        ? `${title} needs the ${type} from ${source}. A base change can restart at ${stepTitle(recipe, reentry)} before ${source} has produced it. Route that branch through ${source}, or clear the base-change step in Recipe settings and remove the disconnected steps.`
-        : `${title} needs the ${type} from ${source}. A path reaches ${title} without that output. Route it through an outcome of ${source} that produces the ${type}.`;
-      issues.push({ path, message });
+      issues.push({ path, message: `${title} needs the ${type} from ${source}. A path reaches ${title} without that output. Route it through an outcome of ${source} that produces the ${type}.` });
     }
   }
   return issues;
@@ -117,7 +107,7 @@ function readIssues(recipe: Recipe, resolved: Map<string, Node>, live: Set<strin
 
 export function reachable(recipe: Recipe): Set<string> {
   const seen = new Set<string>();
-  const stack = [recipe.start, recipe.onBaseChanged].filter((x): x is string => x !== undefined);
+  const stack = [recipe.start].filter((x): x is string => x !== undefined);
   while (stack.length) {
     const id = stack.pop()!;
     if (seen.has(id)) continue;
@@ -130,7 +120,8 @@ export function reachable(recipe: Recipe): Set<string> {
 export function remoteIssues(recipe: Recipe, nodes: Map<string, Node>): RecipeIssue[] {
   return Object.entries(recipe.nodes).flatMap(([id, r]) => {
     const node = nodes.get(r.use);
-    return hasCommandAccount(node) && node.account === "project.account"
+    const needsRemote: boolean = node?.name === "delivery" || (hasCommandAccount(node) && node.account === "project.account");
+    return needsRemote
       ? [{ path: `nodes.${id}.use`, message: `${stepTitle(recipe, id)} needs a remote repository. Add one in Project Settings or remove this step.` }]
       : [];
   });
@@ -165,7 +156,7 @@ export function checkRecipe(recipe: Recipe, nodes: Map<string, Node>, remote: bo
     if (!outcomes.includes(e.on)) issues.push({ path: `edges.${i}.on`, message: `${stepTitle(recipe, e.from)} has no ${outcomeTitle(e.on)} outcome. Choose another outcome for this connection.` });
   }
   const live = reachable(recipe);
-  for (const id of Object.keys(recipe.nodes)) if (!live.has(id)) issues.push({ path: `nodes.${id}`, message: `Connect ${stepTitle(recipe, id)} to the flow from Start or the base-change step.` });
+  for (const id of Object.keys(recipe.nodes)) if (!live.has(id)) issues.push({ path: `nodes.${id}`, message: `Connect ${stepTitle(recipe, id)} to the flow from Start.` });
   const canEnd = new Set<string>();
   for (const [index, end] of (recipe.ends ?? []).entries()) {
     const node = resolved.get(end.from)!;

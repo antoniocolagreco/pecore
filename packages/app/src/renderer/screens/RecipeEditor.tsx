@@ -236,7 +236,7 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       failed: failureOutcomes.has(on) || (Array.isArray(declaredFailures) && declaredFailures.includes(on)),
     }];
   });
-  const automatic: RecipeLayout = arrangeRecipe(Object.keys(nodes), graphEdges, string(draft?.start), string(draft?.onBaseChanged));
+  const automatic: RecipeLayout = arrangeRecipe(Object.keys(nodes), graphEdges, string(draft?.start));
   const savedLayout: RecipeLayout = Object.fromEntries(Object.entries(object(draft?.layout)).flatMap(([id, value]) => {
     const { x, y } = object(value);
     return typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y) ? [[id, { x, y }]] : [];
@@ -284,7 +284,6 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
       edges: edges.filter((value) => object(value).from !== selected && object(value).to !== selected),
       layout: Object.fromEntries(Object.entries(graphLayout).filter(([id]) => id !== selected)),
       start: draft.start === selected ? undefined : draft.start,
-      onBaseChanged: draft.onBaseChanged === selected ? undefined : draft.onBaseChanged,
       ends: ends.filter(({ from }) => from !== selected),
     });
     setSelected("");
@@ -516,10 +515,6 @@ function RecipeFile({ path, project, projectContext, newTemplate }: { path: stri
                   onValueChange={(description) => update({ description })} />
                 <DefinitionIconField icons={icons.data} type="recipe" name={string(draft.name)} value={string(draft.icon)} disabled={!editable}
                   onChange={(icon) => update({ icon })} />
-                {entries.length > 0 && <Select label="Base-change step" value={string(draft.onBaseChanged)}
-                  options={[{ value: "", label: "Keep the current result" }, ...stepOptions]}
-                  description="After a stopped or finished job changes base, restart it at this step."
-                  onValueChange={(step) => update({ onBaseChanged: step || undefined })} />}
               </>}
             </Stack>}
            </EditorInspector>

@@ -8,6 +8,7 @@ type ProjectRow = {
   repo_account: string | null;
   folder: string | null;
   base_branch: string;
+  update_branches: string;
   create_repo: string | null;
   services: string | null;
   pm_name: string | null;
@@ -36,7 +37,7 @@ export class ProjectDefinition {
     return Project.parse({
       id: row.id, name: row.name,
       repo: row.repo_url === null ? null : { url: row.repo_url, account: row.repo_account },
-      folder: row.folder, baseBranch: row.base_branch, createRepo: row.create_repo, services: row.services,
+      folder: row.folder, baseBranch: row.base_branch, updateBranches: row.update_branches as Project["updateBranches"], createRepo: row.create_repo, services: row.services,
       pm: row.pm_name === null ? null : { name: row.pm_name, color: row.pm_color, ...(row.pm_agent_id === null ? {} : { agentId: row.pm_agent_id }) },
       tracker: row.tracker_provider === null ? null : { provider: row.tracker_provider, account: row.tracker_account ?? undefined },
       ...(row.uses_templates ? { recipes: this.db.prepare<[], string>("SELECT name FROM project_recipes ORDER BY position").pluck().all() } : {}),
@@ -61,10 +62,10 @@ export class ProjectDefinition {
       this.db.exec(`DELETE FROM project_definition; DELETE FROM project_recipes; DELETE FROM project_variables;
         DELETE FROM project_credentials; DELETE FROM project_knowledge_recipes`);
       this.db.prepare(`INSERT INTO project_definition
-        (id, name, repo_url, repo_account, folder, base_branch, create_repo, services, pm_name, pm_color, pm_agent_id, tracker_provider, tracker_account,
+        (id, name, repo_url, repo_account, folder, base_branch, update_branches, create_repo, services, pm_name, pm_color, pm_agent_id, tracker_provider, tracker_account,
           uses_templates, has_variables, has_credentials, has_recipe_knowledge)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-        project.id, project.name, project.repo?.url ?? null, project.repo?.account ?? null, project.folder, project.baseBranch,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        project.id, project.name, project.repo?.url ?? null, project.repo?.account ?? null, project.folder, project.baseBranch, project.updateBranches,
         project.createRepo, project.services, project.pm?.name ?? null, project.pm?.color ?? null, project.pm?.agentId ?? null,
         project.tracker?.provider ?? null, project.tracker?.account ?? null, Number(project.recipes !== undefined), Number(project.variables !== undefined),
         Number(project.credentials !== undefined), Number(project.recipeKnowledge !== undefined),

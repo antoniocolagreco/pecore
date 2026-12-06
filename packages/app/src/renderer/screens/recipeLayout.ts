@@ -45,7 +45,6 @@ export function arrangeRecipe(
   ids: string[],
   edges: RecipeLink[],
   start: string,
-  onBaseChanged: string,
 ): RecipeLayout {
   const outgoing = new Map<string, RecipeLink[]>(ids.map((id) => [id, []]));
   for (const edge of edges) outgoing.get(edge.from)?.push(edge);
@@ -56,7 +55,7 @@ export function arrangeRecipe(
   const rankedEdges = new Set<RecipeLink>();
   const layout: RecipeLayout = Object.create(null);
 
-  for (const root of [start, onBaseChanged, ...ids]) {
+  for (const root of [start, ...ids]) {
     if (!outgoing.has(root) || visited.has(root)) continue;
     const active = new Set<string>();
     const order: string[] = [];
@@ -72,7 +71,7 @@ export function arrangeRecipe(
         if (active.has(edge.to) || !outgoing.has(edge.to)) continue;
         if (Object.hasOwn(layout, edge.to)) {
           const targetColumn: number = layout[edge.to]!.x / recipeGrid[0];
-          const column: number = root === onBaseChanged ? targetColumn : Math.max(0, targetColumn - 1);
+          const column: number = Math.max(0, targetColumn - 1);
           entryColumn = Math.min(entryColumn ?? column, column);
           continue;
         }

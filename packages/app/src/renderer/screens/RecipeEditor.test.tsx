@@ -81,19 +81,19 @@ it("keeps the job request out of Reads from", async () => {
   expect(screen.getByRole("searchbox", { name: "Filter nodes" })).toHaveProperty("value", "review");
 });
 
-it("shows the validation sentence and lets the user clear the base-change step", async () => {
+it("shows the validation sentence for a missing input", async () => {
   const recipe: RecipeInput = {
-    name: "route", description: "Change the base branch", start: "spec", onBaseChanged: "rebase",
-    nodes: { spec: { use: "review-spec" }, rebase: { use: "git-rebase" }, pr: { use: "github-pr" } },
+    name: "route", description: "Route the inputs", start: "spec",
+    nodes: { spec: { use: "review-spec" }, pr: { use: "github-pr", reads: ["spec"] } },
   };
-  const message: string = "GitHub PR needs the spec from Review Spec. A base change can restart at Git Rebase before Review Spec has produced it.";
+  const message: string = "GitHub PR needs the spec from Review Spec. A path reaches GitHub PR without that output.";
   api.call.mockClear();
   api.call.mockImplementation(async (route: string, input?: RouteInput<"validateDefinition">) => {
     if (route === "listDefinitions") return [];
     if (route === "getDefinition") return { content: JSON.stringify(recipe), sha256: "v1" };
     if (route === "getAgents") return { value: { agents: [] } };
     if (route === "validateDefinition") return {
-      errors: JSON.parse(input!.body.content).onBaseChanged ? [{ file: "route.json", path: "nodes.pr.reads", message }] : [], warnings: [],
+      errors: JSON.parse(input!.body.content).start ? [{ file: "route.json", path: "nodes.pr.reads", message }] : [], warnings: [],
     };
     if (route === "saveDefinition") return { sha256: "v2" };
     throw new Error(`Unexpected route ${route}`);
@@ -107,26 +107,15 @@ it("shows the validation sentence and lets the user clear the base-change step",
   });
   expect(within(toast).getByText(message)).toBeTruthy();
   expect(screen.queryByText(/nodes\.pr\.reads/)).toBeNull();
-  const user = userEvent.setup();
-  const setting: HTMLElement = screen.getByRole("combobox", { name: "Base-change step" });
-  expect(setting.textContent).toContain("Git Rebase");
-  await user.click(setting);
-  await user.click(await screen.findByRole("option", { name: "Keep the current result" }));
-  const save: HTMLButtonElement = screen.getByRole("button", { name: "Save" });
-  await waitFor(() => expect(save.disabled).toBe(false));
-  await user.click(save);
-  const request: RouteInput<"saveDefinition"> = api.call.mock.calls.findLast(([route]) => route === "saveDefinition")?.[1];
-  expect(JSON.parse(request.body.content)).not.toHaveProperty("onBaseChanged");
-  await waitFor(() => expect(document.querySelector('[data-type="danger"][role]')).toBeNull());
 });
 
 it("shows every workflow issue in one persistent toast", async () => {
   const recipe: RecipeInput = {
     name: "route", description: "Change the base branch", start: "spec",
-    nodes: { spec: { use: "review-spec" }, pr: { use: "github-pr" }, ci: { use: "check-ci" } },
+    nodes: { spec: { use: "review-spec" }, pr: { use: "delivery" }, ci: { use: "check-ci" } },
   };
-  const first: string = "GitHub PR needs the spec from Review Spec.";
-  const second: string = "Check CI needs the pull request from Open PR.";
+  const first: string = "Delivery needs the spec from Review Spec.";
+  const second: string = "Check CI needs the pull request from Delivery.";
   api.call.mockClear();
   api.call.mockImplementation(async (route: string) => {
     if (route === "listDefinitions") return [];
@@ -268,7 +257,7 @@ it("keeps the outcome when reconnecting Start, steps and End, and saves deletion
   const router = createMemoryRouter([{ path: "/edit/recipe/*", element: <RecipeEditor /> }], { initialEntries: ["/edit/recipe/templates/recipes/review.json"] });
   render(<RouterProvider router={router} />, { wrapper: EditorTestProviders });
   const user = userEvent.setup();
-  await screen.findByText("Base-change step");
+  await screen.findByRole("button", { name: "Reconnect failure to review" });
   await user.click(screen.getByRole("button", { name: "Reconnect failure to review" }));
   await user.click(screen.getByRole("button", { name: "Reconnect success to End" }));
   await user.click(screen.getByRole("button", { name: "Reconnect Start to review" }));

@@ -3,6 +3,7 @@
   "tool": "git",
   "credentialHelper": null,
   "delivery": "git-delivery",
-  "comment": null,
+  "pullRequestCheck": null,
+  "retarget": null,
   "createRepo": null
 }

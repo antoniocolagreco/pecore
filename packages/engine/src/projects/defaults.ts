@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { Name } from "@pecore/schemas";
-import type { Recipe } from "@pecore/schemas";
 import { z } from "zod";
 import { readJson, zodErrors } from "../definitions/load";
 import type { DefinitionError } from "../definitions/load";
@@ -10,7 +9,8 @@ const forgeDefaults = z.strictObject({
   tool: Name,
   credentialHelper: z.string().min(1).nullable(),
   delivery: Name,
-  comment: Name.nullable(),
+  pullRequestCheck: z.string().regex(/^[A-Za-z0-9._-]+\.sh$/).nullable(),
+  retarget: z.string().regex(/^[A-Za-z0-9._-]+\.sh$/).nullable(),
   createRepo: Name.nullable(),
 });
 
@@ -20,7 +20,11 @@ function definitionError(errors: DefinitionError[]): Error {
   return new Error(errors.map(({ file, path, message }) => `${file}${path ? ` at ${path}` : ""}: ${message}`).join("\n"));
 }
 
-export async function loadForgeDefaults(templatesDir: string, forge: string): Promise<ForgeDefaults> {
+export function loadForgeDefaults(templatesDir: string, forge: string): Promise<ForgeDefaults> {
+  return loadForge(templatesDir, forge);
+}
+
+async function loadForge(templatesDir: string, forge: string): Promise<ForgeDefaults> {
   const file = join(templatesDir, "forges", `${Name.parse(forge)}.json`);
   const { value, error } = await readJson(file);
   if (error) throw definitionError([error]);
@@ -28,25 +32,4 @@ export async function loadForgeDefaults(templatesDir: string, forge: string): Pr
   if (!result.success) throw definitionError(zodErrors(file, result.error));
   if (result.data.forge !== forge) throw new Error(`${file}: forge must be ${forge}`);
   return result.data;
-}
-
-export function recipeForBranchDelivery(input: Recipe): Recipe {
-  const recipe: Recipe = structuredClone(input);
-  const deliveryIds: Set<string> = new Set(Object.keys(recipe.nodes).filter((id) => recipe.nodes[id]?.use === "open-pr"));
-  for (const [id, step] of Object.entries(recipe.nodes)) {
-    if (step.use !== "write-pr") continue;
-    const edges = recipe.edges.filter(({ from }) => from === id);
-    const delivery = edges[0]?.to;
-    if (!delivery || !deliveryIds.has(delivery) || edges.length !== 1 || edges[0]?.on !== "success") continue;
-    if (recipe.ends?.some(({ from }) => from === id)) continue;
-    if (Object.entries(recipe.nodes).some(([consumer, node]) => consumer !== delivery && node.reads.includes(id))) continue;
-    recipe.edges = recipe.edges.filter(({ from }) => from !== id).map((edge) => edge.to === id ? { ...edge, to: delivery } : edge);
-    if (recipe.start === id) recipe.start = delivery;
-    if (recipe.onBaseChanged === id) recipe.onBaseChanged = delivery;
-    recipe.nodes[delivery]!.reads = recipe.nodes[delivery]!.reads.filter((read) => read !== id);
-    delete recipe.nodes[id];
-    if (recipe.layout) delete recipe.layout[id];
-  }
-  for (const step of Object.values(recipe.nodes)) step.reads = step.reads.filter((read) => !deliveryIds.has(read));
-  return recipe;
 }

@@ -3,6 +3,7 @@
   "tool": "aws",
   "credentialHelper": "!aws codecommit credential-helper $@",
   "delivery": "git-delivery",
-  "comment": null,
+  "pullRequestCheck": null,
+  "retarget": null,
   "createRepo": null
 }

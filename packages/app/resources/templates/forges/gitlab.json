@@ -3,6 +3,7 @@
   "tool": "glab",
   "credentialHelper": "!glab auth git-credential",
   "delivery": "gitlab-mr",
-  "comment": "link-pr-on-ticket",
+  "pullRequestCheck": "gitlab-mr-state.sh",
+  "retarget": "gitlab-mr-retarget.sh",
   "createRepo": "gitlab-create-repo"
 }

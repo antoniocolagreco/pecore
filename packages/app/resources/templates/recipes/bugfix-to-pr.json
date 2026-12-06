@@ -1,24 +1,19 @@
 {
   "name": "bugfix-to-pr",
-  "description": "Check that tests fail before the fix, then deliver the fix and link its pull request on the issue.",
+  "description": "Check that tests fail before the fix, then deliver the fix as a draft pull request.",
   "start": "spec",
-  "onBaseChanged": "rebase",
   "ends": [
     { "from": "spec", "on": "rejected", "result": "not_delivered" },
     { "from": "human", "on": "rejected", "result": "not_delivered" },
     { "from": "commit", "on": "failure", "result": "failed" },
-    { "from": "resolve-conflicts", "on": "failure", "result": "failed" },
-    { "from": "push", "on": "failure", "result": "failed" },
-    { "from": "pr", "on": "failure", "result": "failed" },
-    { "from": "comment", "on": "success", "result": "succeeded" },
-    { "from": "comment", "on": "failure", "result": "failed" }
+    { "from": "delivery", "on": "success", "result": "succeeded" }
   ],
   "nodes": {
     "spec": { "use": "review-spec" },
     "tests": { "use": "write-tests", "reads": ["spec", "tests-check", "tests-fail", "code"] },
     "tests-check": { "use": "typecheck" },
     "tests-fail": { "use": "vitest-fails", "params": { "suite": "unit" } },
-    "code": { "use": "write-code", "reads": ["spec", "lint", "types", "test", "review", "human"] },
+    "code": { "use": "write-code", "reads": ["spec", "lint", "types", "test", "review", "human", "delivery"] },
     "lint": { "use": "eslint" },
     "types": { "use": "typecheck" },
     "test": { "use": "vitest", "params": { "suite": "unit" } },
@@ -26,12 +21,7 @@
     "approve": { "use": "brief-review", "reads": ["spec", "review"] },
     "human": { "use": "human-code-review", "reads": ["approve"] },
     "commit": { "use": "git-commit" },
-    "rebase": { "use": "git-rebase" },
-    "resolve-conflicts": { "use": "resolve-conflicts", "reads": ["spec", "rebase"] },
-    "push": { "use": "git-push" },
-    "write-pr": { "use": "write-pr", "reads": ["spec", "lint", "types", "test"] },
-    "pr": { "use": "open-pr", "reads": ["write-pr"] },
-    "comment": { "use": "link-pr-on-ticket", "reads": ["pr"] }
+    "delivery": { "use": "delivery", "reads": ["spec", "lint", "types", "test"] }
   },
   "edges": [
     { "from": "spec", "on": "success", "to": "tests" },
@@ -53,12 +43,7 @@
     { "from": "approve", "on": "success", "to": "human" },
     { "from": "human", "on": "approved", "to": "commit" },
     { "from": "human", "on": "changes_requested", "to": "code" },
-    { "from": "commit", "on": "success", "to": "push" },
-    { "from": "push", "on": "success", "to": "write-pr" },
-    { "from": "write-pr", "on": "success", "to": "pr" },
-    { "from": "rebase", "on": "success", "to": "lint" },
-    { "from": "rebase", "on": "rebase_conflict", "to": "resolve-conflicts" },
-    { "from": "resolve-conflicts", "on": "success", "to": "lint" },
-    { "from": "pr", "on": "success", "to": "comment" }
+    { "from": "commit", "on": "success", "to": "delivery" },
+    { "from": "delivery", "on": "needs_rework", "to": "code" }
   ]
 }

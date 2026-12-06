@@ -2,7 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Recipe } from "@pecore/schemas";
 import { canTransition } from "./job-machine";
-import { nextStep, reenterOnBaseChange } from "./rules";
+import { nextStep } from "./rules";
 import type { RunRecord } from "./rules";
 
 const outcomeNames = ["a", "b", "c"];
@@ -70,7 +70,6 @@ describe("graph rules (4.2), examples", () => {
     name: "r",
     description: "r",
     start: "lint",
-    onBaseChanged: "lint",
     ends: [
       { from: "commit", on: "done", result: "succeeded" },
       { from: "lint", on: "broken", result: "failed" },
@@ -142,9 +141,6 @@ describe("graph rules (4.2), examples", () => {
     expect(nextStep(Recipe.parse({ name: "e", description: "e" }), [])).toEqual({ kind: "end", state: "succeeded", reason: null });
   });
 
-  it("re-enters at onBaseChanged", () => {
-    expect(reenterOnBaseChange(recipe, [{ nodeId: "lint", outcome: "passed", viaEdge: null }])).toEqual({ kind: "run", nodeId: "lint", round: 1, viaEdge: null });
-  });
 });
 
 describe("job states (4.1)", () => {

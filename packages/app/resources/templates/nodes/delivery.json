@@ -1,0 +1,13 @@
+{
+  "name": "delivery",
+  "description": "Deliver the job as a draft pull request, update its branch and move it to ready when CI passes.",
+  "tags": ["source control", "ci"],
+  "kind": "agent",
+  "prompt": "delivery.md",
+  "agent": { "tier": "standard" },
+  "outcomes": ["success", "needs_rework"],
+  "outputs": { "success": "pull_request", "needs_rework": "feedback" },
+  "filesAccess": "write",
+  "timeoutSec": 3600,
+  "agentSession": "new"
+}

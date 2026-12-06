@@ -14,7 +14,7 @@ describe("auth versus network on forge nodes (decision 4)", () => {
     const id = await engine.createJob("shop", { title: "Add hello", request: "x", ticketId: "7" });
     await until(() => p.executor.job(id).waiting_reason === "network");
     const run = p.ctx.db.db.prepare("SELECT node, waiting_reason FROM node_runs WHERE job_id = ? AND state = 'waiting'").get(id);
-    expect(run).toEqual({ node: "pr", waiting_reason: "network" });
+    expect(run).toEqual({ node: "delivery", waiting_reason: "network" });
     expect((await forge.state()).prs).toEqual([]);
     await p.executor.stop(id);
     await engine.shutdown();

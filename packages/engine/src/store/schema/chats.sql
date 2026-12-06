@@ -67,7 +67,8 @@ CREATE TABLE settings (
   agent_limit INTEGER NOT NULL,
   services_runtime TEXT,
   min_free_disk_gb REAL NOT NULL,
-  merge_check_sec INTEGER NOT NULL,
+  pull_request_check_sec INTEGER NOT NULL,
+  jobs_waiting_for_merge INTEGER NOT NULL,
   projects_folder TEXT NOT NULL
 ) STRICT;
 

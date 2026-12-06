@@ -339,7 +339,7 @@ describe("project import (share/, CUJ 7)", () => {
     try {
       const id: string = await finishedJob(p);
       const db = p.engine.project("demo").ctx.db;
-      db.append([{ jobId: id, type: "effect.completed", payload: { nodeRunId: "run", node: "open-pr", commandHash: "hash", result: { code: 0, stdout: secret } } }]);
+      db.append([{ jobId: id, type: "effect.completed", payload: { nodeRunId: "run", node: "delivery", commandHash: "hash", result: { code: 0, stdout: secret } } }]);
       const out: string = join(await tempDir(), "demo.tar.zst");
       await expect(p.call("exportProject", { params: { id: "demo" }, body: { path: out, history: true } })).resolves.toMatchObject({
         state: "findings", findings: [{ file: expect.stringMatching(/^effects\//), rule: "github-pat" }],
@@ -383,7 +383,8 @@ describe("project import (share/, CUJ 7)", () => {
       ends: [
         { from: "commit", on: "failure", result: "failed" },
         { from: "finish", on: "success", result: "succeeded" },
-        { from: "finish", on: "failure", result: "failed" },
+        { from: "finish", on: "needs_rework", result: "failed" },
+        { from: "finish", on: "pending", result: "failed" },
       ],
     }));
     ctx.db.definition.write({ ...ctx.project, recipes: [...ctx.project.recipes!, "explicit"], folder: "/home/someone/shop" });
@@ -408,7 +409,7 @@ describe("project import (share/, CUJ 7)", () => {
     expect(project.credentials?.[forgeAccount.id]).toBe("gh-mine");
     const installed = b.engine.project("shop").ctx.defs.nodes;
     expect(installed.get("pr-explicit")).toMatchObject({ account: forgeAccount.id });
-    expect(installed.get("open-pr")).toMatchObject({ account: "project.account" });
+    expect(installed.get("delivery")).toMatchObject({ kind: "agent", outcomes: ["success", "needs_rework"] });
     expect(items(b.engine, "shop", "import")).toEqual([]);
     expect(execFileSync("git", ["--git-dir", join(nd, "repo.git"), "config", "--get", "remote.origin.url"], { encoding: "utf8" }).trim()).toBe("https://github.com/acme/shop.git");
     expect(execFileSync("git", ["--git-dir", join(nd, "repo.git"), "rev-parse", "--verify", "main"], { encoding: "utf8" }).trim()).toMatch(/^[a-f\d]{40}$/);

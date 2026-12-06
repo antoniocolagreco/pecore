@@ -268,10 +268,10 @@ describe("definition routes", () => {
 
   it("refuses to add or save a recipe that needs a remote repository in a local project (decision 72)", async () => {
     const { engine, call, close } = await apiProject();
-    const refusal = "Git Push needs a remote repository. Add one in Project Settings or remove this step.";
+    const refusal = "Delivery needs a remote repository. Add one in Project Settings or remove this step.";
     await expect(call("instantiate", { body: { kind: "recipe", name: "feature-to-pr", project: "demo" } })).rejects.toThrow(refusal);
     expect(existsSync(join(engine.projectDir("demo"), "recipes", "feature.json"))).toBe(false);
-    expect(existsSync(join(engine.projectDir("demo"), "nodes", "git-push.json"))).toBe(false);
+    expect(existsSync(join(engine.projectDir("demo"), "nodes", "delivery.json"))).toBe(false);
     const result = await definitionOperations(engine).instantiate({ kind: "recipe", name: "feature-to-pr", project: "demo" });
     expect(result.errors.map(({ message }) => message)).toContain(refusal);
     expect(await call("listQueue", { query: { state: "open" } })).toEqual([]);
@@ -283,7 +283,8 @@ describe("definition routes", () => {
         { from: "push", on: "failure", result: "failed" },
       ] });
     await call("saveDefinition", { params: { path: "templates/recipes/push.json" }, body: { content, baseSha256: null } });
-    await expect(call("instantiate", { body: { kind: "recipe", name: "push", project: "demo" } })).rejects.toThrow(refusal);
+    const pushRefusal = "Git Push needs a remote repository. Add one in Project Settings or remove this step.";
+    await expect(call("instantiate", { body: { kind: "recipe", name: "push", project: "demo" } })).rejects.toThrow(pushRefusal);
     expect(existsSync(join(engine.projectDir("demo"), "recipes", "push.json"))).toBe(false);
     expect((await call("instantiate", { body: { kind: "recipe", name: "feature-to-local-commit", project: "demo" } })).created).toContain("templates/recipes/feature-to-local-commit.json");
     await close();
@@ -297,7 +298,8 @@ describe("global configuration routes", () => {
       expect(await engine.reloadGlobal()).toEqual([]);
       const settings = await call("getSettings");
       expect(settings.value.limits).toEqual({ jobs: 4, agents: 4 });
-      expect(settings.value.mergeCheckSec).toBe(300);
+      expect(settings.value.pullRequestCheckSec).toBe(3600);
+      expect(settings.value.jobsWaitingForMerge).toBe(10);
       expect(engine.projectDir("demo")).toBe(join(home, "projects", "demo"));
       await expect(call("listDefinitions", { query: { dir: "connectors" } })).rejects.toMatchObject({ status: 400 });
     } finally {
@@ -308,15 +310,15 @@ describe("global configuration routes", () => {
   it("saves settings with the hash and rolls back a profile that names a missing account", async () => {
     const { home, engine, call, close } = await apiProject();
     const s = await call("getSettings");
-    await call("putSettings", { body: { value: { ...s.value, mergeCheckSec: 60 }, baseSha256: s.sha256 } });
-    expect(engine.global().settings.mergeCheckSec).toBe(60);
-    await expect(call("putSettings", { body: { value: { ...s.value, mergeCheckSec: 90 }, baseSha256: s.sha256 } })).rejects.toMatchObject({ status: 409 });
+    await call("putSettings", { body: { value: { ...s.value, pullRequestCheckSec: 60 }, baseSha256: s.sha256 } });
+    expect(engine.global().settings.pullRequestCheckSec).toBe(60);
+    await expect(call("putSettings", { body: { value: { ...s.value, pullRequestCheckSec: 90 }, baseSha256: s.sha256 } })).rejects.toMatchObject({ status: 409 });
     const p = await call("getProfiles");
     const bad = { profiles: [{ id: "p1", account: "ghost", model: "m", effort: null }] };
     await expect(call("putProfiles", { body: { value: bad, baseSha256: p.sha256 } })).rejects.toMatchObject({ status: 400 });
     expect(engine.global().profiles.profiles).toEqual([]);
     expect((await call("getProfiles")).sha256).toBe(p.sha256);
-    expect(await testConfiguration(home, (config) => config.settings())).toMatchObject({ mergeCheckSec: 60 });
+    expect(await testConfiguration(home, (config) => config.settings())).toMatchObject({ pullRequestCheckSec: 60 });
     await close();
   });
 

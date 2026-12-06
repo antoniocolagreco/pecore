@@ -4,7 +4,6 @@ import type { Artifact, JobDefinitions, JobRequest, Node, Recipe } from "@pecore
 import { checkRecipe, hasCommitNode, recipeParameterIssues } from "../definitions/recipe-check";
 import { definitionHash, jobDefinitions, jobNodes, snapshotNode } from "../definitions/snapshot";
 import type { JobRow, ProjectContext } from "../graph/executor";
-import { recipeForBranchDelivery } from "../projects/defaults";
 import { ProjectLocationConflict, withProjectLocation } from "../projects/location";
 import { repositoryAccount, repositoryDefinition } from "../runners/repository";
 import { jobBranch } from "../workdir/repo";
@@ -78,18 +77,23 @@ export async function prepareJob(ctx: ProjectContext, name: string): Promise<{ r
   if (!template) throw new JobCreateError(`recipe ${name} not found in project ${ctx.id}`);
   const { nodeDir, sidecars } = ctx.defs;
   const recipeHash: string = definitionHash(template);
-  let recipe: Recipe = recipeForJob(ctx, template);
+  const recipe: Recipe = recipeForJob(ctx, template);
   const nodes: Map<string, Node> = new Map(ctx.defs.nodes);
   const entries: JobDefinitions["nodes"] = {};
   const uses: Set<string> = new Set(Object.values(recipe.nodes).map(({ use }) => use));
   for (const use of uses) {
     const node: Node | undefined = nodes.get(use);
+    if (node?.name === "delivery") {
+      if (ctx.project.repo === null || !ctx.forgeAccount(ctx.project.repo.account)) {
+        fail(new JobCreateError("Delivery needs a remote repository and its Git hosting account."));
+      }
+      continue;
+    }
     if (!hasCommandAccount(node) || node.script || !isForgeOperation(use)) continue;
     try {
       const entry = await repositoryDefinition(ctx, node, repositoryAccount(ctx, node));
       entries[use] = entry;
       nodes.set(use, entry.definition);
-      if (use === "open-pr" && entry.definition.outputs.success === undefined) recipe = recipeForBranchDelivery(recipe);
     } catch (error) {
       fail(error);
     }

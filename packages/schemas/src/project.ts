@@ -43,6 +43,7 @@ const ProjectDefinition = z
       .nullable(),
     folder: z.string().min(1).nullable().default(null),
     baseBranch: z.string().min(1).default("main"),
+    updateBranches: z.enum(["rebase", "merge"]).default("rebase"),
     createRepo: Name.nullable().default(null),
     recipes: z.array(Name).optional(),
     recipeKnowledge: z.record(Name, z.record(Name, z.array(KnowledgeFileName))).optional(),
