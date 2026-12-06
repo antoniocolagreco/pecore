@@ -66,7 +66,7 @@ function completedJobWithDiff(): { detail: JobDetail; workflow: ReturnType<typeo
   });
   const detail: JobDetail = {
     job: {
-      id: "job-1", projectId: "demo", title: "Deliver the branch", workflow: "branch", state: "succeeded",
+      id: "job-1", projectId: "demo", repositoryId: "repository", title: "Deliver the branch", workflow: "branch", state: "succeeded",
       waitingReason: null, failureReason: null, parentJobId: null, baseBranch: "main", base: "0".repeat(40),
       target: "main", branch: "factory/job-1", archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
     },

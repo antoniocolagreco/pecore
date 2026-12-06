@@ -206,10 +206,11 @@ function ProjectSettings({ id, repositoriesInUse, onSaved, headerActions, delete
   const pickCompose = async (): Promise<void> => {
     setPickError(null);
     setSubmitted(false);
-    const picked: string | null = await window.pecore.pickFile(folder);
+    const root: string | null = value.folder.trim().replace(/\/+$/, "") || null;
+    const picked: string | null = await window.pecore.pickFile(root);
     if (!picked) return;
-    if (folder === null || !picked.startsWith(`${folder}/`)) setPickError(folder === null ? "This project has no folder: type the path in the repository." : `Choose a file inside ${folder}.`);
-    else set({ services: picked.slice(folder.length + 1) });
+    if (root === null || !picked.startsWith(`${root}/`)) setPickError(root === null ? "This repository has no folder: enter the folder first." : `Choose a file inside ${root}.`);
+    else set({ services: picked.slice(root.length + 1) });
   };
   return (
     <form id="project-settings" onSubmit={(e) => { e.preventDefault(); if (dirty && valid && !disabled) void save.run(); }}>
@@ -267,7 +268,7 @@ function ProjectSettings({ id, repositoriesInUse, onSaved, headerActions, delete
             placeholder="Automatic" error={submitted ? pickError ?? undefined : undefined} description="Empty: a compose file at the repository root, if there is one."
             action={<Button disabled={disabled} onClick={() => void pickCompose()}>Choose…</Button>} />
       </Section>
-      <Section title="Danger Zone" tone="danger" description={`Delete ${current.name || id} and its folder on this computer. The remote repository stays.`}
+      <Section title="Danger Zone" tone="danger" description={`Delete ${current.name || id} and its repository folders on this computer. The remote repositories stay.`}
         actions={<Button variant="danger" icon={<TrashIcon />} disabled={deleteDisabled} onClick={onDelete}>Delete project</Button>}>
         {deleteNotice}
       </Section>

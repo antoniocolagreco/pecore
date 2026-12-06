@@ -45,6 +45,12 @@ describe("Project Manager names and colours", () => {
     }
   });
 
+  it("limits a repository ID to 24 characters", () => {
+    const project = (id: string): unknown => ({ id: "shop", name: "Shop", repositories: [{ id, remote: null }] });
+    expect(Project.safeParse(project("a".repeat(24))).success).toBe(true);
+    expect(Project.safeParse(project("a".repeat(25))).success).toBe(false);
+  });
+
   it("accepts local and remote repositories with separate Git settings", () => {
     const project: Project = Project.parse({
       id: "shop", name: "Shop", repositories: [

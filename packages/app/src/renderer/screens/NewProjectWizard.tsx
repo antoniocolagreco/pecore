@@ -209,11 +209,6 @@ export function NewProjectWizard() {
             {creation.data?.error && <Button variant="primary" disabled={!connected || busy || !creationId} onClick={() => creationId && void retry.run(creationId)}>Retry</Button>}
             {creation.error && <Button disabled={!connected || busy} onClick={() => void navigate("/projects")}>Back to projects</Button>}
           </Inline>
-          <TextField label="Repository name" required mono disabled={!connected} value={inputs.id} onValueChange={(id) => {
-            if (inputs.repositories.some((repository) => repository.id === id && repository !== selected)) return;
-            update({ id });
-            setSelectedId(id);
-          }} />
         </Section>
       </Page>
     );

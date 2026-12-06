@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { DefinitionName } from "@pecore/schemas";
 import { gitWork, gitWorkResult } from "./git-as";
 import { jobBranch } from "./repo";
 
@@ -7,6 +8,7 @@ export function workdirOf(projectDir: string, jobId: string): string {
 }
 
 export function repositoryDir(projectDir: string, repositoryId: string): string {
+  if (!DefinitionName.safeParse(repositoryId).success) throw new Error(`Invalid repository ID ${repositoryId}`);
   return join(projectDir, "repositories", repositoryId, "repo.git");
 }
 

@@ -104,7 +104,7 @@ Keep friction low: defaults everywhere, and only what the user needs to understa
 *   There is no Models section: provider, model and effort are chosen on the Agents page. Model lists are read at startup and cached, with a refresh button.
 *   Appearance offers a mode (System, Light, Dark) and a bundled theme, each with light and dark versions. Text has at least 4.5:1 contrast and is never below 14 px.
 *   A side panel keeps its layout while content loads: sections that are missing or belong to another selection show skeletons, never the previous selection's content, and the current content stays visible during a background refresh of the same selection. A skeleton appears after a short delay, so a fast or cached response shows no flash.
-*   Projects open on their Jobs tab. Project settings edit name, base branch, repository, forge account, folder and Compose file, with no raw editor, default workflow, project limits or budgets. Job usage stays on the job; the Usage page shows only provider-reported quota for installed harnesses and connected accounts, read by the engine in the background every 5 minutes.
+*   Projects open on their Jobs tab. Project settings edit the name and tracker, and for each repository its base branch, remote, forge account, folder and Compose file; repositories can be added and removed. There is no raw editor, default workflow, project limits or budgets. Job usage stays on the job; the Usage page shows only provider-reported quota for installed harnesses and connected accounts, read by the engine in the background every 5 minutes.
 
 ## Critical user journeys
 
@@ -261,7 +261,7 @@ A workflow is a graph of steps that use node templates. It has the same `name` a
 *   The user never types or sees an identifier. `name` is derived from the typed name: lowercase, dashes, starting with a letter, at most 24 characters, with `-2`, `-3` when taken (`Jack !!! (v2)` becomes `jack-v2`). The only name error is an empty name. Renaming changes only `title`, so references keep working.
 *   A project stores the ordered list of selected workflows. A step sets parameters directly or from project variables (`"{project.vars.rust-path}"`). Job creation checks the resolved parameters and which inputs reach each step.
 *   Data passes through `reads`: a step gets the latest artifact of each type from each selected step. Each Command input type comes from exactly one source, and required inputs must reach the step on every route.
-*   Every job is created from one `JobRequest` (`key`, `title`, `request`, `dependsOn`, optional `workflow`, `ticketId`, `baseBranch`, `attachmentIds`), stored with its SHA-256. Start runs nothing; every node receives the title and request, and agents also get attachment paths and the current diff.
+*   Every job is created from one `JobRequest` (`key`, `title`, `request`, `dependsOn`, optional `workflow`, `repositoryId`, `ticketId`, `baseBranch`, `attachmentIds`; `repositoryId` may be omitted only when the project has one repository, and a stacked job uses its parent's repository), stored with its SHA-256. Start runs nothing; every node receives the title and request, and agents also get attachment paths and the current diff.
 *   A review approval applies only to the content shown. If the files change before the person approves, the approval is refused and the job fails with `STALE_REVIEW`. Human nodes wait without a timeout.
 *   Delivery reads CI itself. Check CI stays for workflows that wait for CI without Delivery; it checks that GitHub still targets the delivered commit before and after reading its checks, uses only the GitLab pipeline bound to `{job.commit}`, waits while checks are missing or pending, and writes failures to its `log` for a correction step.
 *   Export serializes the project definition, templates, scripts and prompts. Import reuses matching local templates, adds missing ones, reports conflicts keeping the local versions, and refuses kinds other than Agent, Command and Human.
@@ -368,7 +368,7 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 *   Every account has `enabled`, true for new accounts. Disabled accounts are skipped by checks, discovery and pickers and never used.
 *   A service is reached only through a tool that keeps its own login (Jira through `acli` or the Atlassian MCP server); a service without one is not supported.
 *   Tracker discovery reuses Git hosting discovery for GitHub and GitLab, reads the active Jira CLI login, and probes saved MCP sessions without a browser. Automatic Jira calls prefer verified MCP access and use the CLI only when it reaches the same site and supports the operation.
-*   A project's forge account is the account on its remote host. Private Git uses the user's Git credentials; CodeCommit uses the stored AWS profile and its region. Both need an existing repository and deliver by pushing a branch.
+*   A repository's forge account is the account on its remote host; each repository of a project has its own. Private Git uses the user's Git credentials; CodeCommit uses the stored AWS profile and its region. Both need an existing repository and deliver by pushing a branch.
 *   **Harness logins.** A harness keeps its login in a config directory chosen by the variable its connector names (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`).
     *   The first account of each harness uses the harness's default directory, so the user's existing login works with no login in PE/CORE. A second account of the same harness gets `PECORE_HOME/harness/<app user>/<account-id>/` and one login there.
     *   A connector with no such variable supports one account per OS user.
@@ -388,7 +388,7 @@ The project definition lives in the project's `pecore.db` (`project_definition` 
 
 The Project Manager, tracker, workflows, variables and knowledge belong to the project. Each repository has its own checkout settings and Git hosting account. A job records one repository at creation, checks out only that repository and opens at most one pull request there. The Project Manager rejects a ticket that needs changes in several repositories and asks for one ticket per repository. If an agent discovers this during a job, it calls `fail_job` with that reason.
 
-A repository can be removed from a project once all its jobs are archived. The project still needs at least one repository. Export format 2 records all configured repositories and, when history is included, the repository ID of every job.
+A repository can be removed from a project once all its jobs are archived. The project still needs at least one repository. A repository added later never reuses the ID of a removed one: if its ID has job history or files left, the engine gives it the next free ID. Export format 2 records all configured repositories and, when history is included, the repository ID of every job.
 
 A repository can work entirely locally. If a configured remote is unreachable, workflows that need no remote can use the checkout already on disk. A workflow with remote operations still needs access to its repository's remote.
 
@@ -400,10 +400,10 @@ A repository can work entirely locally. If a configured remote is unreachable, w
 | `variables` | values steps can reference |
 | `credentials` | account ids bound to credential names used by templates |
 | `pm` | the Project Manager's `agentId`, `name` and `color`. New projects take the first free of the 18 hues (`agentColors` in `schemas/src/colors.ts`) and Default Agent |
-| `tracker` | tracker account for the PM and agent nodes using Project account; else the repository's account if it has ticket tools |
+| `tracker` | tracker account for the PM and agent nodes using Project account; else the account of the job's repository if it has ticket tools |
 
 *   Settings can connect, replace or disconnect a remote. The engine validates the base branch with the account before changing `origin`; a new URL clears `createRepo`. Workflows and history stay; custom Commands tied to the old provider should be reviewed.
-*   Moving the checkout keeps files and history and needs an empty destination. Changing repository or folder needs the project's jobs finished or stopped.
+*   Moving the checkout keeps files and history and needs an empty destination. Changing a repository's remote, base branch or folder needs that repository's jobs finished or stopped.
 *   The supported harnesses are listed in `harnesses` (`schemas/src/harnesses.ts`) with whether they work yet.
 
 ### 4. Engine
@@ -471,7 +471,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 *   Node-run ids: `<job-id>/<node>#<round>`.
 *   A `succeeded` or `not_delivered` job's worktree is removed, and recreated from its branch if the job re-enters `running`. A failed or stopped job keeps it until archived or deleted. Branches stay until the job is deleted.
 *   An agent node whose agent is unavailable stops the job with `AGENT_UNAVAILABLE` and the cause; Resume retries after it is fixed.
-*   **Project folder:** when a job ends `succeeded` or `not_delivered`, the engine force-pushes `factory/<job-id>` into the project folder as the app user. A failure leaves the job as it is and sends a `folder` notification. Deleting a job never removes the branch from the folder.
+*   **Repository folder:** when a job ends `succeeded` or `not_delivered`, the engine force-pushes `factory/<job-id>` into the folder of the job's repository as the app user. A failure leaves the job as it is and sends a `folder` notification. Deleting a job never removes the branch from the folder.
 *   With no remote and a folder, the folder is `origin` of `repo.git`, fetched at job creation and start, so jobs start from the user's latest commits.
 
 #### 4.6 Stacked jobs
@@ -498,7 +498,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 *   Shipped delivery nodes run their repeat check first: done means use its output and end; needed means run; unknown means wait and retry with the 4.7 backoff. This covers crashes and restarts. When Delivery times out, the engine discovers the pull request from the forge and records only a branch head confirmed on the remote.
 *   Create Repo checks the remote base branch before skipping the initial push, which expects an absent branch.
 *   Job delete removes its local branch, worktree, logs, services and rows, artifacts included; the forge is untouched.
-*   **Project delete** stops unfinished jobs, shuts down services, removes workdirs and the project folder (as the app user, which owns them) and the project directory with its database. The engine resolves the folder's canonical path and refuses a symbolic link, a filesystem root, the home folder or one containing it, any overlap with `PECORE_HOME`, and a folder nested with another project's; creation and Settings refuse those too. The folder is moved aside first and a failed step restores it. The remote is never touched. A project with no remote needs its name typed, checked by the API too.
+*   **Project delete** stops unfinished jobs, shuts down services, removes workdirs and every repository folder (as the app user, which owns them) and the project directory with its database. The engine resolves each folder's canonical path and refuses a symbolic link, a filesystem root, the home folder or one containing it, any overlap with `PECORE_HOME`, and a folder nested with another project's or another repository's; creation and Settings refuse those too. Each folder is moved aside first and a failed step restores it. The remote is never touched. A project with no remote needs its name typed, checked by the API too.
 
 #### 4.9 Job services
 
@@ -851,7 +851,7 @@ Each row of `events` has `id` (ULID), `job_id`, `type`, `payload` (JSON) and `at
 
 | Table | Columns |
 |---|---|
-| `jobs` | `id`, `title`, `workflow`, `state`, `waiting_reason`, `failure_reason`, `parent_job_id`, `base_branch`, `base`, `old_base`, `target`, `branch`, `archived`, `merged_at`, `created_at`, `updated_at` |
+| `jobs` | `id`, `repository_id`, `title`, `workflow`, `state`, `waiting_reason`, `failure_reason`, `parent_job_id`, `base_branch`, `base`, `old_base`, `target`, `branch`, `archived`, `merged_at`, `created_at`, `updated_at` |
 | `node_runs` | `id` (`<job>/<node>#<round>`), `job_id`, `node`, `round`, `via_edge`, `state`, `outcome`, `waiting_reason`, `reset_at`, `wait_deadline_at`, `queue_item_id`, `auth_account`, `auth_kind`, `failure_reason`, `files_hash_before`, `files_hash_after`, `git_before`, `pgid`, `started_at`, `ended_at` |
 | `catalog_node_waits` | `node`, `interval_sec`, `timeout_sec` |
 | `attempts` | `id`, `node_run_id`, `profile`, `connector`, `harness_version`, `connector_version`, `model`, `account`, `agent_id`, `agent_session`, `session_id`, `resumed`, `tokens_in`, `tokens_out`, `cache_read`, `cache_write`, `cost`, `end_reason`, `log_omitted`, `started_at`, `ended_at` |
@@ -931,14 +931,16 @@ Recorded ACP traffic for tests lives in `packages/agents/fixtures/<connector>/<c
 
 ### Project creation
 
-The wizard and the Assistant collect name, repository (local, existing remote or new remote), the account of its host, folder and base branch. A host without a login offers its login first. The id is derived from the name (lowercase, dashes, at most 24 characters, `-2` when taken). A new project has no workflows; validation refuses a workflow with remote operations on a project without a remote.
+The wizard and the Assistant collect the name and one or more repositories. Each repository is local, an existing remote or a new remote, with the account of its host, folder and base branch. A host without a login offers its login first. The id is derived from the name (lowercase, dashes, at most 24 characters, `-2` when taken). A new project has no workflows; validation refuses a workflow with remote operations on a project without a remote.
 
 `src/projects/create.ts` runs these steps; a failure reports the error and rolls back the local steps:
 
-1.  Validate the id, the repository URL and that the account belongs to its host (a private host first gets its Git account). A folder must be absolute and missing, empty, or a Git repository root; with no remote or with `createRepo` it must have `baseBranch`.
+For each repository:
+
+1.  Validate the project id, each repository ID (at most 24 characters, unique in the project), URL and that the account belongs to its host (a private host first gets its Git account). A folder must be absolute and missing, empty, or a Git repository root; with no remote or with `createRepo` it must have `baseBranch`.
 2.  Create the project directory and `pecore.db` with the definition, with private permissions.
-3.  Set up `repo.git`: an existing remote is cloned; a new remote starts empty and runs `createRepo` once; no remote starts with an empty commit. A folder that is a repository becomes the project's starting code instead. A missing or empty folder gets a clone on `baseBranch`; an existing repository without `origin` gets one. Creation never deletes the folder.
-4.  Configure `repo.git` and run the home check.
+3.  Set up the repository's `repo.git` under `repositories/<repository-id>/`: an existing remote is cloned; a new remote starts empty and runs `createRepo` once; no remote starts with an empty commit. A folder that is a repository becomes the project's starting code instead. A missing or empty folder gets a clone on `baseBranch`; an existing repository without `origin` gets one. Creation never deletes the folder.
+4.  Configure each `repo.git` and run the home check.
 5.  Creation starts no harness. The first agent job or chat starts the connector with the configured harness login.
 
 ### Auto-setup

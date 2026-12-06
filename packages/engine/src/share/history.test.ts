@@ -60,4 +60,23 @@ describe("imported history", () => {
       }
     }
   });
+
+  it("rejects a job whose repository ID is not a valid name or differs from its creation event", async () => {
+    const request = jobRequest({ key: jobId, title: "Legacy work", request: "Old request", workflow: workflow.name });
+    const cases: [string, string][] = [
+      ["path", "../other"],
+      ["too long", "a".repeat(25)],
+      ["different repository", "other"],
+    ];
+    for (const [name, repositoryId] of cases) {
+      const db: ProjectDb = new ProjectDb(join(await tempDir(), `${name}.db`));
+      try {
+        succeeded(db, jobId, request);
+        db.db.prepare("UPDATE jobs SET repository_id = ? WHERE id = ?").run(repositoryId, jobId);
+        expect(() => resetHistory(db), name).toThrow(InvalidArchive);
+      } finally {
+        db.close();
+      }
+    }
+  });
 });

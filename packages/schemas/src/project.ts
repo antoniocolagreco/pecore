@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { agentColors, Hue } from "./colors";
-import { JsonSchemaObject, KnowledgeFileName, Name, nameCandidate } from "./common";
+import { DefinitionName, JsonSchemaObject, KnowledgeFileName, Name, nameCandidate } from "./common";
 import { TrackerProvider } from "./node";
 
 export const ProjectId = z.string().regex(/^[a-z][a-z0-9-]{0,23}$/, "lower case letters, digits and dashes, starting with a letter, at most 24");
@@ -32,7 +32,7 @@ export function freeProjectManager(used: ProjectManagerIdentity[]): ProjectManag
 
 export const ProjectRepository = z
   .object({
-    id: Name,
+    id: DefinitionName,
     remote: z
       .object({
         url: z.string().min(1),

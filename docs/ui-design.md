@@ -87,7 +87,8 @@ PE/CORE runs many jobs at once, each through a workflow graph of agents, checks,
 ## Job view
 
 *   Header: title, project, branch, state and controls. Waiting reasons are persistent toasts with an Open action when they lead somewhere; a restart from Start is a persistent toast too, with its reason.
-*   An agent calls `fail_job` when the work cannot continue within the job. The job shows Failed and a persistent toast with the agent's reason. The job notification shows the same reason.
+*   A job works in one repository and opens at most one pull request there. The New job form asks for the repository when the project has several. The Project Manager declines a ticket that needs changes in several repositories and asks the user to split it into one ticket per repository.
+*   An agent calls `fail_job` when the work cannot continue within the job, for example when it finds it needs a second repository. The job shows Failed and a persistent toast with the agent's reason. The job notification shows the same reason.
 *   **Graph** tab: the workflow graph at its saved `layout`, each node as the node card used in Nodes with its state, step name and round under it. Back edges are curved arrows with the round count. The running node pulses. Nodes with no run are Pending. A node between periodic checks shows "Waiting · next check 14:32", and the job lists show the same time.
 *   **History** tab: node runs in order, for example "test · round 1 · failure · 0m 42s".
 *   **Request** tab: the full request and its attachments. Every node receives the request.
@@ -149,7 +150,7 @@ Each control has a tooltip saying what it does.
 
 *   What the agent did appears under its reply. A change (create a job, answer a question, add a node or workflow, comment on a ticket, pass an order) gets a card linking to its result. Reads become one grey line: "Read: projects, job status". A refused tool call shows no card; the agent retries or explains.
 *   An action that changes a remote shows a card with its inputs, account and target; Approve runs it once, Reject dismisses it. Reads run directly.
-*   "Change project" lists each change as "old → new" with Confirm and Reject. A deletion card shows the project, folder and what is removed; a project with no remote also asks for its name to be typed.
+*   "Change project" lists each change as "old → new" with Confirm and Reject. A deletion card shows the project, each repository folder and what is removed; a project with no remote also asks for its name to be typed.
 *   Choices from an agent are a form card: radio buttons, checkboxes, short text, "Other" on every choice question, and a "Recommended" badge. Send posts the answers as the user's message. A skipped form shows "Not answered".
 *   A job agent's question appears in the Project Manager's chat as "Agent question" with a link to the job. The card shows the question and an answer field; answering resumes the job. The Project Manager answers when the project's knowledge, workflows or ticket decide it; otherwise the question becomes one item in Notifications and waits for the user.
 *   The Assistant and the Project Manager read tickets, Confluence, Jira, Linear, GitHub and GitLab links on the connected accounts without a card, choosing the account the link names, else the project's tracker account, else the only one that fits. A ticket link, web pages and files sent together become one job request.
@@ -190,7 +191,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 
 *   **Import:** choose a PE/CORE export archive or folder. The dialog warns to review every script and prompt, shows the findings and what the checks covered, maps each forge account to a local one (preselected when only one fits) and asks a new id only when the original is taken. The Assistant offers the same in chat with Confirm and Reject.
 *   **Export:** "Include job history", then a save dialog defaulting to `<project id>.tar.zst` in Downloads. History omits attempt logs. Possible secrets are listed with "Export anyway". The Assistant does the same and reports the path.
-*   **Delete:** names the folder and lists what is removed: folder, project directory, workdirs, project database with artifacts and logs, definitions, service containers. Remote branches and PRs stay. A project with no remote warns that its code exists only there and asks for the name to be typed. Disabled while a job runs.
+*   **Delete:** names each repository folder and lists what is removed: the folders, project directory, workdirs, project database with artifacts and logs, definitions, service containers. Remote branches and PRs stay. A project with no remote warns that its code exists only there and asks for the name to be typed. Disabled while a job runs.
 
 ## Workflow editor
 

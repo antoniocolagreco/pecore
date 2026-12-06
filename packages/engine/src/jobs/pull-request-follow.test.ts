@@ -211,6 +211,37 @@ it("delivers each job to its own repository in one project", async () => {
   }
 }, 60_000);
 
+it("refuses a stacked job in another repository than its parent", async () => {
+  const fixture = await forgeProject({ severalRepositories: true });
+  try {
+    const project = fixture.engine.project("shop");
+    const parent: string = await fixture.engine.createJob("shop", { title: "Update storefront", request: "Add hello", repositoryId: "shop" });
+    await until(() => project.executor.job(parent).state === "succeeded");
+    await expect(fixture.engine.createJob("shop", { title: "Update admin", request: "Add hello", repositoryId: "admin", parentJobId: parent }))
+      .rejects.toThrow("A stacked job must use its parent job’s repository.");
+    const child: string = await fixture.engine.createJob("shop", { title: "More storefront", request: "Add hello", parentJobId: parent });
+    expect(project.executor.job(child).repository_id).toBe("shop");
+  } finally {
+    await fixture.engine.shutdown();
+  }
+}, 60_000);
+
+it("reports no merge for an archived job whose repository was removed", async () => {
+  const fixture = await forgeProject({ severalRepositories: true });
+  try {
+    const project = fixture.engine.project("shop");
+    const admin: string = await fixture.engine.createJob("shop", { title: "Update admin", request: "Add hello", repositoryId: "admin" });
+    await until(() => project.executor.job(admin).state === "succeeded");
+    await project.executor.archive(admin);
+    project.ctx.db.definition.write({ ...project.ctx.project, repositories: project.ctx.project.repositories.filter(({ id }) => id !== "admin") });
+    expect(await fixture.engine.reloadProject("shop")).toEqual([]);
+    expect(await project.executor.checkMerge(admin)).toBe(false);
+    await project.executor.checkPullRequests();
+  } finally {
+    await fixture.engine.shutdown();
+  }
+}, 60_000);
+
 it("moves a child's pull request to the parent's target after the parent merges, and a conflict restarts it", async () => {
   const f = await forgeProject();
   try {

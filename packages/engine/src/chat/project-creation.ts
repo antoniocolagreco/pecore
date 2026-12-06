@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { z } from "zod";
-import { accountEnabled, Name, projectIdCandidate, ProjectManagerIdentity } from "@pecore/schemas";
+import { accountEnabled, DefinitionName, projectIdCandidate, ProjectManagerIdentity } from "@pecore/schemas";
 import type { ProjectRepository } from "@pecore/schemas";
 import type { Engine } from "../main";
 import { ProjectCreateError, repoHost } from "../projects/create";
@@ -14,7 +14,7 @@ const remote = { url: requiredText, account: requiredText };
 export const ProjectCreation = z.strictObject({
   name: requiredText,
   repositories: z.array(z.strictObject({
-    id: Name,
+    id: DefinitionName,
     source: z.discriminatedUnion("mode", [
     z.strictObject({ mode: z.literal("local") }),
     z.strictObject({ mode: z.literal("existing"), ...remote }),

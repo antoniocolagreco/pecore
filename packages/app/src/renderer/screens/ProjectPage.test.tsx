@@ -332,7 +332,7 @@ it("groups project settings and repository settings into separate panels", async
   expect(within(source).getByRole("textbox", { name: "Folder" })).toBeTruthy();
   expect(within(source).getByRole("textbox", { name: "Services compose file" })).toBeTruthy();
   expect(screen.queryByText("ID: garden")).toBeNull();
-  expect(screen.getByText("Delete Garden and its folder on this computer. The remote repository stays.")).toBeTruthy();
+  expect(screen.getByText("Delete Garden and its repository folders on this computer. The remote repositories stay.")).toBeTruthy();
   expect(within(danger).getByRole("button", { name: "Delete project" })).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Delete project" })).toHaveLength(1);
 });
@@ -369,6 +369,76 @@ it("chooses the repository type with a segmented control", async () => {
   expect(remote.getAttribute("aria-pressed")).toBe("true");
   expect(await screen.findByRole("combobox", { name: "Forge account" })).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "Repository URL" })).toBeTruthy();
+});
+
+it("adds a repository, picks its Compose file from the folder typed before saving, and saves both repositories", async () => {
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }] });
+  const view = { id: "garden", project, creating: false, errors: [] };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
+    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
+    if (route === "getActiveJira") return null;
+    if (route === "saveDefinition") return { sha256: "project-saved" };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  window.pecore = { ...window.pecore, pickFile: vi.fn().mockResolvedValue("/home/alice/docs/compose.yml") };
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+  ], { initialEntries: ["/projects/garden"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "Settings" }));
+  await user.click(await screen.findByRole("button", { name: "Add repository" }));
+  await user.type(screen.getByRole("textbox", { name: "Folder" }), "/home/alice/docs");
+  await user.click(screen.getAllByRole("button", { name: "Choose…" })[1]!);
+  await waitFor(() => expect(window.pecore.pickFile).toHaveBeenCalledWith("/home/alice/docs"));
+  await waitFor(() => expect((screen.getByRole("textbox", { name: "Services compose file" }) as HTMLInputElement).value).toBe("compose.yml"));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("saveDefinition", expect.anything()));
+  const body = api.call.mock.calls.find(([route]) => route === "saveDefinition")![1] as { body: { content: string } };
+  expect(Project.parse(JSON.parse(body.body.content)).repositories).toMatchObject([
+    { id: "repository", folder: null, services: null },
+    { id: "repository-2", folder: "/home/alice/docs", services: "compose.yml" },
+  ]);
+});
+
+it("removes a repository only when none of its jobs is active, and always keeps one", async () => {
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }, { id: "docs", remote: null }] });
+  const view = { id: "garden", project, creating: false, errors: [] };
+  const job: JobView = {
+    id: "job-1", title: "Fix docs", projectId: "garden", repositoryId: "docs", workflow: "feature", state: "failed", waitingReason: null,
+    failureReason: null, parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/job-1",
+    archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
+  };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [job];
+    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
+    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
+    if (route === "getActiveJira") return null;
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+  ], { initialEntries: ["/projects/garden"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "Settings" }));
+  const remove = await screen.findByRole<HTMLButtonElement>("button", { name: "Remove repository" });
+  expect(remove.disabled).toBe(false);
+  expect(screen.queryByText("Archive this repository's jobs before removing it.")).toBeNull();
+  await user.click(screen.getByRole("combobox", { name: "Repository to edit" }));
+  await user.click(await screen.findByRole("option", { name: "docs" }));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Remove repository" }).disabled).toBe(true);
+  expect(screen.getByText("Archive this repository's jobs before removing it.")).toBeTruthy();
+  await user.click(screen.getByRole("combobox", { name: "Repository to edit" }));
+  await user.click(await screen.findByRole("option", { name: "repository" }));
+  await user.click(screen.getByRole("button", { name: "Remove repository" }));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Remove repository" }).disabled).toBe(true);
 });
 
 it("reverts project Settings changes when Discard is chosen", async () => {

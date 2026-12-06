@@ -290,6 +290,28 @@ describe("definition routes", () => {
     await close();
   });
 
+  it("gives a re-added repository a new ID when the old one has history or files left", async () => {
+    const { call, close } = await apiProject();
+    try {
+      const path = "projects/demo/project.json";
+      const read = async (): Promise<{ repositories: { id: string }[]; sha256: string; content: string }> => {
+        const file = await call("getDefinition", { params: { path } });
+        return { ...(JSON.parse(file.content) as { repositories: { id: string }[] }), sha256: file.sha256, content: file.content };
+      };
+      const save = async (repositories: object[]): Promise<unknown> => {
+        const { content, sha256 } = await read();
+        return call("saveDefinition", { params: { path }, body: { content: JSON.stringify({ ...(JSON.parse(content) as object), repositories }), baseSha256: sha256 } });
+      };
+      const [demo] = (await read()).repositories;
+      await save([demo!, { ...demo!, id: "docs" }]);
+      await save([demo!]);
+      await save([demo!, { ...demo!, id: "docs" }]);
+      expect((await read()).repositories.map(({ id }) => id)).toEqual(["demo", "docs-2"]);
+    } finally {
+      await close();
+    }
+  });
+
   it("removes a repository only when all its jobs are archived and keeps their history", async () => {
     const { call, close } = await apiProject();
     try {
@@ -318,8 +340,11 @@ describe("definition routes", () => {
       expect((await read()).repositories.map(({ id: repositoryId }) => repositoryId)).toEqual(["demo"]);
       expect((await call("getJob", { params: { id } })).job).toMatchObject({ id, repositoryId: "docs", archived: true });
       expect((await call("listJobs", { query: { project: "demo", archived: "true" } })).map((job) => job.id)).toEqual([id]);
-      await expect(save([demo!, docs])).rejects.toMatchObject({ status: 409, message: "Repository ID docs belongs to an archived repository. Choose another ID." });
-      await save([demo!, { ...demo!, id: "docs-2" }]);
+      await save([demo!, docs]);
+      expect((await read()).repositories.map(({ id: repositoryId }) => repositoryId)).toEqual(["demo", "docs-2"]);
+      await save([demo!]);
+      await save([demo!, docs]);
+      expect((await read()).repositories.map(({ id: repositoryId }) => repositoryId)).toEqual(["demo", "docs-3"]);
     } finally {
       await close();
     }

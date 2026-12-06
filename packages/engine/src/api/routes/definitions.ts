@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
-import { isForgeOperation, KnowledgeFileName, Name, Node, Project, projectManagerClash, Workflow } from "@pecore/schemas";
+import { isForgeOperation, KnowledgeFileName, Name, Node, Project, projectManagerClash, uniqueName, Workflow } from "@pecore/schemas";
 import type { DefinitionEntry, InstantiateBody, RouteOutput } from "@pecore/schemas";
 import { validIcon } from "../../definitions/icon";
 import { checkKnowledge, knowledgeLinks, knowledgeNames, removeBrokenKnowledgeLinks, renameKnowledgeLinks } from "../../definitions/knowledge";
@@ -412,9 +412,13 @@ export function definitionOperations(engine: Engine) {
         if (currentRepositoryIds.has(job.repository_id) && !nextRepositoryIds.has(job.repository_id) && !job.archived) {
           throw new HttpError("conflict", `Archive the jobs for repository ${job.repository_id} before removing it.`);
         }
-        if (!currentRepositoryIds.has(job.repository_id) && nextRepositoryIds.has(job.repository_id)) {
-          throw new HttpError("conflict", `Repository ID ${job.repository_id} belongs to an archived repository. Choose another ID.`);
-        }
+      }
+      const leftovers: string[] = await readdir(join(loaded.ctx.dir, "repositories")).catch(() => []);
+      const usedRepositoryIds: string[] = [...currentRepositoryIds, ...leftovers, ...loaded.executor.jobs().map(({ repository_id: repositoryId }) => repositoryId)];
+      for (const repository of next.repositories) {
+        if (currentRepositoryIds.has(repository.id)) continue;
+        const others: string[] = next.repositories.filter((item) => item !== repository).map(({ id: repositoryId }) => repositoryId);
+        repository.id = uniqueName(repository.id, [...usedRepositoryIds, ...others], "repository");
       }
       if (current.workflows !== undefined && next.workflows === undefined) throw new HttpError("bad_request", "Keep the list of selected workflow templates.");
       const missing: string[] = (next.workflows ?? []).filter((name) => !loaded.ctx.defs.workflows.has(name));

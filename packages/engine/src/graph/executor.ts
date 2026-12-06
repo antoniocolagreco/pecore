@@ -889,6 +889,7 @@ export class JobExecutor {
     return withProjectLocation(this.ctx, async () => {
       const job: JobRow = this.job(jobId);
       if (job.merged_at !== null) return true;
+      if (!this.ctx.project.repositories.some(({ id }) => id === job.repository_id)) return false;
       if (!this.hasDelivery(job)) return false;
       const state: PullRequestState | null = await this.readPullRequestState(job);
       if (state !== null) return state.state === "merged";

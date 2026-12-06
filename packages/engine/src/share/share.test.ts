@@ -127,8 +127,8 @@ function items(engine: Engine, id: string, kind = "import"): Item[] {
   return engine.project(id).ctx.db.db.prepare("SELECT id, kind, subject, subject_hash, state, choice FROM human_queue WHERE kind = ? ORDER BY id").all(kind) as Item[];
 }
 
-async function finishedJob(p: Awaited<ReturnType<typeof apiProject>>): Promise<string> {
-  const { id } = await p.call("createJob", { body: { project: "demo", title: "Add hello", request: "x" } });
+async function finishedJob(p: Awaited<ReturnType<typeof apiProject>>, repositoryId?: string): Promise<string> {
+  const { id } = await p.call("createJob", { body: { project: "demo", title: "Add hello", request: "x", ...(repositoryId ? { repositoryId } : {}) } });
   await until(async () => (await p.call("getJob", { params: { id } })).job.state === "waiting");
   const human = items(p.engine, "demo", "human-node").find((i) => i.state === "open")!;
   await p.engine.project("demo").executor.answer(human.id, "approved", null, human.subject_hash);
@@ -415,6 +415,29 @@ describe("project import (share/, CUJ 7)", () => {
     expect(execFileSync("git", ["--git-dir", join(nd, "repositories", "shop", "repo.git"), "rev-parse", "--verify", "main"], { encoding: "utf8" }).trim()).toMatch(/^[a-f\d]{40}$/);
     await b.close();
   }, 90000);
+
+  it("exports and imports a project with two repositories and the repository of each job", async () => {
+    const p = await apiProject();
+    const path = "projects/demo/project.json";
+    const file = await p.call("getDefinition", { params: { path } });
+    const project = JSON.parse(file.content) as { repositories: { id: string }[] };
+    const repositories = [...project.repositories, { ...project.repositories[0]!, id: "docs" }];
+    await p.call("saveDefinition", { params: { path }, body: { content: JSON.stringify({ ...project, repositories }), baseSha256: file.sha256 } });
+    await finishedJob(p, "demo");
+    await finishedJob(p, "docs");
+    const out = join(await tempDir(), "demo.tar.zst");
+    await p.call("exportProject", { params: { id: "demo" }, body: { path: out, history: true, logs: true } });
+    const templates = join(dirname(p.home), "templates");
+    await p.close();
+
+    const b = await secondHome(templates);
+    expect(await b.call("importProject", { body: { path: out } })).toEqual({ state: "imported", id: "demo" });
+    const imported = b.engine.project("demo");
+    expect(imported.ctx.project.repositories.map(({ id }) => id)).toEqual(["demo", "docs"]);
+    expect(imported.executor.jobs().map(({ repository_id: repositoryId }) => repositoryId).sort()).toEqual(["demo", "docs"]);
+    for (const id of ["demo", "docs"]) expect(lstatSync(join(b.engine.projectDir("demo"), "repositories", id, "repo.git")).isDirectory()).toBe(true);
+    await b.close();
+  }, 120000);
 
   it("untrusted archives are refused before anything is written", async () => {
     const p = await apiProject();
