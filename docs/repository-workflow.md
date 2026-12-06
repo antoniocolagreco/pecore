@@ -23,7 +23,7 @@ Write issues in English, one fact per line, in short common words. Leave out cau
 
 - **Bugs** (`bug`, `flaky`): **Problem** (what the user sees, with an example), **Solution** (numbered expected behaviour, not implementation), **Done when** (checks anyone can verify, tests and docs included).
 - **Features** (`new feature`): **Context** (why, with one concrete user flow), **Goal**, **Scope**, **Out of scope**, **Dependencies** (`Depends on #...` or "None."), **Acceptance criteria**. A multi-step feature gets one issue per shippable step.
-- **Labels:** `bug`, `flaky`, `new feature`, `refactor`, `ui`, `engine`, `harness`, `test`, `documentation`, `high priority`, `low priority`, `blocked`, `planner` and `idea`, as they apply. `idea` marks an issue that needs analysis before work starts. `planner` marks only the issues that build the planner itself.
+- **Labels:** `bug`, `flaky`, `new feature`, `refactor`, `ui`, `engine`, `harness`, `test`, `documentation`, `high priority`, `low priority`, `blocked`, `planner`, `requires analysis`, `agent context`, `easy` and `difficult`, as they apply. `requires analysis` marks an issue that needs analysis before work starts. `easy` or `difficult` is on every issue and picks the model that works it. `planner` marks only the issues that build the planner itself.
 
 ## Commits and pull requests
 

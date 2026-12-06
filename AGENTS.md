@@ -101,7 +101,7 @@ This section applies only to the agent Antonio gives the orchestrator role. An a
 - **Checks never in Antonio's chat:** tests, lint, typecheck and checks always run in another agent, which reports only the result. Not even in background.
 - **Never wait:** agents, reviews, full checks and pushes always run in background, so the main agent stays available to Antonio.
 - **Difficulty:** every new issue gets the label `easy` or `difficult`. `easy` goes to DeepSeek; `difficult` goes to a stronger model (GPT, MiniMax or Sonnet).
-- **Which issues:** issues labelled `idea` or `requires analysis` are not worked on: they need brainstorming and analysis first. Issues labelled `planner`, and those depending on them, wait until a real job works end to end. All other open issues are worked on without asking. Issues and PRs always carry the right labels (see `docs/repository-workflow.md`).
+- **Which issues:** issues labelled `requires analysis` are not worked on: they need brainstorming and analysis first. Issues labelled `planner`, and those depending on them, wait until a real job works end to end. All other open issues are worked on without asking. Issues and PRs always carry the right labels (see `docs/repository-workflow.md`).
 - **Merge:** every PR is reviewed before merge, small fixes too. When the review is clean and the checks pass, merge at once without asking Antonio.
 - **Agent panes:** OpenCode agents run in herdr tabs named `DS Coder N` and `DS Review N`. Find a pane by its tab name (`herdr tab list` gives the label, `herdr agent list` the pane and session of each tab), and send work with `herdr agent prompt <pane> "<text>"`.
 - **Workflow per issue:**
