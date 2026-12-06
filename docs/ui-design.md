@@ -106,6 +106,7 @@ Each control has a tooltip saying what it does.
 | Play | paused | Continues from the next node. |
 | Stop | queued, running, waiting, paused | Kills the running node; the job ends Stopped. No confirmation. |
 | Resume | failed, stopped | Restarts the failed or stopped node in the same workdir; when a pull request change request is pending, restarts from Start. |
+| Restart | final states | Throws away the workdir, commits, artifacts, logs and agent sessions, then runs the job from Start with the current workflow and the same request. Confirms first; an archived job is unarchived. |
 | Realign | queued | Moves the job onto the current head of its target branch, or onto another target branch. A running job keeps its base. |
 | Check merge | a delivery not yet merged | Asks the forge whether the PR is merged; the interval check applies completion and restarts. Opening the job view does it once. |
 | Archive | final states | Hides the job from default lists. |

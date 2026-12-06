@@ -11,6 +11,7 @@ const disabled: Record<JobControlAction, boolean> = {
   playJob: false,
   stopJob: false,
   resumeJob: false,
+  restartJob: false,
   realignJob: false,
   archiveJob: false,
   deleteJob: false,
@@ -36,4 +37,17 @@ it("closes the dialog after the action even when it fails", async () => {
   await user.click(screen.getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete “Fix login”?" })).toBeNull());
   expect(onRun).toHaveBeenCalledWith("deleteJob", undefined);
+});
+
+it("asks before restarting and then runs the restart action", async () => {
+  const user = userEvent.setup();
+  const onRun = vi.fn(async () => true);
+  render(<JobControls job={{ title: "Fix login", target: "main" }} connected busy={false} enabled={{ ...disabled, restartJob: true }}
+    error={null} hasInspectError={false} onRun={onRun} onClear={() => undefined} />);
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Restart" }));
+  expect(await screen.findByRole("dialog", { name: "Restart “Fix login”?" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Restart" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Restart “Fix login”?" })).toBeNull());
+  expect(onRun).toHaveBeenCalledWith("restartJob", undefined);
 });

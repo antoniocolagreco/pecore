@@ -181,6 +181,26 @@ describe("local API (phase 5 decisions 2-5)", () => {
     await close();
   });
 
+  it("restarts a stopped job through the API with the same request and discards its old runs", async () => {
+    const { call, close } = await apiProject();
+    try {
+      const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", request: "x" } });
+      await until(async () => (await call("getJob", { params: { id } })).job.state === "waiting");
+      const before = await call("getJob", { params: { id } });
+      const oldAttempts: string[] = before.attempts.map((attempt) => attempt.id);
+      await call("stopJob", { params: { id } });
+      await call("restartJob", { params: { id } });
+      await until(async () => (await call("getJob", { params: { id } })).job.state === "waiting");
+      const after = await call("getJob", { params: { id } });
+      expect(after.jobRequest).toEqual(before.jobRequest);
+      expect(after.requestHash).toBe(before.requestHash);
+      expect(after.attempts.some((attempt) => oldAttempts.includes(attempt.id))).toBe(false);
+      expect(after.nodeRuns.map((run) => `${run.node}:${run.state}`)).toEqual(["write:completed", "human:waiting"]);
+    } finally {
+      await close();
+    }
+  });
+
   it("closes /live with 4401 on a wrong token or a first message that is not auth", async () => {
     const { api, engine, close } = await apiProject();
     const wrong = live(api.port, JSON.stringify({ auth: "nope" }));

@@ -13,6 +13,7 @@ import { loadNodeFile } from "../definitions/load";
 import { definitionHash, jobDefinitions, jobNodes } from "../definitions/snapshot";
 import { effectRecorder } from "../jobs/effects";
 import type { JobAttachment } from "../jobs/create";
+import { prepareJob } from "../jobs/create";
 import { jobRequest, jobRequestHash, storedJobRequest } from "../jobs/request";
 import { runAgentNode } from "../runners/agent";
 import type { AgentChats } from "../chat/chat";
@@ -2061,6 +2062,38 @@ export class JobExecutor {
       if (!exists.includes(`worktree ${wd}\n`)) await recreateWorktree(this.ctx.dir, jobId);
       await this.copyAttachments(jobId, wd);
       this.setState(jobId, "running", null, "resume");
+    }));
+    void this.tick(jobId);
+  }
+
+  async restart(jobId: string): Promise<void> {
+    this.ctx.releaseMergeSlot?.(jobId);
+    await this.exclusive(jobId, () => withProjectLocation(this.ctx, async () => {
+      const job = this.job(jobId);
+      if (!isFinal(job.state)) throw new Error(`job ${jobId} is ${job.state}; only a final job can restart`);
+      const { workflow, definitions } = await prepareJob(this.ctx, this.workflow(job).name);
+      const knowledge = this.ctx.project.workflowKnowledge;
+      if (knowledge && Object.hasOwn(knowledge, workflow.name)) definitions.knowledgeByStep = knowledge[workflow.name];
+      const wd: string = workdirOf(this.ctx.dir, jobId);
+      await removeWorktree(this.ctx.dir, wd);
+      await gitWork(this.ctx.dir, [`--git-dir=${join(this.ctx.dir, "repo.git")}`, "update-ref", `refs/heads/${jobBranch(jobId)}`, job.base]);
+      await recreateWorktree(this.ctx.dir, jobId);
+      await this.copyAttachments(jobId, wd);
+      await this.services.down(jobId);
+      const open = this.ctx.db.db.prepare("SELECT id FROM human_queue WHERE job_id = ? AND state = 'open'").all(jobId) as { id: string }[];
+      for (const { id } of open) {
+        this.ctx.db.append([{ jobId, type: "queue.resolved", payload: { itemId: id, state: "cancelled", choice: null, note: "the job restarted" } }]);
+      }
+      const db = this.ctx.db.db;
+      db.transaction(() => {
+        db.prepare("DELETE FROM artifacts WHERE job_id = ? AND type <> 'attachment'").run(jobId);
+        db.prepare("DELETE FROM attempts WHERE node_run_id IN (SELECT id FROM node_runs WHERE job_id = ?)").run(jobId);
+        db.prepare("DELETE FROM node_runs WHERE job_id = ?").run(jobId);
+        db.prepare("DELETE FROM human_queue WHERE job_id = ?").run(jobId);
+        db.prepare("DELETE FROM events WHERE job_id = ? AND type <> 'job.created'").run(jobId);
+      })();
+      this.ctx.db.append([{ jobId, type: "job.recreated", payload: { workflow, definitions } }]);
+      this.setState(jobId, "running", null, "restart");
     }));
     void this.tick(jobId);
   }

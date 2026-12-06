@@ -27,7 +27,7 @@ export async function snapshotNode<T extends Node>(definition: T, dir: string, c
 }
 
 export function jobDefinitions(db: ProjectDb, jobId: string): JobDefinitions | null {
-  const row = db.db.prepare("SELECT payload -> '$.definitions' AS definitions FROM events WHERE type = 'job.created' AND job_id = ? ORDER BY id DESC LIMIT 1")
+  const row = db.db.prepare("SELECT payload -> '$.definitions' AS definitions FROM events WHERE type IN ('job.created', 'job.recreated') AND job_id = ? ORDER BY id DESC LIMIT 1")
     .get(jobId) as { definitions: string | null } | undefined;
   return row?.definitions ? JobDefinitions.parse(JSON.parse(row.definitions)) : null;
 }

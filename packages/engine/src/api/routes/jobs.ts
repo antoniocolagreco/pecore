@@ -166,6 +166,7 @@ export function jobHandlers(engine: Engine) {
     pauseJob: async ({ params }) => control(() => job(params.id).executor.pause(params.id)),
     playJob: async ({ params }) => control(() => job(params.id).executor.play(params.id)),
     resumeJob: async ({ params }) => control(() => job(params.id).executor.resume(params.id)),
+    restartJob: async ({ params }) => control(() => job(params.id).executor.restart(params.id)),
     archiveJob: async ({ params }) => control(() => job(params.id).executor.archive(params.id)),
     deleteJob: async ({ params }) => control(() => job(params.id).executor.remove(params.id)),
     realignJob: async ({ params, body }) => {

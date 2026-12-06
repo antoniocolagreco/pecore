@@ -14,7 +14,7 @@ Usage:
   pecore project analyze <file>
   pecore job list [--project <id>] [--archived]
   pecore job why <job>
-  pecore job stop|pause|play|resume|archive|delete <job>
+  pecore job stop|pause|play|resume|restart|archive|delete <job>
   pecore job realign <job> [--target <branch>]
   pecore validate <definition>...`;
 
@@ -40,7 +40,7 @@ function table(rows: string[][]): string {
   return rows.map((r) => r.map((c, i) => (i === r.length - 1 ? c : c.padEnd(widths[i]!))).join("  ")).join("\n");
 }
 
-const controls = { stop: "stopJob", pause: "pauseJob", play: "playJob", resume: "resumeJob", archive: "archiveJob", delete: "deleteJob" } as const;
+const controls = { stop: "stopJob", pause: "pauseJob", play: "playJob", resume: "resumeJob", restart: "restartJob", archive: "archiveJob", delete: "deleteJob" } as const;
 
 async function command(call: ApiClient, home: string, args: string[], out: Out): Promise<number> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
