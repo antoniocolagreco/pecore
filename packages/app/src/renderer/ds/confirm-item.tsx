@@ -70,7 +70,7 @@ function humanInterface(subject: Record<string, unknown>): HumanInterface | unde
   return HumanInterface.safeParse(subject.interface).data;
 }
 
-function Subject({ item, connected, onComment, renderArtifact }: { item: QueueItemView; connected: boolean; onComment: ((line: ReviewLine) => void) | undefined; renderArtifact: ArtifactRenderer }) {
+function Subject({ item, connected, locked, onComment, renderArtifact }: { item: QueueItemView; connected: boolean; locked: boolean; onComment: ((line: ReviewLine) => void) | undefined; renderArtifact: ArtifactRenderer }) {
   const subject: Record<string, unknown> = record(item.subject);
   switch (item.kind) {
     case "human-node": {
@@ -85,7 +85,9 @@ function Subject({ item, connected, onComment, renderArtifact }: { item: QueueIt
           {connected && item.jobId ? <Link to={`/jobs/${item.jobId}`}>Open the job</Link> : null}
           {typeof record(subject.job).request === "string" && <section><strong>{String(record(subject.job).title)}</strong><p>{String(record(subject.job).request)}</p></section>}
           {subject.staleReview === true && <Notice tone="warning">The latest code review is out of date for these changes. Review the diff; run Code Review again to restore the comments and risky snippets.</Notice>}
-          {View && artifacts.success ? <View artifacts={artifacts.data} onComment={onComment} renderArtifact={renderArtifact} /> : <Snapshot value={item.subject} />}
+          {locked
+            ? artifacts.success && artifacts.data.length > 0 && <Notice tone="neutral">This item is closed. Its files and artifacts are not shown here.</Notice>
+            : View && artifacts.success ? <View artifacts={artifacts.data} onComment={onComment} renderArtifact={renderArtifact} /> : <Snapshot value={item.subject} />}
         </>
       );
     }
@@ -161,7 +163,7 @@ export function ConfirmItemDetail({ item, replacement, connected, locked, submit
         </Stack>
       )}
       <Text size="lg" weight="strong">{title}</Text>
-      <Subject item={item} connected={connected} onComment={onComment} renderArtifact={renderArtifact} />
+      <Subject item={item} connected={connected} locked={locked} onComment={onComment} renderArtifact={renderArtifact} />
       <Text tone="faint" size="sm">SHA-256 <code>{item.subjectHash}</code></Text>
       {!locked && (
         <Stack>

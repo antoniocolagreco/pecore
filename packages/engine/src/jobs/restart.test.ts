@@ -146,9 +146,13 @@ describe("restart from scratch", () => {
       expect(project.ctx.db.requireArtifact(attachment).toString()).toBe("keep me");
 
       const db = project.ctx.db.db;
+      project.ctx.db.saveArtifact(id, "old-artifacts", "feedback.txt", "feedback", "old feedback", null);
+      project.ctx.db.saveArtifact(id, "old-artifacts", "code-review.json", "code_review", JSON.stringify({ baseSha: base, reviews: [], riskSnippets: [] }), null);
+      project.ctx.db.saveArtifact(id, "old-artifacts", "pull-request.json", "pull_request", JSON.stringify({ title: "Old", body: "" }), null);
+      project.ctx.db.saveArtifact(id, "old-artifacts", "pull-request-state.json", "pull_request_state", JSON.stringify({ url: "https://forge.example.com/pr/0", state: "open", draft: true, mergeable: "unknown", review: "none", base: "main", comments: [], checkedAt: 1 }), null);
       const oldRunIds: string[] = db.prepare<[string], string>("SELECT id FROM node_runs WHERE job_id = ?").pluck().all(id);
       const oldAttempts: string[] = db.prepare<[string], string>("SELECT a.id FROM attempts a JOIN node_runs n ON a.node_run_id = n.id WHERE n.job_id = ?").pluck().all(id);
-      const oldArtifacts: { type: string; sha256: string }[] = db.prepare<[string], { type: string; sha256: string }>("SELECT type, sha256 FROM artifacts WHERE job_id = ? AND type IN ('diff', 'sha')").all(id);
+      const oldArtifacts: { type: string; sha256: string }[] = db.prepare<[string], { type: string; sha256: string }>("SELECT type, sha256 FROM artifacts WHERE job_id = ? AND type <> 'attachment'").all(id);
       const oldEvents: string[] = db.prepare<[string], string>("SELECT id FROM events WHERE job_id = ? AND type <> 'job.created' AND type NOT LIKE 'queue.%'").pluck().all(id);
       expect(oldRunIds.length).toBeGreaterThan(0);
       expect(oldAttempts.length).toBeGreaterThan(0);
@@ -200,7 +204,7 @@ describe("restart from scratch", () => {
         expect(db.prepare("SELECT 1 FROM attempts WHERE id = ?").get(attempt)).toBeUndefined();
         expect(db.prepare("SELECT 1 FROM attempt_logs WHERE attempt_id = ? LIMIT 1").get(attempt)).toBeUndefined();
       }
-      for (const { sha256 } of oldArtifacts) expect(db.prepare("SELECT 1 FROM artifacts WHERE job_id = ? AND sha256 = ?").get(id, sha256)).toBeUndefined();
+      for (const { type, sha256 } of oldArtifacts) expect(db.prepare("SELECT 1 FROM artifacts WHERE job_id = ? AND type = ? AND sha256 = ?").get(id, type, sha256)).toBeUndefined();
       for (const event of oldEvents) expect(db.prepare("SELECT 1 FROM events WHERE id = ?").get(event)).toBeUndefined();
       expect(db.prepare("SELECT count(*) FROM attempt_logs").pluck().get()).toBeGreaterThan(0);
       expect(db.prepare<[string], { state: string; note: string }>("SELECT state, note FROM human_queue WHERE id = ?").get(queueItemId)).toEqual({ state: "cancelled", note: "the job restarted" });
