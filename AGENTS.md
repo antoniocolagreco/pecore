@@ -109,4 +109,3 @@ This section applies only to the agent Antonio gives the orchestrator role. An a
   3. The same coder session fixes the findings; the same review session checks only the fixes. Repeat until the review is clean.
   4. If the coder session is over 400k tokens of context, compact it (`herdr agent prompt <pane> "/compact" --wait`) before sending it the review findings.
   5. Never give a coder or reviewer session a new issue: a new task is always a new session.
-  6. At most 2 fix rounds per PR on DeepSeek. If the review after the second fix round is still not clean, the third round goes to GPT through Codex (`gpt-6.2-sol`, effort medium), without asking Antonio.
