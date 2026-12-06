@@ -39,7 +39,7 @@ import type { NewEvent, ProjectDb } from "../store/project-db";
 import { repositoryAccount, repositoryDefinition, repositoryEnv, repositorySetupDefinition } from "../runners/repository";
 import { filesHash, deleteScratch, recordGit, restoreState, undoInterrupted } from "../workdir/files-hash";
 import type { GitRecord } from "../workdir/files-hash";
-import { gitAppResult, gitWork } from "../workdir/git-as";
+import { gitAppResult, gitWork, gitWorkResult } from "../workdir/git-as";
 import { writeFileAs, readFileAs } from "../workdir/fs-as";
 import { setupJobId } from "../projects/create";
 import { ProjectLocationConflict, withProjectLocation } from "../projects/location";
@@ -655,7 +655,7 @@ export class JobExecutor {
     }
   }
 
-  private async recordMergedBranch(job: JobRow, workdir: string): Promise<{ head: string; base: string } | null> {
+  private async recordMergedBranch(job: JobRow, workdir: string): Promise<{ head: string; base: string } | { problem: string }> {
     const recorded = async (file: string): Promise<string | null> => {
       try {
         const content: string = (await readFileAs(workdir, file)).trim();
@@ -665,8 +665,22 @@ export class JobExecutor {
       }
     };
     const base: string | null = await recorded(".pecore/merge-target-head.txt");
+    if (base === null) return { problem: "Git Merge did not record the target head. Check the node script." };
     const head: string | null = await recorded(".pecore/merge-delivered-head.txt");
-    if (base === null || head === null) return null;
+    if (head === null) return { problem: "Git Merge did not record the delivered commit. Check the node script." };
+    const isCommit = async (sha: string): Promise<boolean> =>
+      (await gitWorkResult(workdir, ["cat-file", "-e", `${sha}^{commit}`])).code === 0;
+    if (!(await isCommit(base)) || !(await isCommit(head))) {
+      return { problem: "Git Merge recorded a value that is not a commit. Check the node script." };
+    }
+    if ((await gitWorkResult(workdir, ["merge-base", "--is-ancestor", base, head])).code !== 0) {
+      return { problem: "Git Merge recorded a target head that is not an ancestor of the delivered commit. Check the node script." };
+    }
+    const target = await gitWorkResult(workdir, ["rev-parse", "-q", "--verify", `refs/remotes/origin/${job.target}^{commit}`]);
+    const targetHead: string = target.code === 0 ? target.stdout.trim() : "";
+    if (targetHead === "" || (await gitWorkResult(workdir, ["merge-base", "--is-ancestor", head, targetHead])).code !== 0) {
+      return { problem: `Git Merge recorded a delivered commit that is not on ${job.target}. Check the node script.` };
+    }
     this.recordBase(job, base);
     return { head, base };
   }
@@ -1480,9 +1494,9 @@ export class JobExecutor {
           }
           if (result.outcome === "success") {
             const delivered = await this.recordMergedBranch(job, wd);
-            if (!delivered) {
+            if ("problem" in delivered) {
               end("failed");
-              this.fail(job, run.id, "INVALID_OUTPUT", "Git Merge did not record the target head and the delivered commit. Check the node script.");
+              this.fail(job, run.id, "INVALID_OUTPUT", delivered.problem);
               return false;
             }
             deliveredHead = delivered.head;

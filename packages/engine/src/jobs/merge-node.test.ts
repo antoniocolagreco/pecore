@@ -5,7 +5,9 @@ import type { CodeReviewArtifact } from "@pecore/schemas";
 import { expect, it } from "vitest";
 import { forgeProject, until } from "../../test/forge-project";
 import { Engine } from "../main";
-import { gitApp } from "../workdir/git-as";
+import { jobBranch } from "../workdir/repo";
+import { gitApp, gitWork } from "../workdir/git-as";
+import { workdirOf } from "../workdir/worktrees";
 import { jobCommit } from "./stacked";
 
 function writeNode(name: string): Node {
@@ -112,7 +114,7 @@ it("keeps a concurrent target commit when the target moves after the fetch", asy
   const remote: string = fixture.forge.remote("acme/shop");
   const concurrent: string = join(fixture.forge.dir, "concurrent.txt");
   try {
-    const script: string = join(fixture.forge.dir, "before-push.sh");
+    const script: string = join(fixture.forge.dir, "after-fetch.sh");
     await writeFile(script, `set -e
 blob=$(printf 'concurrent\\n' | git --git-dir='${remote}' hash-object -w --stdin)
 tree=$(printf '100644 blob %s\\tfresh.txt\\n' "$blob" | git --git-dir='${remote}' mktree)
@@ -123,7 +125,7 @@ printf '%s\\n' "$commit" > '${concurrent}'
 `);
     const { executor } = fixture.engine.project("shop");
     const job: string = await startJob(fixture, "merge-concurrent", async () => {
-      await fixture.forge.set({ beforePush: `sh ${script}` });
+      await fixture.forge.set({ afterFetch: `sh ${script}` });
     });
     await until(() => executor.job(job).state === "succeeded");
     const concurrentHead: string = (await readFile(concurrent, "utf8")).trim();
@@ -140,12 +142,24 @@ it("keeps the delivered base and diff after a crash following the push", async (
   const fixture = await setup("merge-crash", writeNode("write-crash"));
   try {
     const { engine } = fixture;
-    const base: string = fixture.forge.remoteHead("acme/shop", "main")!;
+    const repo: string = join(engine.project("shop").ctx.dir, "repo.git");
+    let advanced: string = "";
     await fixture.forge.set({ hang: "git push" });
-    const job: string = await startJob(fixture, "merge-crash");
-    await until(() => engine.project("shop").ctx.db.events(job).some((event) => event.type === "effect.requested" && event.payload.node === "merge"));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    const job: string = await startJob(fixture, "merge-crash", async () => {
+      advanced = fixture.forge.advance("acme/shop", "main", "fresh.txt");
+    });
+    await until(() => {
+      const head: string | null = fixture.forge.remoteHead("acme/shop", "main");
+      return head !== advanced ? head : undefined;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const { executor: crashed, ctx: crashedCtx } = engine.project("shop");
+    const commit = crashed.artifacts(job).findLast(({ type }) => type === "sha")!;
+    const jobHead: string = crashedCtx.db.requireArtifact(commit).toString("utf8").trim();
     await engine.shutdown();
+
+    // A crash can leave the job branch at the pre-run commit while the target already has the delivery.
+    await gitWork(workdirOf(crashedCtx.dir, job), ["reset", "--hard", jobHead]);
 
     await fixture.forge.set({ hang: null });
     const again = await Engine.start({ home: fixture.home, templates: fixture.templates, agents: fixture.agents, checkLogins: false });
@@ -155,11 +169,15 @@ it("keeps the delivered base and diff after a crash following the push", async (
       await reopened.executor.play(job);
       await until(() => reopened.executor.job(job).state === "succeeded");
       const head: string = fixture.forge.remoteHead("acme/shop", "main")!;
-      expect(reopened.executor.job(job).base).toBe(base);
+      expect(reopened.executor.job(job).base).toBe(advanced);
       expect(jobCommit(reopened.ctx.db, reopened.ctx.db.events(job))).toBe(head);
       expect((await gitApp(fixture.forge.remote("acme/shop"), ["show", "refs/heads/main:hello.txt"])).trim()).toBe("job");
+      expect((await gitApp(fixture.forge.remote("acme/shop"), ["show", "refs/heads/main:fresh.txt"])).trim()).toBe("fresh.txt");
+      expect((await gitApp(repo, ["rev-parse", `refs/heads/${jobBranch(job)}`])).trim()).toBe(head);
       const diff = reopened.executor.artifacts(job).findLast(({ type }) => type === "diff")!;
-      expect(reopened.ctx.db.requireArtifact(diff).toString("utf8")).toContain("hello.txt");
+      const changes: string = reopened.ctx.db.requireArtifact(diff).toString("utf8");
+      expect(changes).toContain("hello.txt");
+      expect(changes).not.toContain("fresh.txt");
     } finally {
       await again.shutdown();
     }
@@ -194,6 +212,30 @@ it("fails clearly when Git Merge records no target head", async () => {
     await until(() => executor.job(job).state === "failed");
     const failed = ctx.db.events(job).findLast((event) => event.type === "job.state_changed" && event.payload.state === "failed");
     expect(failed?.payload).toMatchObject({ reason: "INVALID_OUTPUT", detail: expect.stringContaining("did not record") });
+  } finally {
+    await fixture.engine.shutdown();
+  }
+}, 30_000);
+
+it.each([
+  ["non-commit", "not a commit", `mkdir -p .pecore
+printf '0000000000000000000000000000000000000000\\n' > .pecore/merge-target-head.txt
+printf '0000000000000000000000000000000000000000\\n' > .pecore/merge-delivered-head.txt`],
+  ["target", "not on main", `mkdir -p .pecore
+head=$(git rev-parse HEAD)
+printf '%s\\n' "$head" > .pecore/merge-target-head.txt
+printf '%s\\n' "$head" > .pecore/merge-delivered-head.txt`],
+] as const)("fails clearly when Git Merge records an invalid %s record", async (slug, expected, script) => {
+  const fixture = await setup(`merge-bad-${slug}`, writeNode(`write-bad-${slug}`));
+  try {
+    fixture.engine.catalog.saveNode(Node.parse({ ...fixture.engine.catalog.node("git-merge")!, script }));
+    await fixture.engine.reloadProject("shop");
+    const { executor, ctx } = fixture.engine.project("shop");
+    const job: string = await startJob(fixture, `merge-bad-${slug}`);
+    await until(() => executor.job(job).state === "failed");
+    const failed = ctx.db.events(job).findLast((event) => event.type === "job.state_changed" && event.payload.state === "failed");
+    expect(failed?.payload).toMatchObject({ reason: "INVALID_OUTPUT", detail: expect.stringContaining(expected) });
+    expect(ctx.db.events(job).filter((event) => event.type === "job.restarted")).toHaveLength(0);
   } finally {
     await fixture.engine.shutdown();
   }
