@@ -67,6 +67,20 @@ Review agents must read the required documents above, then check the change agai
 
 A review is incomplete until every item is evaluated. Report each finding with file, location, impact, and suggested fix.
 
+## Naming
+
+- A name says what the value is, not where it comes from: `harness`, not `connector`.
+- One concept, one word, everywhere: code, database, API, UI and docs.
+- Same name in code and database, only the case changes: `userName` and `user_name`.
+- TypeScript: `camelCase` for fields and variables, `PascalCase` for types and schemas, `UPPER_CASE` only for true constants.
+- Database: `snake_case`, plural table names (`accounts`), foreign keys `<thing>_id` (`profile_id`).
+- Booleans read as a question: `isEnabled`, `hasModels`, `canMerge`.
+- Units in the name: `timeoutMs`, `sizeBytes`, `intervalMinutes`.
+- Dates: `createdAt`, `updatedAt` for instants; `startDate` for days.
+- No abbreviations except common ones (`id`, `url`, `api`).
+- Lists plural, single items singular: `reviews`, `review`.
+- No grouping objects that exist only to group: flatten them (`authorName`, `authorEmail`).
+
 ## Project Rules
 
 - **Product goal, minimum friction:** PE/CORE saves time and works automatically from the start. No required configuration, defaults read from the system, questions to the user only when there is no other way.
