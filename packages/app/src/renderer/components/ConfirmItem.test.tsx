@@ -180,6 +180,23 @@ it("keeps the answered item visible while the open list drops it", async () => {
   expect(screen.queryByText("Loading item…")).toBeNull();
 });
 
+it("shows not found when the lookup finishes empty after the item disappears", async () => {
+  const user = userEvent.setup();
+  const first = item("a", "Approve item A");
+  const queue = queueOf([first]);
+  api.call.mockImplementation((route: string) => {
+    if (route === "answerQueue") return Promise.resolve({});
+    if (route === "listQueue") return Promise.resolve([]);
+    return Promise.reject(new Error(`Unexpected route ${route}`));
+  });
+  const { rerender } = render(<MemoryRouter><ConfirmItem itemId="a" queue={queue} /></MemoryRouter>);
+  await user.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByText("Item resolved (approved).")).toBeTruthy();
+  rerender(<MemoryRouter><ConfirmItem itemId="a" queue={{ ...queue, data: [] }} /></MemoryRouter>);
+  expect(await screen.findByText("Item not found")).toBeTruthy();
+  expect(screen.queryByText("Item resolved (approved).")).toBeNull();
+});
+
 it("keeps the selected item visible during a background refresh", async () => {
   const first = item("a", "Approve item A");
   const queue = queueOf([first]);

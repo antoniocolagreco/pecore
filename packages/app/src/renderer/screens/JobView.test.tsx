@@ -110,14 +110,22 @@ it("shows the empty files state for an empty result diff", async () => {
 it("shows the artifact error when the result diff cannot be read", async () => {
   const user = userEvent.setup();
   const { detail, workflow } = completedJobWithDiff();
-  api.call.mockImplementation(jobViewMock(detail, workflow, async () => { throw new Error("Could not read the diff"); }));
+  const patch: string = "diff --git a/app.ts b/app.ts\n--- a/app.ts\n+++ b/app.ts\n@@ -0,0 +1 @@\n+export const app = 1;\n";
+  let reads: number = 0;
+  api.call.mockImplementation(jobViewMock(detail, workflow, async () => {
+    reads += 1;
+    if (reads === 1) return { artifact: detail.artifacts[0], content: patch };
+    throw new Error("Could not read the diff");
+  }));
   const router = createMemoryRouter([{ path: "/jobs/:id", element: <JobView /> }], { initialEntries: ["/jobs/job-1"] });
   render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
-  await user.click(await screen.findByRole("button", { name: "Diff" }));
-  expect((await screen.findAllByText("Could not read the diff")).length).toBeGreaterThan(0);
+  const section = await screen.findByRole("group", { name: "Files changed" });
+  await user.click(within(section).getByRole("button", { name: "Diff" }));
+  expect(await within(section).findByText("Could not read the diff")).toBeTruthy();
 });
 
-it("loads graph icons and agents only after the workflow is available", async () => {  const detail: JobDetail = {
+it("loads graph icons and agents only after the workflow is available", async () => {
+  const detail: JobDetail = {
     job: {
       id: "job-1", projectId: "demo", title: "Fix login", workflow: "branch", state: "running",
       waitingReason: null, failureReason: null, parentJobId: null, baseBranch: "main", base: "0".repeat(40),

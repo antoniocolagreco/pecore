@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { HumanInterface, humanInterfaces } from "@pecore/schemas";
 import type { QueueItemView, ReviewDraft } from "@pecore/schemas";
 import { call } from "../api/client";
@@ -112,11 +112,14 @@ export function ConfirmItem({ itemId, queue, onDone }: { itemId: string; queue: 
     }
   }, [itemId, needsLookup]);
   const lookupCurrent: QueueLookup | undefined = lookup.data && lookup.data.itemId === itemId ? lookup.data : undefined;
-  const lastItem = useRef<QueueItemView | undefined>(undefined);
-  if (queued) lastItem.current = queued;
-  if (lookupCurrent?.item) lastItem.current = lookupCurrent.item;
-  const remembered: QueueItemView | undefined = lastItem.current?.id === itemId ? lastItem.current : undefined;
-  const item: QueueItemView | undefined = queued ?? lookupCurrent?.item ?? remembered;
+  const [remembered, setRemembered] = useState<QueueItemView | null>(null);
+  useEffect(() => {
+    const next: QueueItemView | null | undefined = queued ?? lookupCurrent?.item;
+    if (next) setRemembered(next);
+  }, [queued, lookupCurrent]);
+  const rememberedItem: QueueItemView | undefined = remembered?.id === itemId ? remembered : undefined;
+  const item: QueueItemView | undefined = queued ?? lookupCurrent?.item
+    ?? (lookupCurrent && !lookupCurrent.error ? undefined : rememberedItem);
   const replacement: QueueItemView | undefined = item?.jobId ? queue.data?.findLast(
     (entry) => entry.id !== item.id && entry.projectId === item.projectId && entry.jobId === item.jobId && entry.state === "open",
   ) : undefined;
