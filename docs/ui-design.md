@@ -87,7 +87,8 @@ PE/CORE runs many jobs at once, each through a workflow graph of agents, checks,
 ## Job view
 
 *   Header: title, project, branch, state and controls. Waiting reasons are persistent toasts with an Open action when they lead somewhere; a restart from Start is a persistent toast too, with its reason.
-*   An agent calls `fail_job` when the work cannot continue within the job. The job shows Failed and a persistent toast with the agent's reason. The job notification shows the same reason.
+*   A job works in one repository and opens at most one pull request there. The New job form asks for the repository when the project has several. The Project Manager declines a ticket that needs changes in several repositories and asks the user to split it into one ticket per repository.
+*   An agent calls `fail_job` when the work cannot continue within the job, for example when it finds it needs a second repository. The job shows Failed and a persistent toast with the agent's reason. The job notification shows the same reason.
 *   **Graph** tab: the workflow graph at its saved `layout`, each node as the node card used in Nodes with its state, step name and round under it. Back edges are curved arrows with the round count. The running node pulses. Nodes with no run are Pending. A node between periodic checks shows "Waiting · next check 14:32", and the job lists show the same time.
 *   **History** tab: node runs in order, for example "test · round 1 · failure · 0m 42s".
 *   **Request** tab: the full request and its attachments. Every node receives the request.
@@ -150,7 +151,7 @@ Each control has a tooltip saying what it does.
 
 *   What the agent did appears under its reply. A change (create a job, answer a question, add a node or workflow, comment on a ticket, pass an order) gets a card linking to its result. Reads become one grey line: "Read: projects, job status". A refused tool call shows no card; the agent retries or explains.
 *   An action that changes a remote shows a card with its inputs, account and target; Approve runs it once, Reject dismisses it. Reads run directly.
-*   "Change project" lists each change as "old → new" with Confirm and Reject. A deletion card shows the project, folder and what is removed; a project with no remote also asks for its name to be typed.
+*   "Change project" lists each change as "old → new" with Confirm and Reject. A deletion card shows the project, each repository folder and what is removed; a project with no remote also asks for its name to be typed.
 *   Choices from an agent are a form card: radio buttons, checkboxes, short text, "Other" on every choice question, and a "Recommended" badge. Send posts the answers as the user's message. A skipped form shows "Not answered".
 *   A job agent's question appears in the Project Manager's chat as "Agent question" with a link to the job. The card shows the question and an answer field; answering resumes the job. The Project Manager answers when the project's knowledge, workflows or ticket decide it; otherwise the question becomes one item in Notifications and waits for the user.
 *   The Assistant and the Project Manager read tickets, Confluence, Jira, Linear, GitHub and GitLab links on the connected accounts without a card, choosing the account the link names, else the project's tracker account, else the only one that fits. A ticket link, web pages and files sent together become one job request.
@@ -163,15 +164,15 @@ Each control has a tooltip saying what it does.
 
 ## Projects
 
-*   Cards: project name, Project Manager avatar and name, repository (or "local only") and base branch, then the state as a dot with text (Idle, needs you, running, failed, login needed). A badge only for an unfinished creation or definition errors.
+*   Cards: project name, Project Manager avatar and name, repository names and job states.
 *   "New project" and "Import" side by side, also in the empty state. The sidebar lists the projects with their Project Manager avatar; the open one is highlighted.
 *   When the remote host has no Git hosting login, the project page offers Log in for that host, with the same login flow as Settings. Bitbucket Cloud and a host other than GitHub, GitLab or CodeCommit use the user's Git credentials and need no login; opening a Bitbucket project adds its account.
 
 ### Project page
 
-*   Header: name, base branch chip, and the open tab's actions. Tabs: Jobs (default), Settings, Variables, Workflows, Knowledge, PM. Jobs and Knowledge are full width; the others are centred. A project whose creation did not finish shows a persistent message with Resume creation instead of the tabs.
-*   **Jobs:** the project's jobs and New job, a dialog with Title, What to do and Workflow. Workflow is preset and locked when the project has one; with none, the dialog says to add one in Workflows.
-*   **Settings:** form panels. General: name and base branch. Source & Tracker: Repository (Local only or Existing remote), its forge account and URL, Update branches by (Rebase or Merge), a read-only Pull request states line (draft/ready, change requests, CI, conflicts, comments, retarget, each marked unknown or unsupported when the forge does not expose it), and the Tracker account. The forge account lists the accounts on the repository's host and selects the only match. Paths & Runtime: folder (moving to an empty folder) and Compose file (relative, empty for automatic detection). Danger Zone: Delete project. The Project Manager colour comes from the colour picker; a name or colour used by another project blocks Save. Account pickers label options `Provider · Technology · Account · Site`. Actions: Export, Discard, Save.
+*   Header: project name and the open tab's actions. Tabs: Jobs (default), Settings, Variables, Workflows, Knowledge, PM. Jobs and Knowledge are full width; the others are centred. A project whose creation did not finish shows a persistent message with Resume creation instead of the tabs.
+*   **Jobs:** the project's jobs and New job, a dialog with Title, What to do, Repository and Workflow. Repository is preset when the project has one. Workflow is preset and locked when the project has one; with none, the dialog says to add one in Workflows.
+*   **Settings:** General holds the project name and tracker. Repositories lets the user add, select and remove repositories. Each repository has its own optional remote, Git hosting account, checkout folder, base branch, branch update strategy and Compose file. A repository with a remote also shows a read-only Pull request states line (draft/ready, change requests, CI, conflicts, comments, retarget, each marked unknown or unsupported when its forge does not expose it). The forge account lists the accounts on the repository's host and selects the only match. Account pickers label options `Provider · Technology · Account · Site`. Danger Zone deletes the project. Actions: Export, Discard, Save.
 *   **Variables:** project variables workflows can reference. Discard and Save.
 *   **Workflows:** the selected workflows with links to their editors.
 *   **Knowledge:** a file manager of the project's Markdown files, filling the height. New file, Upload (several `.md` files; links to files not in the project are removed and listed in a dialog), Rename, Delete file (listing links that would break) and Save. Files show as a plain sheet with Markdown highlighting, broken links in red and formatting warnings in yellow. Save is refused while a link is broken. Unsaved changes ask before switching file. Links use bare names, such as `[naming](naming.md)`. At 640 px or less the list sits above the editor.
@@ -179,7 +180,9 @@ Each control has a tooltip saying what it does.
 
 ### New project wizard
 
-1.  **Inputs:** name, repository, its host's account, folder (projects folder plus id, following the name until edited) and base branch. A host with no login shows Log in; a private host or Bitbucket offers "Use Git credentials". The wizard assigns a free Project Manager identity and the Default Agent. Workflows are added after creation.
+The wizard requires at least one repository. Each repository has its own checkout folder and base branch. A remote and Git hosting account are optional. Settings allows removing a repository after all its jobs are archived, while keeping at least one repository in the project.
+
+1.  **Inputs:** project name and one or more repositories. Checkout folders default to the project folder plus the repository ID. A host with no login shows Log in; a private host or Bitbucket offers "Use Git credentials". The wizard assigns a free Project Manager identity and the Default Agent. Workflows are added after creation.
 2.  **Create:** the tasks of design.md "Project creation", each with its state. A failure undoes the done tasks, says why and returns to Inputs with the values kept. A repo created on the forge is never deleted; the page lists it.
 3.  No logins page: logins belong to the user and live in Settings > Accounts.
 
@@ -189,7 +192,7 @@ Cancel on Inputs discards; Cancel during Create undoes the done tasks.
 
 *   **Import:** choose a PE/CORE export archive or folder. The dialog warns to review every script and prompt, shows the findings and what the checks covered, maps each forge account to a local one (preselected when only one fits) and asks a new id only when the original is taken. The Assistant offers the same in chat with Confirm and Reject.
 *   **Export:** "Include job history", then a save dialog defaulting to `<project id>.tar.zst` in Downloads. History omits attempt logs. Possible secrets are listed with "Export anyway". The Assistant does the same and reports the path.
-*   **Delete:** names the folder and lists what is removed: folder, project directory, workdirs, project database with artifacts and logs, definitions, service containers. Remote branches and PRs stay. A project with no remote warns that its code exists only there and asks for the name to be typed. Disabled while a job runs.
+*   **Delete:** names each repository folder and lists what is removed: the folders, project directory, workdirs, project database with artifacts and logs, definitions, service containers. Remote branches and PRs stay. A project with no remote warns that its code exists only there and asks for the name to be typed. Disabled while a job runs.
 
 ## Workflow editor
 

@@ -119,7 +119,7 @@ const definitions = new Map([
 ]);
 
 const job: JobView = {
-  id: "job-1", projectId: "shop", title: "Fix login timeout", workflow: "feature-to-pr", state: "running",
+  id: "job-1", projectId: "shop", repositoryId: "repository", title: "Fix login timeout", workflow: "feature-to-pr", state: "running",
   waitingReason: null, failureReason: null, parentJobId: null, baseBranch: "main", base: null, target: "main",
   branch: "factory/job-1", archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
 };

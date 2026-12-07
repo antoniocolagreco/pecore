@@ -20,7 +20,7 @@ describe("project creation with a remote (section Project creation, decision 13)
   it("clones an existing remote into repo.git with the PE/CORE config and origin", async () => {
     const { forge, engine } = await forgeProject();
     const p = engine.project("shop");
-    const repo = join(p.ctx.dir, "repo.git");
+    const repo = join(p.ctx.dir, "repositories", "shop", "repo.git");
     expect(await branchHead(repo, "main")).toBe(forge.remoteHead("acme/shop", "main"));
     expect((await gitApp(repo, ["config", "remote.origin.url"])).trim()).toBe("https://github.com/acme/shop.git");
     expect((await gitApp(repo, ["config", "core.sharedRepository"])).trim()).toBe("group");
@@ -30,20 +30,20 @@ describe("project creation with a remote (section Project creation, decision 13)
     await engine.shutdown();
   });
 
-  it("a new remote is created by the createRepo node in the project-setup job, then set as origin", async () => {
+  it("a new remote is created by the createRepo node in the project-setup-repository job, then set as origin", async () => {
     const { forge, home, templates } = await forgeHome();
     const engine = await Engine.start({ home, templates });
-    await engine.createProject({ id: "fresh", name: "Fresh", repo: { url: "https://github.com/acme/fresh.git", account: "gh-test" }, createRepo: "create-repo" });
+    await engine.createProject({ id: "fresh", name: "Fresh", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/fresh.git", account: "gh-test" }, createRepo: "create-repo" }] });
     const p = engine.project("fresh");
     expect(await readCreation(p.ctx.dir)).toMatchObject({ step: 3 });
     await until(async () => !(await readCreation(p.ctx.dir)));
-    const repo = join(p.ctx.dir, "repo.git");
+    const repo = join(p.ctx.dir, "repositories", "repository", "repo.git");
     expect(forge.remoteHead("acme/fresh", "main")).toBe(await branchHead(repo, "main"));
     expect((await gitApp(repo, ["config", "remote.origin.url"])).trim()).toBe("https://github.com/acme/fresh.git");
-    expect(await branchHead(repo, "factory/project-setup")).toBeNull();
-    const created = p.ctx.db.events("project-setup").find((event) => event.type === "job.created")!;
+    expect(await branchHead(repo, "factory/project-setup-repository")).toBeNull();
+    const created = p.ctx.db.events("project-setup-repository").find((event) => event.type === "job.created")!;
     expect(created.payload).toMatchObject({
-      request: { key: "project-setup", title: "Create the remote repository", request: "Create the remote repository.", workflow: "project-setup", dependsOn: [], baseBranch: "main" },
+      request: { key: "project-setup-repository", title: "Create the remote repository", request: "Create the remote repository.", workflow: "project-setup-repository", dependsOn: [], baseBranch: "main" },
       requestHash: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
     expect(engine.creating.has("fresh")).toBe(false);
@@ -53,10 +53,10 @@ describe("project creation with a remote (section Project creation, decision 13)
   it("a new remote gets the project's base branch, not main", async () => {
     const { forge, home, templates } = await forgeHome();
     const engine = await Engine.start({ home, templates });
-    await engine.createProject({ id: "dev", name: "Dev", repo: { url: "https://github.com/acme/dev.git", account: "gh-test" }, baseBranch: "develop", createRepo: "create-repo" });
+    await engine.createProject({ id: "dev", name: "Dev", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/dev.git", account: "gh-test" }, baseBranch: "develop", createRepo: "create-repo" }] });
     const p = engine.project("dev");
     await until(async () => !(await readCreation(p.ctx.dir)));
-    expect(forge.remoteHead("acme/dev", "develop")).toBe(await branchHead(join(p.ctx.dir, "repo.git"), "develop"));
+    expect(forge.remoteHead("acme/dev", "develop")).toBe(await branchHead(join(p.ctx.dir, "repositories", "repository", "repo.git"), "develop"));
     expect(forge.remoteHead("acme/dev", "main")).toBeNull();
     await engine.shutdown();
   });
@@ -66,9 +66,9 @@ describe("project creation with a remote (section Project creation, decision 13)
     const remote: string = await forge.createRepo("acme/existing");
     const engine = await Engine.start({ home, templates });
     try {
-      await engine.createProject({ id: "existing", name: "Existing", repo: { url: "https://github.com/acme/existing.git", account: "gh-test" }, createRepo: "create-repo" });
+      await engine.createProject({ id: "existing", name: "Existing", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/existing.git", account: "gh-test" }, createRepo: "create-repo" }] });
       const { ctx, executor } = engine.project("existing");
-      await until(() => executor.job("project-setup").state === "failed");
+      await until(() => executor.job("project-setup-repository").state === "failed");
       expect(await readCreation(ctx.dir)).toMatchObject({ step: 3 });
       expect(forge.remoteHead("acme/existing", "main")).toBe(remote);
     } finally {
@@ -83,7 +83,7 @@ describe("project creation with a remote (section Project creation, decision 13)
       const { value } = await loadNodeFile(join(templates, "forges", "nodes", "github-create-repo.json"));
       if (value?.kind !== "command" || !value.account) throw new Error("Expected a Command with an account");
       engine.catalog.saveNode(Node.parse({ ...value, name: "custom-setup", probe: undefined, script: value.script + "\nprintf 'custom setup\\n'\n" }));
-      await engine.createProject({ id: "custom", name: "Custom", repo: { url: "https://github.com/acme/custom.git", account: "gh-test" }, createRepo: "custom-setup" });
+      await engine.createProject({ id: "custom", name: "Custom", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/custom.git", account: "gh-test" }, createRepo: "custom-setup" }] });
       const { ctx } = engine.project("custom");
       await until(async () => !(await readCreation(ctx.dir)));
       expect(ctx.db.db.prepare("SELECT id FROM human_queue WHERE kind = 'engine-node'").get()).toBeUndefined();
@@ -97,9 +97,9 @@ describe("project creation with a remote (section Project creation, decision 13)
     const { forge, home, templates } = await forgeHome();
     await forge.set({ offline: true });
     const engine = await Engine.start({ home, templates });
-    await engine.createProject({ id: "fresh", name: "Fresh", repo: { url: "https://github.com/acme/fresh.git", account: "gh-test" }, createRepo: "create-repo" });
+    await engine.createProject({ id: "fresh", name: "Fresh", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/fresh.git", account: "gh-test" }, createRepo: "create-repo" }] });
     const p = engine.project("fresh");
-    await until(() => p.executor.job("project-setup").waiting_reason === "network");
+    await until(() => p.executor.job("project-setup-repository").waiting_reason === "network");
     const dir = p.ctx.dir;
     await engine.cancelCreation("fresh");
     expect(await exists(dir)).toBe(false);
@@ -110,7 +110,7 @@ describe("project creation with a remote (section Project creation, decision 13)
   it("refuses an account that does not match the repository host", async () => {
     const { home, templates } = await forgeHome();
     const engine = await Engine.start({ home, templates });
-    await expect(engine.createProject({ id: "bad", name: "Bad", repo: { url: "https://gitlab.com/acme/x.git", account: "gh-test" } })).rejects.toThrow("step 1");
+    await expect(engine.createProject({ id: "bad", name: "Bad", repositories: [{ id: "repository", remote: { url: "https://gitlab.com/acme/x.git", account: "gh-test" } }] })).rejects.toThrow("step 1");
     expect(repoHost("git@github.com:acme/x.git")).toBe("github.com");
     await engine.shutdown();
   });
@@ -118,7 +118,7 @@ describe("project creation with a remote (section Project creation, decision 13)
   it("creates a project with no workflows, and a job needs one (decisions 72, 77)", async () => {
     const { home, templates } = await forgeHome();
     const engine = await Engine.start({ home, templates });
-    await engine.createProject({ id: "plain", name: "Plain", repo: null });
+    await engine.createProject({ id: "plain", name: "Plain", repositories: [{ id: "repository", remote: null }] });
     const p = engine.project("plain");
     expect(p.ctx.defs.workflows.size).toBe(0);
     expect(p.ctx.project).not.toHaveProperty("defaultWorkflow");
@@ -129,11 +129,11 @@ describe("project creation with a remote (section Project creation, decision 13)
   it("a job without a workflow uses the project's only workflow, and must choose when there are more (decision 77)", async () => {
     const { home, templates } = await forgeHome();
     const engine = await Engine.start({ home, templates });
-    await createProjectWithWorkflows(engine, { id: "one", name: "One", repo: null }, ["feature-to-local-commit"]);
+    await createProjectWithWorkflows(engine, { id: "one", name: "One", repositories: [{ id: "repository", remote: null }] }, ["feature-to-local-commit"]);
     const id = await engine.createJob("one", { title: "Nothing", request: "nothing" });
     expect(JSON.parse(engine.project("one").executor.job(id).workflow)).toMatchObject({ name: "feature-to-local-commit" });
     engine.catalog.saveWorkflow(Workflow.parse({ name: "nothing", description: "No nodes" }));
-    await createProjectWithWorkflows(engine, { id: "two", name: "Two", repo: null }, ["feature-to-local-commit", "nothing"]);
+    await createProjectWithWorkflows(engine, { id: "two", name: "Two", repositories: [{ id: "repository", remote: null }] }, ["feature-to-local-commit", "nothing"]);
     await expect(engine.createJob("two", { title: "Nothing", request: "nothing" })).rejects.toThrow("project two has 2 workflows; choose one");
     await engine.shutdown();
   });
@@ -156,9 +156,9 @@ describe("project folder (decision 75)", () => {
     const { home, templates } = await forgeHome();
     const folder = join(await tempDir(), "code", "plain");
     const engine = await Engine.start({ home, templates });
-    await engine.createProject({ id: "plain", name: "Plain", repo: null, folder });
-    const repo = join(engine.project("plain").ctx.dir, "repo.git");
-    expect(engine.project("plain").ctx.project.folder).toBe(folder);
+    await engine.createProject({ id: "plain", name: "Plain", repositories: [{ id: "repository", remote: null, folder }] });
+    const repo = join(engine.project("plain").ctx.dir, "repositories", "repository", "repo.git");
+    expect(engine.project("plain").ctx.project.repositories[0]!.folder).toBe(folder);
     expect(await folderHead(folder, "main")).toBe(await branchHead(repo, "main"));
     expect(await remotes(folder)).toBe("");
     expect((await gitApp(repo, ["config", "remote.origin.url"])).trim()).toBe(folder);
@@ -170,9 +170,9 @@ describe("project folder (decision 75)", () => {
     const folder = join(await tempDir(), "mine");
     const head = await userRepo(folder);
     const engine = await Engine.start({ home, templates });
-    await engine.createProject({ id: "mine", name: "Mine", repo: null, folder: `${folder}/` });
-    const repo = join(engine.project("mine").ctx.dir, "repo.git");
-    expect(engine.project("mine").ctx.project.folder).toBe(folder);
+    await engine.createProject({ id: "mine", name: "Mine", repositories: [{ id: "repository", remote: null, folder: `${folder}/` }] });
+    const repo = join(engine.project("mine").ctx.dir, "repositories", "repository", "repo.git");
+    expect(engine.project("mine").ctx.project.repositories[0]!.folder).toBe(folder);
     expect(await branchHead(repo, "main")).toBe(head);
     expect((await gitApp(repo, ["config", "remote.origin.url"])).trim()).toBe(folder);
     await engine.shutdown();
@@ -185,8 +185,8 @@ describe("project folder (decision 75)", () => {
     process.env.HOME = user;
     try {
       const engine = await Engine.start({ home, templates });
-      await engine.createProject({ id: "tilde", name: "Tilde", repo: null, folder: "~/Projects/tilde" });
-      expect(engine.project("tilde").ctx.project.folder).toBe(join(user, "Projects", "tilde"));
+      await engine.createProject({ id: "tilde", name: "Tilde", repositories: [{ id: "repository", remote: null, folder: "~/Projects/tilde" }] });
+      expect(engine.project("tilde").ctx.project.repositories[0]!.folder).toBe(join(user, "Projects", "tilde"));
       expect(await exists(join(user, "Projects", "tilde", ".git"))).toBe(true);
       await engine.shutdown();
     } finally {
@@ -202,7 +202,7 @@ describe("project folder (decision 75)", () => {
     await writeFile(join(root, "stuff", "notes.txt"), "x");
     await userRepo(join(root, "dev"), "dev");
     const engine = await Engine.start({ home, templates });
-    const create = (folder: string) => engine.createProject({ id: "bad", name: "Bad", repo: null, folder });
+    const create = (folder: string) => engine.createProject({ id: "bad", name: "Bad", repositories: [{ id: "repository", remote: null, folder }] });
     await expect(create("code/bad")).rejects.toThrow("step 1: the folder code/bad is not an absolute path");
     await expect(create(join(root, "file"))).rejects.toThrow(`step 1: ${join(root, "file")} is not a folder`);
     await expect(create(join(root, "stuff"))).rejects.toThrow(`step 1: the folder ${join(root, "stuff")} is not empty and is not a Git repository`);
@@ -219,7 +219,7 @@ describe("project folder (decision 75)", () => {
     await mkdir(linked);
     await symlink(linked, link, "dir");
     const engine = await Engine.start({ home, templates });
-    const create = (id: string, folder: string) => engine.createProject({ id, name: id, repo: null, folder });
+    const create = (id: string, folder: string) => engine.createProject({ id, name: id, repositories: [{ id: "repository", remote: null, folder }] });
     try {
       await expect(create("link", link)).rejects.toThrow("step 1: the folder");
       await expect(create("inside", join(home, "inside"))).rejects.toThrow("step 1");
@@ -247,8 +247,8 @@ describe("project folder (decision 75)", () => {
     await userRepo(folder);
     const engine = await Engine.start({ home, templates });
     try {
-      await engine.createProject({ id: "first", name: "First", repo: null, folder });
-      await expect(engine.createProject({ id: "second", name: "Second", repo: null, folder }))
+      await engine.createProject({ id: "first", name: "First", repositories: [{ id: "repository", remote: null, folder }] });
+      await expect(engine.createProject({ id: "second", name: "Second", repositories: [{ id: "repository", remote: null, folder }] }))
         .rejects.toThrow("overlaps another project's folder");
       expect(engine.projects.has("second")).toBe(false);
     } finally {
@@ -261,10 +261,10 @@ describe("project folder (decision 75)", () => {
     await forge.createRepo("acme/shop");
     const folder = join(await tempDir(), "shop");
     const engine = await Engine.start({ home, templates });
-    await engine.createProject({ id: "shop", name: "Shop", repo: { url: "https://github.com/acme/shop.git", account: "gh-test" }, folder });
+    await engine.createProject({ id: "shop", name: "Shop", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/shop.git", account: "gh-test" }, folder }] });
     expect(await folderHead(folder, "main")).toBe(forge.remoteHead("acme/shop", "main"));
     expect((await gitAppIn(folder, ["config", "remote.origin.url"])).trim()).toBe("https://github.com/acme/shop.git");
-    const repo = join(engine.project("shop").ctx.dir, "repo.git");
+    const repo = join(engine.project("shop").ctx.dir, "repositories", "repository", "repo.git");
     expect((await gitApp(repo, ["config", "remote.origin.url"])).trim()).toBe("https://github.com/acme/shop.git");
     await engine.shutdown();
   });
@@ -276,7 +276,7 @@ describe("project folder (decision 75)", () => {
     const head = await userRepo(folder, "work");
     await gitAppIn(folder, ["remote", "add", "origin", "git@github.com:acme/shop.git"]);
     const engine = await Engine.start({ home, templates });
-    await engine.createProject({ id: "shop", name: "Shop", repo: { url: "https://github.com/acme/shop.git", account: "gh-test" }, folder });
+    await engine.createProject({ id: "shop", name: "Shop", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/shop.git", account: "gh-test" }, folder }] });
     expect(await folderHead(folder, "work")).toBe(head);
     expect((await gitAppIn(folder, ["config", "remote.origin.url"])).trim()).toBe("git@github.com:acme/shop.git");
     await engine.shutdown();
@@ -287,12 +287,12 @@ describe("project folder (decision 75)", () => {
     const folder = join(await tempDir(), "fresh");
     const head = await userRepo(folder);
     const engine = await Engine.start({ home, templates });
-    await engine.createProject({ id: "fresh", name: "Fresh", repo: { url: "https://github.com/acme/fresh.git", account: "gh-test" }, createRepo: "create-repo", folder });
+    await engine.createProject({ id: "fresh", name: "Fresh", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/fresh.git", account: "gh-test" }, createRepo: "create-repo", folder }] });
     const p = engine.project("fresh");
     await until(async () => !(await readCreation(p.ctx.dir)));
     expect(forge.remoteHead("acme/fresh", "main")).toBe(head);
     expect((await gitAppIn(folder, ["config", "remote.origin.url"])).trim()).toBe("https://github.com/acme/fresh.git");
-    expect((await gitApp(join(p.ctx.dir, "repo.git"), ["config", "remote.origin.url"])).trim()).toBe("https://github.com/acme/fresh.git");
+    expect((await gitApp(join(p.ctx.dir, "repositories", "repository", "repo.git"), ["config", "remote.origin.url"])).trim()).toBe("https://github.com/acme/fresh.git");
     await engine.shutdown();
   });
 
@@ -300,7 +300,7 @@ describe("project folder (decision 75)", () => {
     const { forge, home, templates } = await forgeHome();
     const folder = join(await tempDir(), "fresh");
     const engine = await Engine.start({ home, templates });
-    await engine.createProject({ id: "fresh", name: "Fresh", repo: { url: "https://github.com/acme/fresh.git", account: "gh-test" }, createRepo: "create-repo", folder });
+    await engine.createProject({ id: "fresh", name: "Fresh", repositories: [{ id: "repository", remote: { url: "https://github.com/acme/fresh.git", account: "gh-test" }, createRepo: "create-repo", folder }] });
     const p = engine.project("fresh");
     expect(await exists(folder)).toBe(false);
     await until(async () => !(await readCreation(p.ctx.dir)));

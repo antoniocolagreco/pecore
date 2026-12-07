@@ -36,12 +36,42 @@ describe("Project Manager names and colours", () => {
   });
 
   it("reads a project without a Project Manager, and accepts only a name with a hue and an agent ID", () => {
-    const base = { id: "shop", name: "Shop", repo: null };
+    const base: unknown = { id: "shop", name: "Shop", repositories: [{ id: "frontend", remote: null }] };
     expect(Project.parse(base).pm).toBeNull();
-    expect(Project.parse({ ...base, pm: { name: "Kim", color: "blue", agentId: "pm-kim" } }).pm).toEqual({ name: "Kim", color: "blue", agentId: "pm-kim" });
+    const project: Project = Project.parse(base);
+    expect(Project.parse({ ...project, pm: { name: "Kim", color: "blue", agentId: "pm-kim" } }).pm).toEqual({ name: "Kim", color: "blue", agentId: "pm-kim" });
     for (const pm of [{ name: " ", color: "blue", agentId: "pm-kim" }, { name: "Kim", color: "#12AB34", agentId: "pm-kim" }, { name: "Kim", color: "Blue", agentId: "pm-kim" }, { name: "Kim", color: "sky-blue", agentId: "pm-kim" }, { name: "Kim", color: "blue" }]) {
-      expect(Project.safeParse({ ...base, pm }).success).toBe(false);
+      expect(Project.safeParse({ ...project, pm }).success).toBe(false);
     }
+  });
+
+  it("limits a repository ID to 24 characters", () => {
+    const project = (id: string): unknown => ({ id: "shop", name: "Shop", repositories: [{ id, remote: null }] });
+    expect(Project.safeParse(project("a".repeat(24))).success).toBe(true);
+    expect(Project.safeParse(project("a".repeat(25))).success).toBe(false);
+  });
+
+  it("accepts local and remote repositories with separate Git settings", () => {
+    const project: Project = Project.parse({
+      id: "shop", name: "Shop", repositories: [
+        { id: "frontend", remote: null, folder: "/projects/shop/frontend", baseBranch: "main" },
+        { id: "backend", remote: { url: "https://github.com/shop/backend.git", account: "github" }, baseBranch: "dev", updateBranches: "merge" },
+      ],
+    });
+    expect(project.repositories).toEqual([
+      { id: "frontend", remote: null, folder: "/projects/shop/frontend", baseBranch: "main", updateBranches: "rebase", createRepo: null, services: null },
+      { id: "backend", remote: { url: "https://github.com/shop/backend.git", account: "github" }, folder: null, baseBranch: "dev", updateBranches: "merge", createRepo: null, services: null },
+    ]);
+  });
+
+  it("rejects a project with no repositories or duplicate repository IDs", () => {
+    expect(Project.safeParse({ id: "shop", name: "Shop", repositories: [] }).success).toBe(false);
+    expect(Project.safeParse({
+      id: "shop", name: "Shop", repositories: [
+        { id: "frontend", remote: null },
+        { id: "frontend", remote: { url: "https://github.com/shop/frontend.git", account: "github" } },
+      ],
+    }).success).toBe(false);
   });
 
   it("rejects a hex colour for an agent and accepts a hue", () => {

@@ -1,8 +1,8 @@
 import { JobRequest } from "@pecore/schemas";
-import type { Workflow, StoredEvent } from "@pecore/schemas";
+import type { ProjectRepository, Workflow, StoredEvent } from "@pecore/schemas";
 import { hasUnblockStep } from "../definitions/workflow-check";
 import type { ProjectContext } from "../graph/executor";
-import { createJob, JobCreateError, jobWorkflowName, prepareJob } from "./create";
+import { createJob, JobCreateError, jobRepository, jobWorkflowName, prepareJob } from "./create";
 
 export type CreateJobsResult = { accepted: boolean; plan: JobRequest[]; jobIds: Record<string, string> };
 
@@ -15,19 +15,21 @@ function orderJobs(ctx: ProjectContext, orderId: string): Map<string, string> {
 }
 
 async function validatePlan(ctx: ProjectContext, plan: JobRequest[]): Promise<PlannedOrder["plan"]> {
-  const workflows: Map<string, Workflow> = new Map();
+  const parents: Map<string, { workflow: Workflow; repositoryId: string }> = new Map();
   const validated: PlannedOrder["plan"] = [];
   for (const entry of JobRequest.array().parse(plan)) {
-    if (workflows.has(entry.key)) throw new JobCreateError(`duplicate order key ${entry.key}`);
+    if (parents.has(entry.key)) throw new JobCreateError(`duplicate order key ${entry.key}`);
     const parentKey: string | undefined = entry.dependsOn[0];
+    const parent = parentKey === undefined ? undefined : parents.get(parentKey);
     if (parentKey !== undefined) {
-      const parent: Workflow | undefined = workflows.get(parentKey);
       if (!parent) throw new JobCreateError(`${entry.key} must depend on an earlier key`);
-      if (!hasUnblockStep(parent, ctx.defs.nodes)) throw new JobCreateError(`the workflow for parent key ${parentKey} has no step marked Unblock child jobs`);
+      if (!hasUnblockStep(parent.workflow, ctx.defs.nodes)) throw new JobCreateError(`the workflow for parent key ${parentKey} has no step marked Unblock child jobs`);
     }
+    const repository: ProjectRepository = jobRepository(ctx, entry.repositoryId ?? parent?.repositoryId);
+    if (parent && parent.repositoryId !== repository.id) throw new JobCreateError("A stacked job must use its parent job’s repository.");
     const workflow: string = jobWorkflowName(ctx, entry.workflow);
-    workflows.set(entry.key, (await prepareJob(ctx, workflow)).workflow);
-    validated.push({ ...entry, workflow });
+    parents.set(entry.key, { workflow: (await prepareJob(ctx, workflow, repository)).workflow, repositoryId: repository.id });
+    validated.push({ ...entry, workflow, repositoryId: repository.id });
   }
   return validated;
 }

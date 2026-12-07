@@ -36,7 +36,7 @@ In **Settings > Accounts > Git hosting**, add or select the account for your pro
 | Private Git | Select Git, enter the server hostname and configure SSH or a Git credential helper. Confirm Git can access the repository with `git ls-remote <url>`. | Push a branch to an existing repository. |
 | AWS CodeCommit | Install the AWS CLI and `jq`. Select CodeCommit and enter an AWS profile with the repository's region and read and push access. Use the repository's HTTPS clone URL. | Push and open or update a pull request in an existing repository. |
 
-1. In **New project**, choose **Existing repository** or **New repository**. Select the **Forge account**, enter the repository URL and set the base branch, for example `main` or `dev`. You can also set the repository and account in an existing project's settings.
+1. In **New project**, choose **Existing repository** or **New repository**. Select the **Forge account**, enter the repository URL and set the base branch, for example `main` or `dev`. A project can have several repositories: add them in the same screen or in the project's settings. Each job works in one repository.
 2. In the project's **Workflows** tab, add **Feature to PR** or **Bug Fix to PR**. Run a job with that workflow.
 3. The workflow commits and runs **Delivery** with the project account. Delivery opens or updates the PR on GitHub and Bitbucket, the MR on GitLab and the pull request on CodeCommit, then reads its state. On private Git it verifies the pushed branch.
 

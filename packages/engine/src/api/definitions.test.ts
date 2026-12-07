@@ -289,6 +289,66 @@ describe("definition routes", () => {
     expect((await call("instantiate", { body: { kind: "workflow", name: "feature-to-local-commit", project: "demo" } })).created).toContain("templates/workflows/feature-to-local-commit.json");
     await close();
   });
+
+  it("gives a re-added repository a new ID when the old one has history or files left", async () => {
+    const { call, close } = await apiProject();
+    try {
+      const path = "projects/demo/project.json";
+      const read = async (): Promise<{ repositories: { id: string }[]; sha256: string; content: string }> => {
+        const file = await call("getDefinition", { params: { path } });
+        return { ...(JSON.parse(file.content) as { repositories: { id: string }[] }), sha256: file.sha256, content: file.content };
+      };
+      const save = async (repositories: object[]): Promise<unknown> => {
+        const { content, sha256 } = await read();
+        return call("saveDefinition", { params: { path }, body: { content: JSON.stringify({ ...(JSON.parse(content) as object), repositories }), baseSha256: sha256 } });
+      };
+      const [demo] = (await read()).repositories;
+      await save([demo!, { ...demo!, id: "docs" }]);
+      await save([demo!]);
+      await save([demo!, { ...demo!, id: "docs" }]);
+      expect((await read()).repositories.map(({ id }) => id)).toEqual(["demo", "docs-2"]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("removes a repository only when all its jobs are archived and keeps their history", async () => {
+    const { call, close } = await apiProject();
+    try {
+      const path = "projects/demo/project.json";
+      type Repositories = { repositories: { id: string }[] };
+      const read = async (): Promise<{ repositories: { id: string }[]; sha256: string }> => {
+        const file = await call("getDefinition", { params: { path } });
+        return { ...(JSON.parse(file.content) as Repositories), sha256: file.sha256 };
+      };
+      const save = async (repositories: object[]): Promise<unknown> => {
+        const file = await call("getDefinition", { params: { path } });
+        const content: string = JSON.stringify({ ...(JSON.parse(file.content) as object), repositories });
+        return call("saveDefinition", { params: { path }, body: { content, baseSha256: file.sha256 } });
+      };
+      const [demo] = (await read()).repositories;
+      const docs = { ...demo!, id: "docs" };
+      await save([demo!, docs]);
+      const { id } = await call("createJob", { body: { project: "demo", title: "Write docs", request: "x", repositoryId: "docs" } });
+      const refusal: string = "Archive the jobs for repository docs before removing it.";
+      await expect(save([demo!])).rejects.toMatchObject({ status: 409, message: refusal });
+      await call("stopJob", { params: { id } });
+      await expect(save([demo!])).rejects.toMatchObject({ status: 409, message: refusal });
+      await expect(save([])).rejects.toMatchObject({ status: 400 });
+      await call("archiveJob", { params: { id } });
+      await save([demo!]);
+      expect((await read()).repositories.map(({ id: repositoryId }) => repositoryId)).toEqual(["demo"]);
+      expect((await call("getJob", { params: { id } })).job).toMatchObject({ id, repositoryId: "docs", archived: true });
+      expect((await call("listJobs", { query: { project: "demo", archived: "true" } })).map((job) => job.id)).toEqual([id]);
+      await save([demo!, docs]);
+      expect((await read()).repositories.map(({ id: repositoryId }) => repositoryId)).toEqual(["demo", "docs-2"]);
+      await save([demo!]);
+      await save([demo!, docs]);
+      expect((await read()).repositories.map(({ id: repositoryId }) => repositoryId)).toEqual(["demo", "docs-3"]);
+    } finally {
+      await close();
+    }
+  });
 });
 
 describe("global configuration routes", () => {

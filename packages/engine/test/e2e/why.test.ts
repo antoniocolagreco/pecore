@@ -11,7 +11,7 @@ function job(id: string, extra: Partial<{ parentJobId: string }> = {}): NewEvent
   return {
     jobId: id,
     type: "job.created",
-    payload: { title: `Job ${id}`, workflow, request, requestHash: jobRequestHash(request), parentJobId: extra.parentJobId ?? null, baseBranch: "main", base: "0".repeat(40), target: "main", branch: `factory/${id}` },
+    payload: { repositoryId: "repository", title: `Job ${id}`, workflow, request, requestHash: jobRequestHash(request), parentJobId: extra.parentJobId ?? null, baseBranch: "main", base: "0".repeat(40), target: "main", branch: `factory/${id}` },
   };
 }
 

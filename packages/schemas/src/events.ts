@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Artifact, PullRequestState } from "./artifacts";
+import { DefinitionName } from "./common";
 import { AuthKind, FailureReason, JobState, JobWaitingReason, NodeRunState, PauseReason, WaitingReason } from "./errors";
 import { JobDefinitions } from "./job-definitions";
 import { AgentSession } from "./node";
@@ -41,6 +42,7 @@ export const JobRequest = z.object({
   key: z.string().min(1),
   title: z.string().min(1),
   workflow: z.string().min(1).optional(),
+  repositoryId: DefinitionName.optional(),
   request: z.string().trim().min(1).describe("The complete request, including relevant ticket, page, and chat context."),
   ticketId: z.string().trim().min(1).optional().describe("The original tracker ticket ID or link when this job is for a ticket."),
   dependsOn: z.array(z.string().min(1)).max(1),
@@ -57,6 +59,7 @@ export const EventBody = z.discriminatedUnion("type", [
     "job.created",
     z.object({
       title: z.string(),
+      repositoryId: DefinitionName,
       workflow: z.unknown(),
       definitions: JobDefinitions.optional(),
       request: JobRequest,

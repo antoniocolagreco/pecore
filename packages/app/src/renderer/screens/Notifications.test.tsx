@@ -11,7 +11,7 @@ vi.mock("../api/client", () => ({ call: api.call }));
 vi.mock("../api/live", () => ({ useConnected: () => true, onLive: () => () => undefined }));
 
 const job: JobView = {
-  id: "job-1", title: "Fix login", projectId: "demo", workflow: "bugfix", state: "waiting", waitingReason: "human",
+  id: "job-1", title: "Fix login", projectId: "demo", repositoryId: "repository", workflow: "bugfix", state: "waiting", waitingReason: "human",
   failureReason: null, parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/job-1",
   archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
 };

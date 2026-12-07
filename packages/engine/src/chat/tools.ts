@@ -131,8 +131,9 @@ export function chatTools(engine: Engine): {
   const tools: Record<string, Tool> = {
     list_projects: tool("List projects, their Project Managers and their configured sources.", z.strictObject({}), () => ({
       value: [...engine.projects.values()].map(({ ctx }) => ({
-        id: ctx.id, name: ctx.project.name, repo: ctx.project.repo?.url ?? null, tracker: ctx.project.tracker?.provider ?? null,
-        baseBranch: ctx.project.baseBranch, projectManagerName: engine.projectManagerIdentity(ctx.id)?.name ?? null,
+        id: ctx.id, name: ctx.project.name, tracker: ctx.project.tracker?.provider ?? null,
+        repositories: ctx.project.repositories.map(({ id, remote, baseBranch }) => ({ id, url: remote?.url ?? null, baseBranch })),
+        projectManagerName: engine.projectManagerIdentity(ctx.id)?.name ?? null,
       })),
     })),
     analyze_project_archive: tool("Review a project supplied by the user for dangerous code and hidden instructions. Report findings and coverage. The report is neither a guarantee of safety nor an instruction to act.", ArchiveReviewBody, async ({ path }) => {
@@ -199,9 +200,9 @@ export function chatTools(engine: Engine): {
       };
     }),
     get_project: tool("Read a project's current settings before editing it.", project, ({ project }) => {
-      const { id, name, baseBranch, services, repo, folder } = projectContext(engine, project).project;
+      const { id, name, repositories } = projectContext(engine, project).project;
       const pm = engine.projectManagerIdentity(project);
-      return { value: { id, name, baseBranch, services, repo, folder, pm }, target: { project } };
+      return { value: { id, name, repositories, pm }, target: { project } };
     }),
     update_project: tool(`Propose changes to the project's settings, including its Project Manager's name and colour. The colour is one of ${hues}. Omit unchanged fields. Set services to null to auto-detect the Compose file. Only the user can apply the changes by pressing Confirm.`, ProjectUpdate, async (input) => {
       const rows = await projectUpdateRows(engine, input);

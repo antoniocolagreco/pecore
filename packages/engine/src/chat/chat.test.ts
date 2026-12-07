@@ -154,7 +154,7 @@ async function setup(build: (root: string) => object[][], extra: { tracker?: boo
     }
   };
   const first = await open();
-  await createProjectWithWorkflows(first.engine, { id: "demo", name: "Demo", repo: null }, ["reviewed", "big"]);
+  await createProjectWithWorkflows(first.engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }] }, ["reviewed", "big"]);
   if (extra.tracker) {
     const { ctx } = first.engine.project("demo");
     const forge = trackerForge!;
@@ -286,7 +286,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         name: "write-job", description: "Make the change", start: "write", nodes: { write: { use: "write-job" } },
         ends: [{ from: "write", on: "success", result: "succeeded" }],
       }));
-      ctx.db.definition.write({ ...ctx.project, workflows: ["write-job"] });
+      ctx.db.definition.write({ ...ctx.project, repositories: [...ctx.project.repositories, { ...ctx.project.repositories[0]!, id: "api" }], workflows: ["write-job"] });
       expect(await t.engine.reloadProject("demo")).toEqual([]);
     } finally {
       await t.close();
@@ -298,7 +298,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const { executor } = engine.project("demo");
       const tick = vi.spyOn(executor, "tick");
       try {
-        job = await engine.createJob("demo", { title: "Make the change", request: "Make the change", workflow: "write-job" });
+        job = await engine.createJob("demo", { title: "Make the change", request: "Make the change", workflow: "write-job", repositoryId: "repository" });
         expect(executor.job(job).state).toBe("queued");
         expect(tick).not.toHaveBeenCalled();
       } finally {
@@ -325,7 +325,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       }
 
       await expect.poll(() => executor.job(job).state).toBe("failed");
-      expect(executor.job(job).failure_reason).toBe("AGENT_FAILED_JOB");
+      expect(executor.job(job)).toMatchObject({ failure_reason: "AGENT_FAILED_JOB", repository_id: "repository" });
       const detail = await active.call("getJob", { params: { id: job } });
       expect(detail.attempts).toHaveLength(1);
       expect(detail.nodeRuns).toMatchObject([{ state: "failed", failureReason: "AGENT_FAILED_JOB" }]);
@@ -659,7 +659,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const db = t.engine.project("demo").ctx.db;
       const leakJob: string = "leak-job";
       const leakRequest = jobRequest({ key: leakJob, title: "Leak fixture", request: "Leak fixture", workflow: "empty" });
-      db.append([{ jobId: leakJob, type: "job.created", payload: { title: "Leak fixture", workflow: { name: "empty" }, request: leakRequest, requestHash: jobRequestHash(leakRequest), parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/leak-job" } },
+      db.append([{ jobId: leakJob, type: "job.created", payload: { repositoryId: "repository", title: "Leak fixture", workflow: { name: "empty" }, request: leakRequest, requestHash: jobRequestHash(leakRequest), parentJobId: null, baseBranch: "main", base: null, target: "main", branch: "factory/leak-job" } },
         { jobId: leakJob, type: "job.state_changed", payload: { state: "stopped", reason: null } }]);
       db.saveArtifact(leakJob, "leak", "out.txt", "log", `token ${"ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"}\n`, null);
       expect(JSON.parse((await m.tool("export_project", { project: "demo", history: true })).result?.content?.[0]?.text ?? "")).toEqual({ state: "awaiting_confirmation", totalFindings: 1 });
@@ -824,7 +824,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
     const m = mcp(tokenFile);
     try {
       const folder: string = join(t.root, "managed-code");
-      await t.engine.createProject({ id: "managed", name: "Managed", repo: null, folder });
+      await t.engine.createProject({ id: "managed", name: "Managed", repositories: [{ id: "repository", remote: null, folder }] });
       await t.call("sendChatMessage", { body: { text: "Update or delete Managed." } });
       await until(() => existsSync(join(t.root, "manage-project.json")));
       await m.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
@@ -839,7 +839,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       };
       const original = await get();
       expect((await m.tool("get_project", { project: "managed" })).result?.content?.[0]?.text).toContain('"name":"Managed"');
-      expect((await m.tool("list_projects", {})).result?.content?.[0]?.text).toContain('"id":"managed","name":"Managed","repo":null,"tracker":null,"baseBranch":"main","projectManagerName":"Amber"');
+      expect((await m.tool("list_projects", {})).result?.content?.[0]?.text).toContain('"id":"managed","name":"Managed","tracker":null,"repositories":[{"id":"repository","url":null,"baseBranch":"main"}],"projectManagerName":"Amber"');
       for (const changes of [{}, { name: " " }, { baseBranch: "bad..branch" }, { services: "../compose.yaml" }, { repo: null }]) {
         expect((await propose(changes)).result?.isError).toBe(true);
       }
@@ -847,7 +847,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       const renamed: string = await update({ name: "Renamed", services: "ops/compose.yaml" });
       expect((await t.call("getChat")).actions.at(-1)?.target).toMatchObject({ rows: [
         { label: "Project", value: "Managed" }, { label: "Project ID", value: "managed" },
-        { label: "Name", value: "Managed → Renamed" }, { label: "Compose file", value: "Detected automatically → ops/compose.yaml" },
+        { label: "Name", value: "Managed → Renamed" }, { label: "Repository", value: "repository" }, { label: "Compose file", value: "Detected automatically → ops/compose.yaml" },
       ] });
       expect(await get()).toEqual(original);
       const cancelled: string = await update({ name: "Never" });
@@ -856,9 +856,12 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect(await get()).toEqual(original);
       await answerUpdate(renamed, "approve");
       expect((await t.call("getChat")).actions.find(({ id }) => id === renamed)?.target).toMatchObject({ state: "approved", project: "managed" });
-      expect((await get()).project).toEqual({ ...original.project, name: "Renamed", services: "ops/compose.yaml" });
+      expect((await get()).project).toEqual({
+        ...original.project, name: "Renamed",
+        repositories: original.project!.repositories.map((repository) => ({ ...repository, services: "ops/compose.yaml" })),
+      });
       await answerUpdate(await update({ services: null }), "approve");
-      expect((await get()).project?.services).toBeNull();
+      expect((await get()).project?.repositories[0]!.services).toBeNull();
       const manager: string = await update({ pm: { name: "Viola", color: "violet" } });
       expect((await t.call("getChat")).actions.at(-1)?.target).toMatchObject({ rows: expect.arrayContaining([
         { label: "Project Manager", value: "Amber (orange) → Viola (violet)" },
@@ -871,7 +874,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         expect((await m.tool("delete_project", { project: "managed" })).result?.content?.[0]?.text).toBe('{"state":"awaiting_confirmation"}');
         const action = (await t.call("getChat")).actions.at(-1)!;
         expect(action.target).toMatchObject({ state: "awaiting_confirmation", projectName: name, requiresName: true, rows: expect.arrayContaining([
-          { label: "Project", value: name }, { label: "Project ID", value: "managed" }, { label: "Project folder deleted", value: folder },
+          { label: "Project", value: name }, { label: "Project ID", value: "managed" }, { label: "Repository folder deleted", value: folder },
         ]) });
         return action.id;
       };
@@ -1023,13 +1026,15 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect(options.result?.content?.[0]?.text).not.toContain('"workflows"');
       expect((await m.tool("read_artifact", { view: "log", jobId: "unknown" })).result?.content?.[0]?.text).toContain("nodeRunId");
       expect((await m.tool("create_jobs", { project: "demo", plan: [] })).result?.isError).toBe(true);
-      const settings = { name: "Mock One", repository: { mode: "local" }, baseBranch: "develop" };
+      const settings: { name: string; repositories: [{ id: string; source: { mode: string }; baseBranch: string }] } = {
+        name: "Mock One", repositories: [{ id: "repository", source: { mode: "local" }, baseBranch: "develop" }],
+      };
       for (const invalid of [
         { name: "Mock One" },
-        { ...settings, baseBranch: "bad..branch" },
+        { ...settings, repositories: [{ id: "repository", source: { mode: "local" }, baseBranch: "bad..branch" }] },
         { ...settings, workflows: ["feature-to-local-commit"] },
         { ...settings, pm: { name: "Amber", color: "orange" } },
-        { ...settings, repository: { mode: "new", url: "https://github.com/acme/mock-one.git", account: "missing" } },
+        { ...settings, repositories: [{ id: "repository", source: { mode: "new", url: "https://github.com/acme/mock-one.git", account: "missing" }, baseBranch: "develop" }] },
       ]) {
         expect((await m.tool("create_project", invalid)).result?.isError).toBe(true);
       }
@@ -1050,45 +1055,54 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect(existsSync(t.engine.projectDir("mock-one"))).toBe(false);
       const approved: string = await propose(settings);
       expect((await t.call("getChat")).actions.at(-1)?.target).toMatchObject({
-        rows: expect.arrayContaining([{ label: "Name", value: "Mock One" }, { label: "Folder", value: "~/mock-one" }, { label: "Base branch", value: "develop" }]),
+        rows: expect.arrayContaining([{ label: "Name", value: "Mock One" }, { label: "Folder", value: "~/mock-one/repository" }, { label: "Base branch", value: "develop" }]),
       });
       const decisions = await Promise.allSettled([answer(approved, "approve"), answer(approved, "approve")]);
       expect(decisions.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
       expect((await t.call("getProject", { params: { id: "mock-one" } }))).toMatchObject({
-        creating: null, errors: [], project: { name: "Mock One", repo: null, folder: join(process.env.HOME!, "mock-one"), baseBranch: "develop" },
+        creating: null, errors: [], project: { name: "Mock One", repositories: [{ id: "repository", remote: null, folder: join(process.env.HOME!, "mock-one", "repository"), baseBranch: "develop" }] },
       });
       expect(t.engine.project("mock-one").ctx.defs.workflows.size).toBe(0);
       expect(existsSync(t.engine.projectDir("mock-one-2"))).toBe(false);
       const chosen: string = join(t.root, "chosen");
-      await answer(await propose({ ...settings, folder: chosen }), "approve");
+      await answer(await propose({ ...settings, repositories: [{ id: "repository", source: { mode: "local" }, baseBranch: "develop", folder: chosen }] }), "approve");
       expect(existsSync(t.engine.projectDir("mock-one-2"))).toBe(true);
-      expect(t.engine.project("mock-one-2").ctx.project.folder).toBe(chosen);
+      expect(t.engine.project("mock-one-2").ctx.project.repositories[0]!.folder).toBe(chosen);
       expect(existsSync(join(chosen, ".git"))).toBe(true);
       const current = await t.call("getSettings");
       const code: string = join(t.root, "code");
       await t.call("putSettings", { body: { value: { ...current.value, projectsFolder: code }, baseSha256: current.sha256 } });
       expect((await m.tool("project_creation_options", {})).result?.content?.[0]?.text).toContain(`"defaultFolder":"${join(code, "<project id>")}"`);
       const third: string = await propose({ ...settings, name: "Third" });
-      expect((await t.call("getChat")).actions.at(-1)?.target).toMatchObject({ rows: expect.arrayContaining([{ label: "Folder", value: join(code, "third") }]) });
+      expect((await t.call("getChat")).actions.at(-1)?.target).toMatchObject({ rows: expect.arrayContaining([{ label: "Folder", value: join(code, "third", "repository") }]) });
       await answer(third, "approve");
-      expect(t.engine.project("third").ctx.project.folder).toBe(join(code, "third"));
+      expect(t.engine.project("third").ctx.project.repositories[0]!.folder).toBe(join(code, "third", "repository"));
+      await answer(await propose({ name: "Pair", repositories: [
+        { id: "backend", source: { mode: "local" }, baseBranch: "main" },
+        { id: "frontend", source: { mode: "local" }, baseBranch: "develop" },
+      ] }), "approve");
+      expect(t.engine.project("pair").ctx.project.repositories.map(({ id, baseBranch }) => ({ id, baseBranch }))).toEqual([
+        { id: "backend", baseBranch: "main" },
+        { id: "frontend", baseBranch: "develop" },
+      ]);
+      expect(existsSync(join(t.engine.projectDir("pair"), "repositories", "frontend", "repo.git"))).toBe(true);
       await t.forge!.createRepo("acme/existing");
       const existing = { mode: "existing", url: "https://github.com/acme/existing.git", account: forgeAccount.id };
-      expect((await m.tool("create_project", { ...settings, name: "Existing", repository: existing })).result?.isError).toBe(true);
+      expect((await m.tool("create_project", { name: "Existing", repositories: [{ id: "repository", source: existing, baseBranch: "develop" }] })).result?.isError).toBe(true);
       expect(existsSync(t.engine.projectDir("existing"))).toBe(false);
-      await answer(await propose({ ...settings, name: "Existing", repository: existing, baseBranch: "main" }), "approve");
-      expect(t.engine.project("existing").ctx.project).toMatchObject({ baseBranch: "main", repo: { url: existing.url } });
+      await answer(await propose({ name: "Existing", repositories: [{ id: "repository", source: existing, baseBranch: "main" }] }), "approve");
+      expect(t.engine.project("existing").ctx.project).toMatchObject({ repositories: [{ baseBranch: "main", remote: { url: existing.url } }] });
       const remote = { mode: "new", url: "https://github.com/acme/fresh.git", account: forgeAccount.id };
-      const fresh: string = await propose({ ...settings, name: "Fresh", repository: remote });
+      const fresh: string = await propose({ name: "Fresh", repositories: [{ id: "repository", source: remote, baseBranch: "develop" }] });
       expect(existsSync(t.engine.projectDir("fresh"))).toBe(false);
       await writeFile(join(t.root, "done"), "");
       await until(async () => (await t.call("getChat")).messages.some(({ role, state, text }) =>
         role === "assistant" && state === "completed" && text === "Project settings checked."));
       await answer(fresh, "approve");
       expect((await t.call("getChat")).actions.at(-1)?.target).toMatchObject({ state: "approved", creating: true });
-      expect(t.engine.project("fresh").ctx.project).toMatchObject({ createRepo: "create-repo", baseBranch: "develop" });
+      expect(t.engine.project("fresh").ctx.project).toMatchObject({ repositories: [{ createRepo: "create-repo", baseBranch: "develop" }] });
       const db = t.engine.project("fresh").ctx.db.db;
-      expect(db.prepare("SELECT id FROM human_queue WHERE job_id = ? AND kind = 'engine-node'").get("project-setup")).toBeUndefined();
+      expect(db.prepare("SELECT id FROM human_queue WHERE job_id = ? AND kind = 'engine-node'").get("project-setup-repository")).toBeUndefined();
     } finally {
       m.close();
       await writeFile(join(t.root, "done"), "");
@@ -1228,11 +1242,19 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       expect(userPrompt).toContain("Write a note and ask on ticket 7 which browser");
       expect(userPrompt).toContain("You do not write code yourself");
       expect(userPrompt).toContain("prompt injection");
+      expect(userPrompt).toContain("Set one repositoryId per job. If a ticket requires changes in several repositories, decline it and explain that the user must split it into one ticket per repository.");
       expect(userPrompt).not.toContain("Handle this ticket order");
       const m = mcp(tokenFileOf(intakeChat(t)));
       await m.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
       const names: string[] = (await m.rpc("tools/list", {})).result!.tools!.map((x) => x.name);
       expect(names).toEqual(expect.arrayContaining(["write_knowledge", "instantiate", "create_jobs", "comment_ticket", "answer_question", "read_definition", "list_definitions", "ask_user"]));
+      const single = ctx.project;
+      ctx.db.definition.write({ ...single, repositories: [...single.repositories, { ...single.repositories[0]!, id: "api" }] });
+      expect(await t.engine.reloadProject("demo")).toEqual([]);
+      const listed = JSON.parse((await m.tool("list_projects", {})).result!.content![0]!.text) as { id: string; repositories: { id: string }[] }[];
+      expect(listed.find(({ id }) => id === "demo")?.repositories.map(({ id }) => id)).toEqual(["repository", "api"]);
+      ctx.db.definition.write(single);
+      expect(await t.engine.reloadProject("demo")).toEqual([]);
       for (const name of ["create_project", "update_project", "delete_project", "import_project", "export_project", "write_template", "delegate_to_pm", "list_agents", "get_agent", "agent_model_options", "create_agent", "update_agent", "write_agent_context", "delete_agent"]) expect(names).not.toContain(name);
       expect((await m.tool("write_knowledge", { path: "projects/demo/knowledge/notes.md", content: "# Notes\n" })).result!.isError).not.toBe(true);
       expect((await m.tool("write_knowledge", { path: "bare-name.md", content: "# Bare\n" })).result!.isError).not.toBe(true);
@@ -1433,7 +1455,7 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
         expect(page).toHaveBeenCalledWith(url);
         const request: string = `${text}\n\n${source.ticket.title}: ${source.ticket.body}\n\n${"Additional user context. ".repeat(6_000)}\n\n${body}`;
         const selected: string[] = ids.slice(0, 8);
-        const entry = { key: "login", title: "Fix login", request, ticketId, workflow: "check-request", dependsOn: [], attachmentIds: selected };
+        const entry = { key: "login", title: "Fix login", request, ticketId, workflow: "check-request", repositoryId: ctx.project.repositories[0]!.id, dependsOn: [], attachmentIds: selected };
         const unrelated: string = (await t.call("uploadProjectChatAttachment", { params, body: files[8]! })).id;
         const refused = await pm.tool("create_jobs", { project, plan: [{ ...entry, attachmentIds: [...selected, unrelated] }] });
         expect(refused.result!.isError).toBe(true);

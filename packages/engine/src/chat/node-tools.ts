@@ -1,8 +1,7 @@
 import { artifactTypes, isForgeOperation } from "@pecore/schemas";
-import { join } from "node:path";
 import { Ajv } from "ajv";
 import { accountEnabled, ArtifactType, ChatForm, nodeChangesFiles } from "@pecore/schemas";
-import type { ChatForm as Form, ForgeAccount, ServiceAccount } from "@pecore/schemas";
+import type { ChatForm as Form, ForgeAccount, ProjectRepository, ServiceAccount } from "@pecore/schemas";
 import { z } from "zod";
 import { definitionHash } from "../definitions/snapshot";
 import { errorText } from "../errors";
@@ -12,16 +11,18 @@ import { withProjectLocation } from "../projects/location";
 import { deleteScratch, restoreWorkdirOrDetail, workdirState, workdirStateChanged } from "../workdir/files-hash";
 import type { WorkdirState } from "../workdir/files-hash";
 import { gitWork } from "../workdir/git-as";
-import { workdirOf } from "../workdir/worktrees";
+import { repositoryDir, workdirOf } from "../workdir/worktrees";
 import { commandSecrets, outcomeOutputs, redactText, runCommandNode } from "../runners/command";
 import type { CommandInput, CommandRun } from "../runners/command";
 import { paramsWithDefaults } from "../runners/placeholders";
 import { repositoryAccount, repositoryDefinition, repositoryEnv } from "../runners/repository";
 import { bindTrackerSite, boundedText, callTracker, callTrackerReadTool as runTrackerReadTool, listTrackerReadTools, readConfluence, readForge, readTrackerAccount, searchConfluence, trackerAccount, trackerTool } from "./tracker-tools";
 import type { TrackerContext, TrackerReadTool } from "./tracker-tools";
+import { jobRepository } from "../jobs/create";
 
 const Input = z.strictObject({
   jobId: z.string().min(1).optional(),
+  repositoryId: z.string().min(1).optional(),
   ticketId: z.string().min(1).optional(),
   params: z.record(z.string(), z.unknown()).optional(),
   inputs: z.partialRecord(ArtifactType, z.unknown()).optional(),
@@ -54,10 +55,10 @@ export async function callProjectTracker(engine: Engine, project: string, name: 
       title: call.name === "comment_ticket" ? "Post a ticket comment" : call.name === "change_ticket_status" ? "Change ticket status" : "Update ticket fields",
       questions: [{ id: "decision", kind: "single", prompt: "Allow this change to the ticket?", options: [{ label: "Approve" }, { label: "Reject" }] }],
     });
-    const target = { ...call.args, repository: ctx.project.repo?.url, account: account.id };
+    const target = { ...call.args, account: account.id };
     return { value: { state: "awaiting_answer" }, target: {
       state: "awaiting_answer", form, project, details: JSON.stringify(target, null, 2),
-      nodeProposal: { invocation: { project, trackerTool: name, args: call.args }, fingerprint: definitionHash({ account, repo: ctx.project.repo, call }) },
+      nodeProposal: { invocation: { project, trackerTool: name, args: call.args }, fingerprint: definitionHash({ account, repositories: ctx.project.repositories, call }) },
     } };
   });
 }
@@ -136,7 +137,8 @@ export async function listNodeTools(engine: Engine, project: string): Promise<No
     let { node } = entry;
     if (isForgeOperation(name) && !node.script) {
       try {
-        const implementation = await repositoryDefinition(ctx, node, repositoryAccount(ctx, node));
+        const repository: ProjectRepository | undefined = ctx.project.repositories.find(({ remote }) => remote !== null);
+        const implementation = await repositoryDefinition(ctx, node, repositoryAccount(ctx, node, repository));
         node = implementation.definition;
       } catch {
         return [];
@@ -155,6 +157,7 @@ export async function listNodeTools(engine: Engine, project: string): Promise<No
         type: "object", additionalProperties: false, required,
         properties: {
           jobId: { type: "string", description: "Use the branch, commit and ticket of a job in this project when the node needs them." },
+          repositoryId: { type: "string", description: "Choose a project repository when no job ID is supplied." },
           ticketId: { type: "string", description: "Ticket ID or link for a tracker action." },
           params: { ...node.params, type: "object" },
           ...(fields.length ? { inputs: {
@@ -177,9 +180,11 @@ async function prepare(engine: Engine, invocation: Invocation) {
   const entry = catalog.chatNode(invocation.name);
   if (!entry) throw new Error("This node is not available in the project.");
   const { hash } = entry;
-  const forge = repositoryAccount(ctx, entry.node);
-  const { definition: node, sidecars: checks, hash: resolvedHash } = await repositoryDefinition(ctx, entry.node, forge, entry.checks);
   const job = input.jobId ? executor.job(input.jobId) : null;
+  if (job && input.repositoryId && job.repository_id !== input.repositoryId) throw new Error("The job belongs to another repository.");
+  const repository: ProjectRepository = jobRepository(ctx, job?.repository_id ?? input.repositoryId);
+  const forge = repositoryAccount(ctx, entry.node, repository);
+  const { definition: node, sidecars: checks, hash: resolvedHash } = await repositoryDefinition(ctx, entry.node, forge, entry.checks);
   if (node.filesAccess !== "none" && !job) throw new Error("Pass a jobId to run a command that uses the job's files.");
   const params: Record<string, unknown> = paramsWithDefaults(node.params, input.params);
   if (!validateParams.validate(node.params, params)) throw new Error(validateParams.errorsText());
@@ -194,20 +199,20 @@ async function prepare(engine: Engine, invocation: Invocation) {
     inputs.push({ type, content });
   }
   const context: CommandRun["context"] = job ? executor.placeholderContext(job) : {
-    ticketId: null, project: { repoDir: join(ctx.dir, "repo.git"), repoUrl: ctx.project.repo?.url ?? null, baseBranch: ctx.project.baseBranch },
+    ticketId: null, project: { repoDir: repositoryDir(ctx.dir, repository.id), repoUrl: repository.remote?.url ?? null, baseBranch: repository.baseBranch },
   };
   if (input.ticketId) context.ticketId = input.ticketId;
   const options: Omit<CommandRun, "node" | "outputs"> = {
     params, inputs, context, sidecars: checks, nodeDir: ctx.defs.nodeDir,
     workdir: job ? workdirOf(ctx.dir, job.id) : ctx.dir, isolated: node.filesAccess === "none",
   };
-  return { node, forge, options, catalog, hash,
+  return { node, forge, repository, options, catalog, hash,
     fingerprint: definitionHash({ hash, resolvedHash, account: forge, params, inputs, context }) };
 }
 
 async function runPrepared(engine: Engine, project: string, prepared: Awaited<ReturnType<typeof prepare>>): Promise<{ output: Output; diff?: string; diffTruncated?: boolean }> {
   const { ctx } = engine.project(project);
-  const { node, forge, options, catalog, hash } = prepared;
+  const { node, forge, repository, options, catalog, hash } = prepared;
   const latest = catalog.chatNode(node.name);
   if (latest?.hash !== hash) {
     throw new Error("The node changed. Review the saved node before trying again.");
@@ -217,7 +222,7 @@ async function runPrepared(engine: Engine, project: string, prepared: Awaited<Re
   let env: Record<string, string>;
   let result: Awaited<ReturnType<typeof runCommandNode>>;
   try {
-    env = await repositoryEnv(ctx, forge);
+    env = await repositoryEnv(ctx, forge, repository);
     result = await runCommandNode({
       ...options, node, outputs: outcomeOutputs(node), inlineScript: node.script, remote: true, extraEnv: env,
     });
@@ -302,7 +307,7 @@ export async function runApprovedNode(engine: Engine, proposal: z.infer<typeof N
     const { ctx } = engine.project(invocation.project);
     const call = trackerTool(invocation.trackerTool, invocation.args, "read-write");
     const account = await trackerAccount(ctx, "project.account", call.args);
-    if (!call.write || fingerprint !== definitionHash({ account, repo: ctx.project.repo, call })) {
+    if (!call.write || fingerprint !== definitionHash({ account, repositories: ctx.project.repositories, call })) {
       throw new Error("The account or ticket target changed. Ask for a new confirmation.");
     }
     return callTracker(ctx, account, call);

@@ -6,7 +6,7 @@ import { Profiles } from "./profiles";
 import { ChatAgent, NodeAgentCatalog, ProjectManagerAgent } from "./agent";
 import { Settings } from "./settings";
 import { Tiers } from "./tiers";
-import { KnowledgeFileName, Name } from "./common";
+import { DefinitionName, KnowledgeFileName, Name } from "./common";
 import { AuthKind, FailureReason, JobState, NodeRunState } from "./errors";
 import { JobRequest, QueueKind, RequestHash } from "./events";
 import { Node } from "./node";
@@ -96,6 +96,7 @@ export type ProjectExportOptions = z.infer<typeof ProjectExportOptions>;
 export const CreateJobBody = z
   .object({
     project: ProjectId,
+    repositoryId: DefinitionName.optional(),
     workflow: Name.optional(),
     title: z.string().min(1),
     request: z.string().trim().min(1),
@@ -338,7 +339,7 @@ export type ProjectForgeView = z.infer<typeof ProjectForgeView>;
 export const ProjectView = z.object({
   id: z.string(),
   project: Project.nullable(),
-  forge: ProjectForgeView.nullable(),
+  forges: z.record(Name, ProjectForgeView),
   creating: CreationView.nullable(),
   errors: z.array(DefinitionErrorView),
 });
@@ -347,6 +348,7 @@ export type ProjectView = z.infer<typeof ProjectView>;
 export const JobView = z.object({
   id: z.string(),
   projectId: ProjectId,
+  repositoryId: DefinitionName,
   title: z.string(),
   workflow: z.string(),
   state: JobState,

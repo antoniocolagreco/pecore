@@ -23,8 +23,8 @@ describe("Project Manager names and colours per project", () => {
         model: { account: "codex", model: "build-model", effort: "low" }, compaction: { auto: 262_144, max: 524_288 } };
       const value = { agents: [...catalog.value.agents, reviewer, writer] };
       await handlers.putAgents({ params: undefined, query: undefined, body: { value, baseSha256: catalog.sha256 } });
-      await engine.createProject({ id: "one", name: "One", repo: null });
-      await engine.createProject({ id: "two", name: "Two", repo: null });
+      await engine.createProject({ id: "one", name: "One", repositories: [{ id: "repository", remote: null }] });
+      await engine.createProject({ id: "two", name: "Two", repositories: [{ id: "repository", remote: null }] });
       expect(engine.chatAgent("one")).toMatchObject({ name: "Chris", cardId: "agent-default" });
       expect(engine.chatAgent("two")).toMatchObject({ name: "Amber", cardId: "agent-default" });
       const assign = async (project: string, cardId: string): Promise<void> => {
@@ -61,7 +61,7 @@ describe("Project Manager names and colours per project", () => {
     let agentId: string;
     let engine: Engine = await Engine.start({ home, templates });
     try {
-      await engine.createProject({ id: "demo", name: "Demo", repo: null });
+      await engine.createProject({ id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }] });
       const handlers = globalFileHandlers(engine);
       const file = await handlers.getChatAgentSettings({ query: { role: "pm", project: "demo" }, params: undefined, body: undefined });
       if (file.value.kind !== "pm") throw new Error("Missing Project Manager.");
@@ -81,9 +81,9 @@ describe("Project Manager names and colours per project", () => {
   it("assigns free Project Managers at start to projects that have none or share one, in project order", async () => {
     const { home, templates } = await forgeHome();
     const first = await Engine.start({ home, templates });
-    await first.createProject({ id: "alpha", name: "Alpha", repo: null });
-    await first.createProject({ id: "beta", name: "Beta", repo: null });
-    await first.createProject({ id: "gamma", name: "Gamma", repo: null });
+    await first.createProject({ id: "alpha", name: "Alpha", repositories: [{ id: "repository", remote: null }] });
+    await first.createProject({ id: "beta", name: "Beta", repositories: [{ id: "repository", remote: null }] });
+    await first.createProject({ id: "gamma", name: "Gamma", repositories: [{ id: "repository", remote: null }] });
     await first.shutdown();
     const strip = (id: string, pm: Project["pm"]): void => {
       const db: ProjectDb = new ProjectDb(join(home, "projects", id, "pecore.db"));
@@ -111,8 +111,8 @@ describe("Project Manager names and colours per project", () => {
   it("gives a clashing Project Manager a free identity and a new agent ID", async () => {
     const { home, templates } = await forgeHome();
     const first = await Engine.start({ home, templates });
-    await first.createProject({ id: "one", name: "One", repo: null });
-    await first.createProject({ id: "two", name: "Two", repo: null });
+    await first.createProject({ id: "one", name: "One", repositories: [{ id: "repository", remote: null }] });
+    await first.createProject({ id: "two", name: "Two", repositories: [{ id: "repository", remote: null }] });
     const handlers = globalFileHandlers(first);
     const file = await handlers.getChatAgentSettings({ query: { role: "pm", project: "two" }, params: undefined, body: undefined });
     if (file.value.kind !== "pm") throw new Error("Missing Project Manager.");

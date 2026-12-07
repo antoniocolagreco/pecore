@@ -4,7 +4,6 @@ import { jobRequest, storedJobRequest, storedRequestHash } from "../../jobs/requ
 import type { JobRow } from "../../graph/executor";
 import type { Engine } from "../../main";
 import { NotFoundError } from "../../main";
-import { setupJobId } from "../../projects/create";
 import { HttpError } from "../server";
 import type { Handlers } from "../server";
 
@@ -14,6 +13,7 @@ export function jobView(projectId: string, r: JobDbRow): JobView {
   return {
     id: r.id,
     projectId,
+    repositoryId: r.repository_id,
     title: r.title,
     workflow: (JSON.parse(r.workflow) as { name: string }).name,
     state: r.state,
@@ -112,7 +112,7 @@ export function jobHandlers(engine: Engine) {
       const out: JobView[] = [];
       for (const [projectId, { ctx }] of engine.projects) {
         if (query.project !== undefined && query.project !== projectId) continue;
-        const rows = ctx.db.db.prepare("SELECT * FROM jobs WHERE id != ? ORDER BY id").all(setupJobId) as JobDbRow[];
+        const rows = ctx.db.db.prepare("SELECT * FROM jobs WHERE id NOT GLOB 'project-setup-*' ORDER BY id").all() as JobDbRow[];
         for (const r of rows) if (query.archived === undefined || (r.archived === 1) === (query.archived === "true")) out.push(jobView(projectId, r));
       }
       return out;
@@ -150,6 +150,7 @@ export function jobHandlers(engine: Engine) {
             key: "job",
             title: body.title,
             request: body.request,
+            ...(body.repositoryId !== undefined ? { repositoryId: body.repositoryId } : {}),
             ...(body.ticketId !== undefined ? { ticketId: body.ticketId } : {}),
             ...(body.workflow !== undefined ? { workflow: body.workflow } : {}),
             ...(body.baseBranch !== undefined ? { baseBranch: body.baseBranch } : {}),

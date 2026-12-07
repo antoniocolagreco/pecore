@@ -459,7 +459,7 @@ async function setup(workflow: string) {
   const home = join(await tempDir(), "home");
   const lib = await templates();
   const engine = await Engine.start({ home, templates: lib });
-  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, [workflow]);
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }] }, [workflow]);
   return { home, lib, engine, project: engine.project("demo") };
 }
 
@@ -472,7 +472,7 @@ describe("phase 2 gate: command-only workflow on a local-only project", () => {
     const item = project.ctx.db.db.prepare("SELECT id, subject_hash FROM human_queue WHERE state = 'open'").get() as { id: string; subject_hash: string };
     await project.executor.answer(item.id, "approved", "looks good", item.subject_hash);
     await until(() => project.executor.job(id).state === "succeeded");
-    const repo = join(project.ctx.dir, "repo.git");
+    const repo = join(project.ctx.dir, "repositories", "repository", "repo.git");
     expect((await gitApp(repo, ["show", `factory/${id}:hello.txt`])).trim()).toBe("hello");
     expect((await gitApp(repo, ["log", "-1", "--format=%s", `factory/${id}`])).trim()).toBe("Add hello");
     expect(await readdir(join(project.ctx.dir, "work"))).toEqual([]);
@@ -763,7 +763,7 @@ describe("project folder (decision 75)", () => {
     const home = join(await tempDir(), "home");
     const folder = join(await tempDir(), "demo");
     const engine = await Engine.start({ home, templates: await templates() });
-    await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null, folder }, ["write-commit"]);
+    await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null, folder }] }, ["write-commit"]);
     return { engine, folder, project: engine.project("demo") };
   }
 
@@ -786,7 +786,7 @@ describe("project folder (decision 75)", () => {
     await rm(folder, { recursive: true, force: true });
     const id = await engine.createJob("demo", { title: "Add hello", request: "add hello" });
     await until(() => project.executor.job(id).state === "succeeded");
-    expect((await gitApp(join(project.ctx.dir, "repo.git"), ["show", `factory/${id}:hello.txt`])).trim()).toBe("hello");
+    expect((await gitApp(join(project.ctx.dir, "repositories", "repository", "repo.git"), ["show", `factory/${id}:hello.txt`])).trim()).toBe("hello");
     expect(engine.notifications()).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "folder", title: "Add hello", body: expect.stringContaining(`factory/${id} was not copied to ${folder}`) })]));
     await engine.shutdown();
   });

@@ -48,7 +48,7 @@ export async function apiProject(minFreeDiskGb?: number) {
     await setTestConfiguration(home, "settings", { minFreeDiskGb });
   }
   const engine = await Engine.start({ home, templates });
-  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["reviewed"]);
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "demo", remote: null }] }, ["reviewed"]);
   const api = await startApi(engine, { handlers: handlers("0.0.0-test"), validateResponses: true });
   const call = apiClient({ port: api.port, token: api.token });
   const close = async () => {

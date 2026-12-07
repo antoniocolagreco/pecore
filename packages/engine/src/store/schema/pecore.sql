@@ -10,6 +10,7 @@ CREATE INDEX events_order ON events (json_extract(payload, '$.orderId'), id) WHE
 
 CREATE TABLE jobs (
   id TEXT PRIMARY KEY,
+  repository_id TEXT NOT NULL,
   title TEXT NOT NULL,
   workflow TEXT NOT NULL,
   state TEXT NOT NULL,
@@ -141,13 +142,6 @@ CREATE TABLE artifacts (
 CREATE TABLE project_definition (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  repo_url TEXT,
-  repo_account TEXT,
-  folder TEXT,
-  base_branch TEXT NOT NULL,
-  update_branches TEXT NOT NULL,
-  create_repo TEXT,
-  services TEXT,
   pm_name TEXT,
   pm_color TEXT,
   pm_agent_id TEXT,
@@ -157,6 +151,19 @@ CREATE TABLE project_definition (
   has_variables INTEGER NOT NULL CHECK (has_variables IN (0, 1)),
   has_credentials INTEGER NOT NULL CHECK (has_credentials IN (0, 1)),
   has_workflow_knowledge INTEGER NOT NULL CHECK (has_workflow_knowledge IN (0, 1))
+) STRICT;
+
+CREATE TABLE project_repositories (
+  id TEXT PRIMARY KEY,
+  position INTEGER NOT NULL UNIQUE,
+  remote_url TEXT,
+  remote_account TEXT,
+  folder TEXT,
+  base_branch TEXT NOT NULL,
+  update_branches TEXT NOT NULL CHECK (update_branches IN ('rebase', 'merge')),
+  create_repo TEXT,
+  services TEXT,
+  CHECK ((remote_url IS NULL) = (remote_account IS NULL))
 ) STRICT;
 
 CREATE TABLE project_workflows (

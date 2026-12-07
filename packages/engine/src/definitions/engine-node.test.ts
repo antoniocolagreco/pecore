@@ -41,7 +41,7 @@ async function setup() {
   const home: string = join(root, "home");
   await setTestConfiguration(home, "accounts", { accounts: [{ id: "git-fixture", kind: "forge", forge: "git", tool: "git", host: "forge.example.com", user: "", author: { name: "", email: "" } }] });
   const engine = await Engine.start({ home, templates: lib });
-  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repo: null }, ["notify"]);
+  await createProjectWithWorkflows(engine, { id: "demo", name: "Demo", repositories: [{ id: "repository", remote: null }] }, ["notify"]);
   return { root, home, lib, engine, p: engine.project("demo") };
 }
 
@@ -66,7 +66,7 @@ describe("commands with an account", () => {
       const request = jobRequest({ key: jobId, title: "Pending draft", request: "Notify about the draft", workflow: workflow.name });
       p.ctx.db.append([
         { jobId: null, type: "queue.added", payload: { itemId, kind: "workflow-change", subject: {}, subjectHash: "a".repeat(64), choices: ["confirm", "reject"] } },
-        { jobId, type: "job.created", payload: { title: "Pending draft", workflow, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${jobId}`, workflowConfirmationId: itemId } },
+        { jobId, type: "job.created", payload: { repositoryId: "repository", title: "Pending draft", workflow, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${jobId}`, workflowConfirmationId: itemId } },
         { jobId, type: "job.state_changed", payload: { state: "queued", reason: "confirmation" } },
       ]);
     } finally {

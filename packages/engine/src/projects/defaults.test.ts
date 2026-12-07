@@ -24,16 +24,16 @@ describe("forge operations", () => {
       engine.configuration.write({ accounts: Accounts.parse({ accounts: [account] }) });
       await engine.reloadGlobal();
       const { ctx } = engine.project("demo");
-      ctx.db.definition.write({ ...ctx.project, repo: { url: `https://${host}/team/shop.git`, account: account.id }, workflows: ["feature-to-pr", "bugfix-to-pr"] });
+      ctx.db.definition.write({ ...ctx.project, repositories: [{ ...ctx.project.repositories[0]!, remote: { url: `https://${host}/team/shop.git`, account: account.id } }], workflows: ["feature-to-pr", "bugfix-to-pr"] });
       expect(await engine.reloadProject("demo")).toEqual([]);
       for (const name of ["feature-to-pr", "bugfix-to-pr"]) {
-        const { workflow, definitions } = await prepareJob(ctx, name);
+        const { workflow, definitions } = await prepareJob(engine.project("demo").ctx, name, engine.project("demo").ctx.project.repositories[0]!);
         expect(workflow.nodes.delivery).toMatchObject({ use: "delivery" });
         expect(definitions.nodes.delivery!.definition).toMatchObject({ name: "delivery", kind: "agent", outputs: { success: "pull_request", needs_rework: "feedback" } });
         expect(definitions.nodes["open-pr"]).toBeUndefined();
         expect(ctx.defs.workflows.get(name)?.nodes.delivery).toBeDefined();
       }
-      const setup = repositorySetupDefinition(ctx);
+      const setup = repositorySetupDefinition(engine.project("demo").ctx, engine.project("demo").ctx.project.repositories[0]!);
       if (create) await expect(setup).resolves.toMatchObject({ definition: { name: "create-repo", script: expect.stringContaining(create) } });
       else await expect(setup).rejects.toThrow("requires an existing repository");
     } finally {
@@ -63,7 +63,7 @@ describe("forge operations", () => {
       engine.configuration.write({ accounts: Accounts.parse({ accounts: [account] }) });
       await engine.reloadGlobal();
       const { ctx } = engine.project("demo");
-      ctx.db.definition.write({ ...ctx.project, repo: { url: "https://gitlab.example.com/team/shop.git", account: account.id }, workflows: undefined });
+      ctx.db.definition.write({ ...ctx.project, repositories: [{ ...ctx.project.repositories[0]!, remote: { url: "https://gitlab.example.com/team/shop.git", account: account.id } }], workflows: undefined });
       await engine.reloadProject("demo");
       const result = await call("instantiate", { body: { kind: "workflow", name: "bugfix-to-pr", project: "demo" } });
       expect(ctx.db.catalog.workflow("bugfix-to-pr")?.nodes.delivery?.use).toBe("delivery");

@@ -15,7 +15,7 @@ const request = jobRequest({ key: job, title: "Fix login", request: "Fix login",
 const created = {
   jobId: job,
   type: "job.created" as const,
-  payload: { title: "Fix login", workflow: { name: "empty" }, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${job}` },
+  payload: { repositoryId: "repository", title: "Fix login", workflow: { name: "empty" }, request, requestHash: jobRequestHash(request), parentJobId: null, baseBranch: "main", base: "a".repeat(40), target: "main", branch: `factory/${job}` },
 };
 
 describe("pecore.db", () => {
@@ -31,7 +31,7 @@ describe("pecore.db", () => {
     expect(tables).toEqual([
       "artifacts", "attempt_logs", "attempts", "events", "human_queue", "jobs", "node_runs",
       "project_creation", "project_credentials", "project_definition", "project_knowledge_reads", "project_knowledge_steps",
-      "project_knowledge_workflows", "project_variables", "project_workflows", "tickets_seen",
+      "project_knowledge_workflows", "project_repositories", "project_variables", "project_workflows", "tickets_seen",
     ]);
     db.close();
     const again = new ProjectDb(path);

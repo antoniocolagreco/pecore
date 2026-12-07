@@ -1,4 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { Project } from "@pecore/schemas";
 import type { JobView, ProjectView } from "@pecore/schemas";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
@@ -12,20 +13,21 @@ const api = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("../api/client", () => ({ call: api.call }));
 vi.mock("../api/live", () => ({ useConnected: () => true, onLive: () => () => undefined }));
 
-const project = {
+const project: ProjectView = {
   id: "garden",
-  project: {
+  project: Project.parse({
+    id: "garden",
     name: "Garden",
-    baseBranch: "main",
-    repo: { url: "https://github.com/alice/garden.git", account: "gh-alice" },
-    pm: { name: "Aura", color: "amber" },
-  },
+    repositories: [{ id: "repository", remote: { url: "https://github.com/alice/garden.git", account: "gh-alice" }, baseBranch: "main" }],
+    pm: { name: "Aura", color: "amber", agentId: "pm-aura" },
+  }),
+  forges: {},
   creating: null,
   errors: [],
-} as unknown as ProjectView;
+};
 
 const job = (id: string, state: JobView["state"]): JobView => ({
-  id, projectId: "garden", title: id, workflow: "feature", state, waitingReason: null, failureReason: null,
+  id, projectId: "garden", repositoryId: "repository", title: id, workflow: "feature", state, waitingReason: null, failureReason: null,
   parentJobId: null, baseBranch: "main", base: null, target: "main", branch: `factory/${id}`,
   archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
 });

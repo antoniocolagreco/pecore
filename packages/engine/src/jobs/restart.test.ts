@@ -11,6 +11,7 @@ import { queueHandlers } from "../api/routes/queue";
 import { Engine } from "../main";
 import { gitApp } from "../workdir/git-as";
 import { branchHead, jobBranch } from "../workdir/repo";
+import { repositoryDir } from "../workdir/worktrees";
 import { storedJobRequest, storedRequestHash } from "./request";
 
 const queueItemId = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -119,7 +120,7 @@ async function setup(write: string, check: string, selected: string) {
   const input: ProjectInput = {
     id: "demo",
     name: "Demo",
-    repo: null,
+    repositories: [{ id: "repository", remote: null }],
     variables: { text: "old" },
     workflowKnowledge: { retry: { write: ["old.md"] } },
   };
@@ -139,7 +140,7 @@ describe("restart from scratch", () => {
       expect(failed.failure_reason).toContain("check");
       const request: JobRequest = storedJobRequest(project.executor.job(id));
       const requestHash: string = storedRequestHash(project.executor.job(id));
-      const repo: string = join(project.ctx.dir, "repo.git");
+      const repo: string = repositoryDir(project.ctx.dir, "repository");
       const base: string = project.executor.job(id).base;
       const oldHead: string = (await branchHead(repo, jobBranch(id)))!;
       expect(oldHead).not.toBe(base);

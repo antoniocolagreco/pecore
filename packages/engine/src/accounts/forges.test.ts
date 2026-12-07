@@ -263,20 +263,20 @@ it("reads a project's remote host, offers its login, adds the account and binds 
   const engine: Engine = await Engine.start({ home, templates: shippedTemplates });
   const project = async () => handlers("t")(engine).getProject({ params: { id: "shop" }, query: undefined, body: undefined });
   try {
-    await createProjectWithWorkflows(engine, { id: "shop", name: "Shop", repo: null }, []);
+    await createProjectWithWorkflows(engine, { id: "shop", name: "Shop", repositories: [{ id: "repository", remote: null }] }, []);
     const loaded = engine.projects.get("shop")!;
-    loaded.ctx.db.definition.write({ ...loaded.ctx.project, repo: { url: "https://github.com/acme/shop.git", account: "gh-missing" } });
+    loaded.ctx.db.definition.write({ ...loaded.ctx.project, repositories: [{ ...loaded.ctx.project.repositories[0]!, remote: { url: "https://github.com/acme/shop.git", account: "gh-missing" } }] });
     await engine.reloadProject("shop");
 
-    expect((await project()).forge).toMatchObject({ host: "github.com", forge: "github", tool: "gh", account: null, state: "not_checked", login: true });
+    expect((await project()).forges.repository).toMatchObject({ host: "github.com", forge: "github", tool: "gh", account: null, state: "not_checked", login: true });
     const started = await engine.startForgeLogin("github.com");
     expect(started.account).toMatch(/^gh-/);
-    expect((await project()).forge).toMatchObject({ account: started.account, state: "not_checked", login: false });
+    expect((await project()).forges.repository).toMatchObject({ account: started.account, state: "not_checked", login: false });
 
     await until(() => engine.accountStates()[started.account] === "logged_in");
-    await until(() => engine.projects.get("shop")!.ctx.project.repo?.account === started.account);
+    await until(() => engine.projects.get("shop")!.ctx.project.repositories[0]!.remote?.account === started.account);
     expect(engine.global().accounts.accounts.find(({ id }) => id === started.account)).toMatchObject({ forge: "github", host: "github.com", user: "ada" });
-    expect((await project()).forge).toEqual({
+    expect((await project()).forges.repository).toEqual({
       host: "github.com", forge: "github", tool: "gh", account: started.account, state: "logged_in", enabled: true, login: false,
       capabilities: { draft: true, review: true, ci: true, retarget: true },
     });
@@ -289,9 +289,9 @@ it("uses the user's Git credentials for a private host without creating a login"
   const home: string = await cliFixture({}, false);
   const first: Engine = await Engine.start({ home, templates: shippedTemplates });
   try {
-    await createProjectWithWorkflows(first, { id: "shop", name: "Shop", repo: null }, []);
+    await createProjectWithWorkflows(first, { id: "shop", name: "Shop", repositories: [{ id: "repository", remote: null }] }, []);
     const loaded = first.projects.get("shop")!;
-    loaded.ctx.db.definition.write({ ...loaded.ctx.project, repo: { url: "https://git.example.test/acme/shop.git", account: "missing" } });
+    loaded.ctx.db.definition.write({ ...loaded.ctx.project, repositories: [{ ...loaded.ctx.project.repositories[0]!, remote: { url: "https://git.example.test/acme/shop.git", account: "missing" } }] });
   } finally {
     await first.shutdown();
   }
@@ -299,9 +299,9 @@ it("uses the user's Git credentials for a private host without creating a login"
   try {
     await until(() => engine.global().accounts.accounts.some((account) => account.kind === "forge" && account.forge === "git" && account.host === "git.example.test"));
     const account = engine.global().accounts.accounts.find((entry) => entry.kind === "forge" && entry.forge === "git" && entry.host === "git.example.test")!;
-    expect(engine.projects.get("shop")!.ctx.project.repo?.account).toBe(account.id);
+    expect(engine.projects.get("shop")!.ctx.project.repositories[0]!.remote?.account).toBe(account.id);
     const view = await handlers("t")(engine).getProject({ params: { id: "shop" }, query: undefined, body: undefined });
-    expect(view.forge).toMatchObject({ host: "git.example.test", forge: "git", tool: "git", account: account.id, login: false });
+    expect(view.forges.repository).toMatchObject({ host: "git.example.test", forge: "git", tool: "git", account: account.id, login: false });
     const ensured = await engine.ensureForgeAccount("git.other.test");
     expect(engine.global().accounts.accounts.find(({ id }) => id === ensured.account)).toMatchObject({ forge: "git", host: "git.other.test", tool: "git" });
   } finally {
@@ -314,9 +314,9 @@ it("creates a Bitbucket account from the user's Git credentials", async () => {
   await writeFile(join(home, ".gitconfig"), '[credential]\n\thelper = "!f() { echo username=ada; echo password=token; }; f"\n');
   const first: Engine = await Engine.start({ home, templates: shippedTemplates });
   try {
-    await createProjectWithWorkflows(first, { id: "shop", name: "Shop", repo: null }, []);
+    await createProjectWithWorkflows(first, { id: "shop", name: "Shop", repositories: [{ id: "repository", remote: null }] }, []);
     const loaded = first.projects.get("shop")!;
-    loaded.ctx.db.definition.write({ ...loaded.ctx.project, repo: { url: "https://bitbucket.org/acme/shop.git", account: "missing" } });
+    loaded.ctx.db.definition.write({ ...loaded.ctx.project, repositories: [{ ...loaded.ctx.project.repositories[0]!, remote: { url: "https://bitbucket.org/acme/shop.git", account: "missing" } }] });
   } finally {
     await first.shutdown();
   }
@@ -325,9 +325,9 @@ it("creates a Bitbucket account from the user's Git credentials", async () => {
     await until(() => engine.global().accounts.accounts.some((account) => account.kind === "forge" && account.forge === "bitbucket" && account.host === "bitbucket.org"));
     const account = engine.global().accounts.accounts.find((entry) => entry.kind === "forge" && entry.forge === "bitbucket" && entry.host === "bitbucket.org")!;
     expect(account).toMatchObject({ tool: "git", user: "ada" });
-    expect(engine.projects.get("shop")!.ctx.project.repo?.account).toBe(account.id);
+    expect(engine.projects.get("shop")!.ctx.project.repositories[0]!.remote?.account).toBe(account.id);
     const view = await handlers("t")(engine).getProject({ params: { id: "shop" }, query: undefined, body: undefined });
-    expect(view.forge).toMatchObject({ host: "bitbucket.org", forge: "bitbucket", tool: "git", account: account.id, login: false });
+    expect(view.forges["repository"]).toMatchObject({ host: "bitbucket.org", forge: "bitbucket", tool: "git", account: account.id, login: false });
     const ensured = await engine.ensureForgeAccount("bitbucket.org");
     expect(ensured.account).toBe(account.id);
   } finally {

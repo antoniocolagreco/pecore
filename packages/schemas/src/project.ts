@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { agentColors, Hue } from "./colors";
-import { JsonSchemaObject, KnowledgeFileName, Name, nameCandidate } from "./common";
+import { DefinitionName, JsonSchemaObject, KnowledgeFileName, Name, nameCandidate } from "./common";
 import { TrackerProvider } from "./node";
 
 export const ProjectId = z.string().regex(/^[a-z][a-z0-9-]{0,23}$/, "lower case letters, digits and dashes, starting with a letter, at most 24");
@@ -30,11 +30,10 @@ export function freeProjectManager(used: ProjectManagerIdentity[]): ProjectManag
   return projectManagers.find((identity) => projectManagerClash(identity, used) === null) ?? null;
 }
 
-const ProjectDefinition = z
+export const ProjectRepository = z
   .object({
-    id: ProjectId,
-    name: z.string().min(1),
-    repo: z
+    id: DefinitionName,
+    remote: z
       .object({
         url: z.string().min(1),
         account: z.string().min(1),
@@ -45,11 +44,25 @@ const ProjectDefinition = z
     baseBranch: z.string().min(1).default("main"),
     updateBranches: z.enum(["rebase", "merge"]).default("rebase"),
     createRepo: Name.nullable().default(null),
+    services: z.string().min(1).nullable().default(null),
+  })
+  .strict()
+  .superRefine((repository, ctx) => {
+    if (repository.remote === null && repository.createRepo !== null) {
+      ctx.addIssue({ code: "custom", path: ["createRepo"], message: "A local repository cannot create a remote" });
+    }
+  });
+export type ProjectRepository = z.infer<typeof ProjectRepository>;
+
+const ProjectDefinition = z
+  .object({
+    id: ProjectId,
+    name: z.string().min(1),
+    repositories: z.array(ProjectRepository).min(1),
     workflows: z.array(Name).optional(),
     workflowKnowledge: z.record(Name, z.record(Name, z.array(KnowledgeFileName))).optional(),
     variables: JsonSchemaObject.optional(),
     credentials: z.record(z.string(), z.string().min(1)).optional(),
-    services: z.string().min(1).nullable().default(null),
     pm: StoredProjectManager.nullable().default(null),
     tracker: z
       .object({
@@ -62,7 +75,13 @@ const ProjectDefinition = z
   })
   .strict()
   .superRefine((p, ctx) => {
-    if (p.repo === null && p.createRepo !== null) ctx.addIssue({ code: "custom", path: ["createRepo"], message: "a local-only project has no createRepo" });
+    const ids: Set<string> = new Set();
+    for (const [index, repository] of p.repositories.entries()) {
+      if (ids.has(repository.id)) {
+        ctx.addIssue({ code: "custom", path: ["repositories", index, "id"], message: "Repository IDs must be unique" });
+      }
+      ids.add(repository.id);
+    }
   });
 export const Project = ProjectDefinition;
 export type Project = z.infer<typeof Project>;

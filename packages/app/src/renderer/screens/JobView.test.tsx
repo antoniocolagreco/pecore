@@ -48,7 +48,7 @@ it("shows branch delivery for a Delivery step that produces no pull request URL"
   });
   const detail: JobDetail = {
     job: {
-      id: "job-1", projectId: "demo", title: "Deliver the branch", workflow: "branch", state: "succeeded",
+      id: "job-1", projectId: "demo", repositoryId: "repository", title: "Deliver the branch", workflow: "branch", state: "succeeded",
       waitingReason: null, failureReason: null, parentJobId: null, baseBranch: "main", base: "0".repeat(40),
       target: "main", branch: "factory/job-1", archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
     },
@@ -89,7 +89,7 @@ function completedJobWithDiff(): { detail: JobDetail; workflow: ReturnType<typeo
   });
   const detail: JobDetail = {
     job: {
-      id: "job-1", projectId: "demo", title: "Deliver the branch", workflow: "branch", state: "succeeded",
+      id: "job-1", projectId: "demo", repositoryId: "repository", title: "Deliver the branch", workflow: "branch", state: "succeeded",
       waitingReason: null, failureReason: null, parentJobId: null, baseBranch: "main", base: "0".repeat(40),
       target: "main", branch: "factory/job-1", archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
     },
@@ -150,7 +150,7 @@ it("shows the artifact error when the result diff cannot be read", async () => {
 it("loads graph icons and agents only after the workflow is available", async () => {
   const detail: JobDetail = {
     job: {
-      id: "job-1", projectId: "demo", title: "Fix login", workflow: "branch", state: "running",
+      id: "job-1", projectId: "demo", repositoryId: "repository", title: "Fix login", workflow: "branch", state: "running",
       waitingReason: null, failureReason: null, parentJobId: null, baseBranch: "main", base: "0".repeat(40),
       target: "main", branch: "factory/job-1", archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
     },

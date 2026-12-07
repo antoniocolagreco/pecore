@@ -78,7 +78,7 @@ async function project(forge: "bitbucket" | "codecommit"): Promise<{
   });
   const engine: Engine = await Engine.start({ home, templates, agents, checkLogins: false });
   const url: string = bitbucket !== null ? "https://bitbucket.org/acme/shop.git" : "https://git-codecommit.eu-south-1.amazonaws.com/v1/repos/shop.git";
-  await createProjectWithWorkflows(engine, { id: "shop", name: "Shop", repo: { url, account: account.id } }, ["deliver"]);
+  await createProjectWithWorkflows(engine, { id: "shop", name: "Shop", repositories: [{ id: "repository", remote: { url, account: account.id } }] }, ["deliver"]);
   return { engine, home, templates, agents, remote, bitbucket, codecommit };
 }
 

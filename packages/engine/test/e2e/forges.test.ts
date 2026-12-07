@@ -120,7 +120,7 @@ for (const c of cases) {
       }] });
 
       let engine = await Engine.start({ home, templates, agents, checkLogins: false });
-      await createProjectWithWorkflows(engine, { id: "e2e", name: "E2E", repo: { url, account: c.forge }, createRepo: c.createRepo }, ["forge-e2e"]);
+      await createProjectWithWorkflows(engine, { id: "e2e", name: "E2E", repositories: [{ id: "repository", remote: { url, account: c.forge }, createRepo: c.createRepo }] }, ["forge-e2e"]);
       let p = engine.project("e2e");
       await until(async () => !(await readCreation(p.ctx.dir)), 180_000);
       expect(remoteHead("main")).not.toBeNull();

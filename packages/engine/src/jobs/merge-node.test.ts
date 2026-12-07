@@ -49,7 +49,8 @@ async function setup(workflow: string, node: Node, updateBranches?: "rebase" | "
   const { ctx } = fixture.engine.project("shop");
   fixture.engine.catalog.saveNode(node);
   fixture.engine.catalog.saveWorkflow(mergeWorkflow(workflow, node.name));
-  ctx.db.definition.write({ ...ctx.project, workflows: ["deliver", workflow], ...(updateBranches ? { updateBranches } : {}) });
+  const repositories = ctx.project.repositories.map((repository) => ({ ...repository, ...(updateBranches ? { updateBranches } : {}) }));
+  ctx.db.definition.write({ ...ctx.project, repositories, workflows: ["deliver", workflow] });
   expect(await fixture.engine.reloadProject("shop")).toEqual([]);
   return fixture;
 }
@@ -59,7 +60,7 @@ async function startJob(fixture: Awaited<ReturnType<typeof forgeProject>>, workf
   const job: string = await fixture.engine.createJob("shop", { title: "Merge", request: "x", workflow });
   await until(() => executor.job(job).state === "running");
   await hook?.();
-  await writeFile(join(ctx.dir, "advance-now"), "");
+  await writeFile(join(ctx.dir, "repositories", "shop", "advance-now"), "");
   return job;
 }
 
@@ -142,7 +143,7 @@ it("keeps the delivered base and diff after a crash following the push", async (
   const fixture = await setup("merge-crash", writeNode("write-crash"));
   try {
     const { engine } = fixture;
-    const repo: string = join(engine.project("shop").ctx.dir, "repo.git");
+    const repo: string = join(engine.project("shop").ctx.dir, "repositories", "shop", "repo.git");
     let advanced: string = "";
     await fixture.forge.set({ hang: "git push" });
     const job: string = await startJob(fixture, "merge-crash", async () => {

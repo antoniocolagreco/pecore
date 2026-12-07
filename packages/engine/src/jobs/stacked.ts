@@ -1,10 +1,10 @@
-import { join } from "node:path";
 import { producedOn, PullRequestArtifact, ShaArtifact } from "@pecore/schemas";
-import type { Artifact, ForgeAccount, Node, Project, PullRequestState, StoredEvent, Workflow } from "@pecore/schemas";
+import type { Artifact, ForgeAccount, Node, ProjectRepository, PullRequestState, StoredEvent, Workflow } from "@pecore/schemas";
 import { loadForgeDefaults } from "../projects/defaults";
 import { forgeEnv } from "../runners/forge-env";
 import type { ProjectDb } from "../store/project-db";
 import { branchHead, fetchBranch } from "../workdir/repo";
+import { repositoryDir } from "../workdir/worktrees";
 
 export type JobArtifact = { artifact: Artifact; node: string | null };
 
@@ -66,16 +66,25 @@ export function unblockCommit(db: ProjectDb, events: StoredEvent[], workflow: Wo
 }
 
 export async function fetchBase(
-  ctx: { dir: string; project: Project; templates: string; forgeAccount(id: string): ForgeAccount | undefined },
+  ctx: { dir: string; templates: string; forgeAccount(id: string): ForgeAccount | undefined },
   branch: string,
+  repository: ProjectRepository,
+  allowCached: boolean,
 ): Promise<string> {
-  const repoGit = join(ctx.dir, "repo.git");
-  if (ctx.project.repo !== null) {
-    const account = ctx.forgeAccount(ctx.project.repo.account);
-    if (!account) throw new Error(`forge account ${ctx.project.repo.account} not found`);
-    const defaults = await loadForgeDefaults(ctx.templates, account.forge);
-    await fetchBranch(repoGit, branch, defaults.credentialHelper, await forgeEnv(account));
-  } else if (ctx.project.folder !== null) {
+  const repoGit: string = repositoryDir(ctx.dir, repository.id);
+  if (repository.remote !== null) {
+    try {
+      const account: ForgeAccount | undefined = ctx.forgeAccount(repository.remote.account);
+      if (!account) throw new Error(`forge account ${repository.remote.account} not found`);
+      const defaults = await loadForgeDefaults(ctx.templates, account.forge);
+      await fetchBranch(repoGit, branch, defaults.credentialHelper, await forgeEnv(account));
+    } catch (error) {
+      if (!allowCached) throw error;
+      const cached: string | null = await branchHead(repoGit, branch);
+      if (cached === null) throw error;
+      return cached;
+    }
+  } else if (repository.folder !== null) {
     await fetchBranch(repoGit, branch, null, {}).catch(() => undefined);
   }
   const head = await branchHead(repoGit, branch);

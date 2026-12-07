@@ -87,7 +87,7 @@ it("a conflict restarts from Start, updates the branch by the project setting an
 it("updates the branch by merge when the project chooses merge", async () => {
   const f = await delivered();
   try {
-    f.p.ctx.db.definition.write({ ...f.p.ctx.project, updateBranches: "merge" });
+    f.p.ctx.db.definition.write({ ...f.p.ctx.project, repositories: f.p.ctx.project.repositories.map((repository) => ({ ...repository, updateBranches: "merge" })) });
     await f.engine.reloadProject("shop");
     const q = f.engine.project("shop");
     f.forge.advance("acme/shop", "main", "merged.txt");
@@ -187,6 +187,58 @@ it("does not retarget a normal pull request from the follow check", async () => 
     expect(f.p.ctx.db.events(f.id).filter((e) => e.type === "effect.requested" && e.payload.node === "delivery-retarget")).toHaveLength(0);
   } finally {
     await f.engine.shutdown();
+  }
+}, 60_000);
+
+it("delivers each job to its own repository in one project", async () => {
+  const fixture = await forgeProject({ severalRepositories: true });
+  try {
+    const project = fixture.engine.project("shop");
+    await expect(fixture.engine.createJob("shop", { title: "Missing repository", request: "Add hello" }))
+      .rejects.toThrow("Choose a repository for this job.");
+    const shop: string = await fixture.engine.createJob("shop", { title: "Update storefront", request: "Add hello", repositoryId: "shop" });
+    const admin: string = await fixture.engine.createJob("shop", { title: "Update admin", request: "Add hello", repositoryId: "admin" });
+    await until(() => project.executor.job(shop).state === "succeeded" && project.executor.job(admin).state === "succeeded");
+    expect(project.executor.job(shop).repository_id).toBe("shop");
+    expect(project.executor.job(admin).repository_id).toBe("admin");
+    expect((await fixture.forge.state()).prs.map(({ repo, head }) => ({ repo, head }))).toEqual(expect.arrayContaining([
+      { repo: "acme/shop", head: `factory/${shop}` },
+      { repo: "acme/shop-admin", head: `factory/${admin}` },
+    ]));
+    expect((await fixture.forge.state()).prs).toHaveLength(2);
+  } finally {
+    await fixture.engine.shutdown();
+  }
+}, 60_000);
+
+it("refuses a stacked job in another repository than its parent", async () => {
+  const fixture = await forgeProject({ severalRepositories: true });
+  try {
+    const project = fixture.engine.project("shop");
+    const parent: string = await fixture.engine.createJob("shop", { title: "Update storefront", request: "Add hello", repositoryId: "shop" });
+    await until(() => project.executor.job(parent).state === "succeeded");
+    await expect(fixture.engine.createJob("shop", { title: "Update admin", request: "Add hello", repositoryId: "admin", parentJobId: parent }))
+      .rejects.toThrow("A stacked job must use its parent job’s repository.");
+    const child: string = await fixture.engine.createJob("shop", { title: "More storefront", request: "Add hello", parentJobId: parent });
+    expect(project.executor.job(child).repository_id).toBe("shop");
+  } finally {
+    await fixture.engine.shutdown();
+  }
+}, 60_000);
+
+it("reports no merge for an archived job whose repository was removed", async () => {
+  const fixture = await forgeProject({ severalRepositories: true });
+  try {
+    const project = fixture.engine.project("shop");
+    const admin: string = await fixture.engine.createJob("shop", { title: "Update admin", request: "Add hello", repositoryId: "admin" });
+    await until(() => project.executor.job(admin).state === "succeeded");
+    await project.executor.archive(admin);
+    project.ctx.db.definition.write({ ...project.ctx.project, repositories: project.ctx.project.repositories.filter(({ id }) => id !== "admin") });
+    expect(await fixture.engine.reloadProject("shop")).toEqual([]);
+    expect(await project.executor.checkMerge(admin)).toBe(false);
+    await project.executor.checkPullRequests();
+  } finally {
+    await fixture.engine.shutdown();
   }
 }, 60_000);
 
@@ -785,6 +837,9 @@ it("records the pull request state for nodes to read", async () => {
     expect(artifacts.length).toBeGreaterThan(0);
     const state = JSON.parse(f.p.ctx.db.requireArtifact(artifacts.at(-1)!).toString("utf8")) as PullRequestState;
     expect(state).toMatchObject({ url: f.pr.url, state: "open", base: "main" });
+    const read = f.p.executor["readArtifacts"](f.id, ["delivery"]);
+    expect(read.filter(({ artifact }) => artifact.type === "pull_request_state")).toMatchObject([{ node: "delivery", artifact: artifacts.at(-1) }]);
+    expect(f.p.executor["readArtifacts"](f.id, ["commit"]).some(({ artifact }) => artifact.type === "pull_request_state")).toBe(false);
   } finally {
     await f.engine.shutdown();
   }

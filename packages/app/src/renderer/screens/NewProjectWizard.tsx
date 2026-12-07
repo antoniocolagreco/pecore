@@ -1,6 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
-import { accountEnabled, accountLabel, appName, forgeForHost, forgeHost, projectIdCandidate } from "@pecore/schemas";
+import { accountEnabled, accountLabel, appName, forgeForHost, forgeHost, Name, projectIdCandidate } from "@pecore/schemas";
 import type { CreationView, CreateProjectBody, ForgeAccount } from "@pecore/schemas";
 import { errorText, useAction, useData } from "../api/hooks";
 import { call } from "../api/client";
@@ -20,9 +20,14 @@ import { Inline, Stack } from "../ds/layout";
 import { Select } from "../ds/select";
 
 type RepoMode = "existing" | "new" | "local";
-type Inputs = { name: string; mode: RepoMode; url: string | null; account: string; folder: string | null; baseBranch: string; pm: CreateProjectBody["project"]["pm"] };
+type RepositoryInputs = { id: string; mode: RepoMode; url: string | null; account: string; folder: string | null; baseBranch: string };
+type Inputs = { name: string; repositories: RepositoryInputs[]; pm: CreateProjectBody["project"]["pm"] };
 
-const initialInputs: Inputs = { name: "", mode: "local", url: null, account: "", folder: null, baseBranch: "main", pm: null };
+function repositoryInputs(id: string): RepositoryInputs {
+  return { id, mode: "local", url: null, account: "", folder: null, baseBranch: "main" };
+}
+
+const initialInputs: Inputs = { name: "", repositories: [repositoryInputs("repository")], pm: null };
 const formWidth: number = 680;
 const folderIn = (root: string, id: string): string => `${root.replace(/\/+$/, "")}/${id}`;
 const tasks: string[] = [
@@ -61,7 +66,10 @@ export function NewProjectWizard() {
   const [params] = useSearchParams();
   const resume: string | null = params.get("resume");
   const connected: boolean = useConnected();
-  const [inputs, setInputs] = useViewState<Inputs>("project.setup.inputs", initialInputs);
+  const [projectInputs, setInputs] = useViewState<Inputs>("project.setup.repositories", initialInputs);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected: RepositoryInputs = projectInputs.repositories.find(({ id }) => id === selectedId) ?? projectInputs.repositories[0]!;
+  const inputs: RepositoryInputs & Inputs = { ...projectInputs, ...selected };
   const [creationId, setCreationId] = useViewState("project.setup.creation", resume);
   const restoring: boolean = resume !== null && creationId === resume;
   const accounts = useData(() => call("getAccounts"), [], (m) => (m.type === "login.progress" && m.done) || (m.type === "configuration.changed" && m.kind === "accounts"));
@@ -84,16 +92,31 @@ export function NewProjectWizard() {
   const newRepoUnavailable: boolean = forgeAccounts.length > 0 && !forgeAccounts.some((entry) => entry.forge === "github" || entry.forge === "gitlab");
   const createRepo: string | null = inputs.mode === "new" && account ? "create-repo" : null;
   const suggestedUrl: string = createRepo && account && inputs.name.trim()
-    ? `https://${account.host}/${account.user}/${projectIdCandidate(inputs.name.trim(), 1)}.git`
+    ? `https://${account.host}/${account.user}/${projectIdCandidate(inputs.name.trim(), 1)}-${inputs.id}.git`
     : "";
   const repoUrl: string = inputs.url ?? suggestedUrl;
   const host: string = repoUrl.trim() ? forgeHost(repoUrl) : "";
   const hostForge = host ? forgeForHost(host) : null;
   const gitCredentialsHost: boolean = hostForge === "git" || hostForge === "bitbucket";
-  const folder: string = inputs.folder ?? (projectsFolder && folderIn(projectsFolder, projectIdCandidate(inputs.name.trim(), 1)));
-  const valid: boolean = !!inputs.name.trim() && !!inputs.baseBranch.trim() && !!folder.trim() &&
-    (inputs.mode === "local" || (!!account && !!repoUrl.trim() && (!host || account.host === host)));
-  const update = (changes: Partial<Inputs>) => setInputs((current) => ({ ...current, ...changes }));
+  const folder: string = inputs.folder ?? (projectsFolder && folderIn(folderIn(projectsFolder, projectIdCandidate(inputs.name.trim(), 1)), inputs.id));
+  const repositoriesFor = (id: string): CreateProjectBody["project"]["repositories"] => inputs.repositories.map((repository) => {
+    const url: string | null = repository.url?.trim() || null;
+    const host: string = url ? forgeHost(url) : "";
+    const account: ForgeAccount | undefined = forgeAccounts.find(({ id, host: domain }) => id === repository.account && (!host || domain === host))
+      ?? forgeAccounts.find(({ host: domain }) => domain === host);
+    const remoteUrl: string = url ?? (repository.mode === "new" && account ? `https://${account.host}/${account.user}/${id}-${repository.id}.git` : "");
+    return {
+      id: repository.id, baseBranch: repository.baseBranch.trim(), folder: repository.folder?.trim() ?? folderIn(folderIn(projectsFolder, id), repository.id),
+      updateBranches: "rebase", services: null, createRepo: repository.mode === "new" ? "create-repo" : null,
+      remote: repository.mode === "local" ? null : { account: account?.id ?? "", url: remoteUrl },
+    };
+  });
+  const valid: boolean = !!inputs.name.trim() && !!projectsFolder && new Set(inputs.repositories.map(({ id }) => id)).size === inputs.repositories.length
+    && repositoriesFor(projectIdCandidate(inputs.name.trim(), 1)).every((repository) => Name.safeParse(repository.id).success
+      && !!repository.baseBranch && !!repository.folder && (repository.remote === null || (!!repository.remote.account && !!repository.remote.url)));
+  const update = (changes: Partial<RepositoryInputs>): void => setInputs((current) => ({
+    ...current, repositories: current.repositories.map((repository) => repository.id === selected.id ? { ...repository, ...changes } : repository),
+  }));
   useEffect(() => {
     if (inputs.mode === "local") return;
     if (inputs.account && available.some((entry) => entry.id === inputs.account && (!host || entry.host === host))) return;
@@ -117,12 +140,7 @@ export function NewProjectWizard() {
       project: {
         id: projectIdCandidate(name, 1),
         name,
-        repo: inputs.mode === "local" ? null : { url: repoUrl.trim(), account: inputs.account },
-        folder: null,
-        baseBranch: inputs.baseBranch.trim(),
-        updateBranches: "rebase",
-        createRepo,
-        services: null,
+        repositories: repositoriesFor(projectIdCandidate(name, 1)),
         pm: inputs.pm,
         tracker: null,
       },
@@ -131,7 +149,7 @@ export function NewProjectWizard() {
       const candidate: string = projectIdCandidate(name, index);
       if (taken.has(candidate)) continue;
       body.project.id = candidate;
-      body.project.folder = inputs.folder?.trim() ?? folderIn(projectsFolder, candidate);
+      body.project.repositories = repositoriesFor(candidate);
       try {
         const { id } = await call("createProject", { body });
         setCreationId(id);
@@ -160,11 +178,10 @@ export function NewProjectWizard() {
       await call("cancelCreation", { params: { id } });
       setInputs({
         name: project.name,
-        mode: project.repo === null ? "local" : project.createRepo ? "new" : "existing",
-        url: project.repo?.url ?? null,
-        account: project.repo?.account ?? "",
-        folder: project.folder,
-        baseBranch: project.baseBranch,
+        repositories: project.repositories.map(({ id, remote, createRepo, folder, baseBranch }) => ({
+          id, mode: remote === null ? "local" : createRepo ? "new" : "existing",
+          url: remote?.url ?? null, account: remote?.account ?? "", folder, baseBranch,
+        })),
         pm: project.pm,
       });
       void navigate("/projects/new", { replace: true });
@@ -204,7 +221,20 @@ export function NewProjectWizard() {
         <form onSubmit={(e) => { e.preventDefault(); if (connected && valid) void create.run(); }}>
           <Stack>
           <TextField label="Name" required disabled={!connected} value={inputs.name} placeholder="e.g. Space game" autoFocus
-            onValueChange={(name) => update({ name })} />
+            onValueChange={(name) => setInputs((current) => ({ ...current, name }))} />
+          <Select label="Repository to edit" value={inputs.id} onValueChange={setSelectedId} disabled={!connected}
+            options={inputs.repositories.map(({ id }) => ({ value: id, label: id }))} />
+          <Inline>
+            <Button disabled={!connected} onClick={() => {
+              let index: number = 1;
+              while (inputs.repositories.some(({ id }) => id === projectIdCandidate("repository", index))) index++;
+              const id: string = projectIdCandidate("repository", index);
+              setInputs((current) => ({ ...current, repositories: [...current.repositories, repositoryInputs(id)] }));
+              setSelectedId(id);
+            }}>Add repository</Button>
+            <Button disabled={!connected || inputs.repositories.length === 1}
+              onClick={() => setInputs((current) => ({ ...current, repositories: current.repositories.filter(({ id }) => id !== inputs.id) }))}>Remove repository</Button>
+          </Inline>
           <RadioGroup
             label="Repository"
             value={inputs.mode}

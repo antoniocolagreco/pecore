@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { monotonicFactory } from "ulid";
-import { EventBody, JobRequest, JobState, Workflow, RequestHash } from "@pecore/schemas";
+import { DefinitionName, EventBody, JobRequest, JobState, Workflow, RequestHash } from "@pecore/schemas";
 import { jobRequestHash, storedJobRequest } from "../jobs/request";
 import type { JobRequestRow } from "../jobs/request";
 import { jobArtifacts } from "../jobs/stacked";
@@ -120,12 +120,14 @@ export function resetHistory(project: ProjectDb): void {
   const db: ProjectDb["db"] = project.db;
   const count: number = activeJobCount(db);
   if (count > 0) throw new InvalidArchive(`pecore.db contains ${count} active ${count === 1 ? "job" : "jobs"}`);
-  const jobs = db.prepare("SELECT id, state, workflow, base, old_base, job_request, request_hash FROM jobs").iterate() as Iterable<JobRequestRow & { state: string; base: string | null; old_base: string | null }>;
+  const jobs = db.prepare("SELECT id, state, workflow, base, old_base, repository_id, job_request, request_hash FROM jobs").iterate() as Iterable<JobRequestRow & { state: string; base: string | null; old_base: string | null; repository_id: string }>;
   const validBase = (base: string | null): boolean => base === null || /^(?:[a-f\d]{40}|[a-f\d]{64})$/i.test(base);
+  const repositoryOfJob: Map<string, string> = new Map();
   for (const job of jobs) {
-    if (!/^[a-z\d][a-z\d_-]*$/i.test(job.id) || !JobState.safeParse(job.state).success || !validBase(job.base) || !validBase(job.old_base)) {
+    if (!/^[a-z\d][a-z\d_-]*$/i.test(job.id) || !JobState.safeParse(job.state).success || !validBase(job.base) || !validBase(job.old_base) || !DefinitionName.safeParse(job.repository_id).success) {
       throw new InvalidArchive("pecore.db contains an invalid job");
     }
+    repositoryOfJob.set(job.id, job.repository_id);
     Workflow.parse(JSON.parse(job.workflow));
     if (!validJobRequest(job.job_request ?? null, job.request_hash ?? null)) throw new InvalidArchive("pecore.db contains an invalid job request");
   }
@@ -134,6 +136,7 @@ export function resetHistory(project: ProjectDb): void {
   for (const event of events) {
     if (event.type === "confirmation.recorded") continue;
     EventBody.parse(event);
+    if (event.type === "job.created" && event.payload.repositoryId !== repositoryOfJob.get(event.jobId ?? "")) throw new InvalidArchive("pecore.db contains an invalid job");
     for (const { artifact: { jobId, run, name, type } } of jobArtifacts([event])) {
       const key: string = `${jobId}/${run}/${name}`;
       if (jobId !== event.jobId || key.split("/").length !== 3 || archivePath(key) !== key || !hasArtifact.get(jobId, run, name, type)) {

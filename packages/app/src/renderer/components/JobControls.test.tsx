@@ -22,6 +22,7 @@ const workflow: Workflow = WorkflowSchema.parse({
 const base: JobView = {
   id: "job-1",
   projectId: "demo",
+  repositoryId: "repository",
   title: "Fix login",
   workflow: "jobs",
   state: "failed",

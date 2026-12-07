@@ -160,7 +160,7 @@ export async function loadProject(projectDir: string, templatesDir?: string, sto
     { value: stored, errors: stored === null ? [{ file, path: "", message: "project definition not found in pecore.db" }] : [] };
   const shared: boolean = templatesDir !== undefined && p.value?.workflows !== undefined;
   const root: string = shared ? templatesDir! : projectDir;
-  const options = { checkWorkflows: !shared, remote: p.value?.repo !== null };
+  const options = { checkWorkflows: !shared, remote: p.value?.repositories.some(({ remote }) => remote !== null) ?? false };
   const defs: Definitions = catalogs
     ? catalogDefinitions(root, shared ? catalogs.global : catalogs.project, options)
     : await loadDefinitions(root, options);
@@ -174,12 +174,16 @@ export async function loadProject(projectDir: string, templatesDir?: string, sto
         const workflow: Workflow | undefined = available.get(name);
         if (workflow) {
           defs.workflows.set(name, workflow);
-          errors.push(...checkWorkflow(workflow, defs.nodes, project.repo !== null).map((issue) => ({ file: join(templatesDir!, "workflows", `${name}.json`), ...issue })));
+          errors.push(...checkWorkflow(workflow, defs.nodes, project.repositories.some(({ remote }) => remote !== null)).map((issue) => ({ file: join(templatesDir!, "workflows", `${name}.json`), ...issue })));
         } else errors.push({ file, path: "workflows", message: `workflow template ${name} not found` });
       }
     }
     if (project.id !== basename(projectDir)) errors.push({ file, path: "id", message: `id must match the directory name ${basename(projectDir)}` });
-    if (project.createRepo !== null && project.createRepo !== "create-repo" && !defs.nodes.has(project.createRepo)) errors.push({ file, path: "createRepo", message: `node ${project.createRepo} not found in the project` });
+    for (const [index, { createRepo }] of project.repositories.entries()) {
+      if (createRepo !== null && createRepo !== "create-repo" && !defs.nodes.has(createRepo)) {
+        errors.push({ file, path: `repositories.${index}.createRepo`, message: `node ${createRepo} not found in the project` });
+      }
+    }
   }
   return { ...defs, project, errors };
 }
