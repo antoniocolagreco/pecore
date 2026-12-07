@@ -1055,7 +1055,7 @@ export class JobExecutor {
   private recordPullRequestState(job: JobRow, state: PullRequestState): void {
     const stepId: string = deliveryStepId(this.workflow(job)) ?? "delivery";
     const artifact: Artifact = this.ctx.db.saveArtifact(
-      job.id, `${stepId}-state`, "pull-request-state.json", "pull_request_state", JSON.stringify(state), null,
+      job.id, `${stepId}#state`, "pull-request-state.json", "pull_request_state", JSON.stringify(state), null,
     );
     this.ctx.db.append([{ jobId: job.id, type: "job.pull_request_state", payload: { ...state, artifact } }]);
     this.ctx.changed(job.id);

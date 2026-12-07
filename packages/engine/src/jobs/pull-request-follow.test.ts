@@ -811,6 +811,9 @@ it("records the pull request state for nodes to read", async () => {
     expect(artifacts.length).toBeGreaterThan(0);
     const state = JSON.parse(f.p.ctx.db.requireArtifact(artifacts.at(-1)!).toString("utf8")) as PullRequestState;
     expect(state).toMatchObject({ url: f.pr.url, state: "open", base: "main" });
+    const read = f.p.executor["readArtifacts"](f.id, ["delivery"]);
+    expect(read.filter(({ artifact }) => artifact.type === "pull_request_state")).toMatchObject([{ node: "delivery", artifact: artifacts.at(-1) }]);
+    expect(f.p.executor["readArtifacts"](f.id, ["commit"]).some(({ artifact }) => artifact.type === "pull_request_state")).toBe(false);
   } finally {
     await f.engine.shutdown();
   }
