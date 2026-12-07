@@ -32,6 +32,7 @@ function item(id: string, title: string): QueueItemView {
     state: "open",
     choice: null,
     note: null,
+    hasRemovedArtifacts: false,
     createdAt: 1,
     resolvedAt: null,
   };
@@ -76,6 +77,7 @@ function reviewItem(): { item: QueueItemView; diff: Artifact } {
     state: "open",
     choice: null,
     note: null,
+    hasRemovedArtifacts: false,
     createdAt: 1,
     resolvedAt: null,
   };
@@ -237,6 +239,16 @@ it("locks a cancelled code review without loading its removed artifacts and link
   expect(screen.getByText("This item was cancelled. Its files and artifacts are not shown here.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open newest item" }).getAttribute("href")).toBe("/notifications/new");
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  expect(api.call.mock.calls.some(([route]) => route === "getArtifact")).toBe(false);
+});
+
+it("does not load artifacts removed by a restart for a resolved item", async () => {
+  const { item: review } = reviewItem();
+  const restarted: QueueItemView = { ...review, state: "resolved", choice: "approved", hasRemovedArtifacts: true };
+  render(<MemoryRouter><ConfirmItem itemId="review" queue={queueOf([restarted])} /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  expect(await screen.findByText("Item resolved (approved).")).toBeTruthy();
+  expect(screen.getByText("This item is from before a restart. Its files and artifacts are not shown here.")).toBeTruthy();
+  expect(screen.queryByText("1 file changed")).toBeNull();
   expect(api.call.mock.calls.some(([route]) => route === "getArtifact")).toBe(false);
 });
 

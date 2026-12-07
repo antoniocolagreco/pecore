@@ -7,12 +7,14 @@ import { setTestConfiguration } from "../../test/configuration";
 import { createProjectWithWorkflows } from "../../test/project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 import { jobDefinitions } from "../definitions/snapshot";
+import { queueHandlers } from "../api/routes/queue";
 import { Engine } from "../main";
 import { gitApp } from "../workdir/git-as";
 import { branchHead, jobBranch } from "../workdir/repo";
 import { storedJobRequest, storedRequestHash } from "./request";
 
 const queueItemId = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const resolvedItemId = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 
 const writeNode = (script: string): object => ({
   name: "write",
@@ -146,7 +148,7 @@ describe("restart from scratch", () => {
       expect(project.ctx.db.requireArtifact(attachment).toString()).toBe("keep me");
 
       const db = project.ctx.db.db;
-      project.ctx.db.saveArtifact(id, "old-artifacts", "feedback.txt", "feedback", "old feedback", null);
+      const oldFeedback = project.ctx.db.saveArtifact(id, "old-artifacts", "feedback.txt", "feedback", "old feedback", null);
       project.ctx.db.saveArtifact(id, "old-artifacts", "log.txt", "log", "old log", null);
       project.ctx.db.saveArtifact(id, "old-artifacts", "spec.json", "spec", JSON.stringify({ feature: "Old", scenarios: [] }), null);
       project.ctx.db.saveArtifact(id, "old-artifacts", "code-review.json", "code_review", JSON.stringify({ baseSha: base, reviews: [], riskSnippets: [] }), null);
@@ -162,17 +164,31 @@ describe("restart from scratch", () => {
       expect(oldEvents.length).toBeGreaterThan(0);
       expect(db.prepare<[string], number>("SELECT count(*) FROM attempt_logs WHERE attempt_id IN (SELECT a.id FROM attempts a JOIN node_runs n ON a.node_run_id = n.id WHERE n.job_id = ?)").pluck().get(id)).toBeGreaterThan(0);
 
-      project.ctx.db.append([{
-        jobId: id,
-        type: "queue.added",
-        payload: {
-          itemId: queueItemId, kind: "human-node", subjectHash: "old-item-hash", choices: ["approved"],
-          subject: {
-            interface: "decision", node: "check", description: "Old decision", notes: ["approved"], show: [], filesHash: "old",
-            job: { title: "Add a file", request: "Add the file" },
+      project.ctx.db.append([
+        {
+          jobId: id,
+          type: "queue.added",
+          payload: {
+            itemId: queueItemId, kind: "human-node", subjectHash: "old-item-hash", choices: ["approved"],
+            subject: {
+              interface: "decision", node: "check", description: "Old decision", notes: ["approved"], show: [], filesHash: "old",
+              job: { title: "Add a file", request: "Add the file" },
+            },
           },
         },
-      }]);
+        {
+          jobId: id,
+          type: "queue.added",
+          payload: {
+            itemId: resolvedItemId, kind: "human-node", subjectHash: "resolved-item-hash", choices: ["approved", "rejected"],
+            subject: {
+              interface: "decision", node: "check", description: "Old resolved decision", notes: ["approved"], show: [oldFeedback], filesHash: "old",
+              job: { title: "Add a file", request: "Add the file" },
+            },
+          },
+        },
+      ]);
+      project.ctx.db.append([{ jobId: id, type: "queue.resolved", payload: { itemId: resolvedItemId, state: "resolved", choice: "approved", note: "old answer" } }]);
       expect(db.prepare<[string], string>("SELECT state FROM human_queue WHERE id = ?").pluck().get(queueItemId)).toBe("open");
 
       await project.executor.archive(id);
@@ -210,6 +226,11 @@ describe("restart from scratch", () => {
       for (const event of oldEvents) expect(db.prepare("SELECT 1 FROM events WHERE id = ?").get(event)).toBeUndefined();
       expect(db.prepare("SELECT count(*) FROM attempt_logs").pluck().get()).toBeGreaterThan(0);
       expect(db.prepare<[string], { state: string; note: string }>("SELECT state, note FROM human_queue WHERE id = ?").get(queueItemId)).toEqual({ state: "cancelled", note: "the job restarted" });
+      expect(db.prepare<[string], { state: string; choice: string; note: string }>("SELECT state, choice, note FROM human_queue WHERE id = ?").get(resolvedItemId)).toEqual({ state: "resolved", choice: "approved", note: "old answer" });
+      const [cancelledItem] = await queueHandlers(engine).listQueue({ params: undefined, query: { id: queueItemId }, body: undefined });
+      const [resolvedItem] = await queueHandlers(engine).listQueue({ params: undefined, query: { id: resolvedItemId }, body: undefined });
+      expect(cancelledItem).toMatchObject({ state: "cancelled", hasRemovedArtifacts: true });
+      expect(resolvedItem).toMatchObject({ state: "resolved", choice: "approved", hasRemovedArtifacts: true });
       const queueEvents = project.ctx.db.events(id).filter((event) => event.type.startsWith("queue."));
       expect(queueEvents.some((event) => event.type === "queue.added")).toBe(true);
       expect(queueEvents.some((event) => event.type === "queue.resolved")).toBe(true);

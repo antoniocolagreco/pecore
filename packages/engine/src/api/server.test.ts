@@ -106,7 +106,7 @@ describe("local API (phase 5 decisions 2-5)", () => {
     await expect(call("answerQueue", { params: { id: item!.id }, body: { choice: "maybe", hash: item!.subjectHash } })).rejects.toMatchObject({ status: 400 });
     await call("answerQueue", { params: { id: item!.id }, body: { choice: "approved", note: "ok", hash: item!.subjectHash } });
     expect(await call("listQueue", { query: { state: "open" } })).toEqual([]);
-    expect(await call("listQueue", { query: { id: item!.id } })).toMatchObject([{ id: item!.id, state: "resolved", choice: "approved" }]);
+    expect(await call("listQueue", { query: { id: item!.id } })).toMatchObject([{ id: item!.id, state: "resolved", choice: "approved", hasRemovedArtifacts: false }]);
     await until(async () => (await call("getJob", { params: { id } })).job.state === "succeeded");
     const detail = await call("getJob", { params: { id } });
     expect(detail.nodeRuns.map((r) => `${r.node}:${r.outcome}`)).toEqual(["write:done", "human:approved", "commit:success"]);

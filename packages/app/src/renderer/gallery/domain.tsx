@@ -80,6 +80,7 @@ const queueItem: QueueItemView = {
   state: "open",
   choice: null,
   note: null,
+  hasRemovedArtifacts: false,
   createdAt: 1,
   resolvedAt: null,
 };
@@ -104,6 +105,7 @@ const staleReviewItem: QueueItemView = {
   state: "open",
   choice: null,
   note: null,
+  hasRemovedArtifacts: false,
   createdAt: 2,
   resolvedAt: null,
 };
@@ -113,10 +115,28 @@ const cancelledReviewItem: QueueItemView = {
   id: "item-3",
   state: "cancelled",
   note: "The job restarted.",
+  hasRemovedArtifacts: true,
   subject: {
     interface: "code-review",
     node: "human",
     description: "Review the change a restart cancelled",
+    notes: ["approved", "changes_requested", "rejected"],
+    show: [{ type: "diff", jobId: "job-1", run: "build-0", name: "diff.patch", sha256: "b".repeat(64), filesHash: "tree" }],
+    filesHash: "tree",
+    job: { title: "Fix login timeout", request: "Keep the page after sign-in." },
+  },
+};
+
+const resolvedRestartedItem: QueueItemView = {
+  ...cancelledReviewItem,
+  id: "item-5",
+  state: "resolved",
+  choice: "approved",
+  note: "Approved before the restart.",
+  subject: {
+    interface: "code-review",
+    node: "human",
+    description: "Review the change kept from before a restart",
     notes: ["approved", "changes_requested", "rejected"],
     show: [{ type: "diff", jobId: "job-1", run: "build-0", name: "diff.patch", sha256: "b".repeat(64), filesHash: "tree" }],
     filesHash: "tree",
@@ -266,6 +286,14 @@ export function Domain() {
       <div className={g.wide}>
         <Example caption="Confirmation item cancelled by a restart">
           <ConfirmItemDetail item={cancelledReviewItem} replacement={replacementItem} connected locked submitted={null} title="Code review"
+            line={null} comments={[]} inline="" note="" noteDescription="Optional: the review summary" acceptsNote busy={false} error={null}
+            onComment={noop} onCloseComment={noop} onInlineChange={noop} onAddComment={noop} onRemoveComment={noop} onNoteChange={noop} onAnswer={noop}
+            renderArtifact={() => <Text tone="muted">Diff preview</Text>} />
+        </Example>
+      </div>
+      <div className={g.wide}>
+        <Example caption="Confirmation item resolved before a restart">
+          <ConfirmItemDetail item={resolvedRestartedItem} replacement={replacementItem} connected locked submitted={null} title="Code review"
             line={null} comments={[]} inline="" note="" noteDescription="Optional: the review summary" acceptsNote busy={false} error={null}
             onComment={noop} onCloseComment={noop} onInlineChange={noop} onAddComment={noop} onRemoveComment={noop} onNoteChange={noop} onAnswer={noop}
             renderArtifact={() => <Text tone="muted">Diff preview</Text>} />

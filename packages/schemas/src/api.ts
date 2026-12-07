@@ -479,6 +479,7 @@ export const QueueItemView = z.object({
   state: z.enum(["open", "resolved", "cancelled"]),
   choice: z.string().nullable(),
   note: z.string().nullable(),
+  hasRemovedArtifacts: z.boolean(),
   createdAt: z.number(),
   resolvedAt: z.number().nullable(),
 });

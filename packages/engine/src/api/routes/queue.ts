@@ -18,7 +18,7 @@ type QueueDbRow = {
   resolved_at: number | null;
 };
 
-const itemView = (projectId: string, r: QueueDbRow): QueueItemView => ({
+const itemView = (projectId: string, r: QueueDbRow, hasRemovedArtifacts: boolean): QueueItemView => ({
   id: r.id,
   projectId,
   jobId: r.job_id,
@@ -29,6 +29,7 @@ const itemView = (projectId: string, r: QueueDbRow): QueueItemView => ({
   state: r.state,
   choice: r.choice,
   note: r.note,
+  hasRemovedArtifacts,
   createdAt: r.created_at,
   resolvedAt: r.resolved_at,
 });
@@ -40,13 +41,23 @@ export function queueHandlers(engine: Engine) {
       const out: QueueItemView[] = [];
       for (const [projectId, { ctx }] of engine.projects) {
         if (query.project !== undefined && query.project !== projectId) continue;
+        const restartedAt = new Map<string, number | null>();
+        const hasRemovedArtifacts = (row: QueueDbRow): boolean => {
+          if (row.job_id === null) return false;
+          let at = restartedAt.get(row.job_id);
+          if (at === undefined) {
+            at = ctx.db.db.prepare<[string], number>("SELECT MAX(at) FROM events WHERE job_id = ? AND type = 'job.recreated'").pluck().get(row.job_id) ?? null;
+            restartedAt.set(row.job_id, at);
+          }
+          return at !== null && row.created_at < at;
+        };
         if (query.id !== undefined) {
           const row = ctx.db.db.prepare("SELECT * FROM human_queue WHERE id = ?").get(query.id) as QueueDbRow | undefined;
-          if (row) out.push(itemView(projectId, row));
+          if (row) out.push(itemView(projectId, row, hasRemovedArtifacts(row)));
           continue;
         }
         const rows = (query.state === undefined ? ctx.db.db.prepare("SELECT * FROM human_queue ORDER BY id").all() : ctx.db.db.prepare("SELECT * FROM human_queue WHERE state = ? ORDER BY id").all(query.state)) as QueueDbRow[];
-        out.push(...rows.map((r) => itemView(projectId, r)));
+        out.push(...rows.map((r) => itemView(projectId, r, hasRemovedArtifacts(r))));
       }
       return out.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
     },
