@@ -18,7 +18,7 @@
 *   **Harness:** a vendor's agent program (Claude Code, Codex, OpenCode, Pi), installed and logged in by the user.
 *   **ACP:** Agent Client Protocol, JSON-RPC 2.0 over the agent's stdin and stdout. PE/CORE is an ACP client.
 *   **Connector:** the program PE/CORE starts to talk ACP with a harness: the harness in ACP mode (`opencode acp`) or an adapter (`claude-agent-acp`). A connector file describes how to start it (section 5).
-*   **Forge:** a Git hosting service: GitHub, GitLab, AWS CodeCommit, a private Git server.
+*   **Forge:** a Git hosting service: GitHub, GitLab, Bitbucket Cloud, AWS CodeCommit, a private Git server.
 *   **App user:** the OS user running PE/CORE and every process it starts.
 *   **Workdir:** the job's Git worktree, `work/<job-id>/`.
 *   **Base branch** (for example `dev`) and **base commit** (the commit a job branch starts from, `{job.base}`).
@@ -98,7 +98,7 @@ Keep friction low: defaults everywhere, and only what the user needs to understa
 *   Settings save by themselves once valid; invalid values show a readable message and stay unsaved. No raw JSON, typed ids or raw validation errors anywhere.
 *   The AI tools section lists every installed supported harness, even without an account. A harness that is not installed, and an account saved for one, has no row. The engine checks every enabled account and runs discovery once at app start and keeps the results; Settings shows them and starts nothing on its own. Check rechecks a card, a finished login checks its account, and turning an account back on checks it.
 *   Every account has a switch. A disabled account stays listed but is not checked, offered or used. New and discovered accounts start enabled.
-*   Git hosting accounts come from discovery at startup. There is no Add account: a project whose remote host has no login offers the `gh` or `glab` login for it, which adds the account and binds the project. A host other than GitHub, GitLab or CodeCommit uses the user's Git credentials and needs no login. The commit author comes from global Git settings.
+*   Git hosting accounts come from discovery at startup. There is no Add account: a project whose remote host has no login offers the `gh` or `glab` login for it, which adds the account and binds the project. Bitbucket Cloud and a host other than GitHub, GitLab or CodeCommit use the user's Git credentials and need no login; opening the project adds the Bitbucket account. The commit author comes from global Git settings.
 *   Trackers show one row per tracker account. GitHub and GitLab reuse Git hosting accounts. Jira prefers verified MCP access and falls back to the Atlassian CLI; Jira and Linear log in with native OAuth.
 *   Every account picker labels options `Provider · Technology · Account · Site`, leaving out unknown parts.
 *   There is no Models section: provider, model and effort are chosen on the Agents page. Model lists are read at startup and cached, with a refresh button.
@@ -250,7 +250,7 @@ A node template holds its defaults and its prompt or script. Workflow steps supp
 
 **Placeholders**, substituted in prompts and check arguments and passed to scripts as variables: `{params.<name>}`, `{job.id}`, `{job.title}`, `{job.branch}`, `{job.base}`, `{job.oldBase}`, `{job.target}`, `{job.commit}`, `{ticket.id}`, `{workdir}`, `{project.repoDir}`, `{project.repo.url}`, `{project.repo.owner}`, `{project.repo.name}`, `{project.vars.<name>}`.
 
-**Delivery** is an agent node that handles the pull request as a person would: it writes the title and description, opens the pull request as a draft, updates the branch by the project's rebase or merge setting, pushes, reads CI and moves the pull request to ready when CI has no errors caused by the code. Its results are `success` and `needs_rework`; `needs_rework` connects to another agent node and carries the CI problem as `feedback`. Its forge access comes from `templates/forges/<forge>.json`, chosen by the project account. It replaces Write PR, Open PR, Git Rebase, Resolve Conflicts and Link PR on Ticket. When the user gives tracker access and asks it in the prompt, Delivery can update the ticket: post the pull request link and move the ticket to In review; shipped workflows do not do this by default.
+**Delivery** is an agent node that handles the pull request as a person would: it writes the title and description, opens the pull request as a draft, updates the branch by the project's rebase or merge setting, pushes, reads CI where the forge exposes it and moves the pull request to ready when CI has no errors caused by the code. Its results are `success` and `needs_rework`; `needs_rework` connects to another agent node and carries the CI problem as `feedback`. Its forge access comes from `templates/forges/<forge>.json`, chosen by the project account. It replaces Write PR, Open PR, Git Rebase, Resolve Conflicts and Link PR on Ticket. When the user gives tracker access and asks it in the prompt, Delivery can update the ticket: post the pull request link and move the ticket to In review; shipped workflows do not do this by default.
 
 **Git Merge** is a deterministic Command node for workflows that merge into the target branch without a pull request. It fetches the target, updates the job branch by the project's rebase or merge setting, pushes the target branch and completes. On a conflict it aborts the update and restarts the job from Start with the conflict as `feedback`, as for a pull request conflict (4.11); the workflow resolves it with the same nodes. It needs a remote and the project's account. The engine's job handling records the base and the delivered commit and restarts the job on a conflict. Chat does not offer Git Merge, because a chat run cannot record the base or restart the job; a renamed copy runs like any Command with an account, without those rules.
 
@@ -349,7 +349,7 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 *   Each type has one purpose; a Command input connects only to a node producing that type.
 *   Attachments are stored apart; agents get a workdir copy of each with its path in the prompt.
 *   The latest `sha` is the job commit. At the end of the job Delivery and Git Merge record the commit they pushed as the latest `sha` and the target head they updated onto as the job base for the diff. PR delivery uses `pull_request.url`; branch delivery uses the job branch.
-*   `pull_request_state` is the latest state the engine read from the forge, with its comments. A step that reads the Delivery step receives it; its text and comments are untrusted.
+*   `pull_request_state` is the latest state the engine read from the forge, with its comments. A step that reads the Delivery step receives it; its text and comments are untrusted. `draft`, `mergeable` and `review` say `unknown` when the forge does not expose them. A forge that has no drafts reports `ready`, because its pull requests are always ready; that is a known state, not an unknown one.
 *   Write Tests names at least one test per BDD scenario; Code Review checks each scenario has a test.
 *   `code_review` holds every agent and human review of the job. Pull request review bodies stay in `pull_request_state.comments` for now; mapping them into `code_review` is deferred.
     *   `baseSha` is the last commit a human review approved, or the job's start. `riskSnippets[]` cover the diff from `baseSha` to the current commit, each with `location`, `description` and `riskAnalysis`.
@@ -368,7 +368,18 @@ Nodes pass data through the `artifacts` table of `pecore.db`: content by job, ru
 *   Every account has `enabled`, true for new accounts. Disabled accounts are skipped by checks, discovery and pickers and never used.
 *   A service is reached only through a tool that keeps its own login (Jira through `acli` or the Atlassian MCP server); a service without one is not supported.
 *   Tracker discovery reuses Git hosting discovery for GitHub and GitLab, reads the active Jira CLI login, and probes saved MCP sessions without a browser. Automatic Jira calls prefer verified MCP access and use the CLI only when it reaches the same site and supports the operation.
-*   A project's forge account is the account on its remote host. Private Git uses the user's Git credentials; CodeCommit uses the stored AWS profile and its region. Both need an existing repository and deliver by pushing a branch.
+*   A project's forge account is the account on its remote host. Private Git uses the user's Git credentials; Bitbucket Cloud uses the same Git credentials for Git and its API; CodeCommit uses the stored AWS profile and its region. All three need an existing repository. GitHub and GitLab also create repositories.
+*   **Forge support.** Delivery opens and updates a pull request where the forge has one, and the engine reads its state after delivery and at every check. A state a forge does not expose is `unknown` and starts nothing (4.11).
+
+    | Forge | Draft and ready | Merged or closed | Conflict | Change requested | CI | Comments | Create repository | Retarget |
+    |---|---|---|---|---|---|---|---|---|
+    | GitHub | yes | yes | yes | yes | checks | yes | yes | yes |
+    | GitLab | yes | yes | yes | yes | head pipeline | yes | yes | yes |
+    | Bitbucket Cloud | yes | yes | yes | yes | commit statuses | yes | no | yes |
+    | AWS CodeCommit | ready, no drafts | yes | yes | unknown | unknown | yes | no | no |
+    | Private Git | no pull request | the commit reaches the target branch | unknown | unknown | unknown | unknown | no | no |
+
+    GitLab reads change requests from unresolved blocking discussions. Bitbucket reads them from reviewer decisions and CI from commit statuses. CodeCommit has no drafts, so its pull requests are always ready; it exposes no review decision or CI, so those states stay unknown. The forge definitions live in `templates/forges/<forge>.json`; each names its delivery, state, retarget and repository-creation scripts and its capabilities for the GUI.
 *   **Harness logins.** A harness keeps its login in a config directory chosen by the variable its connector names (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`).
     *   The first account of each harness uses the harness's default directory, so the user's existing login works with no login in PE/CORE. A second account of the same harness gets `PECORE_HOME/harness/<app user>/<account-id>/` and one login there.
     *   A connector with no such variable supports one account per OS user.
@@ -478,7 +489,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 *   A child job stays `queued` with `parent_job` until the parent's step marked Unblock child jobs completes with a SHA. The engine uses that stored `node_run.completed` event, also for children queued later or after a restart. Shipped workflows mark Git Commit.
 *   A queued child starts from the latest SHA of that step.
 *   `{job.target}` is the parent's branch while the parent is not merged, so the child's PR shows only its changes; otherwise the job's base branch.
-*   When the parent's pull request is merged, the child's pull request targets the parent's target. A conflict then restarts the child from Start (4.11).
+*   When the parent's pull request is merged, the child's pull request targets the parent's target. A conflict then restarts the child from Start (4.11). A forge that cannot retarget, such as AWS CodeCommit, keeps the child's original target; the engine records a retarget-unsupported event, notifies the user and shows it in the job.
 *   If the parent ends without an eligible SHA, children stay queued with `parent_failed` and the user is notified.
 *   A parent with live children cannot be deleted; archiving it is allowed and merge detection continues.
 *   The Assistant and Project Manager create stacked jobs with `create_jobs` and `dependsOn`.
@@ -526,6 +537,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
     *   merged or closed: the job completes, with no agent;
     *   branch behind the target without a conflict: nothing;
     *   new comments only: nothing.
+*   A forge that does not expose draft or ready, conflict, change requested or CI reports that state as `unknown`; a forge without drafts reports `ready`, because its pull requests are always ready. An unknown state starts nothing and never counts as a change.
 *   A difference found while the job is running waits and joins the next restart. A change request on a failed or stopped job waits for Resume, which restarts the job from Start; it never starts by itself. There is no limit on restarts.
 *   Nodes can read the last known state of the pull request, comments included. Pull request text and comments are untrusted input.
 *   Only the job can resolve a conflict: a conflict in business logic needs the project, the job and the agents that worked on it. The restarted job resolves it with the same nodes, in the same order.
@@ -796,10 +808,10 @@ Unit tests sit next to the file they test (`<name>.test.ts`).
 *   **Managed Claude Code login on macOS:** a login with its own config directory creates and unlocks a Keychain for the app user before login and start. Login: `claude auth login --claudeai` with the account's `CLAUDE_CONFIG_DIR`, printing a URL and reading the code on stdin.
 *   **Process groups:** the engine spawns connector and command processes detached, so every child gets its own process group and pgid. Variables and arguments are arguments, never script text. Stop waits for a harness refresh in progress (section 1), sends `TERM` to the group, then `KILL` after 5 seconds. The pgid is recorded before any ACP request.
 *   **Detached processes:** every job process gets `PECORE_JOB_ID`, inherited by its children. After stopping the group, the engine kills every process whose environment holds that id (`/proc/<pid>/environ` on Linux), so the user's own shells survive.
-*   **Forge choices as data:** `templates/forges/<forge>.json` names each forge's credential helper and its delivery, comment and repo creation nodes; the engine has no `if github`. A private Git server has no helper or repo creation, delivers the pushed branch and skips the ticket comment.
+*   **Forge choices as data:** `templates/forges/<forge>.json` names each forge's credential helper, its delivery, state, retarget and repo creation nodes, and its capabilities (draft, review, CI, retarget) for the GUI and the support matrix; the engine has no `if github`. A private Git server has no helper or repo creation, delivers the pushed branch and skips the ticket comment.
 *   **Delivery probes:** the `git-push` probe prints `{"state": "absent" | "same" | "other", "head"}` and fails when `ls-remote` fails; the push uses its `head` for `--force-with-lease`, so a branch moved by someone else is never overwritten. Repo creation is done only when the remote exists with `baseBranch`.
 *   **Auth or network:** a Command with an account waits on recognised login and network errors; an unclear error is settled by the tool's identity check. Missing tools and permanent errors fail the node.
-*   **Prerequisites by feature:** git always; `gh`, `glab`, `aws` when an account uses them; Compose when services are used.
+*   **Prerequisites by feature:** git always; `gh`, `glab`, `aws` when an account uses them; `curl` when a Bitbucket account is used; `jq` when a GitHub, GitLab, Bitbucket or CodeCommit account is used; Compose when services are used.
 *   **Project creation across a restart:** `project_creation` records the last finished step; an unfinished creation shows Retry and Cancel.
 *   **Renderer origin:** the packaged renderer loads from `app://pecore/`, the development one from the dev server (`PECORE_DEV_ORIGIN`). Its Content-Security-Policy allows connections only to the local API.
 *   **API checks:** `Host` must be exactly `127.0.0.1:<port>` (against DNS rebinding); `Origin` must be absent or the renderer's, else 403. `/live` gets `{"auth": "<token>"}` as its first message within 5 seconds, else closes with 4401.
@@ -945,7 +957,7 @@ The wizard and the Assistant collect name, repository (local, existing remote or
 `src/home/autosetup.ts` runs at engine start and after a harness login. It only adds what is missing and never edits or removes what the user has. A run that changes something adds one notification ("Set up Claude Code and Codex: 8 profiles").
 
 *   Harness and forge checks run in parallel, outside the configuration lock; each provider publishes its accounts when done, and Settings stays usable.
-*   Forges: the app user's `gh` and `glab` identities, and AWS profiles with a region, a working identity and CodeCommit access. Plain Git accounts are never discovered; a private host's project creates one when it opens. Then every enabled Git hosting and tracker account is checked once.
+*   Forges: the app user's `gh` and `glab` identities, and AWS profiles with a region, a working identity and CodeCommit access. Plain Git accounts are never discovered; a private host's project creates one when it opens. A Bitbucket project creates its account from the user's Git credentials when it opens. Then every enabled Git hosting and tracker account is checked once.
 *   Harnesses, in the order Claude Code, Codex, OpenCode, Pi: each one found in range and logged in gets a model account named after its connector.
 *   Profiles: models and efforts are read from the harness at every start, never written in PE/CORE. Each account gets `-frontier`, `-strong`, `-standard` and `-cheap` profiles by a name rule: `opus`, `pro`, `max`, `ultra` rank frontier, `sonnet` middle, `haiku`, `mini`, `flash`, `lite`, `nano` cheap. Frontier takes the best model, strong and standard the default, cheap the cheapest; efforts highest, highest, middle, lowest. A profile auto-setup created and the user never changed is updated at every start. OpenCode offers only models of its connected providers.
 *   Tiers get the new profiles appended in connector order. The Assistant and Default Agent exist even with no harness and get the first standard profile's model when theirs is unset.

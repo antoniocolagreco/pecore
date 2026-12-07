@@ -115,9 +115,14 @@ async function temporaryDirectory(): Promise<string> {
 }
 
 function repositoryWait(stderr: string): "network" | "auth" | null {
-  if (/\bHTTP 401\b|authentication failed|invalid (?:username|token|credentials)|could not read (?:username|password)|permission denied \(publickey\)|expiredtoken/i.test(stderr)) return "auth";
-  if (/could not resolve (?:host|hostname|proxy)|failed to connect|error connecting|connection (?:refused|reset|timed out)|network is unreachable|operation timed out|\bHTTP (?:502|503|504)\b/i.test(stderr)) return "network";
+  if (/\bHTTP 401\b|error: 401|authentication failed|invalid (?:username|token|credentials)|could not read (?:username|password)|permission denied \(publickey\)|expiredtoken|InvalidClientTokenId|ExpiredToken|NoCredentialProviders|InvalidAccessKeyId|SignatureDoesNotMatch/i.test(stderr)) return "auth";
+  if (/could not resolve (?:host|hostname|proxy)|failed to connect|error connecting|connection (?:refused|reset|timed out)|network is unreachable|operation timed out|\bHTTP (?:502|503|504)\b|error: 50[234]/i.test(stderr)) return "network";
   return null;
+}
+
+function repositoryFailure(stderr: string): boolean {
+  if (/rate limit|secondary rate|too many requests/i.test(stderr)) return false;
+  return /\bHTTP (?:403|404)\b|error: (?:403|404)|repository not found|access denied|not permitted|AccessDeniedException|RepositoryDoesNotExistException/i.test(stderr);
 }
 
 export async function runMergedCheck(c: Pick<CommandRun, "node" | "nodeDir" | "sidecars" | "params" | "context" | "inputs" | "extraEnv">): Promise<ProbeResult> {
@@ -159,7 +164,7 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
       log += `$ ${check}\n${redact(p.stdout + p.stderr)}${check}: ${p.result}\n`;
       if (p.result === "unknown") {
         if (remote && p.code === 127) return { kind: "failed", reason: "COMMAND_NOT_FOUND", log };
-        if (remote && (/\bHTTP (?:403|404)\b|repository not found|access denied|not permitted/i.test(p.stderr) || p.code === 126)) return { kind: "failed", reason: "HARNESS_ERROR", log };
+        if (remote && (repositoryFailure(p.stderr) || p.code === 126)) return { kind: "failed", reason: "HARNESS_ERROR", log };
         return { kind: "waiting", reason: remote ? repositoryWait(p.stderr) ?? "network" : "network", log };
       }
       if (p.result === "done") {
@@ -195,6 +200,7 @@ export async function runCommandNode<Output extends string = ArtifactType>(c: Co
     if (r.timedOut) return { kind: "failed", reason: "TIMEOUT", log };
     if (r.code === null) return { kind: "failed", reason: "PROCESS_KILLED", log };
     if (r.code === 127) return { kind: "failed", reason: "COMMAND_NOT_FOUND", log };
+    if (remote && repositoryFailure(r.stderr)) return { kind: "failed", reason: "HARNESS_ERROR", log };
     const wait: "network" | "auth" | null = remote && r.code !== 0 ? repositoryWait(r.stderr) : null;
     if (wait) return { kind: "waiting", reason: wait, log };
     const outcome = pickOutcome(c.node.outcomeRules, r);

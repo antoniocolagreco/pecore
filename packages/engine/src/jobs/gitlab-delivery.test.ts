@@ -110,7 +110,7 @@ esac`;
   expect(JSON.parse(result.stdout)).toMatchObject({
     url: "https://gitlab.example.com/team/app/-/merge_requests/3",
     state: "open",
-    draft: true,
+    draft: "draft",
     mergeable: "conflicting",
     review: "changes_requested",
     base: "main",

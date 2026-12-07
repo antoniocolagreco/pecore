@@ -589,13 +589,13 @@ export class JobExecutor {
     }
   }
 
-  private recordDeliveryPullRequest(job: JobRow, pullRequest: PullRequestArtifact, draft: boolean | null): void {
+  private recordDeliveryPullRequest(job: JobRow, pullRequest: PullRequestArtifact, draft: "ready" | null): void {
     if (pullRequest.url === undefined) return;
     const previous = latestPullRequestState(this.ctx.db.events(job.id));
     const same = previous?.url === pullRequest.url ? previous : null;
     this.recordPullRequestState(job, {
-      url: pullRequest.url, state: "open", draft: draft ?? same?.draft ?? true,
-      mergeable: same?.mergeable ?? "unknown", review: same?.review ?? "none",
+      url: pullRequest.url, state: "open", draft: draft ?? same?.draft ?? "unknown",
+      mergeable: same?.mergeable ?? "unknown", review: same?.review ?? "unknown",
       base: job.target, comments: same?.comments ?? [], checkedAt: Date.now(),
     });
   }
@@ -918,9 +918,13 @@ export class JobExecutor {
           this.ctx.db.append([{ jobId, type: "job.retarget_done", payload: { target: retarget.target } }]);
         } else {
           try {
-            await this.retargetPullRequest(initial, retarget.target);
-            this.ctx.db.append([{ jobId, type: "job.retarget_done", payload: { target: retarget.target } }]);
-            currentState = { ...currentState, base: retarget.target };
+            const retargetResult = await this.retargetPullRequest(initial, retarget.target);
+            if (retargetResult === "unsupported") {
+              this.retargetUnsupported(initial, retarget.target);
+            } else {
+              this.ctx.db.append([{ jobId, type: "job.retarget_done", payload: { target: retarget.target } }]);
+              currentState = { ...currentState, base: retarget.target };
+            }
           } catch (error) {
             console.error(`pull request retarget of job ${jobId}:`, error);
           }
@@ -1012,9 +1016,15 @@ export class JobExecutor {
     return PullRequestState.parse(JSON.parse(text.split("\n").pop()!));
   }
 
-  private async retargetPullRequest(job: JobRow, target: string): Promise<void> {
+  private retargetUnsupported(job: JobRow, target: string): void {
+    this.ctx.db.append([{ jobId: job.id, type: "job.retarget_unsupported", payload: { target } }]);
+    this.ctx.changed(job.id);
+    this.ctx.notify({ kind: "needs-user", title: job.title, body: `this forge cannot retarget the pull request to ${target}`, jobId: job.id });
+  }
+
+  private async retargetPullRequest(job: JobRow, target: string): Promise<"done" | "unsupported"> {
     const forge: ForgeDefaults = await loadForgeDefaults(this.ctx.templates, this.deliveryAccount().forge);
-    if (forge.retarget === null) return;
+    if (forge.retarget === null) return "unsupported";
     const hash: string = sha256(`${forge.retarget}\n${target}`);
     const nodeRunId: string = `${job.id}/delivery#retarget`;
     this.ctx.db.append([{ jobId: job.id, type: "effect.requested", payload: { nodeRunId, node: "delivery-retarget", commandHash: hash } }]);
@@ -1026,6 +1036,7 @@ export class JobExecutor {
       this.ctx.db.append([{ jobId: job.id, type: "effect.failed", payload: { nodeRunId, node: "delivery-retarget", commandHash: hash, result: { error: String(error) } } }]);
       throw error;
     }
+    return "done";
   }
 
   private async runForgeScript(job: JobRow, scriptName: string, extraEnv: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
@@ -1115,6 +1126,14 @@ export class JobExecutor {
     }
     for (const child of this.children(parent.id)) {
       this.ctx.notify({ kind: "job-finished", title: child.title, body: `its parent's delivery was merged into ${parent.target}`, jobId: child.id });
+      const delivered: JobRow = this.job(child.id);
+      if (delivered.pull_request_url !== null) {
+        const canRetarget: boolean = (await loadForgeDefaults(this.ctx.templates, this.deliveryAccount().forge)).retarget !== null;
+        if (!canRetarget) {
+          this.retargetUnsupported(delivered, parent.target);
+          continue;
+        }
+      }
       try {
         if (child.target !== parent.target) await this.childBaseChange(child.id, "parent_merged", parent.target);
       } catch (error) {
@@ -1126,8 +1145,9 @@ export class JobExecutor {
         this.ctx.db.append([{ jobId: child.id, type: "job.retarget_requested", payload: { target: parent.target } }]);
         this.ctx.changed(child.id);
         try {
-          await this.retargetPullRequest(current, parent.target);
-          this.ctx.db.append([{ jobId: child.id, type: "job.retarget_done", payload: { target: parent.target } }]);
+          const retargetResult = await this.retargetPullRequest(current, parent.target);
+          if (retargetResult === "unsupported") this.retargetUnsupported(current, parent.target);
+          else this.ctx.db.append([{ jobId: child.id, type: "job.retarget_done", payload: { target: parent.target } }]);
         } catch (error) {
           console.error(`retarget of child job ${child.id}:`, error);
           this.ctx.notify({ kind: "needs-user", title: child.title, body: "the pull request retarget after its parent's merge will be retried", jobId: child.id });
@@ -1141,7 +1161,7 @@ export class JobExecutor {
     let pending: { target: string } | null = null;
     for (const event of this.ctx.db.events(jobId)) {
       if (event.type === "job.retarget_requested") pending = event.payload;
-      if (event.type === "job.retarget_done" && pending?.target === event.payload.target) pending = null;
+      if ((event.type === "job.retarget_done" || event.type === "job.retarget_unsupported") && pending?.target === event.payload.target) pending = null;
     }
     return pending;
   }
@@ -1491,7 +1511,7 @@ export class JobExecutor {
             result = { kind: "failed", reason: delivery.reason, log: result.log + delivery.log };
           } else {
             if (delivery.pullRequest) {
-              this.recordDeliveryPullRequest(job, delivery.pullRequest, delivery.kind === "needs_rework" ? null : false);
+              this.recordDeliveryPullRequest(job, delivery.pullRequest, delivery.kind === "needs_rework" ? null : "ready");
               const delivered = await this.recordDeliveredBranch(job, wd);
               if (delivered) {
                 deliveredHead = delivered.head;

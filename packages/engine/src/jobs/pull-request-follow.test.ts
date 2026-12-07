@@ -637,6 +637,32 @@ it("completes a merged job even when a child retarget fails, then retries it", a
   }
 }, 120_000);
 
+it("keeps a child's target and records an unsupported retarget when the forge cannot retarget", async () => {
+  const f = await forgeProject();
+  const forgeFile = join(f.templates, "forges", "github.json");
+  const original = await readFile(forgeFile, "utf8");
+  try {
+    const p = f.engine.project("shop");
+    const parent: string = await f.engine.createJob("shop", { title: "Parent", request: "x" });
+    await until(() => p.executor.job(parent).state === "succeeded");
+    const child: string = await f.engine.createJob("shop", { title: "Child", request: "y", parentJobId: parent });
+    await until(() => p.executor.job(child).state === "succeeded");
+    const createPr = (await f.forge.state()).prs.find((item) => item.head === `factory/${child}`)!;
+    const parentPr = (await f.forge.state()).prs.find((item) => item.head === `factory/${parent}`)!;
+    await writeFile(forgeFile, JSON.stringify({ ...JSON.parse(original), retarget: null }));
+    await f.forge.merge(parentPr.url);
+    await p.executor.checkPullRequests();
+    expect(p.ctx.db.events(child).some((event) => event.type === "job.retarget_unsupported")).toBe(true);
+    expect(p.ctx.db.events(child).some((event) => event.type === "job.retarget_done")).toBe(false);
+    expect(p.executor.job(child).target).toBe(`factory/${parent}`);
+    expect((await f.forge.state()).prs.find((item) => item.url === createPr.url)?.base).toBe(`factory/${parent}`);
+    expect((await f.engine.why(child)).reasons.some((reason) => reason.reason === "retarget_unsupported" && reason.text.includes("cannot retarget"))).toBe(true);
+  } finally {
+    await writeFile(forgeFile, original);
+    await f.engine.shutdown();
+  }
+}, 120_000);
+
 it("releases a merge slot when a job is stopped or deleted", async () => {
   const f = await delivered();
   try {

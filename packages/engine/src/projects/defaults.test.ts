@@ -11,6 +11,7 @@ import { loadForgeDefaults } from "./defaults";
 const cases = [
   { forge: "github", host: "github.com", tool: "gh", create: "gh repo view", awsProfile: undefined },
   { forge: "gitlab", host: "gitlab.example.com", tool: "glab", create: "glab repo view", awsProfile: undefined },
+  { forge: "bitbucket", host: "bitbucket.org", tool: "git", create: null, awsProfile: undefined },
   { forge: "git", host: "git.example.com", tool: "git", create: null, awsProfile: undefined },
   { forge: "codecommit", host: "git-codecommit.eu-south-1.amazonaws.com", tool: "aws", create: null, awsProfile: "default" },
 ] as const;
@@ -43,11 +44,12 @@ describe("forge operations", () => {
   it("keeps the provider definitions outside the template library", async () => {
     const { nodes, errors } = await loadTemplates(shippedTemplates);
     expect(errors).toEqual([]);
-    expect([...nodes.keys()].filter((name) => /^(?:github|gitlab)-|^git-delivery$/.test(name))).toEqual([]);
+    expect([...nodes.keys()].filter((name) => /^(?:github|gitlab|bitbucket|codecommit)-|^git-delivery$/.test(name))).toEqual([]);
     expect(nodes.get("delivery")).toMatchObject({ kind: "agent" });
     expect(nodes.has("open-pr")).toBe(false);
     expect(nodes.has("create-repo")).toBe(false);
-    await expect(loadForgeDefaults(shippedTemplates, "bitbucket")).rejects.toThrow();
+    expect((await loadForgeDefaults(shippedTemplates, "bitbucket")).delivery).toBe("bitbucket-pr");
+    expect((await loadForgeDefaults(shippedTemplates, "codecommit")).pullRequestCheck).toBe("codecommit-pr-state.sh");
     expect((await loadForgeDefaults(shippedTemplates, "github")).credentialHelper).toBe("!gh auth git-credential");
   });
 

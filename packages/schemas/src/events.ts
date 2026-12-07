@@ -88,6 +88,7 @@ export const EventBody = z.discriminatedUnion("type", [
   ev("job.delivery_merged", z.object({ url: z.string() })),
   ev("job.retarget_requested", z.object({ target: z.string() })),
   ev("job.retarget_done", z.object({ target: z.string() })),
+  ev("job.retarget_unsupported", z.object({ target: z.string() })),
   ev("job.pull_request_state", PullRequestState.extend({ artifact: Artifact.optional() })),
   ev("job.restart_requested", z.object({ reason: z.enum(["changes_requested", "conflict"]), feedback: z.string().min(1) })),
   ev("job.restarted", z.object({ reason: z.enum(["changes_requested", "conflict"]), feedback: z.string().min(1) })),
