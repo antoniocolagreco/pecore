@@ -105,10 +105,9 @@ This section applies only to the agent Antonio gives the orchestrator role. An a
 - **Never wait:** agents, reviews, full checks and pushes always run in background, so the main agent stays available to Antonio.
 - **Difficulty:** every new issue gets the label `easy` or `difficult`.
 - **Models (OpenCode Go plan):**
-  - `easy` issues: DeepSeek V4.1 Flash. Muse Spark 1.3 is on trial on the `DS Coder 1` / `DS Review 1` pair: same cost as DeepSeek, smarter.
-  - `difficult` issues: MiniMax M4 at effort high (on trial). It uses about 55 times more of the plan than DeepSeek per request: if it costs too much, DeepSeek takes these too.
+  - All work: DeepSeek V4.1 Flash, effort high for `easy` issues, max for `difficult` ones.
   - Reviews: always DeepSeek, also for `difficult` PRs. It finds real bugs as well as stronger models.
-  - Not worth it on Go: Kimi K3.1 Pro and GLM-5.4 (same or lower intelligence than M4, higher use), GLM-5.3 (DeepSeek's intelligence at 16 times the use).
+  - Not worth it on Go: MiniMax M4 (6% of the monthly plan in 2 minutes), Kimi K3.1 Pro, GLM-5.3, GLM-5.4. Muse Spark 1.3 allows only effort xhigh.
 - **Which issues:** issues labelled `requires analysis` are not worked on: they need brainstorming and analysis first. Issues labelled `planner`, and those depending on them, wait until a real job works end to end. All other open issues are worked on without asking. Issues and PRs always carry the right labels (see `docs/repository-workflow.md`).
 - **Merge:** every PR is reviewed before merge, small fixes too. When the review is clean and the checks pass, merge at once without asking Antonio.
 - **Agent panes:** OpenCode agents run in herdr tabs named `DS Coder N` and `DS Review N`. Find a pane by its tab name (`herdr tab list` gives the label, `herdr agent list` the pane and session of each tab), and send work with `herdr agent prompt <pane> "<text>"`.
