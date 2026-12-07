@@ -36,6 +36,7 @@ When creating or changing UI components, styles, layouts, or interactions, follo
 ## Working Rules
 
 - **One issue, one worktree, one PR:** whoever takes an issue, any agent or model, works in its own new worktree under `~/Projects/workdirs`, opens a PR to `dev` and passes the reviews. Never commit or push directly to `dev`, even when asked to skip the PR.
+- **No subagents:** only the orchestrator starts agents. Coders and reviewers never launch subagents; OpenCode denies them in its global config.
 - **Issue status:** whoever starts an issue sets its GitHub status to In progress first:
   `id=$(gh issue view <N> --json id --jq .id); gh api graphql -f query="mutation{setIssueStatus(input:{issueId:\"$id\",statusId:\"IS_kgAE\"}){clientMutationId}}"`
   Other status ids: Todo `IS_kgAD`, In review `IS_kgAI`, Done `IS_kgAF`.
