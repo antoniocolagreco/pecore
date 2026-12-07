@@ -488,6 +488,7 @@ export const QueueItemView = z.object({
   state: z.enum(["open", "resolved", "cancelled"]),
   choice: z.string().nullable(),
   note: z.string().nullable(),
+  hasRemovedArtifacts: z.boolean(),
   createdAt: z.number(),
   resolvedAt: z.number().nullable(),
 });
@@ -675,6 +676,7 @@ export const routes = {
   pauseJob: control("pause"),
   playJob: control("play"),
   resumeJob: control("resume"),
+  restartJob: control("restart"),
   archiveJob: control("archive"),
   deleteJob: control("delete"),
   realignJob: { method: "POST", path: "/jobs/:id/realign", params: IdParams, body: RealignBody, response: Ok },

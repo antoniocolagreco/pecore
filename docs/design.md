@@ -63,7 +63,7 @@ None offers together: several providers in one pipeline through their own harnes
 *   **G14. Zero configuration.** First launch creates `PECORE_HOME`, finds existing harness logins and sets up accounts, profiles, tiers and the Assistant and Default Agent.
 *   **G15. Pluggable services runtime.** Job services (Postgres, Kafka) run on Podman, Docker, Podman machine, Colima or OrbStack with Compose v2. When none is set, the app looks for a running one at start, saves the first found and notifies the user; it never overrides the user's choice.
 *   **G16. GUI first.** Every feature works from the GUI: chat, workflow graph editor, live job graph and logs, template editors with AI help, settings and logins.
-*   **G17. Job controls.** Global pause and play; per job stop, pause, play, resume, realign, archive and delete. Stop and app close send `SIGTERM`, then `SIGKILL` after 5 seconds. Pause waits for the running node. Resume restarts a failed or stopped job from that node in the same workdir. Delete works on a final job with no live children and removes only local resources. Archive hides a final job and keeps its history, branches and PR.
+*   **G17. Job controls.** Global pause and play; per job stop, pause, play, resume, restart, realign, archive and delete. Stop and app close send `SIGTERM`, then `SIGKILL` after 5 seconds. Pause waits for the running node. Resume restarts a failed or stopped job from that node in the same workdir. Restart runs a final job again from Start with the current workflow and the same request, discarding its workdir, branch commits, artifacts, logs and agent sessions. Delete works on a final job with no live children and removes only local resources. Archive hides a final job and keeps its history, branches and PR.
 *   **G18. Agents can do what the user does.** Every GUI or CLI operation can be ordered in chat: the Assistant for global work and projects themselves, the Project Manager for the project's work. Important changes keep a confirmation card.
 
 ## Non-goals
@@ -429,14 +429,14 @@ The project definition lives in the project's `pecore.db` (`project_definition` 
 | `paused` | `running`, `waiting` | play, back to its earlier state |
 | `running` | `succeeded`, `not_delivered`, `failed` | the workflow ends (4.2) |
 | `queued`, `running`, `waiting`, `paused` | `stopped` | stop |
-| `failed`, `stopped` | `running` | resume, or restart from Start after a change request, unless archived |
+| `failed`, `stopped` | `running` | resume or restart from Start after a change request, unless archived; Restart (4.12) |
 | `failed`, `stopped`, `not_delivered` | `succeeded` | its pull request is merged or closed (4.11) |
 | `waiting`, `paused` | `succeeded` | its pull request is merged or closed while it waits (4.11) |
-| `succeeded` | `running` | restart from Start (4.11) |
+| `succeeded`, `not_delivered` | `running` | Restart (4.12), or restart from Start (4.11) |
 
 *   Final states: `succeeded`, `not_delivered` (a path such as `spec:rejected`, with the outcome as reason), `failed` (retries exhausted, an unrouted failure outcome, or the user ended a round limit) and `stopped`. Only final jobs can be archived or deleted.
 *   On quit, jobs between periodic checks stay `waiting` and resume at their stored time (or end with `timeout` if the deadline passed); other running or waiting jobs become `paused` with reason `quit`; queued jobs stay queued. A user pause has reason `user`.
-*   Archiving removes the workdir, so an archived failed or stopped job cannot resume. A succeeded job that restarts is unarchived and its worktree recreated.
+*   Archiving removes the workdir, so an archived failed or stopped job cannot resume. A job that restarts is unarchived and its worktree recreated. Restart is refused while the job is not final.
 
 #### 4.2 Graph rules
 
@@ -477,6 +477,7 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 #### 4.5 Workdirs and branches
 
 *   At job start the engine creates `factory/<job-id>` from the base commit (the base branch head, or the parent's last commit for stacked jobs) and a worktree `work/<job-id>/` owned by the app user.
+*   A Restart (4.12) removes the worktree, resets `factory/<job-id>` to the job base and creates the worktree again from it.
 *   `repo.git` and every work tree belong to the app user.
 *   Node-run ids: `<job-id>/<node>#<round>`.
 *   A `succeeded` or `not_delivered` job's worktree is removed, and recreated from its branch if the job re-enters `running`. A failed or stopped job keeps it until archived or deleted. Branches stay until the job is deleted.
@@ -543,6 +544,13 @@ pending ──▶ waiting(reason) ──▶ running ──▶ completed(outcome)
 *   Only the job can resolve a conflict: a conflict in business logic needs the project, the job and the agents that worked on it. The restarted job resolves it with the same nodes, in the same order.
 *   The project setting next to the repository chooses how a branch is updated: rebase or merge.
 *   At most 10 jobs wait at once for their pull request to be merged; the limit is a setting. When it is reached, the next job waits before opening its pull request.
+
+#### 4.12 Restart from scratch
+
+*   Restart runs a final job again from Start. It keeps the job id, request, request hash, ticket, parent and creation time, and takes a new snapshot of the current workflow, node templates, project variables and knowledge, so a workflow fixed after the failure applies.
+*   It removes the workdir, resets `factory/<job-id>` to the job base, deletes the job's node runs, attempts, attempt logs and run events, and removes the artifacts of its runs. Open queue items are cancelled and keep their history, so their detail can link to the job's new item. Every queue item kept from before the restart, cancelled or already resolved, shows its metadata, note and link without loading the removed files. Attachments stay, because they are part of the request. The old branch commits remain only as unreachable Git objects.
+*   It forgets the pull request and merge state kept by the job; the forge is never changed. A restarted delivered job finds its existing pull request at Delivery.
+*   Restart is refused while the job is not final, and unarchives the job.
 
 ### 5. Agents and connectors
 
@@ -847,6 +855,7 @@ Each row of `events` has `id` (ULID), `job_id`, `type`, `payload` (JSON) and `at
 | `job.base_changed` | cause (`parent_commit`, `parent_merged`, `realign`), new and old base, target | `jobs` |
 | `job.delivery_merged` | delivery URL | `jobs.merged_at` |
 | `job.archived`, `job.unarchived` | | `jobs.archived` |
+| `job.recreated` | current workflow and definitions | `jobs`; clears pull request, merge, archive and restart state |
 | `node_run.created` | node, round, edge index | `node_runs` |
 | `node_run.wait_started` | periodic-check deadline | `node_runs` |
 | `node_run.state_changed` | state, reason, reset time, queue item, `auth` account and kind | `node_runs` |
@@ -910,7 +919,7 @@ Recorded ACP traffic for tests lives in `packages/agents/fixtures/<connector>/<c
 | `GET /projects/:id/creation`, `POST .../creation/{retry,cancel}` | creation progress and recovery |
 | `POST /projects/:id/export`, `POST /projects/import`, `/import/analysis`, `/import/preview`, `/import/complete` | export, CLI import and review, GUI import of an archive or folder |
 | `GET /jobs`, `GET /jobs/:id`, `GET /jobs/:id/why`, `POST /jobs` | list, read, blocking reasons, create |
-| `POST /jobs/:id/{stop,pause,play,resume,archive,delete,realign,check-merge}` | job controls |
+| `POST /jobs/:id/{stop,pause,play,resume,restart,archive,delete,realign,check-merge}` | job controls |
 | `POST /pause`, `/play`, `/play-interrupted` | global controls |
 | `POST /node-tests`, `GET /node-tests/:id`, `GET /node-tests/active`, `POST /node-tests/:id/{stop,answer}`, `POST /node-tests/reset` | node tests |
 | `GET /status` | version, home check findings, global pause, jobs paused by quit, Notifications count |
@@ -982,7 +991,7 @@ The wizard and the Assistant collect name, repository (local, existing remote or
 *   **`packages/agents`:** everything that knows ACP or a harness: the JSON-RPC client, sessions, connector loading, prerequisites, error classification, one reader per connector, login and options, fixtures, `adapters.json` and the adapter build script. It imports only `@pecore/schemas`.
 *   **`packages/engine`:** `home/` (layout, auto-setup, lock, prerequisites, home check), `projects/` (create, delete, folder safety, permissions, forge defaults), `definitions/` (load, seed, workflow checks, knowledge), `store/` (both databases and their schemas), `graph/` (state machines, rules, executor), `scheduler/` (pools, disk, cooldown), `workdir/` (`repo.git`, worktrees, files hash, and `fs-as.ts` and `git-as.ts`, the only ways to touch files and run Git), `runners/` (process, placeholders, command, probe, agent, human, forge environment), `accounts/`, `jobs/` (create, controls, stacked, merge watch, effects), `services/`, `node-tests/`, `api/`, `chat/` (MCP server, tools, sessions, tracker tools), `share/` (export, import, review, secret scan), `observability/` (logs, why).
 *   **`packages/app`:** Electron main process (window, tray, single-instance lock, engine process, notifications, updater), preload (only the API port and token), and the React renderer: `api/`, `shell/`, `screens/`, `components/` (containers), `ds/` (every visual component) and `gallery/` (the Showcase). Screens are specified in [ui-design.md](ui-design.md).
-*   **`packages/cli`:** `pecore project list|export|import`, `pecore job list|why|stop|pause|play|resume|realign|archive|delete`, `pecore validate`. Project creation is GUI only.
+*   **`packages/cli`:** `pecore project list|export|import`, `pecore job list|why|stop|pause|play|resume|restart|realign|archive|delete`, `pecore validate`. Project creation is GUI only.
 
 ### Shipped templates and connectors
 

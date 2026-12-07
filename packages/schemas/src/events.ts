@@ -92,6 +92,7 @@ export const EventBody = z.discriminatedUnion("type", [
   ev("job.pull_request_state", PullRequestState.extend({ artifact: Artifact.optional() })),
   ev("job.restart_requested", z.object({ reason: z.enum(["changes_requested", "conflict"]), feedback: z.string().min(1) })),
   ev("job.restarted", z.object({ reason: z.enum(["changes_requested", "conflict"]), feedback: z.string().min(1) })),
+  ev("job.recreated", z.object({ workflow: z.unknown(), definitions: JobDefinitions })),
   ev("job.archived", z.object({})),
   ev("job.unarchived", z.object({})),
   ev("node_run.created", z.object({ nodeRunId: z.string(), node: z.string(), round: z.number().int().nonnegative(), viaEdge: z.number().int().nonnegative().nullable().default(null) })),

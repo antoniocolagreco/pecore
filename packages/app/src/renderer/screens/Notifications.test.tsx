@@ -17,7 +17,7 @@ const job: JobView = {
 };
 const review: QueueItemView = {
   id: "review-1", projectId: "demo", jobId: "job-1", kind: "human-node", subject: { interface: "decision" }, subjectHash: "review",
-  choices: ["approved", "rejected"], state: "open", choice: null, note: null, createdAt: 1000, resolvedAt: null,
+  choices: ["approved", "rejected"], state: "open", choice: null, note: null, hasRemovedArtifacts: false, createdAt: 1000, resolvedAt: null,
 };
 const resolved: QueueItemView = { ...review, id: "resolved-1", subjectHash: "resolved", state: "resolved", choice: "approved" };
 const asked: PendingQuestionView = { id: "action-1", projectId: "demo", jobId: null, kind: "pm-question", text: "Which database?", createdAt: 2000 };

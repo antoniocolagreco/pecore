@@ -106,7 +106,7 @@ describe("local API (phase 5 decisions 2-5)", () => {
     await expect(call("answerQueue", { params: { id: item!.id }, body: { choice: "maybe", hash: item!.subjectHash } })).rejects.toMatchObject({ status: 400 });
     await call("answerQueue", { params: { id: item!.id }, body: { choice: "approved", note: "ok", hash: item!.subjectHash } });
     expect(await call("listQueue", { query: { state: "open" } })).toEqual([]);
-    expect(await call("listQueue", { query: { id: item!.id } })).toMatchObject([{ id: item!.id, state: "resolved", choice: "approved" }]);
+    expect(await call("listQueue", { query: { id: item!.id } })).toMatchObject([{ id: item!.id, state: "resolved", choice: "approved", hasRemovedArtifacts: false }]);
     await until(async () => (await call("getJob", { params: { id } })).job.state === "succeeded");
     const detail = await call("getJob", { params: { id } });
     expect(detail.nodeRuns.map((r) => `${r.node}:${r.outcome}`)).toEqual(["write:done", "human:approved", "commit:success"]);
@@ -179,6 +179,26 @@ describe("local API (phase 5 decisions 2-5)", () => {
     expect(l.messages.filter((m) => m.type === "log.line")).toEqual([{ type: "log.line", attemptId: "a2", event }]);
     l.ws.close();
     await close();
+  });
+
+  it("restarts a stopped job through the API with the same request and discards its old runs", async () => {
+    const { call, close } = await apiProject();
+    try {
+      const { id } = await call("createJob", { body: { project: "demo", title: "Add hello", request: "x" } });
+      await until(async () => (await call("getJob", { params: { id } })).job.state === "waiting");
+      const before = await call("getJob", { params: { id } });
+      const oldAttempts: string[] = before.attempts.map((attempt) => attempt.id);
+      await call("stopJob", { params: { id } });
+      await call("restartJob", { params: { id } });
+      await until(async () => (await call("getJob", { params: { id } })).job.state === "waiting");
+      const after = await call("getJob", { params: { id } });
+      expect(after.jobRequest).toEqual(before.jobRequest);
+      expect(after.requestHash).toBe(before.requestHash);
+      expect(after.attempts.some((attempt) => oldAttempts.includes(attempt.id))).toBe(false);
+      expect(after.nodeRuns.map((run) => `${run.node}:${run.state}`)).toEqual(["write:completed", "human:waiting"]);
+    } finally {
+      await close();
+    }
   });
 
   it("closes /live with 4401 on a wrong token or a first message that is not auth", async () => {

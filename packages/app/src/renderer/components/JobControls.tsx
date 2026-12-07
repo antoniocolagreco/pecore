@@ -32,6 +32,7 @@ export function JobControls({ job, compact }: { job: JobView; compact?: boolean 
     playJob: job.state === "paused",
     stopJob: !final,
     resumeJob: !job.archived && (job.state === "failed" || job.state === "stopped"),
+    restartJob: final,
     realignJob: job.state === "queued",
     archiveJob: final && !job.archived,
     deleteJob: final && !children.error && children.data === false,
