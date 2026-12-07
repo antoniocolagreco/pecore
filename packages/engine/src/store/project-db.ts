@@ -143,6 +143,13 @@ export class ProjectDb {
       case "job.restarted":
         run("UPDATE jobs SET restart_count = restart_count + 1, restart_pending = 0, updated_at = @at WHERE id = @id", { id: e.jobId, at });
         return;
+      case "job.recreated":
+        run(
+          `UPDATE jobs SET workflow = @workflow, merged_at = NULL, pull_request_url = NULL, pull_request_state = NULL,
+             restart_count = 0, restart_pending = 0, completion_pending = 0, archived = 0, updated_at = @at WHERE id = @id`,
+          { id: e.jobId, workflow: JSON.stringify(e.payload.workflow), at },
+        );
+        return;
       case "job.archived":
       case "job.unarchived":
         run("UPDATE jobs SET archived = @a, updated_at = @at WHERE id = @id", { id: e.jobId, a: e.type === "job.archived" ? 1 : 0, at });

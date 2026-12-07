@@ -116,5 +116,8 @@ This section applies only to the agent Antonio gives the orchestrator role. An a
   1. A new issue always starts a new session on a free `DS Coder` pane (send `/clear` first to reset the harness if the pane has an old session).
   2. When the PR is ready, a new session on the coder's paired reviewer reviews it: `DS Coder N` pairs with `DS Review N`.
   3. The same coder session fixes the findings; the same review session checks only the fixes. Repeat until the review is clean.
-  4. Before every message to a coder or reviewer session, check its context. Over 400k tokens, compact it first (`herdr agent prompt <pane> "/compact" --wait`).
-  5. Never give a coder or reviewer session a new issue: a new task is always a new session.
+  4. Before every message to a coder or reviewer session, check its context. Over 200k tokens, compact it first (`herdr agent prompt <pane> "/compact" --wait`). Every step re-reads the whole context, so a large context multiplies the plan usage. For OpenCode, the context is the cache read of the session's last answer:
+     `sqlite3 ~/.local/share/opencode/opencode.db "select data from session_message where session_id='<ses>' and type='assistant' order by rowid desc limit 1" | jq '.tokens.cache.read'`
+     For Claude and Codex, read it in the pane's status bar.
+  5. Plan budget: run at most 3 coder/reviewer pairs at once. Use effort high, not max, for `easy` issues and for fix verifications.
+  6. Never give a coder or reviewer session a new issue: a new task is always a new session.

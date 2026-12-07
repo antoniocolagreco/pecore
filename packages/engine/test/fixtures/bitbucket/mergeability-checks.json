@@ -1,0 +1,12 @@
+{
+  "size": 1,
+  "values": [
+    {
+      "type": "git_mergeability_check",
+      "status": "FAILED",
+      "reason": "conflicts",
+      "required": true,
+      "blocking": true
+    }
+  ]
+}

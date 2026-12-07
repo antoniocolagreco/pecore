@@ -84,6 +84,10 @@ export function whyJob(ctx: ProjectContext, job: JobRow, globalPause: boolean): 
     const restart = ctx.db.events(job.id).findLast((event) => event.type === "job.restarted");
     if (restart?.type === "job.restarted") reasons.push(reason({ reason: "restart", text: `Restarted from Start: ${restart.payload.reason}` }));
   }
+  const retarget = ctx.db.events(job.id).filter((event) => event.type === "job.retarget_requested" || event.type === "job.retarget_done" || event.type === "job.retarget_unsupported").at(-1);
+  if (retarget?.type === "job.retarget_unsupported") {
+    reasons.push(reason({ reason: "retarget_unsupported", text: `This forge cannot retarget the pull request to ${retarget.payload.target}.` }));
+  }
   if (job.state === "queued") reasons.push(queuedReason(ctx, job, globalPause));
   if (job.state === "paused")
     reasons.push(job.waiting_reason === "quit" ? reason({ reason: "quit", text: "Paused when the app quit: press Play to continue" }) : reason({ reason: "user", text: "Paused by you: press Play to continue" }));

@@ -36,7 +36,7 @@ type Progress = AccountLoginProgress;
 type ExtraAccountRow = { key: string; name: string; logo: AiLogoName; detail?: ReactNode; state: string; actions?: ReactNode; children?: ReactNode };
 type RowOverride = { detail?: ReactNode; state?: string; badge?: ReactNode; actions?: ReactNode };
 
-const serviceLogos: Readonly<Record<string, AiLogoName>> = { github: "github", gitlab: "gitlab", codecommit: "aws", git: "git", atlassian: "jira", linear: "linear" };
+const serviceLogos: Readonly<Record<string, AiLogoName>> = { github: "github", gitlab: "gitlab", bitbucket: "git", codecommit: "aws", git: "git", atlassian: "jira", linear: "linear" };
 const noStates: Record<string, string> = {};
 
 const sections: { id: string; title: string }[] = [
@@ -314,7 +314,11 @@ function LoginControls({ id, title, description, actions, children, accounts, st
         const isChecking: boolean = checking.has(account.id) || pendingTools.has(account.id);
         return <AccountRow key={account.id} logo={serviceLogos[account.kind === "forge" ? account.forge : account.tool]}
           name={name}
-          detail={override?.detail ?? (account.kind === "forge" ? forgeDetail(account) : account.tool === "atlassian" ? details([account.site]) : details([account.user]))}
+          detail={override?.detail ?? (account.kind === "forge"
+            ? forgeDetail(account, account.forge === "bitbucket" && state !== "logged_in"
+              ? "Add an app password or API token to your Git credential helper for bitbucket.org, then Check."
+              : undefined)
+            : account.tool === "atlassian" ? details([account.site]) : details([account.user]))}
           state={enabled ? state : "disabled"} badge={enabled ? override?.badge : undefined} muted={!enabled}
           enabled={enabled} switchLabel={`Enable ${switchName}`} onEnabledChange={(next) => changeEnabled(account, next)} toggleDisabled={toggleDisabled}
           actions={<>

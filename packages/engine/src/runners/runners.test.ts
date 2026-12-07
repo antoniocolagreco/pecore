@@ -283,6 +283,8 @@ describe("command nodes", () => {
     await expect(runCommandNode(missing)).resolves.toMatchObject({ kind: "failed", reason: "COMMAND_NOT_FOUND" });
     const denied: CommandRun = ctx({ ...template, probe: ["/bin/sh", "-c", "echo 'HTTP 403: Forbidden' >&2; exit 1"] }, { remote: true });
     await expect(runCommandNode(denied)).resolves.toMatchObject({ kind: "failed", reason: "HARNESS_ERROR" });
+    const limited: CommandRun = ctx({ ...template, probe: ["/bin/sh", "-c", "echo 'HTTP 403: API rate limit exceeded' >&2; exit 1"] }, { remote: true });
+    await expect(runCommandNode(limited)).resolves.toMatchObject({ kind: "waiting", reason: "network" });
 
     const action: CommandRun = ctx({ ...template, probe: ["true"] }, { remote: true, inlineScript: "echo 'Could not resolve host: example.com' >&2; exit 128" });
     await expect(runCommandNode(action)).resolves.toMatchObject({ kind: "waiting", reason: "network" });

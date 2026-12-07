@@ -19,6 +19,8 @@ import { ProviderPicker } from "../ds/provider-picker";
 import { HarnessLogin } from "../components/HarnessLogin";
 import type { HarnessLoginFlow } from "../ds/harness-login";
 import { JobControls } from "../components/JobControls";
+import { JobControls as JobControlsView } from "../ds/job-controls";
+import type { JobControlAction } from "../ds/job-controls";
 import { JobGraph } from "../ds/job-graph";
 import { Example, Section } from "./foundations";
 import g from "./gallery.module.css";
@@ -122,6 +124,12 @@ const job: JobView = {
   branch: "factory/job-1", archived: false, mergedAt: null, createdAt: 1, updatedAt: 2,
 };
 
+const failedJob: JobView = { ...job, id: "job-2", title: "Retry the failed check", state: "failed", failureReason: "COMMAND_NOT_FOUND" };
+const failedControls: Record<JobControlAction, boolean> = {
+  pauseJob: false, playJob: false, stopJob: false, resumeJob: true, restartJob: true,
+  realignJob: false, archiveJob: true, deleteJob: true,
+};
+
 const flow: HarnessLoginFlow = {
   loginId: "showcase",
   progress: { lines: ["Starting login…", "Open the page and sign in."], url: null, done: false, readsCode: false },
@@ -178,6 +186,9 @@ export function JobGraphs() {
       </div>
       <Example caption="Job controls">
         <JobControls job={job} />
+      </Example>
+      <Example caption="Job controls, failed job">
+        <JobControlsView job={failedJob} connected busy={false} enabled={failedControls} error={null} onRun={async () => true} onClear={() => undefined} />
       </Example>
       <Example caption="Job controls, compact (hover the row)">
         <TextTable hover>

@@ -1,0 +1,22 @@
+{
+  "pullRequest": {
+    "pullRequestId": "17",
+    "title": "Add hello",
+    "description": "Add hello.txt",
+    "pullRequestStatus": "CLOSED",
+    "authorArn": "arn:aws:iam::123456789012:user/ada",
+    "creationDate": "2026-12-06T10:00:00.000000+00:00",
+    "pullRequestTargets": [
+      {
+        "repositoryName": "shop",
+        "sourceReference": "factory/17",
+        "destinationReference": "main",
+        "sourceCommit": "4a7b2c1d",
+        "destinationCommit": "9f8e7d6c",
+        "mergeMetadata": {
+          "isMerged": true
+        }
+      }
+    ]
+  }
+}

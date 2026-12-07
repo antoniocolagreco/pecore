@@ -25,6 +25,7 @@ const item: QueueItemView = {
   state: "open",
   choice: null,
   note: null,
+  hasRemovedArtifacts: false,
   createdAt: 1,
   resolvedAt: null,
 };
@@ -59,4 +60,27 @@ it("warns when the shown code review is out of date", () => {
     onComment={undefined} onCloseComment={() => undefined} onInlineChange={() => undefined} onAddComment={() => undefined}
     onRemoveComment={() => undefined} onNoteChange={() => undefined} onAnswer={() => undefined} renderArtifact={() => null} /></MemoryRouter>);
   expect(screen.getByText(/latest code review is out of date/)).toBeTruthy();
+});
+
+it("hides the artifacts of an item resolved before a restart", () => {
+  const restarted: QueueItemView = {
+    ...item,
+    state: "resolved",
+    choice: "approved",
+    hasRemovedArtifacts: true,
+    subject: {
+      interface: "code-review",
+      node: "human",
+      description: "Review the change",
+      notes: ["approved", "changes_requested", "rejected"],
+      show: [{ type: "diff", jobId: "job-1", run: "build-0", name: "diff.patch", sha256: "b".repeat(64), filesHash: "tree" }],
+      filesHash: "tree",
+    },
+  };
+  render(<MemoryRouter><ConfirmItemDetail item={restarted} replacement={undefined} connected locked submitted={null} title="Code review"
+    line={null} comments={[]} inline="" note="" noteDescription="" acceptsNote busy={false} error={null}
+    onComment={undefined} onCloseComment={() => undefined} onInlineChange={() => undefined} onAddComment={() => undefined}
+    onRemoveComment={() => undefined} onNoteChange={() => undefined} onAnswer={() => undefined} renderArtifact={() => <div>Diff content</div>} /></MemoryRouter>);
+  expect(screen.getByText("This item is from before a restart. Its files and artifacts are not shown here.")).toBeTruthy();
+  expect(screen.queryByText("Diff content")).toBeNull();
 });

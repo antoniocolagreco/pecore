@@ -60,15 +60,15 @@ describe("crash during delivery (G12, 4.8)", () => {
   }
 });
 
-it.each([
-  { forge: "git", tool: "git", host: "git.example.com", awsProfile: undefined },
-  { forge: "codecommit", tool: "aws", host: "git-codecommit.eu-south-1.amazonaws.com", awsProfile: "default" },
-] as const)("delivers the branch to $forge without a pull request", async ({ forge, tool, host, awsProfile }) => {
+it("delivers the branch to a private host without a pull request", async () => {
+  const forge = "git" as const;
+  const tool = "git" as const;
+  const host = "git.example.com";
   const { forge: remote, root, home, templates } = await forgeHome();
   const agents = await fakeAgentConfig(root);
   await remote.createRepo("acme/shop");
   await appendFile(join(remote.dir, "home", ".gitconfig"), `[url "${join(remote.dir, "remotes")}/"]\n\tinsteadOf = https://${host}/\n`);
-  const account: ForgeAccount = { id: "remote", kind: "forge", forge, tool, host, user: "default", ...(awsProfile && { awsProfile }), author: { name: "Test", email: "test@example.com" } };
+  const account: ForgeAccount = { id: "remote", kind: "forge", forge, tool, host, user: "default", author: { name: "Test", email: "test@example.com" } };
   await setTestConfiguration(home, "accounts", { accounts: [account, modelAccount] });
   await setTestConfiguration(home, "agents", { agents: [{
     id: "agent-default", kind: "agent", name: "Default Agent", color: "purple",

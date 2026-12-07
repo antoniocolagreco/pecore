@@ -17,7 +17,7 @@ import { useViewState } from "../components/useViewState";
 import { Button, IconButton } from "../ds/button";
 import { Item, ItemList, Table, Tabs } from "../ds/data";
 import { Badge, Card, EmptyState, ErrorText, Notice, Section, Spinner } from "../ds/feedback";
-import { FieldFrame, TextArea, TextField } from "../ds/field";
+import { FieldFrame, FieldGroup, TextArea, TextField } from "../ds/field";
 import { Columns, Disclosure, FieldRow, Inline, Stack } from "../ds/layout";
 import { FolderIcon, LinkIcon, PlusIcon, TrashIcon } from "../ds/icons";
 import { Dialog, useToastMessage } from "../ds/overlay";
@@ -113,8 +113,17 @@ function useProjectDefinition(id: string) {
   return { path, file, raw };
 }
 
-function ProjectSettings({ id, repositoriesInUse, onSaved, headerActions, deleteDisabled, onDelete, deleteNotice }: {
-  id: string; repositoriesInUse: ReadonlySet<string>; onSaved(): void; headerActions: ReactNode; deleteDisabled: boolean; onDelete(): void; deleteNotice: ReactNode;
+function forgeCapabilityText(forge: ProjectForgeView): string {
+  if (forge.forge === "git") return "Pushes a branch to an existing repository. No pull request states.";
+  const states: string[] = [forge.capabilities.draft ? "draft and ready" : "always ready, no drafts"];
+  states.push(forge.capabilities.review ? "change requests" : "change requests unknown");
+  states.push(forge.capabilities.ci ? "CI" : "CI unknown");
+  states.push("conflicts", "comments");
+  return `${states.join(", ")}. ${forge.capabilities.retarget ? "Retarget supported." : "Retarget unsupported."}`;
+}
+
+function ProjectSettings({ id, forges, repositoriesInUse, onSaved, headerActions, deleteDisabled, onDelete, deleteNotice }: {
+  id: string; forges: Record<string, ProjectForgeView>; repositoriesInUse: ReadonlySet<string>; onSaved(): void; headerActions: ReactNode; deleteDisabled: boolean; onDelete(): void; deleteNotice: ReactNode;
 }) {
   const connected: boolean = useConnected();
   const { path, file, raw } = useProjectDefinition(id);
@@ -151,6 +160,7 @@ function ProjectSettings({ id, repositoriesInUse, onSaved, headerActions, delete
   const value: (RepositoryForm & SettingsForm) | null = settings && repository ? { ...settings, ...repository } : null;
   const stored: ProjectRepository | undefined = storedRepositories.find(({ id }) => id === repository?.id);
   const repo: ProjectRepository["remote"] = stored?.remote ?? null;
+  const forge: ProjectForgeView | undefined = repository && forges[repository.id];
   const dirty: boolean = draft !== null && JSON.stringify(draft.values) !== JSON.stringify(current);
   const missingForge: boolean = !!value?.remote && !!accounts.data && forgeAccounts.length === 0;
   const remoteChanged: boolean = !!repo && !!value && (value.remote ? value.url.trim() !== repo.url : true);
@@ -257,6 +267,9 @@ function ProjectSettings({ id, repositoriesInUse, onSaved, headerActions, delete
               options={[{ value: "rebase", label: "Rebase" }, { value: "merge", label: "Merge" }]}
               onValueChange={(updateBranches) => set({ updateBranches: updateBranches === "merge" ? "merge" : "rebase" })} />
           </FieldFrame>
+          {value.remote && forge && <FieldGroup label="Pull request states">
+            <Text>{forgeCapabilityText(forge)}</Text>
+          </FieldGroup>}
           {missingForge && <Notice tone="warning" title="No Git hosting account">
             Use Log in on this project page for the repository's host.
           </Notice>}
@@ -533,6 +546,7 @@ function ProjectDetails({ id }: { id: string }) {
                   <PageContent>
                     <ProjectSettings
                       id={id}
+                      forges={view?.forges ?? {}}
                       repositoriesInUse={new Set((jobs.data ?? []).map(({ repositoryId }) => repositoryId))}
                       onSaved={data.reload}
                       headerActions={<Button disabled={!connected} onClick={() => setExporting(true)}>Export</Button>}

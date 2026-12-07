@@ -1,0 +1,34 @@
+{
+  "size": 1,
+  "page": 1,
+  "pagelen": 50,
+  "values": [
+    {
+      "type": "pullrequest",
+      "id": 17,
+      "title": "Add hello",
+      "description": "Add hello.txt",
+      "state": "OPEN",
+      "draft": true,
+      "source": {
+        "branch": {
+          "name": "factory/17"
+        },
+        "commit": {
+          "hash": "4a7b2c1d"
+        }
+      },
+      "destination": {
+        "branch": {
+          "name": "main"
+        }
+      },
+      "links": {
+        "html": {
+          "href": "https://bitbucket.org/acme/shop/pull-requests/17"
+        }
+      },
+      "created_on": "2026-12-06T10:00:00.000000+00:00"
+    }
+  ]
+}

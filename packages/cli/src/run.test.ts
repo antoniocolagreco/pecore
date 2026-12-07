@@ -47,6 +47,11 @@ describe("pecore CLI over the local API", () => {
     expect(await run(["job", "stop", id], s.io, env)).toBe(0);
     expect((await call("getJob", { params: { id } })).job.state).toBe("stopped");
 
+    const r = capture();
+    expect(await run(["job", "restart", id], r.io, env)).toBe(0);
+    expect(r.out).toEqual([`${id}: restart done`]);
+    await until(async () => (await call("getJob", { params: { id } })).job.state === "waiting");
+
     const v = capture();
     expect(await run(["validate", join(home, "projects", "demo", "project.json")], v.io, env)).toBe(0);
     expect(v.out[0]).toContain("project.json: ok");

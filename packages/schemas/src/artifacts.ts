@@ -111,9 +111,9 @@ export type PullRequestComment = z.infer<typeof PullRequestComment>;
 export const PullRequestState = z.strictObject({
   url: z.string().min(1),
   state: z.enum(["open", "merged", "closed"]),
-  draft: z.boolean(),
+  draft: z.enum(["draft", "ready", "unknown"]),
   mergeable: z.enum(["clean", "conflicting", "unknown"]),
-  review: z.enum(["none", "approved", "changes_requested"]),
+  review: z.enum(["none", "approved", "changes_requested", "unknown"]),
   base: z.string().min(1),
   comments: z.array(PullRequestComment).default([]),
   checkedAt: z.number().int().nonnegative(),

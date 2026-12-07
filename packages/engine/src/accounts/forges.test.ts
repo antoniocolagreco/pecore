@@ -278,6 +278,7 @@ it("reads a project's remote host, offers its login, adds the account and binds 
     expect(engine.global().accounts.accounts.find(({ id }) => id === started.account)).toMatchObject({ forge: "github", host: "github.com", user: "ada" });
     expect((await project()).forges.repository).toEqual({
       host: "github.com", forge: "github", tool: "gh", account: started.account, state: "logged_in", enabled: true, login: false,
+      capabilities: { draft: true, review: true, ci: true, retarget: true },
     });
   } finally {
     await engine.shutdown();
@@ -307,6 +308,32 @@ it("uses the user's Git credentials for a private host without creating a login"
     await engine.shutdown();
   }
 });
+
+it("creates a Bitbucket account from the user's Git credentials", async () => {
+  const home: string = await cliFixture({}, false);
+  await writeFile(join(home, ".gitconfig"), '[credential]\n\thelper = "!f() { echo username=ada; echo password=token; }; f"\n');
+  const first: Engine = await Engine.start({ home, templates: shippedTemplates });
+  try {
+    await createProjectWithWorkflows(first, { id: "shop", name: "Shop", repositories: [{ id: "repository", remote: null }] }, []);
+    const loaded = first.projects.get("shop")!;
+    loaded.ctx.db.definition.write({ ...loaded.ctx.project, repositories: [{ ...loaded.ctx.project.repositories[0]!, remote: { url: "https://bitbucket.org/acme/shop.git", account: "missing" } }] });
+  } finally {
+    await first.shutdown();
+  }
+  const engine: Engine = await Engine.start({ home, templates: shippedTemplates });
+  try {
+    await until(() => engine.global().accounts.accounts.some((account) => account.kind === "forge" && account.forge === "bitbucket" && account.host === "bitbucket.org"));
+    const account = engine.global().accounts.accounts.find((entry) => entry.kind === "forge" && entry.forge === "bitbucket" && entry.host === "bitbucket.org")!;
+    expect(account).toMatchObject({ tool: "git", user: "ada" });
+    expect(engine.projects.get("shop")!.ctx.project.repositories[0]!.remote?.account).toBe(account.id);
+    const view = await handlers("t")(engine).getProject({ params: { id: "shop" }, query: undefined, body: undefined });
+    expect(view.forges["repository"]).toMatchObject({ host: "bitbucket.org", forge: "bitbucket", tool: "git", account: account.id, login: false });
+    const ensured = await engine.ensureForgeAccount("bitbucket.org");
+    expect(ensured.account).toBe(account.id);
+  } finally {
+    await engine.shutdown();
+  }
+}, 60_000);
 
 it("keeps a pending account check out of the kept states", async () => {
   const gate: string = join(await tempDir(), "release");
@@ -393,3 +420,19 @@ it("reads the Jira CLI at startup and on Check and serves the kept state without
     await engine.shutdown();
   }
 });
+
+it("rejects a Bitbucket login with or without an account", async () => {
+  const home: string = await cliFixture({}, false);
+  const engine: Engine = await Engine.start({ home, templates: shippedTemplates });
+  try {
+    await expect(engine.startForgeLogin("bitbucket.org")).rejects.toThrow(/Git credentials/);
+    await setTestConfiguration(home, "accounts", { accounts: [
+      { id: "git-bitbucket-org", kind: "forge", forge: "bitbucket", host: "bitbucket.org", tool: "git", user: "ada", author: { name: "", email: "" } },
+    ] });
+    await engine.reloadGlobal();
+    await expect(engine.startForgeLogin("bitbucket.org")).rejects.toThrow(/Git credentials/);
+    await expect(engine.startAccountLogin("git-bitbucket-org")).rejects.toThrow(/Git credentials/);
+  } finally {
+    await engine.shutdown();
+  }
+}, 60_000);

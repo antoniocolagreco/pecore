@@ -10,8 +10,10 @@ describe("accountLabel", () => {
     const gitlab: ForgeAccount = { id: "glab-alice", kind: "forge", forge: "gitlab", tool: "glab", host: "gitlab.com", user: "alice", author };
     const codecommit: ForgeAccount = { id: "aws-alice", kind: "forge", forge: "codecommit", tool: "aws", host: "git-codecommit.eu-west-1.amazonaws.com", user: "alice", awsProfile: "work", author };
     const git: ForgeAccount = { id: "git-alice", kind: "forge", forge: "git", tool: "git", host: "git.example.com", user: "alice", author };
+    const bitbucket: ForgeAccount = { id: "git-bitbucket-org", kind: "forge", forge: "bitbucket", tool: "git", host: "bitbucket.org", user: "alice", author };
     expect(accountLabel(github)).toBe("GitHub · CLI · alice · github.com");
     expect(accountLabel(gitlab)).toBe("GitLab · CLI · alice · gitlab.com");
+    expect(accountLabel(bitbucket)).toBe("Bitbucket · Git credentials · alice · bitbucket.org");
     expect(accountLabel(codecommit)).toBe("AWS CodeCommit · CLI · alice · git-codecommit.eu-west-1.amazonaws.com");
     expect(accountLabel(git)).toBe("Private Git server · CLI · alice · git.example.com");
   });

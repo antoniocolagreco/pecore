@@ -32,6 +32,7 @@ function item(id: string, title: string): QueueItemView {
     state: "open",
     choice: null,
     note: null,
+    hasRemovedArtifacts: false,
     createdAt: 1,
     resolvedAt: null,
   };
@@ -76,6 +77,7 @@ function reviewItem(): { item: QueueItemView; diff: Artifact } {
     state: "open",
     choice: null,
     note: null,
+    hasRemovedArtifacts: false,
     createdAt: 1,
     resolvedAt: null,
   };
@@ -227,4 +229,73 @@ it("shows the empty and error states only after the request finishes", async () 
   expect(screen.getByText("Queue unavailable")).toBeTruthy();
   expect(screen.queryByText("Item not found")).toBeNull();
   expect(screen.queryByText("Loading item…")).toBeNull();
+});
+
+it("locks a cancelled code review without loading its removed artifacts and links to the newest open item", async () => {
+  const cancelled = { ...reviewItem().item, id: "old", state: "cancelled" as const, hasRemovedArtifacts: true };
+  const newest = { ...reviewItem().item, id: "new", jobId: cancelled.jobId };
+  render(<MemoryRouter><ConfirmItem itemId="old" queue={queueOf([cancelled, newest])} /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  expect(await screen.findByText("Item cancelled.")).toBeTruthy();
+  expect(screen.getByText("This item was cancelled. Its files and artifacts are not shown here.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open newest item" }).getAttribute("href")).toBe("/notifications/new");
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  expect(api.call.mock.calls.some(([route]) => route === "getArtifact")).toBe(false);
+});
+
+it("shows the artifacts of a code review cancelled without a restart", async () => {
+  const { item: review, diff } = reviewItem();
+  const cancelled: QueueItemView = { ...review, state: "cancelled" };
+  const patch: string = "diff --git a/app.ts b/app.ts\n--- a/app.ts\n+++ b/app.ts\n@@ -0,0 +1 @@\n+export const app = 1;\n";
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getArtifact") return { artifact: diff, content: patch };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  render(<MemoryRouter><ConfirmItem itemId="review" queue={queueOf([cancelled])} /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  expect(await screen.findByText("Item cancelled.")).toBeTruthy();
+  expect(await screen.findByText("1 file changed")).toBeTruthy();
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("getArtifact", expect.objectContaining({ params: expect.objectContaining({ job: "job-review" }) })));
+  expect(screen.queryByText(/files and artifacts are not shown/)).toBeNull();
+});
+
+it("does not load artifacts removed by a restart for a resolved item", async () => {
+  const { item: review } = reviewItem();
+  const restarted: QueueItemView = { ...review, state: "resolved", choice: "approved", hasRemovedArtifacts: true };
+  render(<MemoryRouter><ConfirmItem itemId="review" queue={queueOf([restarted])} /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  expect(await screen.findByText("Item resolved (approved).")).toBeTruthy();
+  expect(screen.getByText("This item is from before a restart. Its files and artifacts are not shown here.")).toBeTruthy();
+  expect(screen.queryByText("1 file changed")).toBeNull();
+  expect(api.call.mock.calls.some(([route]) => route === "getArtifact")).toBe(false);
+});
+
+it("keeps the artifacts of a resolved code review", async () => {
+  const { item: review, diff } = reviewItem();
+  const resolved: QueueItemView = { ...review, state: "resolved", choice: "approved" };
+  const patch: string = "diff --git a/app.ts b/app.ts\n--- a/app.ts\n+++ b/app.ts\n@@ -0,0 +1 @@\n+export const app = 1;\n";
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getArtifact") return { artifact: diff, content: patch };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  render(<MemoryRouter><ConfirmItem itemId="review" queue={queueOf([resolved])} /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  expect(await screen.findByText("Item resolved (approved).")).toBeTruthy();
+  expect(await screen.findByText("1 file changed")).toBeTruthy();
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("getArtifact", expect.objectContaining({ params: expect.objectContaining({ job: "job-review" }) })));
+  expect(screen.queryByText(/This item was cancelled/)).toBeNull();
+});
+
+it("keeps the artifacts of a submitted code review", async () => {
+  const { item: review, diff } = reviewItem();
+  const patch: string = "diff --git a/app.ts b/app.ts\n--- a/app.ts\n+++ b/app.ts\n@@ -0,0 +1 @@\n+export const app = 1;\n";
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getArtifact") return { artifact: diff, content: patch };
+    if (route === "answerQueue") return {};
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter><ConfirmItem itemId="review" queue={queueOf([review])} /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  expect(await screen.findByText("Review the change")).toBeTruthy();
+  expect(await screen.findByText("1 file changed")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByText("Item resolved (approved).")).toBeTruthy();
+  expect(screen.getByText("1 file changed")).toBeTruthy();
+  expect(screen.queryByText(/This item was cancelled/)).toBeNull();
 });

@@ -5,7 +5,7 @@ import { pullRequestChange } from "./pull-request";
 const base: PullRequestState = {
   url: "https://github.com/acme/shop/pull/1",
   state: "open",
-  draft: false,
+  draft: "ready",
   mergeable: "clean",
   review: "none",
   base: "main",
@@ -33,6 +33,11 @@ it("restarts on a new conflict and combines it with a change request in one rest
 it("ignores comments alone and a branch that is merely behind the target", () => {
   expect(pullRequestChange(base, { ...base, comments: [{ id: "1", author: "ada", body: "Looks good.", createdAt: null }] })).toEqual({ kind: "none" });
   expect(pullRequestChange(base, { ...base, mergeable: "unknown" })).toEqual({ kind: "none" });
+});
+
+it("starts nothing from a state the forge does not expose", () => {
+  expect(pullRequestChange(base, { ...base, review: "unknown", mergeable: "unknown", draft: "unknown" })).toEqual({ kind: "none" });
+  expect(pullRequestChange({ ...base, review: "changes_requested" }, { ...base, review: "unknown" })).toEqual({ kind: "none" });
 });
 
 it("completes on a merged or closed pull request", () => {

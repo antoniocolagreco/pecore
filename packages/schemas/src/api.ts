@@ -316,6 +316,14 @@ export const CreationView = z.object({
 });
 export type CreationView = z.infer<typeof CreationView>;
 
+export const ForgeCapabilities = z.object({
+  draft: z.boolean(),
+  review: z.boolean(),
+  ci: z.boolean(),
+  retarget: z.boolean(),
+});
+export type ForgeCapabilities = z.infer<typeof ForgeCapabilities>;
+
 export const ProjectForgeView = z.object({
   host: z.string().min(1),
   forge: ForgeKind,
@@ -324,6 +332,7 @@ export const ProjectForgeView = z.object({
   state: z.enum(["logged_in", "logged_out", "unknown", "not_checked"]),
   enabled: z.boolean(),
   login: z.boolean(),
+  capabilities: ForgeCapabilities,
 });
 export type ProjectForgeView = z.infer<typeof ProjectForgeView>;
 
@@ -481,6 +490,7 @@ export const QueueItemView = z.object({
   state: z.enum(["open", "resolved", "cancelled"]),
   choice: z.string().nullable(),
   note: z.string().nullable(),
+  hasRemovedArtifacts: z.boolean(),
   createdAt: z.number(),
   resolvedAt: z.number().nullable(),
 });
@@ -668,6 +678,7 @@ export const routes = {
   pauseJob: control("pause"),
   playJob: control("play"),
   resumeJob: control("resume"),
+  restartJob: control("restart"),
   archiveJob: control("archive"),
   deleteJob: control("delete"),
   realignJob: { method: "POST", path: "/jobs/:id/realign", params: IdParams, body: RealignBody, response: Ok },

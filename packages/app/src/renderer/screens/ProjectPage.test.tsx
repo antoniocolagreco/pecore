@@ -782,3 +782,39 @@ it("preselects the project's only workflow when starting a job", async () => {
   const workflow = within(dialog).getByRole("combobox", { name: "Workflow" });
   expect(workflow.textContent).toContain("Feature to PR");
 });
+
+it("shows what the project's forge exposes for pull requests", async () => {
+  const project = Project.parse({
+    id: "garden", name: "Garden",
+    repositories: [{ id: "repository", remote: { url: "https://git-codecommit.eu-south-1.amazonaws.com/v1/repos/garden.git", account: "aws-work" } }],
+  });
+  const view = {
+    id: "garden", project, creating: false, errors: [],
+    forges: {
+      repository: {
+        host: "git-codecommit.eu-south-1.amazonaws.com", forge: "codecommit", tool: "aws", account: "aws-work",
+        state: "logged_in", enabled: true, login: false,
+        capabilities: { draft: false, review: false, ci: false, retarget: false },
+      },
+    },
+  };
+  const accounts: Accounts = { accounts: [
+    { id: "aws-work", kind: "forge", forge: "codecommit", tool: "aws", host: "git-codecommit.eu-south-1.amazonaws.com", user: "ada", awsProfile: "work", author: { name: "Ada", email: "ada@example.test" } },
+  ] };
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(project), sha256: "project-start" };
+    if (route === "getAccounts") return { value: accounts, sha256: "accounts-v1" };
+    if (route === "getActiveJira") return null;
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+  ], { initialEntries: ["/projects/garden"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "Settings" }));
+  expect(await screen.findByText("always ready, no drafts, change requests unknown, CI unknown, conflicts, comments. Retarget unsupported.")).toBeTruthy();
+});

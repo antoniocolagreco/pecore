@@ -15,11 +15,12 @@ export const ModelAccount = z
   })
   .strict();
 
-export const ForgeKind = z.enum(["github", "gitlab", "codecommit", "git"]);
+export const ForgeKind = z.enum(["github", "gitlab", "bitbucket", "codecommit", "git"]);
 export type ForgeKind = z.infer<typeof ForgeKind>;
 export const forgeServices = {
   github: { host: "github.com", tool: "gh", label: "GitHub" },
   gitlab: { host: "gitlab.com", tool: "glab", label: "GitLab" },
+  bitbucket: { host: "bitbucket.org", tool: "git", label: "Bitbucket" },
   codecommit: { host: "", tool: "aws", label: "AWS CodeCommit" },
   git: { host: "", tool: "git", label: "Private Git server" },
 } as const;
@@ -57,6 +58,7 @@ export function forgeForHost(host: string): ForgeKind {
   const normalized: string = forgeHost(host).replace(/:\d+$/, "");
   if (normalized === "github.com") return "github";
   if (normalized === "gitlab.com") return "gitlab";
+  if (normalized === "bitbucket.org") return "bitbucket";
   if (/^git-codecommit(?:-fips)?\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?$/.test(normalized)) return "codecommit";
   return "git";
 }
