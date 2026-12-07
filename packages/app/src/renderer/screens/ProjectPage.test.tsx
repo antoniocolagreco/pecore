@@ -405,6 +405,36 @@ it("adds a repository, picks its Compose file from the folder typed before savin
   ]);
 });
 
+it("selects the saved repository when the engine gives a re-added repository a new ID", async () => {
+  const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }] });
+  const renamed = Project.parse({ ...project, repositories: [...project.repositories, { id: "repository-3", remote: null }] });
+  const view = { id: "garden", project, creating: false, errors: [] };
+  let saved: boolean = false;
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getProject") return view;
+    if (route === "listProjects") return [view];
+    if (route === "listJobs") return [];
+    if (route === "getDefinition") return { content: JSON.stringify(saved ? renamed : project), sha256: saved ? "project-saved" : "project-start" };
+    if (route === "getAccounts") return { value: { accounts: [] }, sha256: "accounts-v1" };
+    if (route === "getActiveJira") return null;
+    if (route === "saveDefinition") {
+      saved = true;
+      return { sha256: "project-saved" };
+    }
+    throw new Error(`Unexpected route ${route}`);
+  });
+  const router = createMemoryRouter([
+    { path: "/projects/:id", element: <ProjectPage /> },
+  ], { initialEntries: ["/projects/garden"] });
+  render(<RouterProvider router={router} />, { wrapper: ViewHistoryProvider });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "Settings" }));
+  await user.click(await screen.findByRole("button", { name: "Add repository" }));
+  expect(screen.getByRole("combobox", { name: "Repository to edit" }).textContent).toContain("repository-2");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Repository to edit" }).textContent).toContain("repository-3"));
+});
+
 it("removes a repository only when none of its jobs is active, and always keeps one", async () => {
   const project = Project.parse({ id: "garden", name: "Garden", repositories: [{ id: "repository", remote: null }, { id: "docs", remote: null }] });
   const view = { id: "garden", project, creating: false, errors: [] };

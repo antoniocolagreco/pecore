@@ -128,7 +128,7 @@ Keep friction low: defaults everywhere, and only what the user needs to understa
 ### CUJ 4: Local-only project
 
 *   **Given:** project `prova` with no remote; its workflow ends with `git-commit`.
-*   **Then:** the job ends with a commit on `factory/<job>`, copied into the user's project folder. Only model calls and the agents' own network use leave the machine.
+*   **Then:** the job ends with a commit on `factory/<job>`, copied into the folder of the job's repository. Only model calls and the agents' own network use leave the machine.
 
 ### CUJ 5: Quota runs out
 
@@ -935,12 +935,10 @@ The wizard and the Assistant collect the name and one or more repositories. Each
 
 `src/projects/create.ts` runs these steps; a failure reports the error and rolls back the local steps:
 
-For each repository:
-
-1.  Validate the project id, each repository ID (at most 24 characters, unique in the project), URL and that the account belongs to its host (a private host first gets its Git account). A folder must be absolute and missing, empty, or a Git repository root; with no remote or with `createRepo` it must have `baseBranch`.
-2.  Create the project directory and `pecore.db` with the definition, with private permissions.
-3.  Set up the repository's `repo.git` under `repositories/<repository-id>/`: an existing remote is cloned; a new remote starts empty and runs `createRepo` once; no remote starts with an empty commit. A folder that is a repository becomes the project's starting code instead. A missing or empty folder gets a clone on `baseBranch`; an existing repository without `origin` gets one. Creation never deletes the folder.
-4.  Configure each `repo.git` and run the home check.
+1.  Validate the project id and each repository: its ID (at most 24 characters, unique in the project), URL and that the account belongs to its host (a private host first gets its Git account). A folder must be absolute and missing, empty, or a Git repository root; with no remote or with `createRepo` it must have `baseBranch`.
+2.  Create the project directory and `pecore.db` with the definition, once, with private permissions.
+3.  For each repository, set up its `repo.git` under `repositories/<repository-id>/`: an existing remote is cloned; a new remote starts empty and runs `createRepo` once; no remote starts with an empty commit. A folder that is a repository becomes the project's starting code instead. A missing or empty folder gets a clone on `baseBranch`; an existing repository without `origin` gets one. Creation never deletes the folder.
+4.  Configure each `repo.git`, then run the home check once.
 5.  Creation starts no harness. The first agent job or chat starts the connector with the configured harness login.
 
 ### Auto-setup
@@ -956,7 +954,7 @@ For each repository:
 ### Job creation
 
 *   `src/jobs/create.ts` is the one contract for `POST /jobs` and `create_jobs`: one `JobRequest` per job (a standalone job uses key `job`), stored with its SHA-256 over canonical JSON and the generated inputs (workflow, definitions, attachments).
-*   A job without a workflow gets the project's only one; with none or several, creation fails and asks. Creation validates the workflow, fetches the base branch (for a local-only project from its folder) and sets base commit, target and branch.
+*   A job without a workflow gets the project's only one; with none or several, creation fails and asks. Creation validates the workflow, fetches the base branch (for a local-only repository from its folder) and sets base commit, target and branch.
 *   At start the engine fetches the target again (unless it is a parent's `factory/` branch) and creates the worktree from it, recorded as a base change with cause `fetched`. A failed fetch keeps the job queued with `network` or `auth`, never on an old base.
 
 ### Tests

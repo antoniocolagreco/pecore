@@ -1248,6 +1248,13 @@ describe("Assistant and Project Manager chats with the MCP shim (section 6, Phas
       await m.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
       const names: string[] = (await m.rpc("tools/list", {})).result!.tools!.map((x) => x.name);
       expect(names).toEqual(expect.arrayContaining(["write_knowledge", "instantiate", "create_jobs", "comment_ticket", "answer_question", "read_definition", "list_definitions", "ask_user"]));
+      const single = ctx.project;
+      ctx.db.definition.write({ ...single, repositories: [...single.repositories, { ...single.repositories[0]!, id: "api" }] });
+      expect(await t.engine.reloadProject("demo")).toEqual([]);
+      const listed = JSON.parse((await m.tool("list_projects", {})).result!.content![0]!.text) as { id: string; repositories: { id: string }[] }[];
+      expect(listed.find(({ id }) => id === "demo")?.repositories.map(({ id }) => id)).toEqual(["repository", "api"]);
+      ctx.db.definition.write(single);
+      expect(await t.engine.reloadProject("demo")).toEqual([]);
       for (const name of ["create_project", "update_project", "delete_project", "import_project", "export_project", "write_template", "delegate_to_pm", "list_agents", "get_agent", "agent_model_options", "create_agent", "update_agent", "write_agent_context", "delete_agent"]) expect(names).not.toContain(name);
       expect((await m.tool("write_knowledge", { path: "projects/demo/knowledge/notes.md", content: "# Notes\n" })).result!.isError).not.toBe(true);
       expect((await m.tool("write_knowledge", { path: "bare-name.md", content: "# Bare\n" })).result!.isError).not.toBe(true);

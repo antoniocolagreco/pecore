@@ -188,6 +188,8 @@ function ProjectSettings({ id, repositoriesInUse, onSaved, headerActions, delete
       tracker: value.tracker === current?.tracker ? tracker : trackerAccount ? { provider: trackerAccount.provider, account: trackerAccount.value } : null,
     };
     await call("saveDefinition", { params: { path }, body: { content: JSON.stringify(next, null, 2) + "\n", baseSha256: draft.sha256 } });
+    const savedRepositories: { id: string }[] = (JSON.parse((await call("getDefinition", { params: { path } })).content) as Project).repositories;
+    setSelectedId(savedRepositories[next.repositories.findIndex(({ id: repositoryId }) => repositoryId === value.id)]?.id ?? null);
     setDraft(null);
     setSavedAt(Date.now());
     file.reload();

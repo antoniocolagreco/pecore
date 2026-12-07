@@ -7,6 +7,7 @@ import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { list } from "tar";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { apiClient, Node, Workflow } from "@pecore/schemas";
+import type { Artifact } from "@pecore/schemas";
 import { apiProject } from "../../test/api-project";
 import { forgeAccount } from "../../test/fake-forge";
 import { forgeProject, until } from "../../test/forge-project";
@@ -127,8 +128,8 @@ function items(engine: Engine, id: string, kind = "import"): Item[] {
   return engine.project(id).ctx.db.db.prepare("SELECT id, kind, subject, subject_hash, state, choice FROM human_queue WHERE kind = ? ORDER BY id").all(kind) as Item[];
 }
 
-async function finishedJob(p: Awaited<ReturnType<typeof apiProject>>, repositoryId?: string): Promise<string> {
-  const { id } = await p.call("createJob", { body: { project: "demo", title: "Add hello", request: "x", ...(repositoryId ? { repositoryId } : {}) } });
+async function finishedJob(p: Awaited<ReturnType<typeof apiProject>>): Promise<string> {
+  const { id } = await p.call("createJob", { body: { project: "demo", title: "Add hello", request: "x" } });
   await until(async () => (await p.call("getJob", { params: { id } })).job.state === "waiting");
   const human = items(p.engine, "demo", "human-node").find((i) => i.state === "open")!;
   await p.engine.project("demo").executor.answer(human.id, "approved", null, human.subject_hash);
@@ -417,25 +418,47 @@ describe("project import (share/, CUJ 7)", () => {
   }, 90000);
 
   it("exports and imports a project with two repositories and the repository of each job", async () => {
-    const p = await apiProject();
-    const path = "projects/demo/project.json";
-    const file = await p.call("getDefinition", { params: { path } });
-    const project = JSON.parse(file.content) as { repositories: { id: string }[] };
-    const repositories = [...project.repositories, { ...project.repositories[0]!, id: "docs" }];
-    await p.call("saveDefinition", { params: { path }, body: { content: JSON.stringify({ ...project, repositories }), baseSha256: file.sha256 } });
-    await finishedJob(p, "demo");
-    await finishedJob(p, "docs");
-    const out = join(await tempDir(), "demo.tar.zst");
-    await p.call("exportProject", { params: { id: "demo" }, body: { path: out, history: true, logs: true } });
-    const templates = join(dirname(p.home), "templates");
-    await p.close();
+    const f = await forgeProject({ severalRepositories: true });
+    const { executor } = f.engine.project("shop");
+    const storefront: string = await f.engine.createJob("shop", { title: "Update storefront", request: "Add hello", repositoryId: "shop" });
+    const admin: string = await f.engine.createJob("shop", { title: "Update admin", request: "Add hello", repositoryId: "admin" });
+    await until(() => executor.job(storefront).state === "succeeded" && executor.job(admin).state === "succeeded");
+    const out = join(await tempDir(), "shop.tar.zst");
+    expect(await f.engine.exportProject("shop", { path: out, history: true, logs: true, acceptFindings: [] })).toMatchObject({ state: "written" });
+    await f.engine.shutdown();
 
-    const b = await secondHome(templates);
-    expect(await b.call("importProject", { body: { path: out } })).toEqual({ state: "imported", id: "demo" });
-    const imported = b.engine.project("demo");
-    expect(imported.ctx.project.repositories.map(({ id }) => id)).toEqual(["demo", "docs"]);
-    expect(imported.executor.jobs().map(({ repository_id: repositoryId }) => repositoryId).sort()).toEqual(["demo", "docs"]);
-    for (const id of ["demo", "docs"]) expect(lstatSync(join(b.engine.projectDir("demo"), "repositories", id, "repo.git")).isDirectory()).toBe(true);
+    const b = await secondHome(f.templates);
+    expect(await b.call("importProject", { body: { path: out, accounts: { [forgeAccount.id]: "gh-mine" } } })).toMatchObject({ state: "imported", id: "shop" });
+    const imported = b.engine.project("shop");
+    expect(imported.ctx.project.repositories.map(({ id, remote }) => ({ id, url: remote?.url }))).toEqual([
+      { id: "shop", url: "https://github.com/acme/shop.git" },
+      { id: "admin", url: "https://github.com/acme/shop-admin.git" },
+    ]);
+    expect(imported.executor.jobs().map(({ title, repository_id: repositoryId }) => ({ title, repositoryId })).sort((a, c) => a.title.localeCompare(c.title))).toEqual([
+      { title: "Update admin", repositoryId: "admin" },
+      { title: "Update storefront", repositoryId: "shop" },
+    ]);
+    for (const id of ["shop", "admin"]) expect(lstatSync(join(b.engine.projectDir("shop"), "repositories", id, "repo.git")).isDirectory()).toBe(true);
+    await b.close();
+  }, 120000);
+
+  it("imports the history of a job that delivered a pull request to a forge", async () => {
+    const f = await forgeProject();
+    const { executor } = f.engine.project("shop");
+    const id: string = await f.engine.createJob("shop", { title: "Update storefront", request: "Add hello" });
+    await until(() => executor.job(id).state === "succeeded");
+    expect(f.engine.project("shop").ctx.db.events(id).some((event) => event.type === "job.pull_request_state")).toBe(true);
+    const out = join(await tempDir(), "shop.tar.zst");
+    expect(await f.engine.exportProject("shop", { path: out, history: true, logs: true, acceptFindings: [] })).toMatchObject({ state: "written" });
+    await f.engine.shutdown();
+
+    const b = await secondHome(f.templates);
+    expect(await b.call("importProject", { body: { path: out, accounts: { [forgeAccount.id]: "gh-mine" } } })).toMatchObject({ state: "imported", id: "shop" });
+    const imported = b.engine.project("shop").ctx.db;
+    const [job] = b.engine.project("shop").executor.jobs();
+    const state = imported.events(job!.id).find((event) => event.type === "job.pull_request_state");
+    expect(state).toBeDefined();
+    expect(JSON.parse(imported.requireArtifact((state as { payload: { artifact: Artifact } }).payload.artifact).toString("utf8"))).toMatchObject({ state: "open" });
     await b.close();
   }, 120000);
 
