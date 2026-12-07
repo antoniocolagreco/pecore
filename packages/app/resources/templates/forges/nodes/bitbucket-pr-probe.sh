@@ -31,28 +31,23 @@ password=$(printf '%s\n' "$credentials" | sed -n 's/^password=//p')
   printf '%s\n' 'Bitbucket needs your Git credentials for bitbucket.org.' >&2
   exit 1
 }
-config=$(mktemp "${TMPDIR:-/tmp}/pecore-bitbucket.XXXXXX")
-chmod 600 "$config"
-trap 'rm -f "$config"' EXIT
 escape() {
   printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
-write_basic() {
-  printf 'user = "%s:%s"\n' "$(escape "$user")" "$(escape "$password")" > "$config"
+basic_auth() {
+  printf 'user = "%s:%s"\n' "$(escape "$user")" "$(escape "$password")"
 }
-write_bearer() {
-  printf 'header = "Authorization: Bearer %s"\n' "$(escape "$password")" > "$config"
+bearer_auth() {
+  printf 'header = "Authorization: Bearer %s"\n' "$(escape "$password")"
 }
 request() {
   method=$1
   path=$2
-  write_basic
-  if response=$(curl -sS -f -K "$config" -X "$method" "$api$path" 2>/dev/null); then
+  if response=$(basic_auth | curl -sS -f --config - -X "$method" "$api$path" 2>/dev/null); then
     printf '%s\n' "$response"
     return 0
   fi
-  write_bearer
-  curl -sS -f -K "$config" -X "$method" "$api$path"
+  bearer_auth | curl -sS -f --config - -X "$method" "$api$path"
 }
 
 query=$(printf 'source.branch.name="%s"' "$branch" | jq -sRr @uri)

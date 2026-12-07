@@ -919,6 +919,7 @@ export class Engine extends EventEmitter {
       return loginId;
     }
     if (a.kind !== "forge") throw new Error(`account ${id} has no tool login in ${appName}; log in with ${a.kind === "service" ? a.tool : "the harness"} and recheck`);
+    if (a.forge === "bitbucket") throw new HttpError("bad_request", `${a.host} uses your Git credentials. No login is needed.`);
     return this.startToolLogin(a);
   }
 

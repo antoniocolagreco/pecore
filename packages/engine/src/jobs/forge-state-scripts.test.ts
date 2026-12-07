@@ -1,9 +1,11 @@
-import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PullRequestState } from "@pecore/schemas";
+import { until } from "../../test/forge-project";
 import { shippedTemplates, tempDir } from "../../test/tmp";
 
 const fixtures = fileURLToPath(new URL("../../test/fixtures/", import.meta.url));
@@ -235,4 +237,46 @@ esac
 `, { mode: 0o755 });
   const needed: string = execFileSync("/bin/sh", ["-c", body, "bitbucket-pr-probe.sh"], { cwd: work, env, input, encoding: "utf8" });
   expect(JSON.parse(needed.trim())).toEqual({ state: "needed" });
+});
+
+it("keeps the Bitbucket token only on curl's stdin, with no file left when a delivery is stopped", async () => {
+  const root: string = await tempDir();
+  const bin: string = join(root, "bin");
+  const home: string = join(root, "home");
+  const tmp: string = join(root, "tmp");
+  const marker: string = join(root, "called");
+  const argv: string = join(root, "argv");
+  const stdin: string = join(root, "stdin");
+  await mkdir(bin, { recursive: true });
+  await mkdir(home, { recursive: true });
+  await mkdir(tmp);
+  await writeFile(join(home, ".gitconfig"), '[credential]\n\thelper = "!f() { echo username=ada; echo password=token; }; f"\n');
+  await writeFile(join(bin, "curl"), `#!/bin/sh
+printf '%s\\n' "$*" >> "${argv}"
+cat > "${stdin}"
+touch "${marker}"
+while :; do sleep 1; done
+`, { mode: 0o755 });
+  const body: string = await readFile(join(forgeNodes, "bitbucket-pr-state.sh"), "utf8");
+  const child = spawn("/bin/sh", ["-c", body, "bitbucket-pr-state.sh"], {
+    cwd: root,
+    detached: true,
+    stdio: "ignore",
+    env: {
+      ...process.env,
+      HOME: home,
+      TMPDIR: tmp,
+      PATH: `${bin}:${process.env.PATH}`,
+      PECORE_PROJECT_REPO_OWNER: "acme",
+      PECORE_PROJECT_REPO_NAME: "shop",
+      PECORE_JOB_BRANCH: "factory/17",
+      PECORE_JOB_TARGET: "main",
+    },
+  });
+  await until(() => existsSync(marker));
+  process.kill(-child.pid!, "SIGTERM");
+  await new Promise((resolve) => child.once("exit", resolve));
+  expect(await readdir(tmp)).toEqual([]);
+  expect(await readFile(stdin, "utf8")).toContain('user = "ada:token"');
+  expect(await readFile(argv, "utf8")).not.toContain("token");
 });

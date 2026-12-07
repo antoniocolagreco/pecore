@@ -431,6 +431,7 @@ it("rejects a Bitbucket login with or without an account", async () => {
     ] });
     await engine.reloadGlobal();
     await expect(engine.startForgeLogin("bitbucket.org")).rejects.toThrow(/Git credentials/);
+    await expect(engine.startAccountLogin("git-bitbucket-org")).rejects.toThrow(/Git credentials/);
   } finally {
     await engine.shutdown();
   }

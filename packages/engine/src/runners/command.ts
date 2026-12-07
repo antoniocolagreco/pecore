@@ -121,6 +121,7 @@ function repositoryWait(stderr: string): "network" | "auth" | null {
 }
 
 function repositoryFailure(stderr: string): boolean {
+  if (/rate limit|secondary rate|too many requests/i.test(stderr)) return false;
   return /\bHTTP (?:403|404)\b|error: (?:403|404)|repository not found|access denied|not permitted|AccessDeniedException|RepositoryDoesNotExistException/i.test(stderr);
 }
 

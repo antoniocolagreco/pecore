@@ -15,7 +15,7 @@ export class ToolAuthError extends Error {
 
 export function sessionEnv(): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const key of ["DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"]) {
+  for (const key of ["DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "SSH_AUTH_SOCK"]) {
     const value: string | undefined = process.env[key];
     if (value) env[key] = value;
   }
@@ -73,10 +73,21 @@ async function token(a: ForgeAccount): Promise<string> {
   return "";
 }
 
+async function codeCommitIdentityOk(a: ForgeAccount): Promise<boolean> {
+  try {
+    const result = await execFileP("aws", ["sts", "get-caller-identity", "--profile", codeCommitProfile(a), "--output", "json"], { timeout: 20_000 });
+    return result.stdout.includes("Account");
+  } catch (error) {
+    const text: string = [(error as { stderr?: unknown }).stderr, (error as Error).message]
+      .filter((part): part is string => typeof part === "string").join(" ");
+    return /could not connect|connection|name resolution|network|proxy|endpoint|timed out/i.test(text);
+  }
+}
+
 export async function identityOk(a: ForgeAccount): Promise<boolean> {
   try {
     if (a.tool === "gh" || a.tool === "glab") return (await token(a)) !== "";
-    if (a.tool === "aws") return (await execFileP("aws", ["sts", "get-caller-identity", "--profile", codeCommitProfile(a), "--output", "json"], { timeout: 20_000 })).stdout.includes("Account");
+    if (a.tool === "aws") return await codeCommitIdentityOk(a);
     if (a.forge === "bitbucket") return await bitbucketIdentityOk(a.host);
     return true;
   } catch {
@@ -91,7 +102,6 @@ export async function forgeEnv(a: Account): Promise<Record<string, string>> {
   const email: string = a.author.email || defaults.GIT_AUTHOR_EMAIL!;
   const env: Record<string, string> = { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email };
   Object.assign(env, sessionEnv());
-  if (process.env.XDG_CONFIG_HOME) env.XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
   try {
     if (a.tool === "gh") {
       env.GH_TOKEN = await token(a);

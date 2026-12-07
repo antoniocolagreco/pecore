@@ -1,10 +1,12 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Workflow } from "@pecore/schemas";
-import type { JobDetail } from "@pecore/schemas";
+import type { JobDetail, WhyReason } from "@pecore/schemas";
+import type { ReactNode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { ViewHistoryProvider } from "../components/ViewHistoryProvider";
+import { ToastProvider, ToastViewport } from "../ds/overlay";
 import { JobView } from "./JobView";
 
 const api = vi.hoisted(() => ({ call: vi.fn() }));
@@ -12,9 +14,30 @@ const api = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("../api/client", () => ({ call: api.call }));
 vi.mock("../api/live", () => ({ useConnected: () => true, onLive: () => () => undefined }));
 
+function ToastViewportProvider({ children }: { children: ReactNode }) {
+  return <ToastProvider><ViewHistoryProvider>{children}</ViewHistoryProvider><ToastViewport /></ToastProvider>;
+}
+
 afterEach(() => {
   cleanup();
   api.call.mockReset();
+});
+
+it("shows a pull request notice when the forge cannot retarget a child", async () => {
+  const { detail, workflow } = completedJobWithDiff();
+  const reason: WhyReason = {
+    reason: "retarget_unsupported", text: "This forge cannot retarget the pull request to main.",
+    nodeRunId: null, until: null, queueItemId: null, queueKind: null, queueEscalated: null, account: null, jobId: null,
+  };
+  const mock = jobViewMock(detail, workflow, async () => ({ artifact: detail.artifacts[0], content: "" }));
+  api.call.mockImplementation(async (route: string, input?: { params?: { path?: string } }) => {
+    if (route === "whyJob") return { jobId: "job-1", state: "succeeded", reasons: [reason] };
+    return mock(route, input);
+  });
+  const router = createMemoryRouter([{ path: "/jobs/:id", element: <JobView /> }], { initialEntries: ["/jobs/job-1"] });
+  render(<RouterProvider router={router} />, { wrapper: ToastViewportProvider });
+  expect(await screen.findByRole("dialog", { name: "Pull request" })).toBeTruthy();
+  expect(screen.getByText(reason.text)).toBeTruthy();
 });
 
 it("shows branch delivery for a Delivery step that produces no pull request URL", async () => {

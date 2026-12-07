@@ -8,37 +8,31 @@ credentials=$(printf 'protocol=https\nhost=bitbucket.org\n\n' | GIT_TERMINAL_PRO
 user=$(printf '%s\n' "$credentials" | sed -n 's/^username=//p')
 password=$(printf '%s\n' "$credentials" | sed -n 's/^password=//p')
 [ -n "$user" ] && [ -n "$password" ] || exit 1
-config=$(mktemp "${TMPDIR:-/tmp}/pecore-bitbucket.XXXXXX")
-chmod 600 "$config"
-trap 'rm -f "$config"' EXIT
 escape() {
   printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
-write_basic() {
-  printf 'user = "%s:%s"\n' "$(escape "$user")" "$(escape "$password")" > "$config"
+basic_auth() {
+  printf 'user = "%s:%s"\n' "$(escape "$user")" "$(escape "$password")"
 }
-write_bearer() {
-  printf 'header = "Authorization: Bearer %s"\n' "$(escape "$password")" > "$config"
+bearer_auth() {
+  printf 'header = "Authorization: Bearer %s"\n' "$(escape "$password")"
 }
 request() {
   method=$1
   path=$2
   payload=${3-}
-  write_basic
   if [ -n "$payload" ]; then
-    if response=$(curl -sS -f -K "$config" -X "$method" -H 'Content-Type: application/json' -d "$payload" "$api$path" 2>/dev/null); then
+    if response=$(basic_auth | curl -sS -f --config - -X "$method" -H 'Content-Type: application/json' -d "$payload" "$api$path" 2>/dev/null); then
       printf '%s\n' "$response"
       return 0
     fi
-  elif response=$(curl -sS -f -K "$config" -X "$method" "$api$path" 2>/dev/null); then
-    printf '%s\n' "$response"
-    return 0
-  fi
-  write_bearer
-  if [ -n "$payload" ]; then
-    curl -sS -f -K "$config" -X "$method" -H 'Content-Type: application/json' -d "$payload" "$api$path"
+    bearer_auth | curl -sS -f --config - -X "$method" -H 'Content-Type: application/json' -d "$payload" "$api$path"
   else
-    curl -sS -f -K "$config" -X "$method" "$api$path"
+    if response=$(basic_auth | curl -sS -f --config - -X "$method" "$api$path" 2>/dev/null); then
+      printf '%s\n' "$response"
+      return 0
+    fi
+    bearer_auth | curl -sS -f --config - -X "$method" "$api$path"
   fi
 }
 
