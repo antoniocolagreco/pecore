@@ -232,7 +232,7 @@ it("shows the empty and error states only after the request finishes", async () 
 });
 
 it("locks a cancelled code review without loading its removed artifacts and links to the newest open item", async () => {
-  const cancelled = { ...reviewItem().item, id: "old", state: "cancelled" as const };
+  const cancelled = { ...reviewItem().item, id: "old", state: "cancelled" as const, hasRemovedArtifacts: true };
   const newest = { ...reviewItem().item, id: "new", jobId: cancelled.jobId };
   render(<MemoryRouter><ConfirmItem itemId="old" queue={queueOf([cancelled, newest])} /></MemoryRouter>, { wrapper: ViewHistoryProvider });
   expect(await screen.findByText("Item cancelled.")).toBeTruthy();
@@ -240,6 +240,21 @@ it("locks a cancelled code review without loading its removed artifacts and link
   expect(screen.getByRole("link", { name: "Open newest item" }).getAttribute("href")).toBe("/notifications/new");
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   expect(api.call.mock.calls.some(([route]) => route === "getArtifact")).toBe(false);
+});
+
+it("shows the artifacts of a code review cancelled without a restart", async () => {
+  const { item: review, diff } = reviewItem();
+  const cancelled: QueueItemView = { ...review, state: "cancelled" };
+  const patch: string = "diff --git a/app.ts b/app.ts\n--- a/app.ts\n+++ b/app.ts\n@@ -0,0 +1 @@\n+export const app = 1;\n";
+  api.call.mockImplementation(async (route: string) => {
+    if (route === "getArtifact") return { artifact: diff, content: patch };
+    throw new Error(`Unexpected route ${route}`);
+  });
+  render(<MemoryRouter><ConfirmItem itemId="review" queue={queueOf([cancelled])} /></MemoryRouter>, { wrapper: ViewHistoryProvider });
+  expect(await screen.findByText("Item cancelled.")).toBeTruthy();
+  expect(await screen.findByText("1 file changed")).toBeTruthy();
+  await waitFor(() => expect(api.call).toHaveBeenCalledWith("getArtifact", expect.objectContaining({ params: expect.objectContaining({ job: "job-review" }) })));
+  expect(screen.queryByText(/files and artifacts are not shown/)).toBeNull();
 });
 
 it("does not load artifacts removed by a restart for a resolved item", async () => {

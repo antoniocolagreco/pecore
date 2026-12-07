@@ -15,6 +15,7 @@ import { storedJobRequest, storedRequestHash } from "./request";
 
 const queueItemId = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const resolvedItemId = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+const newItemId = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 
 const writeNode = (script: string): object => ({
   name: "write",
@@ -231,6 +232,19 @@ describe("restart from scratch", () => {
       const [resolvedItem] = await queueHandlers(engine).listQueue({ params: undefined, query: { id: resolvedItemId }, body: undefined });
       expect(cancelledItem).toMatchObject({ state: "cancelled", hasRemovedArtifacts: true });
       expect(resolvedItem).toMatchObject({ state: "resolved", choice: "approved", hasRemovedArtifacts: true });
+      project.ctx.db.append([{
+        jobId: id,
+        type: "queue.added",
+        payload: {
+          itemId: newItemId, kind: "human-node", subjectHash: "new-item-hash", choices: ["approved"],
+          subject: {
+            interface: "decision", node: "write", description: "New decision", notes: ["approved"], show: [], filesHash: "new",
+            job: { title: "Add a file", request: "Add the file" },
+          },
+        },
+      }]);
+      const [newItem] = await queueHandlers(engine).listQueue({ params: undefined, query: { id: newItemId }, body: undefined });
+      expect(newItem).toMatchObject({ state: "open", hasRemovedArtifacts: false });
       const queueEvents = project.ctx.db.events(id).filter((event) => event.type.startsWith("queue."));
       expect(queueEvents.some((event) => event.type === "queue.added")).toBe(true);
       expect(queueEvents.some((event) => event.type === "queue.resolved")).toBe(true);

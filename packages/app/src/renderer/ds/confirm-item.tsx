@@ -77,7 +77,6 @@ function Subject({ item, connected, locked, onComment, renderArtifact }: { item:
       const artifacts = Artifact.array().safeParse(subject.show);
       const iface: HumanInterface | undefined = humanInterface(subject);
       const View = iface ? humanViews[iface] : undefined;
-      const shouldHideArtifacts: boolean = item.state === "cancelled" || item.hasRemovedArtifacts;
       return (
         <>
           {typeof subject.node === "string" && <div>Node: {subject.node}</div>}
@@ -86,7 +85,7 @@ function Subject({ item, connected, locked, onComment, renderArtifact }: { item:
           {connected && item.jobId ? <Link to={`/jobs/${item.jobId}`}>Open the job</Link> : null}
           {typeof record(subject.job).request === "string" && <section><strong>{String(record(subject.job).title)}</strong><p>{String(record(subject.job).request)}</p></section>}
           {subject.staleReview === true && !locked && <Notice tone="warning">The latest code review is out of date for these changes. Review the diff; run Code Review again to restore the comments and risky snippets.</Notice>}
-          {shouldHideArtifacts
+          {item.hasRemovedArtifacts
             ? artifacts.success && artifacts.data.length > 0 && <Notice tone="neutral">
               {item.state === "cancelled" ? "This item was cancelled." : "This item is from before a restart."} Its files and artifacts are not shown here.
             </Notice>
